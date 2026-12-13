@@ -16,6 +16,7 @@ export interface LogShipperTuning {
 
 export interface LogShipperDeps {
   readonly transport: LogTransport;
+  readonly readWindow?: typeof readWindow;
   readonly log: Logger;
   readonly nowMs: () => number;
   readonly sleep: Sleep;
@@ -241,17 +242,19 @@ export class LogShipper implements LogShipping {
 
   private async ship(entry: StreamEntry): Promise<void> {
     try {
-      const window = await readWindow(entry.path, entry.acked, this.deps.tuning.chunkBytes, entry.job.draining);
+      // Only a read started after drain can certify EOF. Drain marks an in-flight stream dirty.
+      const draining = entry.job.draining;
+      const window = await (this.deps.readWindow ?? readWindow)(entry.path, entry.acked, this.deps.tuning.chunkBytes, draining);
       if (entry.status !== 'active') return;
       if (window === null) {
-        if (entry.job.draining) this.settle(entry, 'done');   // plan D325: no file, nothing to complete
+        if (draining) this.settle(entry, 'done');   // plan D325: no file, nothing to complete
         return;
       }
       if (window.fileSize < entry.acked) {
         this.diverge(entry, `the ${entry.stream} log shrank below what the server holds (${window.fileSize} < ${entry.acked} bytes); the bundle fills it`);
         return;
       }
-      const final = entry.job.draining && entry.acked + window.bytes.length >= window.fileSize;
+      const final = draining && entry.acked + window.bytes.length >= window.fileSize;
       if (window.bytes.length === 0 && !final) return;
       const sentFrom = entry.acked;
       const result = await this.put(entry, window.bytes, final);

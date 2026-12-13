@@ -947,6 +947,19 @@ describe('ticketCommand', () => {
   });
 
   describe('ticket mine', () => {
+    it('includes later assignments in one JSON array and preserves filters', async () => {
+      const rows = Array.from({ length: 21 }, (_, id) => ({ id }));
+      (ticketsControllerFindAll as jest.Mock)
+        .mockResolvedValueOnce({ ret: 0, data: { records: rows.slice(0, 20), hasNext: true } })
+        .mockResolvedValueOnce({ ret: 0, data: { records: rows.slice(20), hasNext: false } });
+      const ticket = program.commands.find(cmd => cmd.name() === 'ticket');
+      await ticket?.commands.find(cmd => cmd.name() === 'mine')?.parseAsync(['node', 'test', '--status', 'CREATED', '--json']);
+      expect(ticketsControllerFindAll).toHaveBeenLastCalledWith(expect.objectContaining({
+        query: { status: 'CREATED', assignedTo: 'self', current: 2 },
+      }));
+      expect(consoleLogSpy).toHaveBeenCalledWith(JSON.stringify(rows, null, 2));
+    });
+
     it('lists tickets assigned to current agent', async () => {
       const mockTickets = [
         {

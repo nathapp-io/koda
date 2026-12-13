@@ -74,12 +74,13 @@ export class PrismaScheduleRepository implements IScheduleRepository {
     await this.db.jobSchedule.deleteMany({ where: { id } });
   }
 
-  async claimFire(id: string, expectedNextFireAt: Date, nextFireAt: Date, now: Date): Promise<boolean> {
-    const claimed = await this.db.jobSchedule.updateMany({
-      where: { id, enabled: true, nextFireAt: expectedNextFireAt },
+  async claimFire(due: ScheduleRecord, nextFireAt: Date, now: Date): Promise<ScheduleRecord | null> {
+    // The next fire was computed from the scanned timing. Take every dispatch field from RETURNING.
+    const [claimed] = await this.db.jobSchedule.updateManyAndReturn({
+      where: { id: due.id, enabled: true, nextFireAt: due.nextFireAt, cron: due.cron, timezone: due.timezone },
       data: { nextFireAt, lastFiredAt: now },
     });
-    return claimed.count === 1;
+    return claimed ? toSchedule(claimed) : null;
   }
 
   async findActiveJob(scheduleId: string): Promise<ScheduleActiveJob | null> {

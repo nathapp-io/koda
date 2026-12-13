@@ -130,9 +130,9 @@ export interface ITicketRepository {
   findTicketPage(filters: TicketListFilters, page: IPageOption): Promise<IPageResult<TicketDomain>>;
   findTicketByProjectAndNumber(projectId: string, number: number): Promise<TicketDomain | null>;
   findTicketById(id: string): Promise<TicketDomain | null>;
-  updateTicket(id: string, data: UpdateTicketData): Promise<TicketDomain>;
-  assignTicket(id: string, data: AssignTicketData): Promise<TicketDomain>;
-  softDeleteTicket(id: string): Promise<TicketDomain>;
+  updateTicket(id: string, data: UpdateTicketData): Promise<TicketDomain | null>;
+  assignTicket(id: string, data: AssignTicketData): Promise<TicketDomain | null>;
+  softDeleteTicket(id: string): Promise<TicketDomain | null>;
   findTicketByRefRaw(projectSlug: string, ref: string): Promise<TicketDomain | null>;
   /**
    * H5: resolve a ticket ref (KEY-N or CUID) strictly within one project.

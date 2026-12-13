@@ -87,7 +87,7 @@ export class BundleIngestService {
     try {
       const artifact = await this.repo.findArtifact(claim.artifactId);
       if (!artifact || artifact.expiredAt) {
-        await bookkeeping('fleet.ingest-queue', () => this.repo.markFailed(claim.id, claim.attempts + 1, 'bundle expired'));
+        await bookkeeping('fleet.ingest-queue', () => this.repo.markFailed(claim, claim.attempts + 1, 'bundle expired'));
         return true;
       }
       const files = await readBundleFiles(await this.store.get(artifact.storageKey));
@@ -101,7 +101,8 @@ export class BundleIngestService {
   private async write(claim: IngestClaim, files: Awaited<ReturnType<typeof readBundleFiles>>, now: Date): Promise<void> {
     const result = await this.txManager.run(async () => {
       const job = await this.jobs.lockById(claim.jobId);
-      if (!job) return null;
+      // Match upload lock order. A reset or takeover invalidates all work from the old read.
+      if (!job || !(await this.repo.lockClaim(claim))) return null;
       const reviewEligible = job.leaseEpoch === claim.leaseEpoch
         && ((job.command === 'REVIEW' && job.state === 'COMPLETED')
           || (job.command === 'FIX' && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.state)));
@@ -114,7 +115,7 @@ export class BundleIngestService {
       // S5b 3c-2-D1: outcomes are stored for RUN jobs only; every other command writes an empty list.
       const isRun = job.command === 'RUN';
       await this.repo.replaceRows(
-        { jobId: job.id, leaseEpoch: claim.leaseEpoch, projectId: job.projectId, repoId: job.repoId, runnerId: job.runnerId, naxRunId: parsed.naxRunId },
+        { jobId: job.id, leaseEpoch: claim.leaseEpoch, projectId: job.projectId, repoId: job.repoId, runnerId: claim.runnerId, naxRunId: parsed.naxRunId },
         { ...parsed.rows, outcomes: isRun ? parsed.rows.outcomes ?? [] : [] },
       );
       const correction = computeCorrection({ job, leaseEpoch: claim.leaseEpoch, ledgerCostUsd: parsed.ledgerCostUsd, runStatus: parsed.runStatus, finish: parsed.finish, workflow: parsed.workflow ?? null, workflowOutcome: parsed.workflowOutcome ?? null, workflowUrl: parsed.workflowUrl ?? null });
@@ -131,7 +132,7 @@ export class BundleIngestService {
           projectId: job.projectId, responsibleUserId: responsibleUserOf(job), payload: { from: job.state, to: updated.state, source: correction.escalatedFrom ?? 'finish-audit' },
         });
       }
-      await this.repo.markOutcome(claim.id, {
+      await this.repo.markOutcome(claim, {
         kind: parsed.partial ? 'partial' : 'done', files: parsed.files, liveCostUsd: correction.liveCostUsd, ledgerCostUsd: parsed.ledgerCostUsd, ingestedAt: now,
       });
       await this.audit.record({
@@ -160,8 +161,8 @@ export class BundleIngestService {
       const attempts = claim.attempts + 1;
       const message = trimError(error);
       this.logger.warn(`bundle ingest ${claim.id} (job ${claim.jobId}) failed attempt ${attempts}: ${message}`);
-      if (attempts >= INGEST_MAX_ATTEMPTS) await this.repo.markFailed(claim.id, attempts, message);
-      else await this.repo.markRetry(claim.id, attempts, new Date(now.getTime() + INGEST_BACKOFF_MS[attempts - 1]), message);
+      if (attempts >= INGEST_MAX_ATTEMPTS) await this.repo.markFailed(claim, attempts, message);
+      else await this.repo.markRetry(claim, attempts, new Date(now.getTime() + INGEST_BACKOFF_MS[attempts - 1]), message);
     });
   }
 }

@@ -30,7 +30,7 @@ function make() {
     resultBranch: null, resultSha: null, workflow: null,
   };
   const repo = {
-    claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
+    lockClaim: vi.fn().mockResolvedValue(true), claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
     findArtifact: vi.fn(async () => ({ storageKey: 'k', expiredAt: null })),
     replaceRows: vi.fn(), markOutcome: vi.fn(), markRetry: vi.fn(), markFailed: vi.fn(),
   };
@@ -89,7 +89,7 @@ describe('BundleIngestService workflow draft correction (US-005 AC-13/AC-14)', (
     };
     let savedPatch: Record<string, unknown> = {};
     const ingestRepo = {
-      claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
+      lockClaim: vi.fn().mockResolvedValue(true), claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
       findArtifact: vi.fn(async () => ({ storageKey: 'k', expiredAt: null })),
       replaceRows: vi.fn(), markOutcome: vi.fn(), markRetry: vi.fn(), markFailed: vi.fn(),
     };

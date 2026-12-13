@@ -18,9 +18,11 @@ export function useTicketBoardPages<T>(
   const lastPage = shallowRef<TicketPage<T> | null>(null)
   const loadingMore = shallowRef(false)
   let firstPageGeneration = 0
+  let requestedPage = 0
 
   watch(firstPage, () => {
     firstPageGeneration += 1
+    requestedPage = 0
     moreTickets.value = []
     lastPage.value = null
   }, { flush: 'sync' })
@@ -33,6 +35,7 @@ export function useTicketBoardPages<T>(
 
     const generation = firstPageGeneration
     const current = (lastPage.value ?? firstPage.value).current
+    requestedPage = current + 1
     loadingMore.value = true
     try {
       const next = await fetchPage(current + 1)
@@ -44,6 +47,7 @@ export function useTicketBoardPages<T>(
       if (generation === firstPageGeneration) reportError(error)
     }
     finally {
+      requestedPage = 0
       loadingMore.value = false
     }
   }
@@ -61,13 +65,16 @@ export function useTicketBoardPages<T>(
   async function reloadLoaded(): Promise<boolean> {
     reloadGeneration += 1
     const generation = reloadGeneration
-    const loadedThrough = (lastPage.value ?? firstPage.value)?.current ?? 1
+    const initialGeneration = firstPageGeneration
+    // A click can add a page while the refresh is awaiting an earlier page.
+    const loadedThrough = () => Math.max(requestedPage, (lastPage.value ?? firstPage.value)?.current ?? 1)
     const pages: TicketPage<T>[] = []
     try {
-      for (let current = 1; current <= loadedThrough; current += 1) {
+      for (let current = 1; current <= loadedThrough(); current += 1) {
         const page = await fetchPage(current)
-        if (generation !== reloadGeneration) return false
+        if (generation !== reloadGeneration || initialGeneration !== firstPageGeneration) return false
         pages.push(page)
+        if (!page.hasNext) break
       }
       firstPage.value = pages[0]
       moreTickets.value = pages.slice(1).flatMap(p => p.records)

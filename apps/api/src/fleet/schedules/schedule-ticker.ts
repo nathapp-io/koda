@@ -114,8 +114,9 @@ export class ScheduleTicker implements OnModuleInit, OnModuleDestroy {
         await this.disable(due, 'template_invalid', `cron does not parse: ${messageOf(error)}`);
         return 'disabled';
       }
-      if (!(await bookkeeping('fleet.schedule-bookkeeping', () => this.repo.claimFire(due.id, due.nextFireAt, next, now)))) return 'lost';
-      return await this.fire(due);
+      const claimed = await bookkeeping('fleet.schedule-bookkeeping', () => this.repo.claimFire(due, next, now));
+      if (!claimed) return 'lost';
+      return await this.fire(claimed);
     } catch (error) {
       this.logger.error(`Schedule ${due.id} failed: ${messageOf(error)}`);
       return 'failed';

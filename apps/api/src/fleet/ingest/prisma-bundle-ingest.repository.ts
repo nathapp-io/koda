@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { Paginate, PrismaService } from '@nathapp/nestjs-prisma';
@@ -9,7 +10,7 @@ import {
   IngestRows, IngestStatus,
 } from './domain/bundle-ingest.domain';
 
-const RESET = { status: 'pending', attempts: 0, nextAttemptAt: null, claimedAt: null, error: null } as const;
+const RESET = { claimToken: null, status: 'pending', attempts: 0, nextAttemptAt: null, claimedAt: null, error: null } as const;
 
 @Injectable()
 export class PrismaBundleIngestRepository implements IBundleIngestRepository {
@@ -20,18 +21,30 @@ export class PrismaBundleIngestRepository implements IBundleIngestRepository {
     return this.prisma.client;
   }
 
-  async enqueue(artifactId: string, jobId: string, leaseEpoch: number, parserVersion: number): Promise<void> {
+  async enqueue(artifactId: string, jobId: string, leaseEpoch: number, parserVersion: number, runnerId?: string): Promise<void> {
     await this.db.fleetBundleIngest.upsert({
       where: { artifactId },
-      create: { artifactId, jobId, leaseEpoch, parserVersion },
-      update: { ...RESET, parserVersion },
+      create: { artifactId, jobId, leaseEpoch, parserVersion, runnerId },
+      update: { ...RESET, parserVersion, runnerId },
     });
   }
 
   async claimNext(now: Date): Promise<IngestClaim | null> {
     const stale = new Date(now.getTime() - INGEST_STALE_CLAIM_MS);
     const rows = await this.db.$queryRaw<IngestClaim[]>(Prisma.sql`
-      UPDATE "FleetBundleIngest" i SET "status" = 'running', "claimedAt" = ${now}, "updatedAt" = ${now}
+      UPDATE "FleetBundleIngest" i SET "claimToken" = ${randomUUID()}, "status" = 'running',
+        -- Recover pre-migration attribution only from evidence for this exact attempt.
+        "runnerId" = COALESCE(i."runnerId",
+          (SELECT u."actorId" FROM "FleetActivity" u WHERE u."jobId" = i."jobId"
+            AND u."action" = 'job.bundle_uploaded' AND u."actorType" = 'RUNNER'
+            AND u."payload"->>'leaseEpoch' = i."leaseEpoch"::text
+            ORDER BY u."createdAt" DESC, u."id" DESC LIMIT 1),
+          (SELECT a."runnerId" FROM "FleetCommand" a WHERE a."jobId" = i."jobId"
+            AND a."leaseEpoch" = i."leaseEpoch" AND a."type" = 'ASSIGN' LIMIT 1),
+          (SELECT j."runnerId" FROM "FleetJob" j WHERE j."id" = i."jobId" AND j."leaseEpoch" = i."leaseEpoch"),
+          (SELECT e."runnerId" FROM "FleetCostEvent" e WHERE e."jobId" = i."jobId"
+            AND e."leaseEpoch" = i."leaseEpoch" AND e."runnerId" IS NOT NULL LIMIT 1)),
+        "claimedAt" = ${now}, "updatedAt" = ${now}
       WHERE i."id" = (
         SELECT c."id" FROM "FleetBundleIngest" c JOIN "FleetJob" j ON j."id" = c."jobId"
         WHERE j."state" IN (${Prisma.join([...TERMINAL_STATES])})
@@ -41,8 +54,16 @@ export class PrismaBundleIngestRepository implements IBundleIngestRepository {
         FOR UPDATE OF c SKIP LOCKED
         LIMIT 1
       )
-      RETURNING i."id", i."artifactId", i."jobId", i."leaseEpoch", i."attempts"`);
+      RETURNING i."claimToken", i."runnerId", i."id", i."artifactId", i."jobId", i."leaseEpoch", i."attempts"`);
     return rows[0] ?? null;
+  }
+
+  async lockClaim(claim: IngestClaim): Promise<boolean> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "FleetBundleIngest"
+      WHERE "id" = ${claim.id} AND "claimToken" = ${claim.claimToken} AND "status" = 'running'
+      FOR UPDATE`;
+    return rows.length === 1;
   }
 
   async findArtifact(artifactId: string): Promise<IngestArtifact | null> {
@@ -80,22 +101,28 @@ export class PrismaBundleIngestRepository implements IBundleIngestRepository {
     }
   }
 
-  async markOutcome(id: string, o: IngestOutcome): Promise<void> {
+  async markOutcome(claim: IngestClaim, o: IngestOutcome): Promise<void> {
     await this.db.fleetBundleIngest.update({
-      where: { id },
+      where: { id: claim.id, status: 'running', claimToken: claim.claimToken },
       data: {
-        status: o.kind, files: o.files as Prisma.InputJsonValue, ingestedAt: o.ingestedAt, claimedAt: null, error: null, nextAttemptAt: null,
+        claimToken: null, status: o.kind, files: o.files as Prisma.InputJsonValue, ingestedAt: o.ingestedAt, claimedAt: null, error: null, nextAttemptAt: null,
         liveCostUsd: o.liveCostUsd === null ? null : new Prisma.Decimal(o.liveCostUsd), ledgerCostUsd: new Prisma.Decimal(o.ledgerCostUsd),
       },
     });
   }
 
-  async markRetry(id: string, attempts: number, nextAttemptAt: Date, error: string): Promise<void> {
-    await this.db.fleetBundleIngest.update({ where: { id }, data: { status: 'pending', attempts, nextAttemptAt, claimedAt: null, error } });
+  async markRetry(claim: IngestClaim, attempts: number, nextAttemptAt: Date, error: string): Promise<void> {
+    await this.db.fleetBundleIngest.updateMany({
+      where: { id: claim.id, status: 'running', claimToken: claim.claimToken },
+      data: { claimToken: null, status: 'pending', attempts, nextAttemptAt, claimedAt: null, error },
+    });
   }
 
-  async markFailed(id: string, attempts: number, error: string): Promise<void> {
-    await this.db.fleetBundleIngest.update({ where: { id }, data: { status: 'failed', attempts, claimedAt: null, nextAttemptAt: null, error } });
+  async markFailed(claim: IngestClaim, attempts: number, error: string): Promise<void> {
+    await this.db.fleetBundleIngest.updateMany({
+      where: { id: claim.id, status: 'running', claimToken: claim.claimToken },
+      data: { claimToken: null, status: 'failed', attempts, claimedAt: null, nextAttemptAt: null, error },
+    });
   }
 
   async backfill(parserVersion: number): Promise<number> {

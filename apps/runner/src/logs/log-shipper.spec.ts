@@ -6,6 +6,7 @@ import { fakeLogServer } from '../../test/helpers/fake-log-server';
 import { manualClock } from '../../test/helpers/manual-clock';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import { waitFor } from '../../test/helpers/wait';
+import { readWindow } from './read-window';
 import { LogShipper, type LogShipperTuning } from './log-shipper';
 import type { JobLogSources } from './types';
 
@@ -14,13 +15,13 @@ afterAll(() => tmp.cleanup());
 const shippers: LogShipper[] = [];
 afterEach(async () => { await Promise.all(shippers.splice(0).map((s) => s.close())); });
 
-function setup(over: { tuning?: Partial<LogShipperTuning>; random?: () => number } = {}) {
+function setup(over: { readWindow?: typeof readWindow; tuning?: Partial<LogShipperTuning>; random?: () => number } = {}) {
   const clock = manualClock();
   const server = fakeLogServer();
   const log = createMemoryLogger();
   const notes: Array<{ job: string; level: string; message: string }> = [];
   const shipper = new LogShipper({
-    transport: server.transport, log, nowMs: clock.nowMs, sleep: clock.sleep, random: over.random ?? (() => 0),
+    ...(over.readWindow && { readWindow: over.readWindow }), transport: server.transport, log, nowMs: clock.nowMs, sleep: clock.sleep, random: over.random ?? (() => 0),
     tuning: { chunkBytes: 64, maxInFlight: 2, putTimeoutMs: 30_000, backoffMaxMs: 30_000, ...over.tuning },
   });
   shippers.push(shipper);
@@ -43,6 +44,31 @@ const writeRun = async (path: string, text: string) => {
   await mkdir(join(path, '..'), { recursive: true });
   await writeFile(path, text);
 };
+
+for (const initial of [null, 'first\n']) {
+  test(`drain rechecks a pre-drain snapshot of ${JSON.stringify(initial)}`, async () => {
+    const j = await job('drain-race', false);
+    if (initial) await writeFile(j.sources.stdoutPath, initial);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let captured = false;
+    const t = setup({ readWindow: async (...args) => {
+      const window = await readWindow(...args);
+      if (args[0] === j.sources.stdoutPath && !captured) {
+        captured = true;
+        await held;
+      }
+      return window;
+    } });
+    t.register('j1', j.sources);
+    await waitFor(() => captured);
+    await appendFile(j.sources.stdoutPath, 'last\n');
+    const drained = t.shipper.drain('j1', 1, 1000);
+    release();
+    expect(await drained).toBe('drained');
+    expect(t.server.stored('j1:1:stdout')).toBe((initial ?? '') + 'last\n');
+  });
+}
 
 describe('shipping while the job runs', () => {
   test('sends whole lines from offset 0 and holds a partial last line until it is finished', async () => {

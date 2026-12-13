@@ -95,17 +95,18 @@ describeIntegration('schedule repository (PG)', () => {
   it('claimFire moves nextFireAt once: a second claim of the same value, or of a disabled schedule, loses', async () => {
     const s = await make();
     const next = new Date('2026-10-02T04:00:00.000Z');
-    expect(await asScheduler(() => repo.claimFire(s.id, DUE, next, NOW))).toBe(true);
-    expect(await asScheduler(() => repo.claimFire(s.id, DUE, next, NOW))).toBe(false);
+    await asOwner(() => repo.update(s.id, { ref: 'edited', maxCostUsd: '1' }));
+    expect(await asScheduler(() => repo.claimFire(s, next, NOW))).toMatchObject({ ref: 'edited', maxCostUsd: '1' });
+    expect(await asScheduler(() => repo.claimFire(s, next, NOW))).toBeNull();
     expect(await repo.findById(s.id)).toEqual(expect.objectContaining({ nextFireAt: next, lastFiredAt: NOW }));
     await asOwner(() => repo.update(s.id, { enabled: false, disabledReason: 'manual' }));
-    expect(await asScheduler(() => repo.claimFire(s.id, next, new Date('2026-10-02T05:00:00.000Z'), NOW))).toBe(false);
+    expect(await asScheduler(() => repo.claimFire({ ...s, nextFireAt: next }, new Date('2026-10-02T05:00:00.000Z'), NOW))).toBeNull();
   });
 
   it('claimFire under two concurrent callers has exactly one winner', async () => {
     const s = await make();
     const next = new Date('2026-10-02T04:00:00.000Z');
-    const wins = await Promise.all([asScheduler(() => repo.claimFire(s.id, DUE, next, NOW)), asScheduler(() => repo.claimFire(s.id, DUE, next, NOW))]);
+    const wins = await Promise.all([asScheduler(() => repo.claimFire(s, next, NOW)), asScheduler(() => repo.claimFire(s, next, NOW))]);
     expect(wins.filter(Boolean)).toHaveLength(1);
   });
 

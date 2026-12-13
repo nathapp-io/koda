@@ -1942,6 +1942,8 @@ model FleetRetiredJobCleanup {
 
 /// Fleet S2b (d) §1.1: one row per bundle artifact; the ingest queue and its outcome.
 model FleetBundleIngest {
+  claimToken    String?
+  runnerId      String?   // Uploader for this lease, retained across job retries
   id            String    @id @default(cuid())
   artifactId    String    @unique
   jobId         String

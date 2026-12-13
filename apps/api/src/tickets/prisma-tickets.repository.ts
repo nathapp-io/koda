@@ -1,3 +1,4 @@
+import { isRecordNotFound } from '../common/utils/prisma-errors';
 import { Injectable } from '@nestjs/common';
 import { PrismaService, Paginate } from '@nathapp/nestjs-prisma';
 import { PrismaClient, Prisma } from '../generated/prisma/client';
@@ -236,31 +237,26 @@ export class PrismaTicketsRepository implements ITicketRepository {
     return row ? this.toDomain(row) : null;
   }
 
-  async updateTicket(id: string, data: UpdateTicketData): Promise<TicketDomain> {
-    const row = await this.db.ticket.update({
-      where: { id },
-      data,
-      include: TICKET_INCLUDE,
-    });
-    return this.toDomain(row);
+  private async updateActive(id: string, data: Prisma.TicketUncheckedUpdateInput): Promise<TicketDomain | null> {
+    try {
+      const row = await this.db.ticket.update({ where: { id, deletedAt: null }, data, include: TICKET_INCLUDE });
+      return this.toDomain(row);
+    } catch (error) {
+      if (isRecordNotFound(error)) return null;
+      throw error;
+    }
   }
 
-  async assignTicket(id: string, data: AssignTicketData): Promise<TicketDomain> {
-    const row = await this.db.ticket.update({
-      where: { id },
-      data,
-      include: TICKET_INCLUDE,
-    });
-    return this.toDomain(row);
+  updateTicket(id: string, data: UpdateTicketData): Promise<TicketDomain | null> {
+    return this.updateActive(id, data);
   }
 
-  async softDeleteTicket(id: string): Promise<TicketDomain> {
-    const row = await this.db.ticket.update({
-      where: { id },
-      data: { deletedAt: new Date() },
-      include: TICKET_INCLUDE,
-    });
-    return this.toDomain(row);
+  assignTicket(id: string, data: AssignTicketData): Promise<TicketDomain | null> {
+    return this.updateActive(id, data);
+  }
+
+  softDeleteTicket(id: string): Promise<TicketDomain | null> {
+    return this.updateActive(id, { deletedAt: new Date() });
   }
 
   async findUserById(id: string): Promise<{ id: string; disabled: boolean } | null> {

@@ -20,7 +20,7 @@ const now = new Date('2026-10-09T10:00:00Z');
 function make(updated: Record<string, unknown>) {
   const job = { id: 'j1', leaseEpoch: 1, naxRunId: null, projectId: 'p', repoId: 'r', runnerId: 'rn', state: 'COMPLETED', requestedById: 'u', resultPrUrl: null };
   const repo = {
-    claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
+    lockClaim: vi.fn().mockResolvedValue(true), claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
     findArtifact: vi.fn(async () => ({ storageKey: 'k', expiredAt: null })),
     replaceRows: vi.fn(), markOutcome: vi.fn(), markRetry: vi.fn(), markFailed: vi.fn(),
   };
@@ -79,7 +79,7 @@ function makeForCommand(command: string, events: { emit: (...args: never[]) => u
     escalationReason: null, resultBranch: null, resultSha: null, workflow: null,
   };
   const repo = {
-    claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
+    lockClaim: vi.fn().mockResolvedValue(true), claimNext: vi.fn().mockResolvedValueOnce({ id: 'i1', artifactId: 'a1', jobId: 'j1', leaseEpoch: 1, attempts: 0 }).mockResolvedValue(null),
     findArtifact: vi.fn(async () => ({ storageKey: 'k', expiredAt: null })),
     replaceRows: vi.fn(), markOutcome: vi.fn(), markRetry: vi.fn(), markFailed: vi.fn(),
   };

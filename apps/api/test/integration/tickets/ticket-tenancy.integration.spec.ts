@@ -71,6 +71,34 @@ describeIntegration('H5 ticket tenancy', () => {
   let ticketBId: string; // project B ticket, IN_PROGRESS (transitionable)
   let deletedTicketBId: string; // project B ticket, soft-deleted, IN_PROGRESS
 
+  it('only the winning delete publishes and later edits and assignments lose', async () => {
+    const ticket = await prisma.client.ticket.create({
+      data: { projectId: projectAId, number: 6, type: 'BUG', title: 'Concurrent delete', status: 'IN_PROGRESS', priority: 'MEDIUM' },
+    });
+    const repo = module.get(PrismaTicketsRepository);
+    const remove = repo.softDeleteTicket.bind(repo);
+    let arrivals = 0;
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const barrier = vi.spyOn(repo, 'softDeleteTicket').mockImplementation(async id => {
+      if (++arrivals === 2) release();
+      await ready;
+      return remove(id);
+    });
+    try {
+      const results = await Promise.allSettled([1, 2].map(() => ticketsService.softDelete('proj-a', ticket.id, principal)));
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.find(r => r.status === 'rejected')?.reason).toBeInstanceOf(NotFoundAppException);
+      expect(module.get(TicketEventService).create).toHaveBeenCalledTimes(1);
+      expect(module.get(OutboxService).record).toHaveBeenCalledTimes(1);
+      expect(mockAuditRecorder.record).toHaveBeenCalledTimes(1);
+      expect(await repo.updateTicket(ticket.id, { title: 'lost' })).toBeNull();
+      expect(await repo.assignTicket(ticket.id, { assignedToUserId: principalId, assignedToAgentId: null })).toBeNull();
+    } finally {
+      barrier.mockRestore();
+    }
+  });
+
   beforeAll(async () => {
     await resetDb();
 

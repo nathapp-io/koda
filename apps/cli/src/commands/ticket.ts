@@ -225,12 +225,15 @@ export function ticketCommand(program: Command): void {
       try {
         const ctx = await withContext({ projectSlug: options.project });
 
-        const response = await ticketsControllerFindAll({
-  path: { slug: ctx.projectSlug },
-  query: { status: options.status, assignedTo: 'self' }
-  });
-        const page = unwrap<TicketPage>(response);
-        const items = page.records ?? [];
+        const items: TicketRow[] = [];
+        for (let current = 1; ; current += 1) {
+          const page = unwrap<TicketPage>(await ticketsControllerFindAll({
+            path: { slug: ctx.projectSlug },
+            query: { status: options.status, assignedTo: 'self', current },
+          }));
+          items.push(...page.records);
+          if (!page.hasNext) break;
+        }
 
         if (options.json) {
           console.log(JSON.stringify(items, null, 2));
