@@ -16,7 +16,6 @@ async function flush(): Promise<void> {
 function mountInteractive(options: { get: jest.Mock; route?: { params: { project: string } }; canRead: boolean; canCreate?: boolean }) {
   const route = options.route ?? Vue.reactive({ params: { project: 'koda' } })
   const projectScopes: string[] = []
-  const wrap = (tag: string) => ({ setup: (_props: unknown, { slots, attrs }: { slots: Record<string, (() => unknown) | undefined>; attrs: Record<string, unknown> }) => () => Vue.h(tag, attrs, slots.default?.() as never) })
   const app = mountSfc(webFile('pages', '[project]', 'repos.vue'), {
     alias: { '~/composables/useRepoImports': { useRepoImports: () => ({ imports: Vue.ref([]), load: jest.fn(), create: jest.fn(), update: jest.fn(), sync: jest.fn() }) } },
     globals: {
@@ -36,8 +35,9 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       LoadingState: 'loading-state',
       ErrorState: { setup: (_props: unknown, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('error-state', { onRetry: attrs.onRetry }) },
       EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('empty-state', [props.message, slots.action?.()] as never) },
-      Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'),
-      TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'), Switch: 'switch',
+      FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
+      FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected',
+      Switch: 'switch',
       NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
       FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup: (props: { projectSlug: string; open: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('dialog-stub', { 'data-project-slug': props.projectSlug, 'data-open': String(props.open), onCreated: attrs.onCreated }) },
       FleetRepoImportDialog: { render: () => null },
@@ -47,6 +47,18 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
 }
 
 describe('project repositories page', () => {
+  test('project read alone grants no actions and makes no global requests', async () => {
+    const get = jest.fn().mockResolvedValue({ records: [{ ...repo('r', 'app'), githubInstallationId: '7' }], hasNext: false })
+    const { app } = mountInteractive({ get, canRead: true })
+    await flush()
+    expect(app.find('a')).toHaveLength(0)
+    expect(app.text()).not.toContain('fleet.repos.project.check')
+    expect(app.text()).not.toContain('fleet.repos.project.automation')
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith('/projects/koda/fleet/repos', expect.anything())
+    app.unmount()
+  })
+
   test('AC-4 to AC-7: requests and renders project repos with their actions', async () => {
     const get = jest.fn().mockResolvedValue({ records: [
       { id: 'r1', provider: 'github', owner: 'acme', name: 'app', host: 'github.com', defaultBranch: 'main', autoReview: true },
@@ -59,15 +71,16 @@ describe('project repositories page', () => {
         useI18n: () => ({ t: (key: string) => key }),
         useAppToast: () => ({ error: jest.fn() }),
         useRoute: () => ({ params: { project: 'koda' } }),
-        useProjectPermissionsFor: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.read' }) }),
+        useProjectPermissionsFor: () => ({ permissions: Vue.ref({ has: (key: string) => ['fleet.repo.read', 'fleet.repo.config.read', 'fleet.job.dispatch'].includes(key) }) }),
         useGlobalPermissions: () => ({ permissions: Vue.ref({ has: () => false }) }),
         useApi: () => ({ $api: { get } }),
       },
       components: {
         PageHeader: wrap('header'), Button: wrap('button'), LoadingState: 'loading-state',
         ErrorState: 'error-state', EmptyState: wrap('empty-state'),
-        Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'),
-        TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'), Switch: 'switch',
+        FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
+        FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected',
+        Switch: 'switch',
         NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
         FleetAddRepoDialog: { render: () => null }, FleetRepoImportDialog: { render: () => null },
       },

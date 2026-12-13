@@ -24,6 +24,7 @@ function mountPage(options: { permissions?: string[]; imports?: Record<string, R
       '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: Vue.ref([repo]), hasMore: Vue.ref(false), loadFailed: Vue.ref(false), pending: Vue.ref(false), loadingMore: Vue.ref(false), load: jest.fn(), loadMore: jest.fn(), append: jest.fn() }) },
     },
     globals: {
+      useApi: () => ({ $api: {} }),
       useI18n: () => ({ t }), useAppToast: () => toast,
       useRoute: () => ({ params: { project: 'demo' } }),
       useProjectPermissionsFor: () => ({ permissions: Vue.ref({ has: (key: string) => (options.permissions ?? []).includes(key) }) }),
@@ -31,7 +32,8 @@ function mountPage(options: { permissions?: string[]; imports?: Record<string, R
     },
     components: {
       PageHeader: wrap('header'), Button: wrap('button'), LoadingState: 'loading', ErrorState: 'error', EmptyState: wrap('empty'),
-      Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'), TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'),
+      FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
+      FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected',
       Switch: { props: ['checked'], setup: (p: { checked: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('switch', { ...attrs, checked: p.checked, onUpdateChecked: attrs['onUpdate:checked'] }) },
       NuxtLink: { props: ['to'], setup: (p: { to: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('a', { href: p.to }, slots.default?.() as never) },
       FleetAddRepoDialog: { render: () => null },

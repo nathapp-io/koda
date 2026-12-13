@@ -24,12 +24,12 @@ const fieldStub = {
   },
 }
 
-const mounted = (options: { saved?: boolean; permitted?: boolean; fail?: unknown; current?: FleetRepo; settings?: import('../../lib/fleet-types').FleetReviewSettings; secret?: unknown; secretRequest?: () => Promise<unknown>; credentialAllowed?: boolean } = {}) => {
+const mounted = (options: { saved?: boolean; permitted?: boolean; fail?: unknown; current?: FleetRepo; settings?: import('../../lib/fleet-types').FleetReviewSettings; secret?: unknown; secretRequest?: () => Promise<unknown>; projectView?: boolean; credentialAllowed?: boolean } = {}) => {
   const patch = jest.fn(async () => { if (options.fail) throw options.fail; return options.saved ? { ...repo(), autoReview: true } : { permissionKey: 'fleet.repo.review.configure' } })
   const post = jest.fn(() => options.secretRequest ? options.secretRequest() : Promise.resolve(options.secret ?? { url: 'https://hooks.example/fleet/webhooks/gitlab/r1', secret: 'secret-once' }))
   const api = { patch, post }
   const app = mountSfc(webFile('components', 'fleet', 'RepoAutoReview.vue'), {
-    components: { ...uiStubs, FormField: fieldStub }, props: { repo: options.current ?? repo(), reviewSettings: options.settings ?? { trigger: 'interval', intervalMinutes: 5, webhookBaseUrl: 'https://hooks.example', githubWebhookUrl: null, githubWebhookConfigured: false } },
+    components: { ...uiStubs, FormField: fieldStub }, props: { projectView: options.projectView, repo: options.current ?? repo(), reviewSettings: options.settings ?? { trigger: 'interval', intervalMinutes: 5, webhookBaseUrl: 'https://hooks.example', githubWebhookUrl: null, githubWebhookConfigured: false } },
     globals: {
       ref, computed: Vue.computed, useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key === 'fleet.repos.reviewTiming.followDefault' ? `Follow default (${String(values?.trigger ?? '')})` : key === 'fleet.repos.reviewTiming.everyMinutes' ? `Every ${String(values?.minutes ?? '')} minutes` : key }),
       useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'fleet.repo.credentials.update' ? options.credentialAllowed ?? true : options.permitted ?? true } } }),
@@ -145,6 +145,15 @@ describe('FleetRepoAutoReview', () => {
     ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
     ;(app.one('[data-testid="review-trigger"]')?.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'interval' } }); await Vue.nextTick()
     expect(app.text()).toContain('https://hooks.example/fleet/webhooks/gitlab/r1')
+    app.unmount()
+  })
+  test('project automation keeps GitLab credential management in Admin', async () => {
+    const { app } = mounted({ projectView: true, credentialAllowed: true, current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(app.one('[data-testid="review-trigger"]')).toBeDefined()
+    expect(app.text()).not.toContain('https://hooks.example')
+    expect(app.text()).not.toContain('fleet.repos.reviewTiming.createSecret')
     app.unmount()
   })
   test('AC-6: creates and displays one-time secret with copy control', async () => {

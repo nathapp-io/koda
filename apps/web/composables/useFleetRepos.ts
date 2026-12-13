@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
 import { extractApiError } from '~/composables/useApi'
+import { pendingApproval } from '~/lib/approval-requests'
 import { mapLimit } from '~/lib/map-limit'
 import { FLEET_LIST_SIZE } from '~/lib/fleet-types'
 import type { FleetGitlabCredentialsBody, FleetPage, FleetRepo, FleetRepoCheck, FleetReviewSettings, FleetRuleOverride, FleetRuleOverrideBody, NewFleetRepo } from '~/lib/fleet-types'
@@ -15,6 +16,7 @@ export type ReviewSettingsResult = { kind: 'saved'; settings: FleetReviewSetting
 
 export type RepoCheckState =
   | { status: 'checking' }
+  | { status: 'pending' }
   | { status: 'done'; result: FleetRepoCheck }
   | { status: 'error'; message: string }
 
@@ -62,9 +64,11 @@ export function useFleetRepos() {
 
   /** Never throws: a failed request is recorded as an `error` state for the row. */
   async function check(id: string): Promise<void> {
+    if (checks.value[id]?.status === 'checking') return
     setCheck(id, { status: 'checking' })
     try {
-      setCheck(id, { status: 'done', result: await $api.post<FleetRepoCheck>(apiPath`/fleet/repos/${id}/check`, {}) })
+      const result = await $api.post<FleetRepoCheck | ApprovalRequestSummary>(apiPath`/fleet/repos/${id}/check`, {})
+      setCheck(id, pendingApproval(result, 'fleet.repo.check') ? { status: 'pending' } : { status: 'done', result })
     } catch (err: unknown) {
       setCheck(id, { status: 'error', message: extractApiError(err) })
     }

@@ -56,6 +56,16 @@ describe('useFleetRepos', () => {
     expect(fleet.projects.value).toEqual([{ id: 'p1', slug: 'koda', name: 'Koda' }])
   })
 
+  test('coalesces repeated checks and distinguishes pending approval from a forge result', async () => {
+    const post = jest.fn(async () => ({ id: 'request', status: 'pending', permissionKey: 'fleet.repo.check' }))
+    withApi({ post })
+    const { useFleetRepos } = await import(composablePath)
+    const fleet = useFleetRepos()
+    await Promise.all([fleet.check('a'), fleet.check('a')])
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(fleet.checks.value.a).toEqual({ status: 'pending' })
+  })
+
   test('check records checking, then the result; a failed request becomes an error state', async () => {
     const post = jest.fn()
       .mockImplementationOnce(async () => ok('a'))

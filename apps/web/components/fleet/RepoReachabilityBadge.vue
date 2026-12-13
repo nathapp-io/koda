@@ -1,5 +1,6 @@
 <template>
   <Badge v-if="state?.status === 'checking'" variant="outline">{{ t('fleet.repos.reach.checking') }}</Badge>
+  <Badge v-else-if="state?.status === 'pending'" variant="outline">{{ t('fleet.repos.project.pending') }}</Badge>
   <!-- Unchecked is not checking: a forge check only runs when the admin asks for one. -->
   <Badge v-else-if="!state" variant="outline">{{ t('fleet.repos.reach.unchecked') }}</Badge>
   <Badge v-else-if="state.status === 'error'" variant="outline" :title="state.message">{{ t('fleet.repos.reach.error') }}</Badge>

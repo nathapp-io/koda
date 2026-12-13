@@ -44,9 +44,10 @@ function mount(config: Config = {}) {
     },
     components: {
       PageHeader: wrap('header'), Button: wrap('button'), LoadingState: 'loading-state', ErrorState: 'error-state', EmptyState: wrap('empty-state'),
-      Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'), TableRow: wrap('tr'), TableHead: wrap('th'),
-      TableCell: wrap('td'), NuxtLink: { props: ['to'], setup: (p: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: p.to }, slots.default?.() as never) },
-      FleetAddRepoDialog: { render: () => null },
+      FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
+      FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected',
+      NuxtLink: { props: ['to'], setup: (p: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: p.to }, slots.default?.() as never) },
+      FleetAddRepoDialog: { render: () => null }, FleetRepoImportDialog: { render: () => null },
       Switch: { props: ['checked', 'disabled'], setup: (p: { checked: boolean; disabled: boolean }, { attrs, emit }: { attrs: Record<string, unknown>; emit: (e: string, v: boolean) => void }) => () => Vue.h('button', { ...attrs, role: 'switch', 'aria-checked': String(p.checked), disabled: p.disabled, onClick: () => emit('update:checked', !p.checked) }) },
     },
   })
@@ -114,9 +115,17 @@ describe('repository issue imports', () => {
     expect(update.toasts).toContain('vcs.repoImport.failed'); update.app.unmount()
   })
   test('AC-13 and AC-14: failed import load shows row text and disables each switch', async () => {
-    const { app } = mount({ held: ['vcs.connection.read'], importError: true }); await flush()
+    const config = { held: ['vcs.connection.read', 'vcs.connection.create'], importError: true }
+    const { app, load } = mount(config); await flush()
     expect(app.text()).toContain('vcs.repoImport.loadFailed')
     for (const row of rows) expect(switchFor(app, row.id)?.props.disabled).toBe(true)
+    config.importError = false
+    const retry = app.find('button').find(node => app.textOf(node) === 'fleet.repos.project.retry')
+    retry?.props.onClick()
+    await flush()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(app.text()).not.toContain('vcs.repoImport.loadFailed')
+    expect(switchFor(app, 'new')?.props.disabled).toBe(false)
     app.unmount()
   })
   test('AC-15: pending update toasts and leaves shared imports unchanged', async () => {
