@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -13,6 +13,8 @@ import { inboxHref } from '~/lib/approval-requests'
 import FleetPlacementResult from '~/components/fleet/FleetPlacementResult.vue'
 import FleetTokenListInput from '~/components/fleet/FleetTokenListInput.vue'
 import FleetTicketPicker from '~/components/fleet/TicketPicker.vue'
+import DispatchSpecPicker from '~/components/fleet/DispatchSpecPicker.vue'
+import { useDispatchSpecs } from '~/composables/useDispatchSpecs'
 
 definePageMeta({ layout: 'default' })
 
@@ -66,6 +68,33 @@ const { handleSubmit, isSubmitting, values, setFieldValue, errors } = useForm({
   initialValues: { ...DISPATCH_DEFAULTS },
   keepValuesOnUnmount: true,
 })
+
+const specs = useDispatchSpecs(slug)
+let specsTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  [() => values.command, () => values.repoId, () => values.ref],
+  ([command, repoId, refName]) => {
+    specs.reset()
+    if (specsTimer) clearTimeout(specsTimer)
+    if (command === 'PLAN' && repoId) {
+      specsTimer = setTimeout(() => { void specs.load(repoId, refName ?? '') }, 500)
+    }
+  },
+)
+watch(
+  [() => specs.files.value, () => values.feature],
+  ([files, feature]) => {
+    const trimmedFeature = feature.trim()
+    const featureSpec = `.nax/features/${trimmedFeature}/spec.md`
+    if (!values.planFrom && trimmedFeature && files.some(file => file.path === featureSpec)) {
+      setFieldValue('planFrom', featureSpec)
+    }
+  },
+)
+onBeforeUnmount(() => { if (specsTimer) clearTimeout(specsTimer) })
+function pickSpec(entry: { feature?: string | null }): void {
+  if (entry.feature && !values.feature.trim()) setFieldValue('feature', entry.feature)
+}
 
 /** Placement is one of: any fitting runner, runners with all of some labels, or one pinned runner (S1 spec §4). */
 type PlacementMode = 'auto' | 'labels' | 'pin'
@@ -207,11 +236,23 @@ async function confirmPrConflict(): Promise<void> {
       </template>
 
       <template v-if="values.command === 'PLAN'">
-        <FormField v-if="values.command === 'PLAN'" v-slot="{ componentField }" name="planFrom">
+        <FormField v-if="values.command === 'PLAN'" name="planFrom">
           <FormItem>
             <FormLabel for="dispatch-plan-from">{{ t('fleet.dispatch.planFrom') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" id="dispatch-plan-from" :aria-invalid="!!errors.planFrom" aria-describedby="dispatch-plan-from-error dispatch-plan-from-hint" data-testid="dispatch-plan-from" />
+              <DispatchSpecPicker
+                test-id="dispatch-plan-from"
+                id="dispatch-plan-from"
+                :invalid="!!errors.planFrom"
+                describedby="dispatch-plan-from-error dispatch-plan-from-hint"
+                :files="specs.files.value"
+                :status="specs.status.value"
+                :truncated="specs.truncated.value"
+                :feature="values.feature"
+                :model-value="values.planFrom"
+                @update:model-value="setFieldValue('planFrom', $event)"
+                @pick="pickSpec"
+              />
             </FormControl>
             <p id="dispatch-plan-from-hint" class="text-xs text-muted-foreground">{{ t('fleet.dispatch.planFromHint') }}</p>
             <FormMessage id="dispatch-plan-from-error" />
