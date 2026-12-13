@@ -567,6 +567,12 @@
       "threadPrHint": "Add a koda link to the body of the pull requests a thread opens.",
       "threadPrReadOnly": "You do not have permission to change this setting.",
       "threadPrPending": "This change is waiting for approval (request {id}). The setting has not changed until then.",
+      "dispatch": {
+        "title": "Dispatch defaults",
+        "description": "The profile chain the Dispatch form starts with.",
+        "save": "Save",
+        "pending": "Waiting for approval (request {id})."
+      },
       "web": {
         "title": "Web access",
         "description": "Web search applies to native threads only.",

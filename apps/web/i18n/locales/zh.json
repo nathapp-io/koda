@@ -567,6 +567,12 @@
       "threadPrHint": "在线程创建的 Pull Request 正文中加入 koda 链接。",
       "threadPrReadOnly": "你无权更改此设置。",
       "threadPrPending": "此更改正在等待审批（请求 {id}）。在此之前该设置保持不变。",
+      "dispatch": {
+        "title": "Dispatch 默认配置",
+        "description": "Dispatch 表单默认使用的配置链。",
+        "save": "保存",
+        "pending": "等待审批（请求 {id}）。"
+      },
       "web": {
         "title": "网页访问",
         "description": "网页搜索仅适用于原生线程。",
