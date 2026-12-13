@@ -1,27 +1,46 @@
 <template>
-  <div v-if="status === 'ready' && files.length" class="space-y-2">
-    <FleetNativeSelect
-      :id="id"
-      :testid="`${testId}-select`"
-      :options="options"
-      :placeholder="t('fleet.dispatch.specPlaceholder')"
-      :model-value="selectValue"
-      @update:model-value="onSelect"
-    />
+  <div class="space-y-2">
+    <template v-if="hasList">
+      <FleetNativeSelect
+        :id="id"
+        :aria-invalid="invalid"
+        :aria-describedby="describedby"
+        :testid="`${testId}-select`"
+        :options="options"
+        :placeholder="t('fleet.dispatch.specPlaceholder')"
+        :model-value="selectValue"
+        @update:model-value="onSelect"
+      />
+      <input
+        v-if="selectValue === OTHER_VALUE"
+        :id="`${id}-other`"
+        :data-testid="`${testId}-input`"
+        :value="modelValue"
+        type="text"
+        class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        @input="onInput"
+      >
+    </template>
     <input
-      v-if="selectValue === OTHER_VALUE"
+      v-else
       :id="id"
       :data-testid="`${testId}-input`"
+      :aria-invalid="invalid"
+      :aria-describedby="describedby"
       :value="modelValue"
       type="text"
       class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
       @input="onInput"
     >
+    <p v-if="fallbackMessage" :data-testid="`${testId}-hint`" class="text-sm text-muted-foreground">{{ t(fallbackMessage) }}</p>
+    <p v-if="truncated" :data-testid="`${testId}-truncated`" class="text-sm text-muted-foreground">{{ t('fleet.dispatch.specsTruncated') }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { SpecFileEntry } from '~/lib/fleet-types'
+
+defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   files: SpecFileEntry[]
@@ -42,6 +61,12 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const OTHER_VALUE = '__other__'
+const hasList = computed(() => props.status === 'ready' && props.files.length > 0)
+const fallbackMessage = computed(() => {
+  if (props.status === 'failed') return 'fleet.dispatch.specsUnavailable'
+  if (props.status === 'ready' && props.files.length === 0) return 'fleet.dispatch.specsNone'
+  return ''
+})
 const otherChosen = ref(false)
 
 watch(() => props.files, () => { otherChosen.value = false })

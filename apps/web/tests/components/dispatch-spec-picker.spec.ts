@@ -20,6 +20,9 @@ const mount = (over: Record<string, unknown> = {}) => mountSfc(file, {
     'fleet.dispatch.specPlaceholder': 'Choose a spec',
     'fleet.dispatch.specOther': 'Other path…',
     'fleet.dispatch.specThisFeature': ' (Spec for this feature)',
+    'fleet.dispatch.specsUnavailable': 'Could not list specs for this ref. Type the path.',
+    'fleet.dispatch.specsNone': 'No specs on this ref. Type the path.',
+    'fleet.dispatch.specsTruncated': 'Showing the first specs only. Type the path if yours is missing.',
   }[key] ?? key) }) },
 })
 
@@ -89,6 +92,75 @@ describe('DispatchSpecPicker ready list', () => {
   test('AC-9: an unlisted modelValue appears in the free-text input', () => {
     const app = mount({ modelValue: 'docs/x.md' })
     expect(app.one('[data-testid="dispatch-plan-from-input"]')?.props.value).toBe('docs/x.md')
+    app.unmount()
+  })
+})
+
+describe('DispatchSpecPicker fallbacks and accessibility', () => {
+  const translations: Record<string, string> = {
+    'fleet.dispatch.specsUnavailable': 'Could not list specs for this ref. Type the path.',
+    'fleet.dispatch.specsNone': 'No specs on this ref. Type the path.',
+    'fleet.dispatch.specsTruncated': 'Showing the first specs only. Type the path if yours is missing.',
+  }
+
+  test('AC-1: failed listing renders no select', () => {
+    const app = mount({ status: 'failed' })
+    expect(app.one('[data-testid="dispatch-plan-from-select"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-2: failed listing explains that the path can be typed', () => {
+    const app = mount({ status: 'failed' })
+    expect(app.one('[data-testid="dispatch-plan-from-hint"]')).toBeDefined()
+    expect(app.text()).toContain(translations['fleet.dispatch.specsUnavailable'])
+    app.unmount()
+  })
+
+  test('AC-3: empty listing explains that the path can be typed', () => {
+    const app = mount({ files: [], status: 'ready' })
+    expect(app.one('[data-testid="dispatch-plan-from-hint"]')).toBeDefined()
+    expect(app.text()).toContain(translations['fleet.dispatch.specsNone'])
+    app.unmount()
+  })
+
+  test('AC-4: failed listing assigns id and validation attributes to the input', () => {
+    const app = mount({ status: 'failed', invalid: true, describedby: 'plan-error' })
+    const input = app.one('[data-testid="dispatch-plan-from-input"]')
+    expect(input?.props.id).toBe('dispatch-plan-from')
+    expect(input?.props['aria-invalid']).toBe(true)
+    expect(input?.props['aria-describedby']).toBe('plan-error')
+    app.unmount()
+  })
+
+  test('AC-5: ready list assigns id and validation attributes to the select', () => {
+    const app = mount({ invalid: true, describedby: 'plan-error' })
+    const select = app.one('[data-testid="dispatch-plan-from-select"]')
+    expect(select?.props.id).toBe('dispatch-plan-from')
+    expect(select?.props['aria-invalid']).toBe(true)
+    expect(select?.props['aria-describedby']).toBe('plan-error')
+    app.unmount()
+  })
+
+  test('AC-6: truncated listing displays its notice', () => {
+    const app = mount({ truncated: true })
+    expect(app.one('[data-testid="dispatch-plan-from-truncated"]')).toBeDefined()
+    expect(app.text()).toContain(translations['fleet.dispatch.specsTruncated'])
+    app.unmount()
+  })
+
+  test('input-only loading state keeps accessibility attributes on the input', () => {
+    const app = mount({ status: 'loading', invalid: false, describedby: 'help' })
+    const input = app.one('[data-testid="dispatch-plan-from-input"]')
+    expect(input?.props.id).toBe('dispatch-plan-from')
+    expect(input?.props['aria-invalid']).toBe(false)
+    expect(input?.props['aria-describedby']).toBe('help')
+    app.unmount()
+  })
+
+  test('secondary input has a distinct id and wrapper attributes do not inherit', async () => {
+    const app = mount({ modelValue: 'docs/x.md' })
+    expect(app.one('[data-testid="dispatch-plan-from-input"]')?.props.id).toBe('dispatch-plan-from-other')
+    expect(app.one('div')?.props.id).toBeUndefined()
     app.unmount()
   })
 })
