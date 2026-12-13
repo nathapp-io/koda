@@ -92,8 +92,8 @@ export interface IScheduleRepository {
   update(id: string, patch: SchedulePatch): Promise<ScheduleRecord>;
   /** Detaches the schedule's jobs first (plan D194), then deletes the row. */
   delete(id: string): Promise<void>;
-  /** Compare-and-set (S1b §3.2 step 2): true when this call moved nextFireAt off `expectedNextFireAt`. */
-  claimFire(id: string, expectedNextFireAt: Date, nextFireAt: Date, now: Date): Promise<boolean>;
+  /** Compare-and-set (S1b §3.2 step 2): return the winning template, or null if the timing changed. */
+  claimFire(due: ScheduleRecord, nextFireAt: Date, now: Date): Promise<ScheduleRecord | null>;
   /** The schedule's newest job in an active state, if any. */
   findActiveJob(scheduleId: string): Promise<ScheduleActiveJob | null>;
   /** Plan D200: one atomic UPDATE; the id of the QUEUED job that absorbed the tick, or null. */

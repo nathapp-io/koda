@@ -67,8 +67,9 @@ describeIntegration('bundle ingest repository (PG)', () => {
   it('skips a pending row whose backoff is not due', async () => {
     const a = await jobWithBundle('FAILED');
     await repo.enqueue(a.artifactId, a.jobId, 1, 1);
-    const row = await prisma.fleetBundleIngest.findUniqueOrThrow({ where: { artifactId: a.artifactId } });
-    await repo.markRetry(row.id, 1, new Date(now.getTime() + 60_000), 'boom');
+    const row = await repo.claimNext(now);
+    if (!row) throw new Error('expected claim');
+    await repo.markRetry(row, 1, new Date(now.getTime() + 60_000), 'boom');
     expect(await repo.claimNext(now)).toBeNull();
     expect(await repo.claimNext(new Date(now.getTime() + 60_000))).toMatchObject({ attempts: 1 });
   });
@@ -79,6 +80,22 @@ describeIntegration('bundle ingest repository (PG)', () => {
     expect(await repo.claimNext(now)).not.toBeNull();
     expect(await repo.claimNext(new Date(now.getTime() + 599_000))).toBeNull();
     expect(await repo.claimNext(new Date(now.getTime() + 600_001))).toMatchObject({ jobId: a.jobId });
+  });
+
+  it('fences old claims even when a reset and reclaim share a timestamp', async () => {
+    const a = await jobWithBundle('COMPLETED');
+    await repo.enqueue(a.artifactId, a.jobId, 1, 1, 'original');
+    const old = await repo.claimNext(now);
+    await repo.rerunJob(a.jobId);
+    const current = await repo.claimNext(now);
+    if (!old || !current) throw new Error('expected both claims');
+    expect(current.runnerId).toBe('original');
+    expect(await repo.lockClaim(old)).toBe(false);
+    expect(await repo.lockClaim(current)).toBe(true);
+    await repo.markOutcome(current, { kind: 'done', files: {}, liveCostUsd: null, ledgerCostUsd: '0', ingestedAt: now });
+    await repo.markRetry(old, 1, now, 'late');
+    await repo.markFailed(old, 5, 'late');
+    expect(await prisma.fleetBundleIngest.findUniqueOrThrow({ where: { id: old.id } })).toMatchObject({ status: 'done', claimToken: null });
   });
 
   it('replaceRows deletes then inserts one attempt', async () => {
@@ -101,7 +118,7 @@ describeIntegration('bundle ingest repository (PG)', () => {
     expect(await repo.backfill(1)).toBeGreaterThanOrEqual(1);
     expect(await prisma.fleetBundleIngest.count({ where: { artifactId: b.artifactId } })).toBe(0);
     const row = await prisma.fleetBundleIngest.findUniqueOrThrow({ where: { artifactId: a.artifactId } });
-    await repo.markFailed(row.id, 5, 'bad');
+    await prisma.fleetBundleIngest.update({ where: { id: row.id }, data: { status: 'failed', attempts: 5 } });
     expect(await repo.rerunJob(a.jobId)).toBe(1);
     expect(await prisma.fleetBundleIngest.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: 'pending', attempts: 0, error: null });
     await prisma.fleetBundleIngest.update({ where: { id: row.id }, data: { status: 'done', parserVersion: 1 } });

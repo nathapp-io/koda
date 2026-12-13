@@ -1018,6 +1018,16 @@ describe('TicketsService', () => {
   });
 
   describe('softDelete', () => {
+    it('publishes nothing when a concurrent deletion won the write', async () => {
+      mockTicketRepo.findProjectBySlug.mockResolvedValue(mockProject);
+      mockTicketRepo.findTicketScoped.mockResolvedValue(mockTicket);
+      mockTicketRepo.softDeleteTicket.mockResolvedValue(null);
+      await expect(service.softDelete('koda', 'KODA-1', mockAdminPrincipal)).rejects.toBeInstanceOf(NotFoundAppException);
+      expect(mockTicketEventService.create).not.toHaveBeenCalled();
+      expect(mockOutbox.record).not.toHaveBeenCalled();
+      expect(mockAudit.record).not.toHaveBeenCalled();
+    });
+
     it('should set deletedAt to current timestamp', async () => {
       const now = new Date();
       mockTicketRepo.findProjectBySlug.mockResolvedValue(mockProject);

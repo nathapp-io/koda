@@ -64,7 +64,7 @@ describeIntegration('fleet bundle ingest (PG)', () => {
       update: { storageKey: key, sizeBytes: BigInt(gz.length), sha256: sha(gz) },
     });
     // The row is enqueued inside the runner's upload transaction, so it is written as that runner.
-    await withTestActor({ type: 'RUNNER', id: runnerId }, () => repo.enqueue(artifact.id, jobId, epoch, 1));
+    await withTestActor({ type: 'RUNNER', id: runnerId }, () => repo.enqueue(artifact.id, jobId, epoch, 1, runnerId));
     return artifact.id;
   };
   const fullBundle = (finish: string | null) => [
@@ -119,6 +119,17 @@ describeIntegration('fleet bundle ingest (PG)', () => {
     expect(await prisma.fleetCostEvent.count({ where: { jobId: job.id } })).toBe(2);
     expect(await prisma.fleetActivity.count({ where: { jobId: job.id, action: 'job.verdict_corrected' } })).toBe(1);
     signal.mockRestore();
+  });
+
+  it('keeps the uploader on reprocessing after another runner takes the job', async () => {
+    const job = await seedJob({ runnerId, state: 'FAILED' });
+    await attach(job.id, fullBundle(null));
+    await drainAs().drain(now);
+    const other = await insertRunner(prisma);
+    await prisma.fleetJob.update({ where: { id: job.id }, data: { runnerId: other.id, leaseEpoch: 3 } });
+    await asTestActor(repo, { type: 'USER', id: base.adminId }).rerunJob(job.id);
+    expect(await drainAs().drain(now)).toBe(1);
+    expect(await prisma.fleetCostEvent.count({ where: { jobId: job.id, leaseEpoch: 1, runnerId } })).toBe(2);
   });
 
   it('waits for a terminal job before ingesting', async () => {

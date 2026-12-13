@@ -31,6 +31,8 @@ export type IngestStatus = 'pending' | 'running' | 'done' | 'partial' | 'failed'
 export const INGEST_STATUSES: readonly IngestStatus[] = ['pending', 'running', 'done', 'partial', 'failed'];
 
 export interface IngestClaim {
+  claimToken: string;
+  runnerId: string | null;
   id: string;
   artifactId: string;
   jobId: string;
@@ -147,15 +149,16 @@ export interface IngestListRow {
 
 export interface IBundleIngestRepository {
   /** Insert or reset to pending the ingest row of an artifact (spec §2.1). Call inside the upload transaction. */
-  enqueue(artifactId: string, jobId: string, leaseEpoch: number, parserVersion: number): Promise<void>;
+  enqueue(artifactId: string, jobId: string, leaseEpoch: number, parserVersion: number, runnerId?: string): Promise<void>;
   /** One eligible row (job terminal; pending and due, or a stale running claim), claimed as running (spec §2.2). */
   claimNext(now: Date): Promise<IngestClaim | null>;
+  lockClaim(claim: IngestClaim): Promise<boolean>;
   findArtifact(artifactId: string): Promise<IngestArtifact | null>;
   /** Delete then insert this attempt's analytics rows (spec §2.4). Call inside the write transaction. */
   replaceRows(ctx: IngestContext, rows: IngestRows): Promise<void>;
-  markOutcome(id: string, outcome: IngestOutcome): Promise<void>;
-  markRetry(id: string, attempts: number, nextAttemptAt: Date, error: string): Promise<void>;
-  markFailed(id: string, attempts: number, error: string): Promise<void>;
+  markOutcome(claim: IngestClaim, outcome: IngestOutcome): Promise<void>;
+  markRetry(claim: IngestClaim, attempts: number, nextAttemptAt: Date, error: string): Promise<void>;
+  markFailed(claim: IngestClaim, attempts: number, error: string): Promise<void>;
   /** Pending rows for every unexpired bundle artifact without one; returns how many (spec §2.6). */
   backfill(parserVersion: number): Promise<number>;
   /** Reset every ingest row of a job to pending with attempts 0; returns how many. */

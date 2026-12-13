@@ -348,6 +348,7 @@ export class TicketsService {
     const updateData = TicketsService.toUpdateData(rest);
     return async ({ ticketId, projectId, previous }) => {
       const row = await this.ticketRepo.updateTicket(ticketId, updateData);
+      if (!row) throw new NotFoundAppException({}, 'tickets');
       const summary = fieldsSummary(updateData);
       if (summary !== undefined) {
         await this.audit.record({
@@ -413,6 +414,7 @@ export class TicketsService {
 
     const updated = await this.txManager.run(async () => {
       const row = await this.ticketRepo.updateTicket(ticket.id, updateData);
+      if (!row) throw new NotFoundAppException({}, 'tickets');
       // S4a §2.2: mention notifications diff the new description against the previous one.
       const eventData = updateData.description !== undefined
         ? { ...updateData, previousDescription: ticket.description ?? null }
@@ -456,6 +458,7 @@ export class TicketsService {
 
     const updated = await this.txManager.run(async () => {
       const row = await this.ticketRepo.softDeleteTicket(ticket.id);
+      if (!row) throw new NotFoundAppException({}, 'tickets');
       await this.recordTicketEvent(ticket.id, project.id, 'TICKET_DELETED', principal);
       await this.audit.record({
         key: 'ticket.delete', resourceType: 'ticket', resourceId: ticket.id,
@@ -548,6 +551,7 @@ export class TicketsService {
       // H13: record an 'assigned' ticket_event so memory extraction and entity-graph
       // updates run for assignment activity.
       const row = await this.ticketRepo.assignTicket(ticket.id, assignData);
+      if (!row) throw new NotFoundAppException({}, 'tickets');
       if (principal) {
         await this.recordTicketEvent(ticket.id, project.id, 'assigned', principal, {
           assignedTo: assignInput.userId ?? assignInput.agentId ?? null,

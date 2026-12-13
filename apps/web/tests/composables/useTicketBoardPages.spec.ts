@@ -136,6 +136,28 @@ describe('useTicketBoardPages', () => {
     expect(reportError).not.toHaveBeenCalled()
   })
 
+  test.each([true, false])('live refresh retains a concurrent load (load finishes first: %s)', async (loadFirst) => {
+    const first = ref(page(1, ['a'], true))
+    const refresh = deferred<TicketPage<Ticket>>()
+    const next = deferred<TicketPage<Ticket>>()
+    const fetchPage = jest.fn<(current: number) => Promise<TicketPage<Ticket>>>()
+      .mockReturnValueOnce(refresh.promise)
+      .mockReturnValueOnce(next.promise)
+      .mockResolvedValue(page(2, ['b-new'], false))
+    const board = useTicketBoardPages(first, fetchPage, jest.fn())
+    const reload = board.reloadLoaded()
+    const load = board.loadMoreTickets()
+    if (loadFirst) {
+      next.resolve(page(2, ['b'], false))
+      await load
+    }
+    refresh.resolve(page(1, ['a-new'], true))
+    await reload
+    next.resolve(page(2, ['b'], false))
+    await load
+    expect(board.tickets.value.map(t => t.id)).toEqual(['a-new', 'b-new'])
+  })
+
   test('an older reload that finishes last is discarded', async () => {
     const firstPage = ref<TicketPage<Ticket> | null>(page(1, ['a'], false))
     const slow = deferred<TicketPage<Ticket>>()

@@ -33,7 +33,7 @@ function build(due: ScheduleRecord[] = [schedule()], opts: { sweepEnabled?: bool
       findDueContext = currentContext();
       return due;
     }),
-    claimFire: vi.fn(async () => true),
+    claimFire: vi.fn(async (row: ScheduleRecord): Promise<ScheduleRecord | null> => row),
     findActiveJob: vi.fn(async (): Promise<ScheduleActiveJob | null> => null),
     coalesceIntoQueued: vi.fn(async (): Promise<string | null> => null),
     findOwnerAccess: vi.fn(async (): Promise<OwnerAccess> => OWNER_OK),
@@ -68,7 +68,7 @@ describe('ScheduleTicker.tick', () => {
   it('dispatches a due schedule as its owner with the schedule id, then records lastJobId and an activity row', async () => {
     const h = build();
     expect(await h.ticker.tick(NOW)).toEqual({ claimed: 1, dispatched: 1, coalesced: 0, skipped: 0, disabled: 0, failed: 0 });
-    expect(h.repo.claimFire).toHaveBeenCalledWith('s1', DUE, NEXT, NOW);
+    expect(h.repo.claimFire).toHaveBeenCalledWith(schedule(), NEXT, NOW);
     expect(h.jobs.dispatch).toHaveBeenCalledWith(
       'u1', 'p1', { repoId: 'r1', command: 'RUN', feature: 'login', ref: 'main', profiles: ['fast'], maxCostUsd: 5, selectorLabels: [], bashMode: 'raw', approvalTimeoutSec: 600 }, { scheduleId: 's1', auditKey: 'system.schedule.dispatch' },
     );
@@ -77,17 +77,24 @@ describe('ScheduleTicker.tick', () => {
     expect(h.audit.record).not.toHaveBeenCalled(); // FleetJobsService owns the dispatch entry.
   });
 
+  it('dispatches the branch and cap returned by the claim after an intervening edit', async () => {
+    const h = build();
+    h.repo.claimFire.mockResolvedValue(schedule({ ref: 'edited', maxCostUsd: '1' }));
+    await h.ticker.tick(NOW);
+    expect(h.jobs.dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ ref: 'edited', maxCostUsd: 1 }), expect.anything());
+  });
+
   it('collapses missed fires: one claim straight to the next fire after now, one dispatch', async () => {
     const h = build([schedule({ nextFireAt: new Date('2026-09-29T03:00:00.000Z') })]);
     await h.ticker.tick(NOW);
     expect(h.repo.claimFire).toHaveBeenCalledTimes(1);
-    expect(h.repo.claimFire).toHaveBeenCalledWith('s1', new Date('2026-09-29T03:00:00.000Z'), NEXT, NOW);
+    expect(h.repo.claimFire).toHaveBeenCalledWith(schedule({ nextFireAt: new Date('2026-09-29T03:00:00.000Z') }), NEXT, NOW);
     expect(h.jobs.dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when another tick won the claim', async () => {
     const h = build();
-    h.repo.claimFire.mockResolvedValue(false);
+    h.repo.claimFire.mockResolvedValue(null);
     expect(await h.ticker.tick(NOW)).toEqual({ claimed: 0, dispatched: 0, coalesced: 0, skipped: 0, disabled: 0, failed: 0 });
     expect(h.jobs.dispatch).not.toHaveBeenCalled();
     expect(h.activity.record).not.toHaveBeenCalled();
@@ -346,7 +353,7 @@ describe('ScheduleTicker audit coverage (permissions P2 US-007)', () => {
 
     await h.ticker.tick(NOW);
 
-    expect(h.repo.claimFire).toHaveBeenCalledWith('s1', DUE, NEXT, NOW);
+    expect(h.repo.claimFire).toHaveBeenCalledWith(schedule(), NEXT, NOW);
     expect(seen).toEqual(['fleet.schedule-bookkeeping']);
   });
 

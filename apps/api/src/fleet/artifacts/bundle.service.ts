@@ -80,7 +80,7 @@ export class BundleService {
       }
       const previous = await this.repo.findArtifact(job.id, 'bundle', leaseEpoch);
       const artifact = await this.repo.upsertArtifact({ jobId: job.id, leaseEpoch, kind: 'bundle', storageKey: key, sizeBytes: BigInt(stored.sizeBytes), sha256: stored.sha256 });
-      await this.ingestRepo.enqueue(artifact.id, job.id, leaseEpoch, INGEST_PARSER_VERSION); // S2b §2.1: same transaction
+      await this.ingestRepo.enqueue(artifact.id, job.id, leaseEpoch, INGEST_PARSER_VERSION, u.runnerId); // S2b §2.1: same transaction
       await this.activity.record({
         actorType: 'RUNNER', actorId: u.runnerId, action: 'job.bundle_uploaded', entityType: 'job', entityId: job.id, jobId: job.id,
         projectId: job.projectId, responsibleUserId: responsibleUserOf(job), payload: { leaseEpoch, sizeBytes: stored.sizeBytes, sha256: stored.sha256 },
