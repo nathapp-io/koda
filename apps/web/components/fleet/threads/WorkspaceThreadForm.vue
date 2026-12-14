@@ -68,7 +68,11 @@ const homeProjectOptions = computed(() => [
 ])
 
 /** US-011: the agent select's options for a no-checkout thread (WORKSPACE-capable runners only). */
-const agents = computed(() => eligibleAgents(runnerSummaries.runners.value, 'WORKSPACE'))
+const runnerSlug = computed(() => host.value?.slug ?? '')
+const loadedRunnerSlug = ref('')
+const runnerError = ref('')
+const runnersReady = computed(() => !!runnerSlug.value && loadedRunnerSlug.value === runnerSlug.value)
+const agents = computed(() => runnersReady.value ? eligibleAgents(runnerSummaries.runners.value, 'WORKSPACE') : [])
 /** The chosen agent's entry; the first available one stands in until the form has picked. */
 const chosenAgent = computed(() => agents.value.find(choice => choice.agent === values.agent)
   ?? agents.value.find(choice => choice.available)
@@ -77,7 +81,7 @@ const chosenAgent = computed(() => agents.value.find(choice => choice.agent === 
  * Create needs a ready agent, not a model: a native backend always has one (readiness means a runner
  * offers a native model), while a ready ACP agent may advertise none and run on its own default.
  */
-const canSubmit = computed(() => !!host.value && backendSelectionAvailable(chosenAgent.value, values.model, values.effort))
+const canSubmit = computed(() => runnersReady.value && backendSelectionAvailable(chosenAgent.value, values.model, values.effort))
 /**
  * US-009: every not-ready agent the form can offer, with the probe detail that explains it. One notice
  * each, under the picker, whichever agent is chosen.
@@ -88,16 +92,12 @@ const { permissions: globalPermissions } = useGlobalPermissions()
 const canRecheck = computed(() => globalPermissions.value.has('fleet.runner.update'))
 const canUploadImages = computed(() => globalPermissions.value.has('thread.workspace.image.upload'))
 /**
- * US-009: the slug the last `loadRunners` read. A Re-check must re-read the same project's summaries
- * *without* `loadRunners` — that blanks the list first, which would move the chosen agent.
+ * Re-check the current host without clearing the chosen agent while the request is pending.
  */
-const loadedRunnerSlug = ref('')
 const { recheck, rechecking } = useAgentRecheck(
   () => (loadedRunnerSlug.value === '' ? Promise.resolve() : runnerSummaries.load(loadedRunnerSlug.value)),
   agent => agents.value.find(choice => choice.agent === agent),
 )
-
-const runnerSlug = computed(() => host.value?.slug ?? '')
 
 /** Keeps the form on a usable agent when the eligible runners change (one goes offline, say). */
 const pickedAgent = draft.picked
@@ -121,22 +121,20 @@ function recheckAgent(agent: AgentChoiceKey): void {
   void recheck(agent)
 }
 
-async function loadRunners(): Promise<void> {
-  const slug = runnerSlug.value
-  // Recorded before the read so a Re-check reloads the project this list came from.
-  loadedRunnerSlug.value = slug
-  runnerSummaries.runners.value = []
+// Only a successful read can distinguish an empty fleet from an unresolved host.
+watch(runnerSlug, async (slug, _previous, onCleanup) => {
+  loadedRunnerSlug.value = ''
+  runnerError.value = ''
   if (!slug) return
+  let current = true
+  onCleanup(() => { current = false })
   try {
-    // The runner summaries are the same for every project (1d2-D11), so this only follows the
-    // selection; with no project listed there is nothing to read them from.
     await runnerSummaries.load(slug)
+    if (current) loadedRunnerSlug.value = slug
   } catch (error: unknown) {
-    submitError.value = extractApiError(error)
+    if (current) runnerError.value = extractApiError(error)
   }
-}
-
-watch(runnerSlug, () => { void loadRunners() })
+}, { immediate: true })
 
 onMounted(async () => {
   if (props.projectOptions) {
@@ -215,7 +213,7 @@ async function submit(event: Event) {
         v-model:settings-open="settingsOpen"
         :values="values"
         :title-suggestion="titleSuggestion"
-        :agents="agents"
+        :agents="runnersReady ? agents : null"
         :is-submitting="isSubmitting"
         :disabled="firstMessageImageBusy || !canSubmit"
         :has-images="firstMessageImageIds.length > 0"
@@ -227,8 +225,9 @@ async function submit(event: Event) {
         @busy="firstMessageImageBusy = $event"
       >
         <template #notice>
-          <p v-if="host" class="text-xs text-muted-foreground">{{ t('fleet.threads.start.host', { name: host.name }) }}</p>
-          <p v-else-if="!resolvingHome" role="alert" class="text-sm text-status-rejected">{{ hostError }} {{ t('fleet.threads.start.noHost') }}</p>
+          <p v-if="runnerError" role="alert" class="text-sm text-status-rejected">{{ runnerError }}</p>
+          <p v-else-if="host" class="text-xs text-muted-foreground">{{ t('fleet.threads.start.host', { name: host.name }) }}</p>
+          <p v-else-if="!resolvingHome" role="alert" class="text-sm text-status-rejected">{{ hostError || t('fleet.threads.start.noHost') }}</p>
         </template>
         <template #settings>
           <FormField v-slot="{ componentField }" name="homeProject">

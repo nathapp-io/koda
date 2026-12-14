@@ -14,12 +14,14 @@ export function useProjectRunnerSummaries() {
   const { $api } = useApi()
   const runners = ref<FleetRunnerSummary[]>([])
 
+  let latestRequest = 0
   async function load(slug: string): Promise<void> {
+    const request = ++latestRequest
     // D125: fleets are small; one page of FLEET_LIST_SIZE, with a hint when there is more.
     const res = await $api.get<FleetPage<FleetRunnerSummary>>(apiPath`/projects/${slug}/fleet/runners`, {
       query: { size: String(FLEET_LIST_SIZE) },
     })
-    runners.value = res.records ?? []
+    if (request === latestRequest) runners.value = res.records ?? []
   }
 
   return { runners, load }
