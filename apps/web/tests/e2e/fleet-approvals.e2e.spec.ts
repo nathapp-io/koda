@@ -69,12 +69,26 @@ test.describe('Fleet approvals (scripted runner)', () => {
       details: null, result: null, decisions: [],
     };
     const records = [summary('preview-edit', 'ticket.update'), summary('preview-link', 'ticket.link.add'), summary('preview-batch', 'ticket.create')];
+    // One answer per endpoint, because they are different shapes: `GET /approvals/:id` is one request,
+    // `GET /approvals` is a page and `GET /approvals/counts` is the count snapshot.
+    //
+    // The counts answer is the zero snapshot on purpose. The header badge polls it on every page, and a
+    // nonzero `total` makes `useApprovalRequestNotifications` announce each pending row with a toast that
+    // never expires (`duration: Infinity`). Those toasts are fixed to the bottom-right corner, so at 390 px
+    // they cover the inbox rows this journey clicks and Playwright refuses the click ("subtree intercepts
+    // pointer events") — three retries in a row failed that way. The notices are the P3b inbox's own
+    // behaviour, not something this layout journey sets out to test, and a zero snapshot is the one answer
+    // that keeps them off the screen (`useApprovalRequestNotifications.refresh` dismisses everything and
+    // reads no list). The rows themselves still come from the stubbed list below.
     await page.route('**/api/approvals**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       const id = path.split('/').at(-1);
-      const data = id === 'preview-edit' ? edit : id === 'preview-link' ? link : id === 'preview-batch' ? batch : {
-        total: records.length, current: 1, size: 100, hasNext: false, hasPrev: false, records,
-      };
+      const byId: Record<string, unknown> = { 'preview-edit': edit, 'preview-link': link, 'preview-batch': batch };
+      const data = path.endsWith('/counts')
+        ? { total: 0, unscoped: 0, projects: [] }
+        : byId[id ?? ''] ?? {
+          total: records.length, current: 1, size: 100, hasNext: false, hasPrev: false, records,
+        };
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ret: 0, data }) });
     });
     await webLogin(page);
