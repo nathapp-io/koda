@@ -102,7 +102,8 @@ describe('us-006 AC-11: the command palette Approvals entry', () => {
     const { optionIds, optionLabel, activate, navigated, unmount } = mountPalette(['approval.decide'])
 
     expect(optionIds()).toContain('approvals')
-    expect(optionLabel('approvals')).toBe('Approvals')
+    expect(optionLabel('approvals')).toContain('Inbox')
+    expect(optionLabel('approvals')).toContain('Approvals')
     activate('approvals')
     expect(navigated).toEqual(['/approvals'])
     unmount()

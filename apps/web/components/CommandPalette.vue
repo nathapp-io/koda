@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, Lock, CalendarClock, Wallet, FolderGit2 } from 'lucide-vue-next'
+import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, Lock, CalendarClock, Wallet, FolderGit2 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -9,7 +9,7 @@ import { PALETTE_TICKET_SEARCH_DEBOUNCE_MS, PALETTE_TICKET_SEARCH_MIN, PALETTE_T
 interface Project { id: string | number; name: string; slug: string; key: string }
 interface Command { id: string; label: string; hint?: string; icon: Component; run: () => void }
 
-const props = defineProps<{ open: boolean; projectSlug?: string }>()
+const props = defineProps<{ open: boolean; projectSlug?: string; canDispatch?: boolean }>()
 const emit = defineEmits<{ (e: 'update:open', value: boolean): void }>()
 
 const { t } = useI18n()
@@ -103,7 +103,9 @@ const commands = computed<Command[]>(() => {
   }
   // P3b US-006: the engine inbox, right after the workspace destinations it belongs with.
   if (mayDecideApprovals.value) {
-    list.push({ id: 'approvals', label: t('nav.approvals'), icon: Inbox, run: go('/approvals') })
+    list.push({ id: 'approvals', label: t('inbox.title'), hint: t('nav.approvals'), icon: Inbox, run: go('/approvals') })
+  } else {
+    list.push({ id: 'inbox', label: t('inbox.title'), hint: t('notifications.title'), icon: Inbox, run: go('/notifications') })
   }
   if (canReadFleetCredentials.value) {
     list.push({ id: 'fleet-model-access', label: t('nav.fleetModelAccess'), icon: KeyRound, run: go('/admin/fleet/model-access') })
@@ -113,17 +115,19 @@ const commands = computed<Command[]>(() => {
     const hint = slug
     list.push(
       { id: 'board', label: t('nav.board'), hint, icon: Kanban, run: go(`/${slug}`) },
-      { id: 'labels', label: t('nav.labels'), hint, icon: Tag, run: go(`/${slug}/labels`) },
-      { id: 'project-agents', label: t('nav.agents'), hint, icon: Bot, run: go(`/${slug}/agents`) },
       { id: 'threads', label: t('nav.threads'), hint, icon: MessagesSquare, run: go(`/${slug}/threads`) },
       { id: 'project-search', label: t('nav.projectSearch'), hint, icon: Search, run: go(`/${slug}/search`) },
+      ...(props.canDispatch ? [{ id: 'dispatch', label: t('nav.dispatch'), hint, icon: Send, run: go(`/${slug}/fleet/dispatch`) }] : []),
+      { id: 'fleet', label: t('nav.fleetJobs'), hint, icon: Rocket, run: go(`/${slug}/fleet`) },
+      { id: 'repos', label: t('nav.repositories'), hint, icon: FolderGit2, run: go(`/${slug}/repos`) },
+      { id: 'labels', label: t('nav.labels'), hint, icon: Tag, run: go(`/${slug}/labels`) },
+      { id: 'project-agents', label: t('nav.agents'), hint, icon: Bot, run: go(`/${slug}/agents`) },
       { id: 'kb', label: t('nav.kb'), hint, icon: BookOpen, run: go(`/${slug}/kb`) },
       { id: 'timeline', label: t('nav.timeline'), hint, icon: Clock, run: go(`/${slug}/timeline`) },
       { id: 'memory', label: t('nav.memory'), hint, icon: Brain, run: go(`/${slug}/memory`) },
       { id: 'code-intel', label: t('nav.codeIntel'), hint, icon: Code2, run: go(`/${slug}/code-intel`) },
-      { id: 'repos', label: t('nav.repositories'), hint, icon: FolderGit2, run: go(`/${slug}/repos`) },
+      { id: 'flows', label: t('nav.flows'), hint, icon: Rocket, run: go(`/${slug}/flows`) },
       { id: 'fleet-overview', label: t('nav.fleetOverview'), hint, icon: Gauge, run: go(`/${slug}/fleet/overview`) },
-      { id: 'fleet', label: t('nav.fleetJobs'), hint, icon: Rocket, run: go(`/${slug}/fleet`) },
       { id: 'analytics', label: t('nav.fleetAnalytics'), hint, icon: BarChart3, run: go(`/${slug}/fleet/analytics`) },
       { id: 'fleet-schedules', label: t('nav.fleetSchedules'), hint, icon: CalendarClock, run: go(`/${slug}/fleet/schedules`) },
       { id: 'fleet-budgets', label: t('nav.projectFleetBudgets'), hint, icon: Wallet, run: go(`/${slug}/fleet/budgets`) },

@@ -130,7 +130,7 @@ describe('CommandPalette typed ticket refs', () => {
     const palette = mountPalette()
     await openPalette(palette)
 
-    expect(palette.optionIds()).toEqual(['dashboard', 'account', 'agents', 'my-threads', 'project-p1', 'project-p2', 'theme'])
+    expect(palette.optionIds()).toEqual(['dashboard', 'account', 'agents', 'my-threads', 'inbox', 'project-p1', 'project-p2', 'theme'])
     palette.app.unmount()
   })
 })

@@ -111,6 +111,12 @@ describe('default layout project breadcrumb leaves', () => {
     ])
   })
 
+  test('repository configuration links back to project repositories', () => {
+    expect(breadcrumbItemsFor('/web/fleet/repos/repo-id/config', { project: 'web', id: 'repo-id' }).slice(-2)).toEqual([
+      { label: 'nav.repositories', to: '/web/repos' }, { label: 'fleet.config.title' },
+    ])
+  })
+
   test('R3-31: a job page crumb names the job, and its logs page adds a Logs leaf under it', () => {
     const jobId = 'abcdef1234567890'
     const jobCrumb = { label: 'fleet.jobs.crumb', to: `/web/fleet/jobs/${jobId}` }

@@ -75,6 +75,7 @@ Principles:
 | 26 | [Unified inbox and approvals](./INBOX.md) | Implemented on `feat/unified-inbox` |
 | 27 | [Project repository management](./REPOSITORIES.md) | Implemented on `feat/repository-management` |
 | 28 | [Project knowledge search](./PROJECT-SEARCH.md) | Implemented on `feat/project-knowledge-search` |
+| 29 | [Consolidated navigation](./NAVIGATION.md) | Implemented on `feat/consolidated-navigation` |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -243,3 +244,4 @@ Update these in Slice 3 (or sooner if you touch the area):
 | 2026-12-14 | Share Inbox navigation and preserve separate unread and pending counts. | Reading updates must never settle decisions. Project filtering stays with the approval engine. |
 | 2026-12-14 | Bring repository checks and automation to the project list. | Checks spend forge quota and require an explicit action. Keep global grants and credential management in Admin. |
 | 2026-12-14 | Group project search by source and show partial results. | KB hybrid ranking, repository relevance, symbol matches and text filters have different semantics. Keep each server order and permission. |
+| 2026-12-14 | Promote common workflows and reveal secondary links by route. | Supersedes the ordering of Agents before Threads and Fleet overview before Run history. Keep scoped grants, pinned threads and all direct URLs. |

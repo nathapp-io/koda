@@ -19,7 +19,10 @@ describe('R3-9: Workspace and Admin are collapsible groups, collapsed inside a p
     const group = between('data-testid="nav-group-workspace"', '</details>')
     expect(template).toMatch(/<details[^>]*data-testid="nav-group-workspace"[^>]*>/)
     expect(group).toContain('<NuxtLink to="/agents"')
-    expect(group).toContain('to="/approvals"')
+    expect(group).not.toContain('to="/approvals"')
+    const inbox = between('data-testid="nav-inbox"', '</div>')
+    expect(inbox).toContain('to="/approvals"')
+    expect(inbox).toContain('to="/notifications"')
     expect(template).toMatch(/:open="navGroupOpen\.workspace"/)
   })
 
@@ -74,6 +77,7 @@ describe('R3-11: schedules and budgets in the project group, credential board an
 
 test('every new nav key exists in English and Chinese', () => {
   const keys = [
+    'projectTools', 'closeSidebar', 'dispatch',
     'allAgents', 'allApprovals', 'globalApprovalPolicies', 'allFleetOverview', 'allFleetAnalytics',
     'projectAgents', 'projectApprovals', 'projectApprovalPolicies', 'projectFleetOverview', 'projectFleetAnalytics',
     'fleetSchedules', 'projectFleetBudgets', 'fleetCredentials', 'fleetProviderKeys',

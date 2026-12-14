@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, Lock, ChevronDown } from 'lucide-vue-next'
-import { defaultNavGroupOpen } from '~/lib/nav-groups'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, Lock, ChevronDown, X } from 'lucide-vue-next'
+import { defaultNavGroupOpen, projectNavGroup, projectNavParent } from '~/lib/nav-groups'
 
 const { t } = useI18n()
 const auth = useAuth()
@@ -8,6 +8,9 @@ const route = useRoute()
 const viewedApproval = computed(() => /\/approvals\/?$/.test(route.path) && typeof route.query?.id === 'string' ? route.query.id : null)
 const sidebarOpen = ref(true)
 const paletteOpen = ref(false)
+const mobile = ref(false)
+const drawerActive = computed(() => mobile.value && sidebarOpen.value)
+const dispatchProject = ref<string | null>(null)
 
 // Below the lg breakpoint the sidebar is a drawer: start closed, close again after navigating.
 let drawerQuery: MediaQueryList | undefined
@@ -15,13 +18,12 @@ let desktopOpen = true
 const isDrawer = () => drawerQuery?.matches === true
 
 function onDrawerChange(event: MediaQueryListEvent) {
+  mobile.value = event.matches
   if (event.matches) desktopOpen = sidebarOpen.value
   // Resizing while typing must not send focus to the menu toggle.
   const focusInSidebar = document.activeElement?.closest('aside')
-  layoutReady.value = false
   sidebarOpen.value = event.matches ? false : desktopOpen
-  layoutReady.value = true
-  if (!sidebarOpen.value && focusInSidebar) document.getElementById('sidebar-toggle')?.focus()
+  if (!sidebarOpen.value && focusInSidebar) nextTick(() => document.getElementById('sidebar-toggle')?.focus())
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -30,43 +32,45 @@ function onGlobalKeydown(e: KeyboardEvent) {
     paletteOpen.value = !paletteOpen.value
     return
   }
-  if (e.key === 'Escape' && sidebarOpen.value && isDrawer()) {
-    sidebarOpen.value = false
+  if (e.key === 'Escape' && !e.defaultPrevented && !paletteOpen.value && sidebarOpen.value && isDrawer()) {
+    setSidebar(false)
   }
 }
 
 onMounted(() => {
   drawerQuery = window.matchMedia('(max-width: 1023px)')
   drawerQuery.addEventListener('change', onDrawerChange)
+  mobile.value = isDrawer()
   if (isDrawer()) sidebarOpen.value = false
   window.addEventListener('keydown', onGlobalKeydown)
-  layoutReady.value = true
 })
 onBeforeUnmount(() => {
   drawerQuery?.removeEventListener('change', onDrawerChange)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
-watch(() => route.path, () => {
-  if (isDrawer()) sidebarOpen.value = false
+watch(() => route.fullPath, () => {
+  if (isDrawer()) setSidebar(false)
 })
 
-// Drawer focus management: move focus into the drawer when it opens, restore it
-// to the toggle when it closes. layoutReady guards the mount-time
-// `sidebarOpen = false` above so it cannot steal focus on page load. flush:
-// 'sync' is required for that guard to hold: a default (pre) watcher is
-// queued and runs only after onMounted has already set layoutReady, so the
-// mount-time close would still move focus.
-const layoutReady = ref(false)
+// Navigating to the current page does not trigger the route watcher.
+function onNavClick(event: MouseEvent) {
+  if (!drawerActive.value || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const link = event.target instanceof Element ? event.target.closest('a') : null
+  if (link?.getAttribute('aria-current') === 'page') setSidebar(false)
+}
 
-watch(sidebarOpen, (open) => {
-  if (!layoutReady.value || !import.meta.client || !isDrawer()) return
-  if (open) {
-    // R3-10: the project switcher is the drawer's first control and is never inside a collapsed group.
-    nextTick(() => document.querySelector<HTMLElement>('[data-testid="project-switcher-toggle"]')?.focus())
-  } else {
-    document.getElementById('sidebar-toggle')?.focus()
-  }
-}, { flush: 'sync' })
+// Queue focus after the drawer and inert background have both updated. Initial
+// layout and breakpoint changes set the state directly so they never steal focus.
+function setSidebar(open: boolean) {
+  if (sidebarOpen.value === open) return
+  sidebarOpen.value = open
+  if (!isDrawer()) return
+  nextTick(() => {
+    if (!isDrawer() || open !== sidebarOpen.value) return
+    const selector = open ? '[data-testid="project-switcher-toggle"]' : '#sidebar-toggle'
+    document.querySelector<HTMLElement>(selector)?.focus()
+  })
+}
 
 // Permissions P1 US-006: the admin navigation is gated on the caller's global permission keys, not
 // on a role name — roles are data, and a custom role has to work. One plain boolean per link, so a
@@ -117,16 +121,27 @@ function onCurrentProjectName(payload: { slug: string; name: string }): void {
 }
 const projectLabel = (slug: string) => currentProjectName.value?.slug === slug ? currentProjectName.value.name : slug
 
-// On project thread pages keep All threads reachable and collapse Knowledge and Fleet instead.
-const onProjectThreads = computed(() => Boolean(projectSlug.value) && route.path.split('/')[2] === 'threads')
+const activeParent = computed(() => projectSlug.value ? projectNavParent(route.path) : undefined)
+const currentGroup = computed(() => projectSlug.value ? projectNavGroup(route.path) : null)
 const groupsFor = () => ({
-  workspace: onProjectThreads.value || defaultNavGroupOpen(projectSlug.value),
+  workspace: activeParent.value === 'threads' || defaultNavGroupOpen(projectSlug.value),
   admin: defaultNavGroupOpen(projectSlug.value),
+  tools: currentGroup.value === 'tools',
+  knowledge: currentGroup.value === 'knowledge',
+  fleet: currentGroup.value === 'fleet',
 })
 const navGroupOpen = ref(groupsFor())
-watch([projectSlug, onProjectThreads], () => { navGroupOpen.value = groupsFor() })
-function onNavGroupToggle(group: 'workspace' | 'admin', event: Event): void {
-  navGroupOpen.value = { ...navGroupOpen.value, [group]: (event.target as HTMLDetailsElement).open }
+watch(projectSlug, () => {
+  dispatchProject.value = null
+  navGroupOpen.value = groupsFor()
+})
+watch(() => route.path, () => {
+  if (currentGroup.value) navGroupOpen.value[currentGroup.value] = true
+  if (activeParent.value === 'threads' || (!projectSlug.value && !route.path.startsWith('/admin/'))) navGroupOpen.value.workspace = true
+  if (route.path.startsWith('/admin/')) navGroupOpen.value.admin = true
+})
+function onNavGroupToggle(group: keyof ReturnType<typeof groupsFor>, event: Event): void {
+  navGroupOpen.value[group] = (event.target as HTMLDetailsElement).open
 }
 const groupSummaryClass = 'flex cursor-pointer list-none items-center justify-between px-3 py-3 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden'
 
@@ -136,13 +151,12 @@ const activeClass = 'bg-muted text-foreground ring-1 ring-inset ring-border [&>s
 // Sentence-case group labels keep navigation quiet; use the full contrast-tested text token.
 const sectionLabelClass = 'px-3 py-3 text-xs font-medium text-muted-foreground'
 
-/** The last crumb under `/:project/fleet/*`: overview, dispatch, budgets, analytics, a repo's nax config, or (anything else) a job. */
+/** The last crumb under `/:project/fleet/*`: overview, dispatch, budgets, analytics, or (anything else) a job. */
 function fleetLeaf(project: string, path: string): string {
   if (path === `/${project}/fleet/overview`) return t('fleet.dashboard.title')
   if (path === `/${project}/fleet/dispatch`) return t('fleet.jobs.dispatch')
   if (path === `/${project}/fleet/budgets`) return t('fleet.budgets.title')
   if (path === `/${project}/fleet/analytics`) return t('fleet.analytics.title')
-  if (path.startsWith(`/${project}/fleet/repos/`) && path.endsWith('/config')) return t('fleet.config.title')
   return t('fleet.jobs.detail.title')
 }
 
@@ -276,6 +290,9 @@ const breadcrumbItems = computed(() => {
     const jobCrumb = { label: t('fleet.jobs.crumb', { id: jobId.slice(0, 8) }), to: `/${project}/fleet/jobs/${jobId}` }
     return path.endsWith('/logs') ? [...base, jobCrumb, { label: t('fleet.logs.title') }] : [...base, { label: jobCrumb.label }]
   }
+  if (path.startsWith(`/${project}/fleet/repos/`) && path.endsWith('/config')) {
+    return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.repositories'), to: `/${project}/repos` }, { label: t('fleet.config.title') }]
+  }
   if (path.startsWith(`/${project}/fleet/`)) {
     const leaf = fleetLeaf(project, path)
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.fleetJobs'), to: `/${project}/fleet` }, { label: leaf }]
@@ -306,6 +323,7 @@ const backTo = computed(() => {
   <div class="flex min-h-screen bg-background">
     <a
       href="#main"
+      :inert="drawerActive"
       class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
     >{{ t('nav.skipToContent') }}</a>
 
@@ -314,26 +332,30 @@ const backTo = computed(() => {
       v-if="sidebarOpen"
       class="fixed inset-0 z-40 bg-black/50 lg:hidden"
       aria-hidden="true"
-      @click="sidebarOpen = false"
+      @click="setSidebar(false)"
     />
 
     <!-- Sidebar -->
     <aside
       v-show="sidebarOpen"
       :aria-label="t('nav.primary')"
-      class="fixed inset-y-0 left-0 z-50 flex w-56 flex-col border-r border-border bg-card"
+      class="fixed inset-y-0 left-0 z-50 flex w-56 max-w-full flex-col border-r border-border bg-card"
     >
       <!-- Logo -->
       <div class="flex h-14 items-center gap-2 border-b border-border px-4">
         <span class="flex h-6 w-6 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground" aria-hidden="true">K</span>
         <span class="text-base font-semibold tracking-tight">Koda</span>
+        <button type="button" class="ml-auto grid size-10 place-items-center rounded-md hover:bg-muted lg:hidden"
+          :aria-label="t('nav.closeSidebar')" @click="setSidebar(false)">
+          <X class="size-4" aria-hidden="true" />
+        </button>
       </div>
 
       <!-- R3-10: the current project and a way to switch, above every link. -->
       <ProjectSwitcher :current="projectSlug" @current-name="onCurrentProjectName" />
 
       <!-- Nav links -->
-      <nav id="primary-nav" class="flex flex-1 flex-col overflow-y-auto px-3 pb-4 pt-2">
+      <nav id="primary-nav" @click="onNavClick" class="flex flex-1 flex-col overflow-y-auto overscroll-contain [reading-flow:flex-visual] px-3 pb-4 pt-2">
         <!-- R3-9: Workspace and Admin collapse inside a project; the project's own links lead. -->
         <details class="group flex flex-col" data-testid="nav-group-workspace" :open="navGroupOpen.workspace" @toggle="onNavGroupToggle('workspace', $event)">
         <summary :class="groupSummaryClass">{{ t('nav.sectionWorkspace') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
@@ -354,10 +376,13 @@ const backTo = computed(() => {
           <FleetThreadsThreadNavCreate />
         </div>
 
-        <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="[navLinkClass, route.path === '/notifications' && activeClass]" :active-class="activeClass" :title="t('nav.allApprovals')"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
-        <NuxtLink v-else to="/notifications" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
-
         </details>
+
+        <!-- Inbox stays reachable even with the Workspace group closed. -->
+        <div data-testid="nav-inbox" class="order-first mb-1 border-b border-border pb-2">
+          <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="[navLinkClass, route.path === '/notifications' && activeClass]" :active-class="activeClass" :title="t('nav.allApprovals')"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
+          <NuxtLink v-else to="/notifications" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
+        </div>
 
         <FleetThreadsThreadPinnedNav />
 
@@ -395,38 +420,22 @@ const backTo = computed(() => {
 
         <!-- Project-scoped links: rendered after the global block in source, shown first via flex order -->
         <template v-if="projectSlug">
-          <div class="order-first mb-1 flex flex-col border-b border-border pb-3">
+          <div data-testid="nav-project" class="order-first mb-1 flex flex-col border-b border-border pb-3">
             <p :class="sectionLabelClass">{{ t('nav.sectionWork') }}</p>
             <NuxtLink
               :to="`/${projectSlug}`"
-              :class="navLinkClass"
+              :class="[navLinkClass, activeParent === 'board' && activeClass]"
               exact-active-class=""
               :active-class="activeClass"
             >
               <Kanban class="h-4 w-4 shrink-0" />
               {{ t('nav.board') }}
             </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/labels`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Tag class="h-4 w-4 shrink-0" />
-              {{ t('nav.labels') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/agents`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Bot class="h-4 w-4 shrink-0" />
-              {{ t('nav.projectAgents') }}
-            </NuxtLink>
             <div class="flex items-center">
               <NuxtLink
                 :to="`/${projectSlug}/threads`"
                 class="min-w-0 flex-1"
-                :class="navLinkClass"
+                :class="[navLinkClass, activeParent === 'threads' && activeClass]"
                 :active-class="activeClass"
               >
                 <MessagesSquare class="h-4 w-4 shrink-0" />
@@ -435,25 +444,52 @@ const backTo = computed(() => {
               <FleetThreadsThreadNavCreate :key="projectSlug" :slug="projectSlug" />
             </div>
             <NuxtLink
-              :to="`/${projectSlug}/flows`"
+              :to="`/${projectSlug}/search`"
               :class="navLinkClass"
               :active-class="activeClass"
             >
-              <Rocket class="h-4 w-4 shrink-0" />
-              {{ t('nav.flows') }}
+              <Search class="h-4 w-4 shrink-0" />
+              {{ t('nav.projectSearch') }}
             </NuxtLink>
-            <!-- P3b US-006: the engine links read this project's own keys, so the slug is the key. -->
-            <ApprovalsProjectApprovalNavLinks :key="projectSlug" :slug="projectSlug" />
-            <details class="group mt-2 border-t border-border" :open="!onProjectThreads">
-              <summary :class="groupSummaryClass">{{ t('nav.sectionKnowledge') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+            <ProjectDispatchNavLink :key="projectSlug" :slug="projectSlug" :link-class="navLinkClass" :active-class="activeClass" @access="dispatchProject = $event" />
+            <NuxtLink
+              :to="`/${projectSlug}/fleet`"
+              :class="[navLinkClass, activeParent === 'runs' && activeClass]"
+              :active-class="activeClass"
+            >
+              <Rocket class="h-4 w-4 shrink-0" />
+              {{ t('nav.fleetJobs') }}
+            </NuxtLink>
+            <NuxtLink
+              :to="`/${projectSlug}/repos`"
+              :class="[navLinkClass, activeParent === 'repos' && activeClass]"
+              :active-class="activeClass"
+            >
+              <FolderGit2 class="h-4 w-4 shrink-0" />
+              {{ t('nav.repositories') }}
+            </NuxtLink>
+            <details class="group border-t border-border" data-testid="nav-group-tools" :open="navGroupOpen.tools" @toggle="onNavGroupToggle('tools', $event)">
+              <summary :class="groupSummaryClass">{{ t('nav.projectTools') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
               <NuxtLink
-                :to="`/${projectSlug}/search`"
+                :to="`/${projectSlug}/labels`"
                 :class="navLinkClass"
                 :active-class="activeClass"
               >
-                <Search class="h-4 w-4 shrink-0" />
-                {{ t('nav.projectSearch') }}
+                <Tag class="h-4 w-4 shrink-0" />
+                {{ t('nav.labels') }}
               </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/agents`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Bot class="h-4 w-4 shrink-0" />
+                {{ t('nav.projectAgents') }}
+              </NuxtLink>
+              <ApprovalsProjectApprovalNavLinks :key="projectSlug" :slug="projectSlug" />
+            </details>
+            <details class="group border-t border-border" data-testid="nav-group-knowledge" :open="navGroupOpen.knowledge" @toggle="onNavGroupToggle('knowledge', $event)">
+              <summary :class="groupSummaryClass">{{ t('nav.sectionKnowledge') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
               <NuxtLink
                 :to="`/${projectSlug}/kb`"
                 :class="navLinkClass"
@@ -487,15 +523,15 @@ const backTo = computed(() => {
                 {{ t('nav.codeIntel') }}
               </NuxtLink>
             </details>
-            <details class="group mt-2 border-t border-border" :open="!onProjectThreads">
+            <details class="group border-t border-border" data-testid="nav-group-fleet" :open="navGroupOpen.fleet" @toggle="onNavGroupToggle('fleet', $event)">
               <summary :class="groupSummaryClass">{{ t('nav.sectionFleet') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
               <NuxtLink
-                :to="`/${projectSlug}/repos`"
-                :class="navLinkClass"
+                :to="`/${projectSlug}/flows`"
+                :class="[navLinkClass, activeParent === 'flows' && activeClass]"
                 :active-class="activeClass"
               >
-                <FolderGit2 class="h-4 w-4 shrink-0" />
-                {{ t('nav.repositories') }}
+                <Rocket class="h-4 w-4 shrink-0" />
+                {{ t('nav.flows') }}
               </NuxtLink>
               <NuxtLink
                 :to="`/${projectSlug}/fleet/overview`"
@@ -504,14 +540,6 @@ const backTo = computed(() => {
               >
                 <Gauge class="h-4 w-4 shrink-0" />
                 {{ t('nav.projectFleetOverview') }}
-              </NuxtLink>
-              <NuxtLink
-                :to="`/${projectSlug}/fleet`"
-                :class="navLinkClass"
-                :active-class="activeClass"
-              >
-                <Rocket class="h-4 w-4 shrink-0" />
-                {{ t('nav.fleetJobs') }}
               </NuxtLink>
               <NuxtLink
                 :to="`/${projectSlug}/fleet/analytics`"
@@ -523,7 +551,7 @@ const backTo = computed(() => {
               </NuxtLink>
               <NuxtLink
                 :to="`/${projectSlug}/fleet/schedules`"
-                :class="navLinkClass"
+                :class="[navLinkClass, activeParent === 'schedules' && activeClass]"
                 :active-class="activeClass"
               >
                 <CalendarClock class="h-4 w-4 shrink-0" />
@@ -540,7 +568,7 @@ const backTo = computed(() => {
             </details>
             <NuxtLink
               :to="`/${projectSlug}/settings`"
-              :class="[navLinkClass, 'mt-3']"
+              :class="[navLinkClass, 'mt-1']"
               :active-class="activeClass"
             >
               <Settings class="h-4 w-4 shrink-0" />
@@ -558,7 +586,7 @@ const backTo = computed(() => {
     </aside>
 
     <!-- Main area -->
-    <div class="flex min-w-0 flex-1 flex-col" :class="sidebarOpen ? 'lg:ml-56' : ''">
+    <div :inert="drawerActive" class="flex min-w-0 flex-1 flex-col" :class="sidebarOpen ? 'lg:ml-56' : ''">
       <!-- Header -->
       <header class="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur sm:px-6">
         <div class="flex min-w-0 items-center gap-2">
@@ -569,7 +597,7 @@ const backTo = computed(() => {
             class="h-9 w-9 p-0"
             aria-controls="primary-nav"
             :aria-expanded="sidebarOpen ? 'true' : 'false'"
-            @click="sidebarOpen = !sidebarOpen"
+            @click="setSidebar(!sidebarOpen)"
           >
             <span class="sr-only">{{ t('nav.toggleSidebar') }}</span>
             <Menu class="h-4 w-4" />
@@ -619,6 +647,6 @@ const backTo = computed(() => {
       </main>
     </div>
 
-    <CommandPalette v-if="auth.user.value" v-model:open="paletteOpen" :project-slug="projectSlug" />
+    <CommandPalette v-if="auth.user.value" v-model:open="paletteOpen" :project-slug="projectSlug" :can-dispatch="!!projectSlug && dispatchProject === projectSlug" />
   </div>
 </template>

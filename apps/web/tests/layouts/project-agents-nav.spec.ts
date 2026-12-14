@@ -154,6 +154,6 @@ describe('Issue #252 (Behavioral SSR): default layout rendered with a project sl
 
     expect(html).toContain('href="/agents"')
     expect(html).not.toContain('href="/acme/agents"')
-    expect(html).not.toContain('order-first') // the project block did not render
+    expect(html).not.toContain('data-testid="nav-project"') // the project block did not render
   })
 })

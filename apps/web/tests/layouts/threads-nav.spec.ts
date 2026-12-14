@@ -157,7 +157,7 @@ describe('US-004 AC1: the project WORK section sidebar link to the threads list'
     expect(html).toContain('href="/web/threads"')
   })
 
-  test('AC1: the /web/threads link sits after the /web/agents link and before the Knowledge section label', async () => {
+  test('AC1: the /web/threads link sits before the /web/agents link and before the Knowledge section label', async () => {
     const html = await renderProjectLayout('web')
 
     const agents = html.indexOf('href="/web/agents"')
@@ -165,7 +165,8 @@ describe('US-004 AC1: the project WORK section sidebar link to the threads list'
     const knowledge = html.indexOf('nav.sectionKnowledge')
     expect(agents).toBeGreaterThan(-1)
     expect(knowledge).toBeGreaterThan(-1)
-    expect(threads).toBeGreaterThan(agents)
+    expect(threads).toBeGreaterThan(-1)
+    expect(threads).toBeLessThan(agents)
     expect(threads).toBeLessThan(knowledge)
   })
 
