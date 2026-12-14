@@ -83,7 +83,7 @@ async function reload(): Promise<void> {
   }
   catch (err: unknown) {
     if (reloadId !== latestReloadId) return
-    loadFailed.value = pending.value || jobsApi.jobs.value.length === 0
+    loadFailed.value = loadFailed.value || pending.value || jobsApi.jobs.value.length === 0
     toast.error(extractApiError(err))
   }
   finally {

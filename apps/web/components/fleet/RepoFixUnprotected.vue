@@ -30,8 +30,9 @@ import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo } from '~/lib/fleet-types'
 
-const props = defineProps<{ repo: FleetRepo }>()
+const props = defineProps<{ commit?: (repo: FleetRepo) => void; repo: FleetRepo }>()
 const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
+const commit = props.commit ?? ((repo: FleetRepo) => emit('saved', repo))
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()
 const allowed = computed(() => permissions.value.has('fleet.repo.fix.unprotected'))
@@ -51,7 +52,7 @@ async function toggle(value: boolean): Promise<void> {
   try {
     const result = await setFixUnprotected(props.repo.id, { allowUnprotected: value })
     if (result.kind === 'pending') notice.value = t('fleet.repos.fixUnprotected.pending')
-    else emit('saved', result.repo)
+    else commit(result.repo)
   } catch (err: unknown) {
     error.value = extractApiError(err)
   } finally {

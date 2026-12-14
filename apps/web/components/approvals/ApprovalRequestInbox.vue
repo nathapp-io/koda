@@ -333,8 +333,8 @@ async function reconcileOpenRow(): Promise<void> {
   const listed = requests.value.find((row) => row.id === id)
   const needsEnrichment = detailNeedsEnrichment.value === id
   const statusMoved = listed !== undefined && shown.status !== listed.status
-  const leftPending = tab.value === 'pending' && !listed && shown.status === 'pending'
-  if (!needsEnrichment && !statusMoved && !leftPending && !verifying.value) return
+  const missingPending = !listed && shown.status === 'pending'
+  if (!needsEnrichment && !statusMoved && !missingPending && !verifying.value) return
   const call = ++latestDetail
   verifying.value = true
   try {

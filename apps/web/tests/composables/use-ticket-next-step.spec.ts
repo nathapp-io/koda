@@ -20,6 +20,25 @@ async function composable(get: jest.Mock) {
 describe('useTicketNextStep', () => {
   afterEach(() => { delete g.useApi; delete g.useAppToast })
 
+  test.each([true, false])('resolves an older plan origin with threads enabled=%s', async enabled => {
+    const get = jest.fn(async (path: string) => {
+      if (path === runsPath) return [{ ...job(), command: 'PLAN', threadId: 'old' }]
+      if (path === threadsPath) return { items: [], threadsEnabled: enabled }
+      return { id: 'old', status: 'ACTIVE', ticket: { ref: 'WEB-3' } }
+    })
+    const next = await composable(get)
+    await next.load([], { runs: true, threads: true })
+    expect(get).toHaveBeenCalledWith(threadsPath + '/old')
+    expect(next.step.value).toMatchObject({ kind: enabled ? 'implement' : 'openThread', threadId: 'old' })
+    expect(next.threads.value).toEqual([])
+  })
+
+  test('published discussions stay read only when threads are disabled', async () => {
+    const next = await composable(jest.fn(async () => ({ items: [{ id: 'x', status: 'ACTIVE', specPublished: true }], threadsEnabled: false })))
+    await next.load([], { runs: false, threads: true })
+    expect(next.step.value).toEqual({ kind: 'openThread', threadId: 'x' })
+  })
+
   test('AC-1 reads fleet jobs when run permission is granted', async () => {
     const get = jest.fn(async () => [])
     const next = await composable(get)

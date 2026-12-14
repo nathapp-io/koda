@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import { extractApiError } from '~/composables/useApi'
 import { pendingApproval } from '~/lib/approval-requests'
 import { canCancelJob, canRequeueJob, isTerminalJobState, safePrUrl } from '~/lib/fleet-jobs'
@@ -9,6 +10,7 @@ const props = defineProps<{ slug: string; summary: FleetJobDto }>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const api = useFleetJobs(props.slug)
+const approvals = useApprovalInbox()
 const auth = useAuth()
 const toast = useAppToast()
 const { permissions } = useProjectPermissions(props.slug)
@@ -43,6 +45,13 @@ async function load() {
     if (revision !== request) return
     if (detail.state !== job.value?.state || detail.cancelRequestedAt) confirmation.value = null
     if (isTerminalJobState(detail.state) || detail.cancelRequestedAt) approvalId.value = null
+    else if (approvalId.value) {
+      // A refused or expired cancellation leaves the job itself unchanged.
+      const requestId = approvalId.value
+      const approval = await approvals.get(requestId).catch(() => null)
+      if (revision !== request) return
+      if (approval?.id === requestId && approval.status !== 'pending') approvalId.value = null
+    }
     job.value = detail
   }
   catch {

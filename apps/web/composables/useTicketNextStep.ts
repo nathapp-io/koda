@@ -46,8 +46,33 @@ export function useTicketNextStep(slug: string, ticketRef: string) {
     if (Array.isArray(items)) threads.value = items
     failed.value = !Array.isArray(rows) || !Array.isArray(items)
     if (failed.value) return
-    const action = ticketWorkAction(runs.value, links, threads.value)
-    if (action?.kind === 'writeSpec' && discussions.status === 'fulfilled' && discussions.value.threadsEnabled === false) return
+    let action = ticketWorkAction(runs.value, links, threads.value)
+    // Recent discussions are a preview. An older plan can still belong to a live thread.
+    const id = action?.kind === 'implement' ? action.plan.threadId : null
+    if (action?.kind === 'implement' && can.threads && id && !threads.value.some(t => t.id === id)) {
+      loading.value = true
+      try {
+        const origin = await $api.get<TicketDiscussion & { ticket?: { ref: string } | null }>(apiPath`/projects/${slug}/threads/${id}`)
+        if (loadId !== latestLoad) return
+        if (origin.id === id && origin.ticket?.ref === ticketRef && origin.status !== 'ARCHIVED') {
+          action = { ...action, threadId: id }
+        }
+      } catch (error) {
+        if (loadId !== latestLoad) return
+        if (extractErrorStatus(error) !== 404) {
+          failed.value = true
+          return
+        }
+      } finally {
+        if (loadId === latestLoad) loading.value = false
+      }
+    }
+    if (discussions.status === 'fulfilled' && discussions.value.threadsEnabled === false) {
+      if (action?.kind === 'writeSpec') return
+      if ((action?.kind === 'plan' || action?.kind === 'implement') && action.threadId) {
+        action = { kind: 'openThread', threadId: action.threadId }
+      }
+    }
     step.value = action
   }
 

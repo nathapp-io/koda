@@ -516,13 +516,17 @@ describe('ApprovalRequestInbox — the enriched detail after a decision', () => 
     m.app.unmount()
   })
 
-  test('a request that leaves Pending is checked again before another decision', async () => {
+  test.each(['pending', 'all'])('a request that leaves the %s page is checked again before another decision', async (tab) => {
     let pending = true
     const get = jest.fn(async (path: string) => path === '/approvals'
       ? pageOf(pending ? [row('r1')] : [])
       : detailOf(row('r1', { status: pending ? 'pending' : 'executed' })))
     const m = mountInbox({ get })
     await m.settle()
+    if (tab === 'all') {
+      (m.byId('approvals-inbox-tab-all')[0].props.onClick as () => void)()
+      await m.settle()
+    }
     await m.toggle('r1')
     pending = false
     await m.poll()
