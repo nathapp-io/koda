@@ -119,6 +119,24 @@ describe('HybridRetrieverService', () => {
     });
   });
 
+  it('filters mixed sources before the 500-row scan and candidate limits', async () => {
+    const { service } = buildService();
+    await service.onModuleInit();
+    try {
+      for (let i = 0; i < 502; i++) {
+        const source = i < 500 ? (i % 2 ? 'ticket' : 'code') : (i === 500 ? 'doc' : 'manual');
+        await service.indexDocument('proj-1', { source, sourceId: String(i), content: 'alpha', metadata: {} });
+      }
+      const result = await service.search({
+        projectId: 'proj-1', query: 'alpha', limit: 20, includeTickets: false, graphifyEnabled: false,
+      });
+      expect(result.results.map(row => row.source).sort()).toEqual(['doc', 'manual']);
+      expect(result.scores).toHaveLength(2);
+    } finally {
+      await service.onModuleDestroy();
+    }
+  });
+
   describe('indexDocument', () => {
     it('embeds content and adds record to the in-memory table', async () => {
       const { service, embeddingService } = buildService({ inMemoryOnly: true });

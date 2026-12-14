@@ -60,9 +60,8 @@ export function useProjectSearch(slug: string, permissions: Ref<PermissionSet>) 
   async function lookup(source: SearchSource, q: string): Promise<Result> {
     switch (source) {
       case 'documents': {
-        // The KB also ranks ticket and code chunks. Only the dedicated, separately
-        // authorized endpoints below supply those groups.
-        const { results } = await $api.post<{ results: DocumentHit[] }>(apiPath`/projects/${slug}/kb/search`, { query: q, limit })
+        // Scope ranking on the server. Keep the display filter for older API deployments.
+        const { results } = await $api.post<{ results: DocumentHit[] }>(apiPath`/projects/${slug}/kb/search`, { query: q, source: 'documents', limit })
         return {
           limited: results.length >= limit,
           hits: results.filter(row => row.source === 'doc' || row.source === 'manual')

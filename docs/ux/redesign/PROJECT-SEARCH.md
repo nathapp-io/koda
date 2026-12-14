@@ -23,4 +23,4 @@ Start with one question in the project's Knowledge section. Find related documen
 | Code | codeintel.read | Indexed symbol names. |
 | Tickets | ticket.read | Server-side title search or exact ticket reference. |
 
-No new API, persisted search history or global index. Test independent grants, stale results, direct navigation, empty and failed sources, retries, English and Chinese labels, and narrow screens.
+The existing KB search accepts an optional `source` value of `documents` to restrict candidates before ranking. Mixed searches also require the viewer’s ticket and code grants for those sources. No persisted search history or global index. Test independent grants, stale results, direct navigation, empty and failed sources, retries, English and Chinese labels, and narrow screens.

@@ -21664,6 +21664,13 @@
             "minLength": 1,
             "description": "Natural language search query"
           },
+          "source": {
+            "enum": [
+              "documents"
+            ],
+            "type": "string",
+            "description": "Limit ranking to documents and manual entries"
+          },
           "limit": {
             "type": "number",
             "default": 20,
