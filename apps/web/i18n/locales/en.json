@@ -1,5 +1,8 @@
 {
   "threadReview": {
+    "expired": "This request has expired.",
+    "refreshFailed": "Decision queued. Waiting for an updated thread before retrying.",
+    "rejected": "The runner rejected {count} decision(s). Review the affected requests.",
     "jump": "Review requests ({count})",
     "position": "Request {index} of {count}",
     "prev": "Previous",

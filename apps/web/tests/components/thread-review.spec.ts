@@ -32,6 +32,47 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('thread review', () => {
+  test('surfaces runner refusal after advancing away from a queued request', async () => {
+    const { app, click, get } = setup()
+    await click('review-next')
+    await click('thread-approval-approve')
+    await nextTick()
+    expect(get('review-prev')?.props.disabled).toBe(true)
+    const delivery = { decision: 'allow', result: 'rejected', detail: 'Refused', at: expiresAt }
+    app.setProps({ approvals: [{ ...approval, delivery }] })
+    await nextTick()
+    await nextTick()
+    expect(get('review-rejections')?.props.role).toBe('alert')
+    expect(get('review-all')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('individual decisions recheck the deadline even between clock ticks', async () => {
+    const { app, click, submit, decide } = setup()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse(expiresAt))
+    try {
+      await click('thread-action-approve')
+      await click('review-next')
+      await click('thread-approval-deny')
+      expect(submit).not.toHaveBeenCalled()
+      expect(decide).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+      app.unmount()
+    }
+  })
+
+  test('cancelling confirmation preserves the current request without deciding', async () => {
+    const { app, click, get, submit, decide } = setup()
+    await click('review-next')
+    await click('review-all')
+    await click('review-cancel')
+    expect(get('review-next')?.props.disabled).toBe(true)
+    expect(submit).not.toHaveBeenCalled()
+    expect(decide).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
   test('browses without submitting, confirms both kinds, keeps the runner queued', async () => {
     const { app, click, get, submit, decide } = setup()
     await click('review-next')
@@ -46,6 +87,21 @@ describe('thread review', () => {
     expect(decide).toHaveBeenCalledWith('r1', 'allow')
     expect(get('thread-approval-queued')).toBeDefined()
     expect(get('review-all')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('a failed refresh after acceptance stops the batch and excludes the queued request from a second batch', async () => {
+    const decide = jest.fn(async (id: string) => ({ ok: true, refreshFailed: id === 'r1' }))
+    const { app, click, get } = setup({
+      actions: [], decide, approvals: [approval, { ...approval, requestId: 'r2' }, { ...approval, requestId: 'r3' }],
+    })
+    await click('review-all')
+    await click('review-confirm')
+    expect(decide.mock.calls).toEqual([['r1', 'allow']])
+    expect(get('thread-approval-retry')?.props.disabled).toBe(true)
+    await click('review-all')
+    await click('review-confirm')
+    expect(decide.mock.calls).toEqual([['r1', 'allow'], ['r2', 'allow'], ['r3', 'allow']])
     app.unmount()
   })
 

@@ -1,5 +1,8 @@
 {
   "threadReview": {
+    "expired": "该请求已过期。",
+    "refreshFailed": "决定已排队。请等待会话更新后再重试。",
+    "rejected": "运行器拒绝了 {count} 项决定。请查看相关请求。",
     "jump": "查看请求（{count}）",
     "position": "第 {index} 项，共 {count} 项",
     "prev": "上一项",

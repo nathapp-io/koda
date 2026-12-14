@@ -39,7 +39,7 @@ const approval = (over: Partial<ThreadPendingApprovalDto> = {}): ThreadPendingAp
   summary: 'Run the migration against the dev database',
   command: 'bun run db:migrate',
   reason: 'The schema changed in this turn',
-  expiresAt: '2026-10-14T10:10:00.000Z',
+  expiresAt: '2099-10-14T10:10:00.000Z',
   ...over,
 })
 
@@ -89,8 +89,12 @@ function mountCard(over: {
   canDecide?: boolean
   locale?: 'en' | 'zh'
   postError?: unknown
+  refreshError?: unknown
 } = {}) {
-  const get = jest.fn(async () => thread())
+  const get = jest.fn(async () => {
+    if (over.refreshError) throw over.refreshError
+    return thread()
+  })
   const post = jest.fn(async () => {
     if (over.postError !== undefined) throw over.postError
     return {}
@@ -133,6 +137,29 @@ function mountCard(over: {
 }
 
 describe('US-012 AC-6..AC-9, AC-12: ThreadApprovalCard', () => {
+  test('a successful POST stays queued if reloading the thread fails', async () => {
+    const m = mountCard({ refreshError: new Error('offline') })
+    await m.click('thread-approval-approve')
+    await settle()
+    expect(m.disabled('thread-approval-approve')).toBe(true)
+    expect(m.disabled('thread-approval-retry')).toBe(true)
+    await m.click('thread-approval-retry')
+    expect(m.post).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('an expired queued request cannot be resent', async () => {
+    const m = mountCard()
+    await m.click('thread-approval-approve')
+    await settle()
+    m.app.setProps({ approval: approval({ expiresAt: '2000-01-01T00:00:00Z' }) })
+    await settle()
+    expect(m.disabled('thread-approval-retry')).toBe(true)
+    await m.click('thread-approval-retry')
+    expect(m.post).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
   test('AC-6: renders the request tool, summary, command and reason', async () => {
     const m = mountCard()
     await settle()

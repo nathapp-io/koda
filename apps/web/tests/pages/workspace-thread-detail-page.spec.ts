@@ -814,7 +814,7 @@ const pendingApproval = (over: Record<string, unknown> = {}) => ({
   summary: 'Run the migration',
   command: 'bun run db:migrate',
   reason: 'The schema changed',
-  expiresAt: '2026-10-14T10:10:00.000Z',
+  expiresAt: '2099-10-14T10:10:00.000Z',
   ...over,
 })
 
