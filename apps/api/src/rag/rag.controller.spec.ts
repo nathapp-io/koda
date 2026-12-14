@@ -238,22 +238,47 @@ describe('RagController', () => {
       mockFindProjectBySlug.mockResolvedValue(mockProject);
       hybridRetrieverService.search.mockResolvedValue(mockSearchResult);
 
-      const result = await controller.search('alpha', { query: 'auth bug', limit: 10 });
+      const result = await controller.search('alpha', { query: 'auth bug', limit: 10 }, devUser);
 
       expect(hybridRetrieverService.search).toHaveBeenCalledWith({
         projectId: 'proj-1',
         query: 'auth bug',
         limit: 10,
+        includeTickets: true,
         graphifyEnabled: false,
       });
       expect((result as any).data).toBeDefined();
     });
 
+    it('scopes document searches before retrieval without requesting other grants', async () => {
+      mockFindProjectBySlug.mockResolvedValue({ ...mockProject, graphifyEnabled: true });
+      hybridRetrieverService.search.mockResolvedValue(mockSearchResult);
+      await controller.search('alpha', { query: 'term', source: 'documents' }, devUser);
+      expect(can).not.toHaveBeenCalled();
+      expect(hybridRetrieverService.search).toHaveBeenCalledWith(expect.objectContaining({
+        includeTickets: false, graphifyEnabled: false,
+      }));
+    });
+
+    it.each([[false, false], [false, true], [true, false], [true, true]])(
+      'checks mixed sources independently for tickets=%s and code=%s', async (tickets, code) => {
+        mockFindProjectBySlug.mockResolvedValue({ ...mockProject, graphifyEnabled: true });
+        can.mockImplementation(async (_principal, key) => ({ allowed: key === 'ticket.read' ? tickets : code }));
+        hybridRetrieverService.search.mockResolvedValue(mockSearchResult);
+        await controller.search('alpha', { query: 'term' }, devUser);
+        expect(can).toHaveBeenCalledWith(devUser, 'ticket.read', { projectId: mockProject.id });
+        expect(can).toHaveBeenCalledWith(devUser, 'codeintel.read', { projectId: mockProject.id });
+        expect(hybridRetrieverService.search).toHaveBeenCalledWith(expect.objectContaining({
+          includeTickets: tickets, graphifyEnabled: code,
+        }));
+      },
+    );
+
     it('uses the default limit when the body omits it', async () => {
       mockFindProjectBySlug.mockResolvedValue(mockProject);
       hybridRetrieverService.search.mockResolvedValue(mockSearchResult);
 
-      await controller.search('alpha', { query: 'test' });
+      await controller.search('alpha', { query: 'test' }, devUser);
 
       expect(hybridRetrieverService.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 }));
     });
@@ -267,7 +292,7 @@ describe('RagController', () => {
       mockFindProjectBySlug.mockResolvedValue(mockProject);
       hybridRetrieverService.search.mockResolvedValue(mockSearchResult);
 
-      const result = await controller.search('alpha', { query: 'test' });
+      const result = await controller.search('alpha', { query: 'test' }, devUser);
 
       expect((result as any).data.results).toEqual([]);
     });
@@ -276,7 +301,7 @@ describe('RagController', () => {
       mockFindProjectBySlug.mockResolvedValue(null);
 
       await expect(
-        controller.search('missing', { query: 'test' }),
+        controller.search('missing', { query: 'test' }, devUser),
       ).rejects.toThrow(NotFoundAppException);
     });
 
@@ -301,7 +326,7 @@ describe('RagController', () => {
         retrievedAt: new Date().toISOString(),
       });
 
-      const result = await controller.search('alpha', { query: 'bug' });
+      const result = await controller.search('alpha', { query: 'bug' }, devUser);
 
       expect((result as any).data.provenance.sources).toHaveLength(1);
       expect((result as any).data.provenance.sources[0]).toEqual({ sourceType: 'ticket', sourceId: 'ticket-1' });

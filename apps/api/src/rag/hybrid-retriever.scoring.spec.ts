@@ -146,7 +146,17 @@ describe('HybridRetrieverService knowledge-row isolation (1c-c-R6)', () => {
     await retriever.search({ projectId: 'p', query: 'alpha' });
 
     // One predicate per leg: the table scan, the native full-text query and the vector query.
-    expect(predicates).toEqual([EXCLUDE_KNOWLEDGE_ROWS, EXCLUDE_KNOWLEDGE_ROWS, EXCLUDE_KNOWLEDGE_ROWS]);
+    expect(predicates).toEqual(Array(3).fill(EXCLUDE_KNOWLEDGE_ROWS + " AND source != 'code'"));
+  });
+
+  it('restricts all three legs to documents and drops unexpected ticket and code rows', async () => {
+    const mixed = [row('t', 'alpha', { source: 'ticket' }), row('c', 'alpha', { source: 'code' }), row('d', 'alpha', { source: 'doc' })];
+    const { table, predicates } = recordingTable({ scanned: mixed, fts: mixed, vector: mixed });
+    const result = await buildRetriever(table).search({
+      projectId: 'p', query: 'alpha', includeTickets: false, graphifyEnabled: false,
+    });
+    expect(predicates).toEqual(Array(3).fill(EXCLUDE_KNOWLEDGE_ROWS + " AND source != 'ticket' AND source != 'code'"));
+    expect(result.results.map(hit => hit.id)).toEqual(['d']);
   });
 
   it('never lets a repository or outcome row a leg answered anyway reach the results', async () => {

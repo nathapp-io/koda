@@ -149,15 +149,22 @@ export class RagController {
   async search(
     @Param('slug') slug: string,
     @Body() dto: SearchKbDto,
+    @Principal() principal: KodaPrincipal,
   ) {
     const project = await this.resolveProject(slug);
 
+    // A mixed KB query must respect the same grants as each specialist search.
+    const mixed = dto.source !== 'documents';
+    const context = { projectId: project.id };
+    const includeTickets = mixed && (await this.permissions.can(principal, 'ticket.read', context)).allowed;
+    const graphifyEnabled = mixed && project.graphifyEnabled && (await this.permissions.can(principal, 'codeintel.read', context)).allowed;
     const limit = dto.limit ?? 20;
     const result = await this.hybridRetrieverService.search({
       projectId: project.id,
       query: dto.query,
       limit,
-      graphifyEnabled: project.graphifyEnabled,
+      includeTickets,
+      graphifyEnabled,
     });
 
     return JsonResponse.Ok({

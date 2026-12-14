@@ -33,7 +33,7 @@ describe('project search', () => {
     page.search('  term ')
     await flush()
     expect(page.post).toHaveBeenCalledTimes(1)
-    expect(page.post).toHaveBeenCalledWith('/projects/alpha/kb/search', { query: 'term', limit: 20 })
+    expect(page.post).toHaveBeenCalledWith('/projects/alpha/kb/search', { query: 'term', source: 'documents', limit: 20 })
     expect(page.get).not.toHaveBeenCalled()
     expect(page.groups.value[0].hits.map(hit => hit.title)).toEqual(['doc', 'manual'])
   })

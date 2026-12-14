@@ -131,7 +131,7 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
     return this.lanceTable.getOrCreateTable(`project_${projectId}`);
   }
 
-  async search(query: HybridSearchQuery): Promise<HybridSearchResult> {
+  async search(query: HybridSearchQuery & { includeTickets?: boolean }): Promise<HybridSearchResult> {
     const retrievedAt = new Date().toISOString();
     const projectId = query.projectId;
     const limit = Math.min(query.limit ?? 20, 50);
@@ -139,6 +139,17 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
     const weights = INTENT_WEIGHTS[query.intent ?? 'answer'] ?? ANSWER_WEIGHTS;
 
     const effectiveGraphifyEnabled = await this.resolveGraphifyEnabled(projectId, query.graphifyEnabled);
+
+    // Fixed predicates work in both LanceDB and the in-memory AND-clause parser.
+    const includeTickets = query.includeTickets !== false;
+    const predicate = [
+      EXCLUDE_KNOWLEDGE_ROWS_PREDICATE,
+      ...(!includeTickets ? ["source != 'ticket'"] : []),
+      ...(!effectiveGraphifyEnabled ? ["source != 'code'"] : []),
+    ].join(' AND ');
+    const visible = (row: LanceRecord): boolean => !isKnowledgeRow(row)
+      && (includeTickets || row.source !== 'ticket')
+      && (effectiveGraphifyEnabled || row.source !== 'code');
 
     const table = await this.getOrCreateTable(projectId);
     const rowCount: number = await table.countRows();
@@ -150,7 +161,7 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
     // 1c-c-R6 / 3c-2-D6: repository knowledge chunks and run-outcome chunks share the table with tickets but
     // belong to the knowledge search path. Every leg below drops both sources *before* its candidate limit, so
     // an indexed corpus (or a project's run outcomes) can never crowd ticket results out of a bounded pool.
-    const allRows: LanceRecord[] = await whereIfSupported(table.query(), EXCLUDE_KNOWLEDGE_ROWS_PREDICATE)
+    const allRows: LanceRecord[] = await whereIfSupported(table.query(), predicate)
       .limit(Math.min(rowCount, 500)).toArray();
 
     let ftsRanked: { id: string; score: number }[] = [];
@@ -159,7 +170,7 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
     let nativeFtsRows: LanceRecord[] = [];
     const inMemoryFts = (): { id: string; score: number }[] =>
       allRows
-        .filter((r) => !isKnowledgeRow(r))
+        .filter(visible)
         .map((r) => ({ id: r.id as string, score: simpleFtsScore(r.content as string, query.query) }))
         .filter((r) => r.score > 0)
         .sort((a, b) => b.score - a.score)
@@ -168,14 +179,14 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
       try {
         const nativeFtsResult = await whereIfSupported(
           table.search(query.query, 'fts', 'content'),
-          EXCLUDE_KNOWLEDGE_ROWS_PREDICATE,
+          predicate,
         );
         if (Array.isArray(nativeFtsResult)) {
           nativeFtsRows = nativeFtsResult as LanceRecord[];
         } else if (nativeFtsResult && typeof nativeFtsResult === 'object' && 'toArray' in nativeFtsResult) {
           nativeFtsRows = await (nativeFtsResult as { toArray: () => Promise<LanceRecord[]> }).toArray();
         }
-        nativeFtsRows = nativeFtsRows.filter((r) => !isKnowledgeRow(r));
+        nativeFtsRows = nativeFtsRows.filter(visible);
         ftsRanked = nativeFtsRows.map((r, i) => ({ id: r.id as string, score: 1 / (i + 1) }));
       } catch {
         nativeFtsRows = [];
@@ -193,10 +204,10 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
         const queryVector = await this.embeddingService.embed(query.query);
         vectorRows = await whereIfSupported(table
           .vectorSearch(queryVector)
-          .distanceType('cosine'), EXCLUDE_KNOWLEDGE_ROWS_PREDICATE)
+          .distanceType('cosine'), predicate)
           .limit(candidatePoolSize)
           .toArray();
-        vectorRows = vectorRows.filter((r) => !isKnowledgeRow(r));
+        vectorRows = vectorRows.filter(visible);
       } catch (err) {
         this.logger.warn({ storyId: 'US-004', msg: `Vector search failed: ${(err as Error).message}` });
       }
@@ -207,7 +218,7 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
         const queryVector = await this.embeddingService.embed(query.query);
         const dims = this.embeddingService.dimensions ?? 8;
         const allWithVectors = allRows
-          .filter((r) => !isKnowledgeRow(r))
+          .filter(visible)
           .map((r) => {
             const docVec = (r.vector as number[]) ?? Array(dims).fill(0);
             const dot = queryVector.reduce((sum, qv, i) => sum + qv * docVec[i], 0);
@@ -261,7 +272,7 @@ export class HybridRetrieverService implements OnModuleInit, OnModuleDestroy {
 
       if (record.source !== 'ticket' && record.source !== 'doc' && record.source !== 'manual' && record.source !== 'code') continue;
 
-      if (!effectiveGraphifyEnabled && record.source === 'code') continue;
+      if (!visible(record)) continue;
 
       if (query.timeWindow?.from || query.timeWindow?.to) {
         const docTime = Date.parse(record.created_at);
