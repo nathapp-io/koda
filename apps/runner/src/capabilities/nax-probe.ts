@@ -165,11 +165,17 @@ export function boundReport(caps: RunnerCapabilities): { readonly capabilities: 
     shedCatalog += 1;
   }
   if (shedCatalog > 0) warnings.push(`reported ${totalCatalog - shedCatalog} of ${totalCatalog} native catalog models: ${over}`);
-  const needed = neededProviders(bounded.profiles);
-  const extras = bounded.credentials.filter((c) => !needed.has(c.providerId)).length;
-  if (extras > 0) {
-    bounded = { ...bounded, credentials: bounded.credentials.filter((c) => needed.has(c.providerId)) };
-    warnings.push(`dropped ${extras} credential(s) no reported profile needs: ${over}`);
+  // B1: only while the report is still over. Shedding enough catalog entries can make it fit on its own, and a
+  // credential no profile needs is exactly the thread-only provider whose catalog models the report just kept: the API
+  // places a thread on them, and `threadNativeModels` reads the credential to decide the provider is eligible, so
+  // dropping it here would make an admitted thread answer `model_unknown`.
+  if (reportBytes(bounded) > MAX_REPORT_BYTES) {
+    const needed = neededProviders(bounded.profiles);
+    const extras = bounded.credentials.filter((c) => !needed.has(c.providerId)).length;
+    if (extras > 0) {
+      bounded = { ...bounded, credentials: bounded.credentials.filter((c) => needed.has(c.providerId)) };
+      warnings.push(`dropped ${extras} credential(s) no reported profile needs: ${over}`);
+    }
   }
   const profileCount = Object.keys(bounded.profiles).length;
   let shedProfiles = 0;

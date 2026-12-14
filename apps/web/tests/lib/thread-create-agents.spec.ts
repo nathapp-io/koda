@@ -303,6 +303,21 @@ describe('US-006 native model catalog', () => {
     expect(native.configured).toEqual(['openai/a'])
   })
 
+  /**
+   * Branch review B2: `boundReport` sheds the catalog's tail under the report cap, so a runner with many configured
+   * models can report a catalog whose prefix is shorter than `native`. Preferring the catalog over `native` would hide
+   * the configured models the runner still serves; the picker offers both lists.
+   */
+  test('AC-1 regression: a bounded catalog that omits configured models still offers every configured model', () => {
+    const configured = Array.from({ length: 32 }, (_, i) => `openai/m${String(i).padStart(2, '0')}`)
+    const native = agentOf(eligibleAgents([
+      runner({ threadBackends: { native: configured, nativeCatalog: ['openai/m00', 'zai/b'], acp: [] } }),
+    ], 'REPO'), 'native')
+    expect(native.models).toEqual([...configured, 'zai/b'])
+    expect(native.configured).toEqual(configured)
+    expect(native.available).toBe(true)
+  })
+
   test('AC-5: offline runner catalogs do not contribute models', () => {
     const native = agentOf(eligibleAgents([runner({ online: false, threadBackends: { native: ['openai/a'], nativeCatalog: ['openai/a', 'zai/b'], acp: [] } })], 'REPO'), 'native')
     expect(native.models).toEqual([])

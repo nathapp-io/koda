@@ -60,6 +60,29 @@ describe('NaxCapabilityProbe native catalog (US-004)', () => {
     expect(warnings).toEqual([`reported ${capabilities.threadNativeCatalog?.length} of ${catalog.length} native catalog models: the report would exceed the server's ${MAX_REPORT_BYTES}-byte cap`]);
   });
 
+  /**
+   * Branch review B1 (US-004 AC-6): a provider this machine can serve but no profile needs is thread-only — the catalog
+   * lists its models, so the API places a thread on them, and `threadNativeModels` reads the credential to decide the
+   * provider is eligible. Dropping it with the catalog alone already within the cap would make an admitted thread answer
+   * `model_unknown`, so credential shedding waits until the report is still over after the catalog went.
+   */
+  test('AC-6 regression: a catalog shed down to the cap keeps an available credential no profile needs', () => {
+    const profiles = { keep: { protocol: 'native' as const, providers: ['openai-codex'], sandbox: false } };
+    const credentials = [
+      { providerId: 'openai-codex', available: true, stored: null, ambient: false },
+      { providerId: 'anthropic', available: true, stored: null, ambient: false },
+    ];
+    const catalog = Array.from({ length: 100 }, (_, i) => `openai-codex/${String(i).padStart(3, '0')}-${'x'.repeat(900)}`);
+    const caps = { nax: { version: '0.83.1', protocols: ['native' as const] }, sandbox: { available: true, probedAt: clock().toISOString() }, profiles, credentials, threadBackends: { native: [], acp: [] }, threadNativeCatalog: catalog, tools: { git: true, gh: true, glab: false }, executors: ['host' as const] } as RunnerCapabilities;
+    const { capabilities, warnings } = boundReport(caps);
+    expect(Buffer.byteLength(JSON.stringify(capabilities))).toBeLessThanOrEqual(MAX_REPORT_BYTES);
+    expect(capabilities.credentials).toEqual(credentials);
+    expect(capabilities.profiles).toEqual(profiles);
+    expect(capabilities.threadNativeCatalog?.length).toBeGreaterThan(0);
+    expect(capabilities.threadNativeCatalog?.length).toBeLessThan(catalog.length);
+    expect(warnings).toEqual([`reported ${capabilities.threadNativeCatalog?.length} of ${catalog.length} native catalog models: the report would exceed the server's ${MAX_REPORT_BYTES}-byte cap`]);
+  });
+
   test('AC-8: removes the catalog completely then sheds profiles if the report remains oversized', () => {
     const catalog = ['openai-codex/c'];
     const profiles = { huge: { protocol: 'native' as const, providers: [], sandbox: false, description: 'x'.repeat(MAX_REPORT_BYTES) } };

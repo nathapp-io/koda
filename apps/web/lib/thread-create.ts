@@ -138,7 +138,13 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
   return AGENT_CHOICE_KEYS.map((agent) => {
     if (agent === 'native') {
       const configured = sortedUnion(eligible.map(runner => runner.threadBackends?.native ?? []))
-      const models = sortedUnion(eligible.map(runner => runner.threadBackends?.nativeCatalog ?? runner.threadBackends?.native ?? []))
+      // B2: each runner's own two lists, united. A report sheds its catalog tail to stay under the cap, so the catalog
+      // can be shorter than `native`; preferring one list would hide models the runner still serves (and that placement
+      // still admits). `configured` is a subset of `models` either way, so those models keep their Configured group.
+      const models = sortedUnion(eligible.map(runner => [
+        ...(runner.threadBackends?.native ?? []),
+        ...(runner.threadBackends?.nativeCatalog ?? []),
+      ]))
       return {
         agent,
         available: models.length > 0,
