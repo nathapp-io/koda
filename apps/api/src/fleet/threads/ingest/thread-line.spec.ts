@@ -207,7 +207,7 @@ describe('parseThreadLine (US-004)', () => {
 
   it('US-004 AC6: parses approval_resolved with its requestId and decidedBy', () => {
     expect(parseThreadLine('{"type":"approval_resolved","requestId":"a1","decision":"deny","decidedBy":"profile"}')).toEqual({
-      type: 'approval_resolved', requestId: 'a1', decidedBy: 'profile',
+      type: 'approval_resolved', requestId: 'a1', decidedBy: 'profile', decision: 'deny',
     });
   });
 

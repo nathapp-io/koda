@@ -48,6 +48,8 @@ export interface ThreadControllerDeps {
 }
 
 export interface ThreadActionResult {
+  /** The runner decision was accepted, but its follow-up detail read failed. */
+  refreshFailed?: boolean
   ok: boolean
   /** Present exactly when `ok` is false; the page toasts `extractApiError(error)`. */
   error?: unknown
@@ -560,8 +562,20 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
    * One decision for one pending approval (US-008). The request id comes from the thread payload, so it is encoded into
    * its single path segment; the thread reload keeps the list honest if another viewer decided first.
    */
-  const decideApproval = (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> =>
-    postAction(`${threadPath}/approvals/${encodeURIComponent(requestId)}`, { decision })
+  const decideApproval = async (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> => {
+    try {
+      await deps.api.post(`${threadPath}/approvals/${encodeURIComponent(requestId)}`, { decision })
+    } catch (error) {
+      return { ok: false, error }
+    }
+    // The command is already queued. A failed read must never turn it back into an unsent decision.
+    try {
+      await reloadThread()
+      return { ok: true }
+    } catch {
+      return { ok: true, refreshFailed: true }
+    }
+  }
 
   const raiseCap = async (maxCostUsd: number): Promise<ThreadActionResult> => {
     try {

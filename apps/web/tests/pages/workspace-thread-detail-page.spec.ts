@@ -168,12 +168,14 @@ function realComponents(timelineMarker = false): Record<string, Component> {
     : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), globals)
   const controls = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), globals)
   const composer = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), globals)
-  // thread-agents-modes US-012: the session approval cards are the page's own children.
+  // thread-agents-modes US-012: mount the real approval panel and runner cards.
   const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), globals)
+  const reviewPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), globals)
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), globals)
   return {
     ...MARKERS,
     ThreadApprovalCard: approvalCard,
+    FleetThreadsThreadReview: reviewPanel,
     FleetThreadsThreadApprovalCard: approvalCard,
     FleetThreadsThreadQueuedNotice: queuedNotice,
     ThreadHeader: header,
@@ -812,7 +814,7 @@ const pendingApproval = (over: Record<string, unknown> = {}) => ({
   summary: 'Run the migration',
   command: 'bun run db:migrate',
   reason: 'The schema changed',
-  expiresAt: '2026-10-14T10:10:00.000Z',
+  expiresAt: '2099-10-14T10:10:00.000Z',
   ...over,
 })
 

@@ -314,6 +314,7 @@ export interface ToolSummaryEntry {
   isError: boolean | null
   preview: string
   decidedBy: string | null
+  decision?: ThreadApprovalDecision
 }
 
 export interface ChatMessageImage {

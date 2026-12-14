@@ -87,6 +87,9 @@ function imageSrc(image: ChatMessageImage): string | null {
   const normalizedBase = base.endsWith('/') ? base.slice(0, -1) : base
   return `/api${normalizedBase}/${encodeURIComponent(image.id)}`
 }
+const calls = computed(() => props.message.toolSummary ?? [])
+const problems = computed(() => calls.value.filter(call => call.decision === 'deny' || call.isError
+  || (call.isError === null && props.message.status !== 'streaming')).length)
 </script>
 
 <template>
@@ -172,13 +175,19 @@ function imageSrc(image: ChatMessageImage): string | null {
       {{ t(`fleet.threads.detail.status.${props.message.status}`) }}<span v-if="props.message.errorReason"> — {{ t(errorReasonKey) }}</span>
     </div>
 
-    <div v-if="props.message.toolSummary && props.message.toolSummary.length > 0" class="mt-1 flex flex-wrap gap-1.5">
-      <FleetThreadsThreadToolChip
-        v-for="entry in props.message.toolSummary"
-        :key="entry.callId"
-        :entry="entry"
-        :message-status="props.message.status"
-      />
-    </div>
+    <details v-if="calls.length" class="mt-2 min-w-0">
+      <summary class="cursor-pointer text-sm text-muted-foreground">
+        {{ t('threadReview.activity', { count: calls.length }) }}
+        <span v-if="problems" class="text-status-rejected"> · {{ t('threadReview.issues', { count: problems }) }}</span>
+      </summary>
+      <div class="mt-2 space-y-1 [overflow-wrap:anywhere]">
+        <FleetThreadsThreadToolChip
+          v-for="entry in calls"
+          :key="entry.callId"
+          :entry="entry"
+          :message-status="props.message.status"
+        />
+      </div>
+    </details>
   </div>
 </template>

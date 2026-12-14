@@ -62,8 +62,11 @@ const visible = computed(() =>
 
 <template>
   <!-- R3-26: one Costs panel names both caps, each with a one-line explanation (ruling 2026-11-30). -->
-  <section class="space-y-4 rounded-md border border-border p-4" data-testid="thread-costs">
-    <h2 class="text-lg font-semibold">{{ t('fleet.threads.costs.title') }}</h2>
+  <details class="space-y-3 rounded-xl border border-border p-3" data-testid="thread-costs">
+    <summary class="cursor-pointer text-sm font-medium">
+      {{ t('fleet.threads.costs.title') }}
+      <span v-if="visible && thread.preApproval" class="ml-2 text-muted-foreground">{{ autoApproveHeading }}</span>
+    </summary>
     <div class="space-y-1" data-testid="thread-costs-spending-cap">
       <p class="text-sm">
         <span class="font-medium">{{ t('fleet.threads.costs.spendingCap') }}:</span> {{ usd(thread.maxCostUsd) }}
@@ -89,5 +92,5 @@ const visible = computed(() =>
         </Button>
       </template>
     </div>
-  </section>
+  </details>
 </template>

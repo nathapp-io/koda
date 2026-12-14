@@ -186,7 +186,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="mx-auto min-w-0 max-w-5xl space-y-4">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" />
       <FleetThreadsThreadPrStatus :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-error-detail="controller.thread.value.lastWrite?.kind === 'published' ? controller.thread.value.lastWrite.pr?.detail : null" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
@@ -244,6 +244,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadTimeline
         v-else
+        separate-review
         :thread="controller.thread.value"
         :messages="controller.messages.value"
         :is-creator="isCreator"
@@ -255,15 +256,15 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @answer="onAnswer"
         @discard="onDiscardMessage"
       />
-      <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">
-        <FleetThreadsThreadApprovalCard
-          v-for="pending in pendingApprovals"
-          :key="pending.requestId"
-          :approval="pending"
-          :can-decide="canAnswer"
-          :decide="onDecideApproval"
-        />
-      </div>
+      <FleetThreadsThreadReview
+        v-if="pendingApprovals.length || controller.thread.value.pendingActions?.length"
+        :key="controller.thread.value.id + ':' + (controller.thread.value.activeJob?.id ?? '')"
+        :actions="controller.thread.value.pendingActions ?? []"
+        :approvals="pendingApprovals"
+        :is-creator="isCreator"
+        :can-answer="canAnswer"
+        :decide="onDecideApproval"
+      />
       <FleetThreadsThreadTodoPanel :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"

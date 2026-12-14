@@ -1,4 +1,26 @@
 {
+  "threadReview": {
+    "expired": "This request has expired.",
+    "refreshFailed": "Decision queued. Waiting for an updated thread before retrying.",
+    "rejected": "The runner rejected {count} decision(s). Review the affected requests.",
+    "jump": "Review requests ({count})",
+    "position": "Request {index} of {count}",
+    "prev": "Previous",
+    "next": "Next",
+    "action": "Action",
+    "runner": "Runner",
+    "failed": "Stopped before approving all requests. Check the remaining requests before retrying.",
+    "sending": "Submitting decisions…",
+    "check": "Review these one-time requests. Each will be submitted separately.",
+    "changed": "The requests changed. Cancel and review again.",
+    "cancel": "Cancel",
+    "confirm": "Approve {count} requests",
+    "all": "Approve all ({count})",
+    "queued": "Queued",
+    "latest": "Jump to latest",
+    "activity": "Tool calls ({count})",
+    "issues": "{count} need attention"
+  },
   "projectSearch": {
     "subtitle": "Search the sources you can access in this project.",
     "placeholder": "Search project knowledge",

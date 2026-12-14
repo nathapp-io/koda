@@ -157,8 +157,13 @@ describe('US-002 thread-view', () => {
     expect(sessionLabel(thread({ activeJob: null, session: null }))).toBe('none')
   })
 
-  test('US-002: toolChipState reports denied when the profile decided the call, even while streaming', () => {
-    expect(toolChipState(toolEntry({ isError: null, decidedBy: 'profile' }), 'streaming')).toBe('denied')
+  test('profile is the decision maker, never proof of denial', () => {
+    expect(toolChipState(toolEntry({ isError: false, decidedBy: 'profile', decision: 'allow' }), 'complete')).toBe('ok')
+    expect(toolChipState(toolEntry({ isError: false, decidedBy: 'profile' }), 'complete')).toBe('ok')
+  })
+
+  test('US-002: toolChipState reports denied for explicit denial, even while streaming', () => {
+    expect(toolChipState(toolEntry({ isError: null, decidedBy: 'profile', decision: 'deny' }), 'streaming')).toBe('denied')
   })
 
   test('US-002: mergeMessages lets an incoming snapshot replace a complete message of the same id', () => {

@@ -312,7 +312,7 @@ function stop(): void {
 </script>
 
 <template>
-  <div class="space-y-2" data-testid="thread-composer" @dragover.prevent @drop="handleDrop">
+  <div class="space-y-2 rounded-xl border border-border bg-card p-3 shadow-sm" data-testid="thread-composer" @dragover.prevent @drop="handleDrop">
     <p v-if="props.composerState.reason === 'readOnly'" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.composer.readOnly') }}
     </p>

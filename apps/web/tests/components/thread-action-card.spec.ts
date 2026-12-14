@@ -15,8 +15,8 @@ import type { PendingActionDto } from '../../lib/thread-types'
  */
 
 const card = webFile('components', 'fleet', 'threads', 'ThreadActionCard.vue')
-const NOW = new Date('2026-10-14T10:00:00.000Z')
-const EXPIRES_AT = '2026-10-14T10:10:00.000Z'
+const NOW = new Date('2099-10-14T10:00:00.000Z')
+const EXPIRES_AT = '2099-10-14T10:10:00.000Z'
 
 const action = (over: Partial<PendingActionDto> = {}): PendingActionDto => ({
   id: 'a1',

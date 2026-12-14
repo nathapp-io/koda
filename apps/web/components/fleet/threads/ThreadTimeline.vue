@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import ThreadMcpStatus from './ThreadMcpStatus.vue'
 import type { FleetJobDto } from '~/lib/fleet-types'
@@ -19,6 +19,7 @@ import { canDiscardMessage, type DiscardAuthority } from '~/lib/thread-view'
 const props = withDefaults(defineProps<{
   thread: ThreadDetailDto
   messages: ChatMessageDto[]
+  separateReview?: boolean
   isCreator: boolean
   canAnswer: boolean
   /** The loaded PLAN and RUN job details; a detail for another job is ignored by the builder. */
@@ -48,7 +49,7 @@ const { t } = useI18n()
 const entries = computed(() => buildThreadTimeline(props.messages, props.thread, props.jobs))
 /** D292: the action cards count their expiry down on the thread's own clock. */
 const { now } = useApprovalCountdown()
-const pendingActions = computed(() => props.thread.pendingActions ?? [])
+const pendingActions = computed(() => props.separateReview ? [] : props.thread.pendingActions ?? [])
 
 function onAnswer(requestId: string, text: string): void {
   emit('answer', requestId, text)
@@ -57,48 +58,87 @@ function onAnswer(requestId: string, text: string): void {
 function onDiscard(messageId: string): void {
   emit('discard', messageId)
 }
+// Track the reader's intent separately from the current scroll height. Streaming
+// Markdown can resize an existing row without adding a new message.
+const viewport = ref<HTMLElement | null>(null)
+const transcript = ref<HTMLElement | null>(null)
+const following = ref(true)
+function latest() {
+  const node = viewport.value
+  if (!node) return
+  following.value = true
+  node.scrollTop = node.scrollHeight
+}
+function trackPosition() {
+  const node = viewport.value
+  if (node) following.value = node.scrollHeight - node.clientHeight - node.scrollTop <= 48
+}
+watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanup) => {
+  if (!node || !content || typeof ResizeObserver === 'undefined') return
+  if (window.location.hash) trackPosition()
+  else latest()
+  const observer = new ResizeObserver(() => {
+    if (following.value) latest()
+  })
+  observer.observe(node)
+  observer.observe(content)
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 </script>
 
 <template>
-  <div class="space-y-3" data-testid="thread-timeline">
-    <FleetThreadsThreadQuestionCard
-      v-if="props.thread.pendingQuestion"
-      :question="props.thread.pendingQuestion"
-      :can-answer="props.canAnswer"
-      @answer="onAnswer"
-    />
-    <FleetThreadsThreadActionCard
-      v-for="action in pendingActions"
-      :key="action.id"
-      :action="action"
-      :can-decide="props.isCreator"
-      :now="now"
-    />
-    <div v-if="props.thread.session && props.thread.session.contextReset" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-context-reset">
-      {{ t('fleet.threads.detail.contextReset') }}
-    </div>
-    <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" :slug="props.slug" />
-    <template v-for="entry in entries" :key="entry.key">
-      <FleetThreadsThreadMessage
-        v-if="entry.kind === 'message'"
-        :message="entry.message"
-        :steered="entry.steered"
-        :slug="props.slug"
-        :image-base-path="props.imageBasePath"
-        :can-discard="canDiscardMessage(entry.message, props.discardAuthority)"
-        @discard="onDiscard"
-      />
-      <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
-      <div v-else-if="entry.kind === 'move'" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-move-marker">
-        {{ t('fleet.threads.detail.moved') }}
+  <div class="relative min-w-0">
+    <div ref="viewport" class="max-h-[58dvh] overflow-y-auto p-1" tabindex="0" data-testid="thread-timeline" @scroll="trackPosition">
+      <div ref="transcript" class="space-y-3">
+        <FleetThreadsThreadQuestionCard
+          v-if="!separateReview && props.thread.pendingQuestion"
+          :question="props.thread.pendingQuestion"
+          :can-answer="props.canAnswer"
+          @answer="onAnswer"
+        />
+        <FleetThreadsThreadActionCard
+          v-for="action in pendingActions"
+          :key="action.id"
+          :action="action"
+          :can-decide="props.isCreator"
+          :now="now"
+        />
+        <div v-if="props.thread.session && props.thread.session.contextReset" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-context-reset">
+          {{ t('fleet.threads.detail.contextReset') }}
+        </div>
+        <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" :slug="props.slug" />
+        <template v-for="entry in entries" :key="entry.key">
+          <FleetThreadsThreadMessage
+            v-if="entry.kind === 'message'"
+            :message="entry.message"
+            :steered="entry.steered"
+            :slug="props.slug"
+            :image-base-path="props.imageBasePath"
+            :can-discard="canDiscardMessage(entry.message, props.discardAuthority)"
+            @discard="onDiscard"
+          />
+          <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
+          <div v-else-if="entry.kind === 'move'" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-move-marker">
+            {{ t('fleet.threads.detail.moved') }}
+          </div>
+          <FleetThreadsThreadJobCard
+            v-else
+            :command="entry.command"
+            :handoff="entry.handoff"
+            :job="entry.job"
+            :slug="props.slug"
+          />
+        </template>
       </div>
-      <FleetThreadsThreadJobCard
-        v-else
-        :command="entry.command"
-        :handoff="entry.handoff"
-        :job="entry.job"
-        :slug="props.slug"
-      />
-    </template>
+    </div>
+    <Button v-if="!following" variant="outline" size="sm" class="absolute bottom-2 left-1/2 -translate-x-1/2 shadow" data-testid="thread-latest" @click="latest">
+      ↓ {{ t('threadReview.latest') }}
+    </Button>
   </div>
+  <FleetThreadsThreadQuestionCard
+    v-if="separateReview && props.thread.pendingQuestion"
+    :question="props.thread.pendingQuestion"
+    :can-answer="props.canAnswer"
+    @answer="onAnswer"
+  />
 </template>

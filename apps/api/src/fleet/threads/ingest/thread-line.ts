@@ -119,6 +119,7 @@ export interface ApprovalResolvedThreadLine {
   type: 'approval_resolved';
   requestId: string;
   decidedBy: string;
+  decision?: 'allow' | 'deny';
 }
 
 export interface QuestionThreadLine {
@@ -743,7 +744,10 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
     }
     case 'approval_resolved':
       return isNonEmptyString(value.requestId, TURN_ID_MAX) && isNonEmptyString(value.decidedBy, 32)
-        ? { type: 'approval_resolved', requestId: value.requestId, decidedBy: value.decidedBy }
+        ? {
+            type: 'approval_resolved', requestId: value.requestId, decidedBy: value.decidedBy,
+            ...(value.decision === 'allow' || value.decision === 'deny' ? { decision: value.decision } : {}),
+          }
         : { bad: true };
     case 'question': {
       if (!isTurnId(value.turnId) || !isNonEmptyString(value.requestId, TURN_ID_MAX) || !isString(value.text) || !isIsoDate(value.expiresAt)) return { bad: true };
