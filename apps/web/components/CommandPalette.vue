@@ -116,6 +116,7 @@ const commands = computed<Command[]>(() => {
       { id: 'labels', label: t('nav.labels'), hint, icon: Tag, run: go(`/${slug}/labels`) },
       { id: 'project-agents', label: t('nav.agents'), hint, icon: Bot, run: go(`/${slug}/agents`) },
       { id: 'threads', label: t('nav.threads'), hint, icon: MessagesSquare, run: go(`/${slug}/threads`) },
+      { id: 'project-search', label: t('nav.projectSearch'), hint, icon: Search, run: go(`/${slug}/search`) },
       { id: 'kb', label: t('nav.kb'), hint, icon: BookOpen, run: go(`/${slug}/kb`) },
       { id: 'timeline', label: t('nav.timeline'), hint, icon: Clock, run: go(`/${slug}/timeline`) },
       { id: 'memory', label: t('nav.memory'), hint, icon: Brain, run: go(`/${slug}/memory`) },
@@ -209,7 +210,19 @@ function onQueryInput(e: Event) {
   query.value = (e.target as HTMLInputElement).value
 }
 
+const projectSearch = computed(() => {
+  const q = query.value.trim()
+  if (!props.projectSlug || !q || q.length > 100) return null
+  return go(`/${props.projectSlug}/search?q=${encodeURIComponent(q)}`)
+})
+
 function onKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return
+  if (e.key === 'Enter' && e.shiftKey && projectSearch.value) {
+    e.preventDefault()
+    projectSearch.value()
+    return
+  }
   const n = results.value.length
   if (e.key === 'ArrowDown') { e.preventDefault(); active.value = n ? (active.value + 1) % n : 0 }
   else if (e.key === 'ArrowUp') { e.preventDefault(); active.value = n ? (active.value - 1 + n) % n : 0 }
@@ -262,6 +275,13 @@ function onKeydown(e: KeyboardEvent) {
           {{ t('palette.empty') }}
         </li>
       </ul>
+      <button v-if="projectSearch" type="button" data-testid="palette-project-search" aria-keyshortcuts="Shift+Enter"
+        class="flex w-full items-center gap-2 border-t px-4 py-3 text-left text-sm text-link hover:bg-muted"
+        @keydown.enter.stop @click="projectSearch()">
+        <Search class="size-4 shrink-0" aria-hidden="true" />
+        <span class="min-w-0 flex-1 truncate">{{ t('palette.searchProject', { query: query.trim() }) }}</span>
+        <kbd class="shrink-0 text-xs text-muted-foreground">⇧ ↵</kbd>
+      </button>
     </DialogContent>
   </Dialog>
 </template>

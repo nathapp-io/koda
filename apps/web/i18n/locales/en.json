@@ -1,4 +1,39 @@
 {
+  "projectSearch": {
+    "subtitle": "Search the sources you can access in this project.",
+    "placeholder": "Search project knowledge",
+    "noAccess": "You don’t have access to any search sources in this project.",
+    "tooLong": "Use up to 100 characters.",
+    "searching": "Searching for “{query}”…",
+    "results": "Results for “{query}”",
+    "unavailable": "All sources are unavailable.",
+    "partial": "Results are incomplete. Some sources are unavailable.",
+    "empty": "No matches. Try a shorter phrase or a ticket reference.",
+    "filter": "Filter results by source",
+    "all": "All",
+    "failed": "Couldn’t search this source.",
+    "denied": "You no longer have access to this source.",
+    "lexical": "Keyword results only. Semantic search is unavailable.",
+    "disabled": "Repository indexing is disabled.",
+    "unindexed": "No repository documents have been indexed yet.",
+    "noHits": "No matches in this source.",
+    "show": "Show all {count}",
+    "limited": "Results are limited to the top 20 candidates. Refine your search to narrow the list.",
+    "sources": {
+      "documents": "Documents",
+      "repositories": "Repository docs",
+      "memory": "Memory",
+      "code": "Code",
+      "tickets": "Tickets"
+    },
+    "hints": {
+      "documents": "Knowledge base documents and manual entries",
+      "repositories": "Indexed documentation across project repositories",
+      "memory": "Active project decisions and notes",
+      "code": "Symbol names in indexed code",
+      "tickets": "Ticket titles or an exact reference such as APP-42"
+    }
+  },
   "pageTabs": {
     "spending": "Spending",
     "ingestion": "Ingestion",
@@ -232,6 +267,7 @@
     "sectionWorkspace": "Workspace",
     "sectionAdmin": "Admin",
     "sectionWork": "Work",
+    "projectSearch": "Project search",
     "sectionKnowledge": "Knowledge",
     "sectionFleet": "Fleet",
     "threads": "Threads",
@@ -244,6 +280,7 @@
     "approvalPolicies": "Approval policies"
   },
   "palette": {
+    "searchProject": "Search this project for “{query}”",
     "trigger": "Search or jump to…",
     "title": "Command palette",
     "description": "Search pages, projects and tickets, then press Enter to open.",

@@ -143,6 +143,17 @@ async function toggleSymbol(id: string) {
   }
 }
 
+// Only expand a symbol returned by the current project's search.
+onMounted(async () => {
+  const { q, symbol } = route.query ?? {}
+  if (typeof q !== 'string' || !q.trim() || q.length > 100) return
+  searchQuery.value = q
+  await handleSearch()
+  if (searchedQuery.value === q && typeof symbol === 'string' && symbols.value.some(item => item.id === symbol)) {
+    await toggleSymbol(symbol)
+  }
+})
+
 const expandedSymbol = computed(() => detailState.value?.detail ?? null)
 const expandedCallers = computed(() => detailState.value?.callers ?? [])
 const expandedCallees = computed(() => detailState.value?.callees ?? [])
