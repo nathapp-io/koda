@@ -30,6 +30,13 @@ describe('resolveTestDatabase', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it('rejects unsafe explicit targets before probing', async () => {
+    const probe = vi.fn();
+    await expect(resolveTestDatabase({ KODA_TEST_DATABASE_URL: 'postgres://localhost/dev' }, COMPOSE_URL,
+      { probe, start: vi.fn() })).rejects.toThrow(/refusing/);
+    expect(probe).not.toHaveBeenCalled();
+  });
+
   it('uses the compose test database when it answers', async () => {
     const start = vi.fn();
     const db = await resolveTestDatabase({}, COMPOSE_URL, { probe: async () => true, start });

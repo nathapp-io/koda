@@ -9,8 +9,10 @@
  *
  * The state lives on `globalThis`, not in a module variable: each project's global setup gets its own module instance.
  */
+import { testDatabaseIdentity } from './test-database-url';
+
 interface SchemaSlot {
-  /** One in-flight or finished preparation per database URL. */
+  /** One in-flight or finished preparation per database and schema. */
   readonly prepared: Map<string, Promise<void>>;
 }
 
@@ -28,13 +30,15 @@ function slot(): SchemaSlot {
  */
 export function prepareSchemaOnce(databaseUrl: string, prepare: () => Promise<void>): Promise<void> {
   const { prepared } = slot();
-  const existing = prepared.get(databaseUrl);
+  const url = new URL(databaseUrl);
+  const key = `${testDatabaseIdentity(url)}/${url.searchParams.get('schema') || 'public'}`;
+  const existing = prepared.get(key);
   if (existing !== undefined) return existing;
 
   const running = prepare();
-  prepared.set(databaseUrl, running);
+  prepared.set(key, running);
   // A failed push must not cache its failure: the run is about to fail anyway, and a retry is the honest next step.
-  running.catch(() => prepared.delete(databaseUrl));
+  running.catch(() => prepared.delete(key));
   return running;
 }
 

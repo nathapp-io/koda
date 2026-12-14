@@ -164,8 +164,26 @@ bun run type-check
 bun run generate      # after an API contract change: export openapi.json, regenerate the CLI client
 ```
 
-Integration tests use the compose PostgreSQL on port 5433 when `bun run test:db:up` has started it, or a
-throwaway Testcontainers database otherwise.
+### API integration tests with nax
+
+From the repository root, run `(cd apps/api && bun run test:db:up)` on the host before starting nax
+and again after a Docker restart. Compose waits for PostgreSQL 16 on loopback port 5433. Leave it
+running across stories. The API resolver already reads this database from `apps/api/.env.test`.
+
+For a run that requires a specific database, set `KODA_TEST_DATABASE_URL` on the host for that
+invocation only. With `FEATURE` set to the feature name, this requires the standard Compose database.
+
+```sh
+KODA_TEST_DATABASE_URL=postgresql://koda:koda@localhost:5433/koda_test nax run -f "$FEATURE"
+```
+
+An explicit URL takes precedence. Leave it unset to use the normal Compose then Testcontainers
+fallback, or set only `KODA_TEST_DB_CONTAINER=1` for a private container. Each DB run resets a
+local `*_test` database. Keep locking enabled.
+
+Use the named `testScoped` command in the `apps/api` workspace with the spec paths. It runs
+`bun run test:scoped <files>` on the host. Report host failures instead of starting a server in
+the sandbox. Skipped tests do not count as verification.
 
 ---
 

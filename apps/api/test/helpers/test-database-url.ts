@@ -11,6 +11,13 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const POSTGRES_PROTOCOLS = new Set(['postgresql:', 'postgres:']);
 const TEST_DATABASE_NAME = /^[A-Za-z0-9_]+_test$/;
 
+// Use the same identity for PostgreSQL advisory locks and per-process setup.
+// Credentials and connection options do not change which database gets reset.
+export function testDatabaseIdentity(url: URL): string {
+  const host = LOCAL_HOSTS.has(url.hostname) ? 'localhost' : url.hostname;
+  return `${host}:${url.port || '5432'}${decodeURIComponent(url.pathname)}`;
+}
+
 function describeTarget(url: URL): string {
   const port = url.port ? `:${url.port}` : '';
   return `${url.protocol}//${url.hostname}${port}${url.pathname}`;
