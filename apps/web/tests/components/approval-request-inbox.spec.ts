@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { ref, computed, watch, nextTick } from 'vue'
-import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSfc, loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import { APPROVAL_LIST_DEADLINE_MS } from '../../composables/useApprovalInbox'
+import zhJson from '../../i18n/locales/zh.json'
 import type { ApprovalRequestDetail, ApprovalRequestSummary } from '../../lib/approval-requests'
 import type { LiveApprovalRequestEvent, ProjectEventHandlers } from '../../lib/project-event-stream'
 
@@ -16,6 +17,33 @@ const inboxFile = webFile('components', 'approvals', 'ApprovalRequestInbox.vue')
 const NOW = new Date('2026-11-01T00:00:00.000Z')
 
 const T = enI18n()
+
+/**
+ * US-004: the inbox renders the real `ApprovalInputPreview` through the real panel, so the ACs about a
+ * batch (rows, counts, scope, context, tree) are asserted on the markup a reviewer actually sees.
+ *
+ * `~/lib/markdown` is stubbed: jest's CommonJS runtime cannot load `marked` (ESM-only), and this spec is
+ * about what the inbox shows, not how Markdown is rendered — see `approval-input-preview.spec.ts`.
+ */
+const markdownStub = {
+  renderMarkdownWithoutImages: (markdown: string) => `<p>${markdown}</p>`,
+  sanitizeHtmlFragment: (html: string) => html,
+}
+
+/** The decoder as the components import it: a test can replace `decodeApprovalPreview` with a spy. */
+const previewModule = loadSourceModule(webFile('lib', 'approval-preview.ts'))
+
+/** An i18n stub over any locale tree, worded like `enI18n` but for zh (AC-15 compares both). */
+function localeI18n(tree: Record<string, unknown>) {
+  const lookup = (key: string): unknown =>
+    key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], tree)
+  const t = (key: string, named: Record<string, unknown> = {}): string => {
+    const value = lookup(key)
+    if (typeof value !== 'string') return key
+    return value.replace(/\{(\w+)\}/g, (match, name: string) => (name in named ? String(named[name]) : match))
+  }
+  return { t, te: (key: string) => lookup(key) !== undefined }
+}
 
 const row = (id: string, over: Partial<ApprovalRequestSummary> = {}): ApprovalRequestSummary => ({
   id,
@@ -74,6 +102,10 @@ interface MountOptions {
   route?: { query: Record<string, unknown> }
   nameOf?: (userId: string) => string | null
   projectName?: (projectId: string) => string
+  /** The locale every mounted component resolves through; defaults to the real English copy. */
+  i18n?: { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
+  /** Replace a module the mounted components import, e.g. the decoder a test spies on. */
+  alias?: Record<string, unknown>
 }
 
 function mountInbox(options: MountOptions) {
@@ -84,18 +116,29 @@ function mountInbox(options: MountOptions) {
   const stop = jest.fn()
   let pollTask: () => Promise<void> = async () => undefined
   let live: ProjectEventHandlers | null = null
-  const Panel = loadSfc(webFile('components', 'approvals', 'ApprovalRequestPanel.vue'), {
-    useI18n: () => enI18n(),
-  }, { '~/composables/useApi': apiModule })
+  const i18n = options.i18n ?? enI18n()
+  const alias = {
+    '~/composables/useApi': apiModule,
+    // A fixed clock: the real countdown ticks with setInterval.
+    '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: ref(NOW) }) },
+    '~/lib/markdown': markdownStub,
+    ...(options.alias ?? {}),
+  }
+  const Panel = loadSfc(webFile('components', 'approvals', 'ApprovalRequestPanel.vue'), { useI18n: () => i18n }, alias)
+  const Preview = loadSfc(webFile('components', 'approvals', 'ApprovalInputPreview.vue'), { useI18n: () => i18n }, alias)
   const app = mountSfc(inboxFile, {
-    // The name Nuxt auto-imports `components/approvals/ApprovalRequestPanel.vue` under: the inbox's
-    // template resolves its panel through it, so a mismatch would render an unresolved element.
-    components: { ...uiStubs, ApprovalsApprovalRequestPanel: Panel },
-    alias: {
-      '~/composables/useApi': apiModule,
-      // A fixed clock: the real countdown ticks with setInterval.
-      '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: ref(NOW) }) },
+    // The names Nuxt auto-imports `components/approvals/*.vue` under: the inbox's template resolves its
+    // panel through one, and the panel's its preview through the other, so a mismatch would leave them
+    // as unresolved elements.
+    components: {
+      ...uiStubs,
+      ApprovalsApprovalRequestPanel: Panel,
+      ApprovalsApprovalInputPreview: Preview,
+      ApprovalsApprovalRequestBashPanel: loadSfc(webFile('components', 'approvals', 'ApprovalRequestBashPanel.vue'), { useI18n: () => i18n }, alias),
+      ApprovalsApprovalRequestBudgetPanel: loadSfc(webFile('components', 'approvals', 'ApprovalRequestBudgetPanel.vue'), { useI18n: () => i18n }, alias),
+      ApprovalsApprovalRequestOutcome: loadSfc(webFile('components', 'approvals', 'ApprovalRequestOutcome.vue'), { useI18n: () => i18n }, alias),
     },
+    alias,
     props: {
       base: options.base ?? { kind: 'project', slug: 'sandbox', projectId: 'p1' },
       nameOf: options.nameOf ?? ((id: string) => (id === 'u1' ? 'Ann' : null)),
@@ -105,7 +148,7 @@ function mountInbox(options: MountOptions) {
       ref, computed, watch, nextTick,
       onMounted: Vue.onMounted,
       onBeforeUnmount: Vue.onBeforeUnmount,
-      useI18n: () => enI18n(),
+      useI18n: () => i18n,
       useAuth: () => ({ user: ref({ id: 'u2' }) }),
       useAppToast: () => toast,
       useApi: () => ({ $api: api }),
@@ -416,6 +459,180 @@ describe('ApprovalRequestInbox — opening a row', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: {} })
     expect(m.byId('approval-request-detail')).toHaveLength(0)
     expect(m.toast.errors).toEqual(['boom'])
+    m.app.unmount()
+  })
+})
+
+describe('ApprovalRequestInbox — frozen approval previews', () => {
+  const editSummary = (id: string): ApprovalRequestSummary => row(id, { permissionKey: 'ticket.update' })
+  const editDetail = (id: string, ticketBefore?: unknown): ApprovalRequestDetail => ({
+    ...detailOf(editSummary(id)),
+    input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', priority: 'HIGH', description: '**Proposed**' } },
+    details: ticketBefore === undefined ? null : { ticketBefore },
+  })
+
+  test('US-005 AC-1..3: detail lookup uses selected id and compares only submitted fields; view switches reuse it', async () => {
+    const detail = editDetail('edit-1', { priority: 'MEDIUM', description: '**Original**', title: 'not submitted' })
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-1')
+    expect(get).toHaveBeenCalledWith('/approvals/edit-1')
+    expect(m.byId('approval-preview-view-compare')).toHaveLength(1)
+    expect(m.app.text()).toContain('Original at request time')
+    expect(m.app.text()).not.toContain('not submitted')
+    const reads = get.mock.calls.filter(([path]) => path === '/approvals/edit-1').length
+    ;(m.byId('approval-preview-view-original')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.text()).toContain(T.t('tickets.priority.MEDIUM'))
+    ;(m.byId('approval-preview-view-proposed')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.text()).toContain(T.t('tickets.priority.HIGH'))
+    expect(get.mock.calls.filter(([path]) => path === '/approvals/edit-1')).toHaveLength(reads)
+    m.app.unmount()
+  })
+
+  test('US-003 AC-9: an edit opened in the inbox shows the fields its comparison does not lay out', async () => {
+    const detail = {
+      ...editDetail('edit-1', { priority: 'MEDIUM', description: 'old' }),
+      input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', priority: 'HIGH', notify: 'mei', labels: ['ops'] } },
+    }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-1')
+    await m.settle()
+
+    // The comparison lays out the priority; what it does not lay out is one labelled tree beside it.
+    expect(m.byId('approval-preview-field-priority')).toHaveLength(1)
+    const remainder = m.byId('approval-preview-edit-remainder')
+    expect(remainder).toHaveLength(1)
+    expect(m.app.textOf(remainder[0])).toContain('notify mei')
+    expect(m.app.textOf(remainder[0])).toContain('labels 1 item')
+    expect(m.app.textOf(remainder[0])).toContain('[0] ops')
+    m.app.unmount()
+  })
+
+  test('US-003 AC-9: a closure and a link opened in the inbox show their own submitted leftovers', async () => {
+    const close = {
+      ...detailOf(row('close', { permissionKey: 'ticket.transition.close' })),
+      input: { slug: 'sandbox', ref: 'KOD-42', body: 'Stale duplicate', notify: 'mei' },
+    }
+    const link = {
+      ...detailOf(row('link', { permissionKey: 'ticket.link.add' })),
+      input: { slug: 'sandbox', ref: 'KOD-42', link: { url: 'https://example.test/pr/1', linkType: 'pr', title: 'The PR' }, note: 'one batch' },
+    }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([close, link]) : path.endsWith('/close') ? close : link)
+    const m = mountInbox({ get })
+    await m.settle()
+
+    await m.toggle('close')
+    await m.settle()
+    const closure = m.byId('approval-preview-closure-remainder')
+    expect(closure).toHaveLength(1)
+    expect(m.app.textOf(closure[0])).toContain('notify mei')
+
+    await m.toggle('close')
+    await m.toggle('link')
+    await m.settle()
+    const rowRemainder = m.byId('approval-preview-link-remainder-1')
+    expect(rowRemainder).toHaveLength(1)
+    expect(m.app.textOf(rowRemainder[0])).toContain('title The PR')
+    const batchRemainder = m.byId('approval-preview-links-remainder')
+    expect(batchRemainder).toHaveLength(1)
+    expect(m.app.textOf(batchRemainder[0])).toContain('note one batch')
+    m.app.unmount()
+  })
+
+  test('US-005 AC-10: switching requests resets edit mode and batch item selection', async () => {
+    const editA = editDetail('edit-a', { priority: 'MEDIUM', description: 'Original A' })
+    const editB = { ...editDetail('edit-b', { priority: 'LOW', description: 'Original B' }), input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-43', priority: 'HIGH', description: 'Proposed B' } } }
+    const batchA = { ...detailOf(row('batch-a', { permissionKey: 'ticket.create' })), input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets: [{ type: 'TASK', title: 'A1' }, { type: 'TASK', title: 'A2' }] } } }
+    const batchB = { ...detailOf(row('batch-b', { permissionKey: 'ticket.create' })), input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets: [{ type: 'TASK', title: 'B1' }, { type: 'TASK', title: 'B2' }] } } }
+    const details = new Map([['edit-a', editA], ['edit-b', editB], ['batch-a', batchA], ['batch-b', batchB]])
+    const summaries = [editSummary('edit-a'), editSummary('edit-b'), row('batch-a', { permissionKey: 'ticket.create' }), row('batch-b', { permissionKey: 'ticket.create' })]
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf(summaries) : details.get(path.slice('/approvals/'.length)))
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-a')
+    ;(m.byId('approval-preview-view-original')[0].props.onClick as () => void)()
+    await m.settle()
+    await m.toggle('edit-b')
+    expect(m.byId('approval-preview-view-compare')).toHaveLength(1)
+    expect(m.byId('approval-preview-view-original')[0].props['aria-pressed']).toBe(false)
+    expect(m.app.text()).toContain('Proposed B')
+
+    await m.toggle('edit-b')
+    await m.toggle('batch-a')
+    ;(m.byId('approval-preview-item-2')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.textOf(m.byId('approval-preview-position')[0])).toBe('2 of 2')
+    await m.toggle('batch-b')
+    expect(m.app.textOf(m.byId('approval-preview-position')[0])).toBe('1 of 2')
+    expect(m.byId('approval-preview-item-1')[0].props['aria-expanded']).toBe(false)
+    expect(m.byId('approval-preview-item-2')[0].props['aria-expanded']).toBe(false)
+    m.app.unmount()
+  })
+
+  test.each([undefined, { priority: 'MEDIUM' }, { priority: 42, description: '**Old**' }])('US-005 AC-7/14: incomplete history %p shows submitted-only without live ticket read', async (history) => {
+    const detail = editDetail('edit-1', history)
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-1')
+    expect(m.byId('approval-preview-history-unavailable')).toHaveLength(1)
+    expect(m.byId('approval-preview-view-compare')).toHaveLength(0)
+    expect(m.app.text()).toContain('Proposed')
+    expect(get.mock.calls.filter(([path]) => path.startsWith('/tickets'))).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('US-005 AC-12: nine-item batch posts one request decision only after approve is submitted', async () => {
+    const tickets = Array.from({ length: 9 }, (_, index) => ({ type: 'TASK', title: `Ticket ${index + 1}` }))
+    const batch = { ...detailOf(row('batch', { permissionKey: 'ticket.create' })), input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets } } }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([batch]) : batch)
+    const post = jest.fn(async () => batch)
+    const m = mountInbox({ get, post })
+    await m.settle()
+    await m.toggle('batch')
+    expect(m.byId('approval-preview-item-9')).toHaveLength(1)
+    expect(post).not.toHaveBeenCalled()
+    const form = m.app.one('form')
+    if (!form) throw new Error('approval form was not rendered')
+    ;(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
+    await m.settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/approvals/batch/decisions', { decision: 'approve' })
+    m.app.unmount()
+  })
+
+  test('US-005 AC-13: comparison labels follow selected locale', async () => {
+    const detail = editDetail('edit-1', { priority: 'MEDIUM', description: 'old' })
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get, i18n: localeI18n(zhJson) })
+    await m.settle()
+    await m.toggle('edit-1')
+    expect(m.app.text()).toContain('比较')
+    expect(m.app.text()).toContain('请求时的原始值')
+    expect(m.app.text()).toContain('描述')
+    m.app.unmount()
+  })
+
+  test('US-005 AC-8/9: closure preserves reason text and link row keeps reference, URL and type together', async () => {
+    const close = { ...detailOf(row('close', { permissionKey: 'ticket.transition.close' })), input: { slug: 'sandbox', ref: 'KOD-42', body: '**literal**\\nreason' } }
+    const link = { ...detailOf(row('link', { permissionKey: 'ticket.link.add' })), input: { slug: 'sandbox', ref: 'KOD-42', link: { url: 'https://example.test/' + 'long'.repeat(50), linkType: 'pr' } } }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([close, link]) : path.endsWith('/close') ? close : link)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('close')
+    expect(m.app.text()).toContain('KOD-42')
+    expect(m.app.text()).toContain('**literal**\\nreason')
+    await m.toggle('close')
+    await m.toggle('link')
+    const linkRow = m.byId('approval-preview-link-1')[0]
+    expect(m.app.textOf(linkRow)).toContain('KOD-42')
+    expect(m.app.textOf(linkRow)).toContain('https://example.test/')
+    expect(m.app.textOf(linkRow)).toContain('pr')
     m.app.unmount()
   })
 })
@@ -870,5 +1087,266 @@ describe('ApprovalRequestInbox — a load can never spin forever (#435)', () => 
     jest.advanceTimersByTime(APPROVAL_LIST_DEADLINE_MS + 1)
     await m.settle()
     expect(m.toast.errors).toEqual([])
+  })
+})
+
+/**
+ * US-004: the review card of one frozen input, through the Inbox a reviewer actually opens.
+ *
+ * Every fixture below is a real frozen shape: the assistant wrapper the executor gates, and the two
+ * fleet payloads the specialized panels own.
+ */
+describe('ApprovalRequestInbox — US-004: reviewing a frozen input', () => {
+  /** The brief's nine-ticket batch: two explicit HIGH and seven that fall back to MEDIUM. */
+  const NINE_TICKETS: Array<Record<string, unknown>> = [
+    { type: 'BUG', title: 'Save fails on reconnect', description: 'Restore the unsent draft.', priority: 'HIGH' },
+    { type: 'TASK', title: 'Document recovery steps', description: 'Write down what we did.', priority: 'HIGH' },
+    { type: 'TASK', title: 'Add a retry counter', description: 'Count retries per session.' },
+    { type: 'BUG', title: 'Draft survives a crash', description: 'Keep the draft on disk.' },
+    { type: 'TASK', title: 'Notify on permanent failure', description: 'One toast when it gives up.' },
+    { type: 'ENHANCEMENT', title: 'Show the last sync' },
+    { type: 'TASK', title: 'Trim the offline queue', description: 'Drop the oldest after 100.' },
+    { type: 'QUESTION', title: 'Should drafts expire?' },
+    { type: 'TASK', title: 'Log the reconnect path', description: 'Debug the next failure.' },
+  ]
+
+  const creationDetail = (
+    tickets: Array<Record<string, unknown>> = NINE_TICKETS,
+    over: Partial<ApprovalRequestDetail> = {},
+  ): ApprovalRequestDetail => ({
+    ...detailOf(row('r1', { permissionKey: 'ticket.create', actorName: 'Mei' })),
+    input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets } },
+    ...over,
+  })
+
+  const BASH_PAYLOAD = {
+    command: 'rm -rf build', commandTruncated: false, maskedCount: 1, root: '/repo', stage: 'run',
+    storyId: 's1', featureName: 'fleet-ui', reason: 'destructive command', options: ['allow', 'deny'],
+    rawDetail: null,
+  }
+
+  const bashDetail = (): ApprovalRequestDetail => ({
+    ...detailOf(row('bash', { permissionKey: 'fleet.job.shell.escalate' })),
+    input: { jobId: 'j1', leaseEpoch: 3, naxAskId: 'ask-1', payload: BASH_PAYLOAD },
+    details: { kind: 'bash', jobId: 'j1', resolvedBy: null, outcome: null },
+  })
+
+  const budgetDetail = (): ApprovalRequestDetail => ({
+    ...detailOf(row('budget', { permissionKey: 'fleet.budget.override' })),
+    input: {
+      policyId: 'pol1', scopeType: 'project', scopeId: 'p1', windowKind: 'calendar_month_utc',
+      windowStart: '2026-10-01T00:00:00.000Z', spentUsd: '10.0000', amountUsd: '20.0000',
+      requestedAt: '2026-10-03T10:00:00.000Z',
+    },
+    details: { kind: 'budget', policyId: 'pol1', resolvedBy: null, outcome: null, requeueCandidates: [], requeueCandidatesTruncated: false },
+  })
+
+  /** A page holding one request, whose detail is that same request. */
+  function mountOne(detail: ApprovalRequestDetail, options: Partial<MountOptions> = {}) {
+    const get = jest.fn(async (path: string) => (path === '/approvals' ? pageOf([detail]) : detail))
+    return mountInbox({ get, ...options })
+  }
+
+  /** What one card line says, whitespace-collapsed. */
+  const lineTexts = (m: ReturnType<typeof mountInbox>, testid: string): string[] =>
+    m.app.find('li', m.byId(testid)[0]).map((line) => m.app.textOf(line))
+
+  test('AC-1: opening a row decodes the loaded detail in the shared preview', async () => {
+    const detail = creationDetail()
+    const decode = jest.fn(previewModule.decodeApprovalPreview as (value: ApprovalRequestDetail) => unknown)
+    const m = mountOne(detail, {
+      alias: { '~/lib/approval-preview': { ...previewModule, decodeApprovalPreview: decode } },
+    })
+    await m.settle()
+    // Nothing is decoded until a row is opened: the list rows carry no input.
+    expect(decode).not.toHaveBeenCalled()
+
+    await m.toggle('r1')
+
+    expect(decode).toHaveBeenCalledWith(detail)
+    // …and the answer is what the card renders.
+    expect(m.app.textOf(m.byId('approval-preview-scope')[0])).toBe(T.t('approvals.preview.creation.scopeMany', { count: 9 }))
+    m.app.unmount()
+  })
+
+  test('AC-2: a nine-ticket row renders nine numbered rows in input order', async () => {
+    const m = mountOne(creationDetail())
+    await m.settle()
+    await m.toggle('r1')
+
+    const ids = Array.from({ length: 9 }, (_, i) => `approval-preview-item-${i + 1}`)
+    expect(ids.filter((id) => m.byId(id).length > 0)).toEqual(ids)
+    const titles = ids.map((_, i) => m.app.textOf(m.byId(`approval-preview-title-${i + 1}`)[0]))
+    expect(titles).toEqual(NINE_TICKETS.map((ticket) => ticket.title))
+    // Each row also words its own type and priority, so the two HIGH rows are visible at a glance.
+    expect(m.app.textOf(m.byId('approval-preview-item-1')[0])).toContain('Bug')
+    expect(m.app.textOf(m.byId('approval-preview-item-1')[0])).toContain('High')
+    expect(m.app.textOf(m.byId('approval-preview-item-3')[0])).toContain('Task')
+    expect(m.app.textOf(m.byId('approval-preview-item-3')[0])).toContain('Medium')
+    m.app.unmount()
+  })
+
+  test('AC-3: the mixed batch shows two HIGH and seven MEDIUM', async () => {
+    const m = mountOne(creationDetail())
+    await m.settle()
+    await m.toggle('r1')
+
+    const counts = m.app.textOf(m.byId('approval-preview-counts')[0])
+    expect(counts).toContain(T.t('approvals.preview.creation.count', { count: 2, priority: T.t('tickets.priority.HIGH') }))
+    expect(counts).toContain(T.t('approvals.preview.creation.count', { count: 7, priority: T.t('tickets.priority.MEDIUM') }))
+    // Only the priorities the batch actually carries are listed.
+    expect(m.app.find('span', m.byId('approval-preview-counts')[0])).toHaveLength(2)
+    m.app.unmount()
+  })
+
+  test('AC-4: the nine creations read as one approval beside the decide controls', async () => {
+    const m = mountOne(creationDetail())
+    await m.settle()
+    await m.toggle('r1')
+
+    // The scope line: nine items, one decision.
+    expect(m.app.textOf(m.byId('approval-preview-scope')[0])).toBe('Create 9 tickets')
+    expect(m.app.textOf(m.byId('approval-preview-decisions')[0])).toBe('One decision')
+    // The controls say what they approve, and they are the parent's — the card never decides.
+    const form = m.app.one('form')
+    if (!form) throw new Error('the decide form was not rendered')
+    expect(m.app.textOf(m.app.find('[data-testid="approval-request-approved-scope"]', form)[0] as never)).toBe(
+      'Approve creating 9 tickets',
+    )
+    expect(m.app.find('[data-testid="approval-request-approve"]', form)).toHaveLength(1)
+    expect(m.app.find('[data-testid="approval-request-reject"]', form)).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-5: a pending batch shows the project, the requester and the time left', async () => {
+    const m = mountOne(creationDetail())
+    await m.settle()
+    await m.toggle('r1')
+
+    const context = m.app.textOf(m.byId('approval-request-context')[0])
+    expect(context).toContain('sandbox')
+    expect(context).toContain(T.t('approvals.preview.context.requestedBy', { name: 'Mei' }))
+    // 2026-11-01T00:10:00Z, read at the fixed 2026-11-01T00:00:00Z clock.
+    expect(context).toContain(T.t('approvals.preview.context.expiresIn', { time: '10:00' }))
+    m.app.unmount()
+  })
+
+  test('AC-12: unknown, ambiguous and invalid payloads render as a labelled tree with array indices', async () => {
+    // A payload no operation claims: nested containers, every scalar kind and an empty container.
+    const m = mountOne({
+      ...detailOf(row('unknown', { permissionKey: 'label.create' })),
+      input: { nested: { list: [1, null, false, 0, {}], empty: {} }, flag: false, html: '<script>bad</script>' },
+    })
+    await m.settle()
+    await m.toggle('unknown')
+
+    expect(m.byId('approval-preview-tree')).toHaveLength(1)
+    const lines = lineTexts(m, 'approval-preview-tree')
+    // Indices are explicit, a container says how many entries it holds, and `null`, `false` and `0` each
+    // read as themselves rather than as a shared blank.
+    expect(lines).toEqual([
+      `nested ${T.t('approvals.preview.tree.fields', { count: 2 })}`,
+      `list ${T.t('approvals.preview.tree.items', { count: 5 })}`,
+      '[0] 1',
+      '[1] null',
+      '[2] false',
+      '[3] 0',
+      `[4] ${T.t('approvals.preview.tree.fields', { count: 0 })}`,
+      `empty ${T.t('approvals.preview.tree.fields', { count: 0 })}`,
+      'flag false',
+      'html <script>bad</script>',
+    ])
+    // The value that looks like markup stayed text: nothing in the card is parsed as HTML.
+    expect(m.app.find('script')).toHaveLength(0)
+    m.app.unmount()
+
+    // A payload that is both wrappers at once, and a batch with an incomplete item: neither is guessed
+    // into rows, and both keep the labelled tree and their own fields.
+    for (const [id, input] of [
+      ['ambiguous', { projectId: 'p1', threadId: null, jobId: null, args: { tickets: NINE_TICKETS }, slug: 'sandbox' }],
+      ['invalid', { projectId: 'p1', threadId: null, jobId: null, args: { tickets: [{ type: 'BUG' }] } }],
+    ] as Array<[string, unknown]>) {
+      const each = mountOne({ ...detailOf(row(id, { permissionKey: 'ticket.create' })), input })
+      await each.settle()
+      await each.toggle(id)
+      expect([id, each.byId('approval-preview-tree').length]).toEqual([id, 1])
+      expect([id, each.byId('approval-preview-items').length]).toEqual([id, 0])
+      each.app.unmount()
+    }
+  })
+
+  test('AC-13: generic, Bash and budget details each carry one closed raw disclosure', async () => {
+    const fixtures: Array<[string, ApprovalRequestDetail]> = [
+      ['generic', { ...detailOf(row('r1', { permissionKey: 'label.create' })), input: { html: '<script>bad</script>', meta: { a: 1 } } }],
+      ['bash', bashDetail()],
+      ['budget', budgetDetail()],
+    ]
+
+    for (const [name, detail] of fixtures) {
+      const m = mountOne(detail)
+      await m.settle()
+      await m.toggle('r1')
+
+      const disclosures = m.app.find('[data-testid="approval-request-raw"]')
+      expect([name, disclosures.length]).toEqual([name, 1])
+      // Closed until asked for: the card shows the review, not a wall of JSON.
+      expect([name, disclosures[0]?.props.open]).toEqual([name, undefined])
+      expect(m.app.textOf(disclosures[0] as never)).toContain(T.t('approvals.panel.rawInput'))
+      // The server's frozen input, pretty-printed, escaped: the markup inside it stays text.
+      expect([name, m.app.one('[data-testid="approval-request-input"]')?.children[0]?.text])
+        .toEqual([name, JSON.stringify(detail.input, null, 2)])
+      // The shared preview renders no second disclosure of the same input.
+      expect([name, m.app.find('[data-testid="approval-preview-raw"]').length]).toEqual([name, 0])
+      m.app.unmount()
+    }
+  })
+
+  test('AC-14: the Bash and budget specialized views stay available', async () => {
+    const bash = bashDetail()
+    const budget = budgetDetail()
+    const get = jest.fn(async (path: string) => {
+      if (path === '/approvals') return pageOf([bash, budget])
+      if (path === '/approvals/bash') return bash
+      if (path === '/approvals/budget') return budget
+      throw new Error(`unexpected GET ${path}`)
+    })
+    const m = mountInbox({ get })
+    await m.settle()
+
+    await m.toggle('bash')
+    expect(m.byId('approval-request-bash-panel')).toHaveLength(1)
+    expect(m.app.textOf(m.byId('approval-request-bash-command')[0])).toBe('rm -rf build')
+    // A fleet key is answered through its own panel, never the generic form.
+    expect(m.byId('approval-request-approve')).toHaveLength(0)
+
+    await m.toggle('budget')
+    expect(m.byId('approval-request-budget-panel')).toHaveLength(1)
+    expect(m.app.textOf(m.byId('approval-request-budget-summary')[0])).toContain('$10.00')
+    expect(m.byId('approval-request-budget-raise')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-15: the preview controls read in English and in Chinese', async () => {
+    const zh = localeI18n(zhJson as unknown as Record<string, unknown>)
+    const open = async (i18n: MountOptions['i18n']) => {
+      const m = mountOne(creationDetail(), { i18n })
+      await m.settle()
+      await m.toggle('r1')
+      return m
+    }
+
+    const english = await open(enI18n())
+    expect(english.app.textOf(english.byId('approval-preview-expand-all')[0])).toBe('Expand all')
+    expect(english.app.textOf(english.byId('approval-preview-previous')[0])).toBe('Previous item')
+    expect(english.app.textOf(english.byId('approval-preview-next')[0])).toBe('Next item')
+    expect(english.app.textOf(english.byId('approval-preview-position')[0])).toBe('1 of 9')
+    english.app.unmount()
+
+    const chinese = await open(zh)
+    expect(chinese.app.textOf(chinese.byId('approval-preview-expand-all')[0])).toBe('全部展开')
+    expect(chinese.app.textOf(chinese.byId('approval-preview-previous')[0])).toBe('上一项')
+    expect(chinese.app.textOf(chinese.byId('approval-preview-next')[0])).toBe('下一项')
+    expect(chinese.app.textOf(chinese.byId('approval-preview-position')[0])).toBe('第 1 项，共 9 项')
+    chinese.app.unmount()
   })
 })

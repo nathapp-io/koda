@@ -2132,7 +2132,12 @@
         "approve": "Approve",
         "reject": "Reject",
         "awaiting": "Waiting for the person who asked to decide.",
-        "decideFailed": "Could not decide the action."
+        "decideFailed": "Could not decide the action.",
+        "reviewInput": "Review input",
+        "hideInput": "Hide input",
+        "inputRegion": "Frozen input of this request",
+        "inputLoading": "Loading the frozen input…",
+        "inputFailed": "Could not load the frozen input. The summary above is what was submitted."
       },
       "refusal": {
         "disabled": "Sending is disabled for this thread.",
@@ -4280,7 +4285,7 @@
     },
     "panel": {
       "input": "Frozen input",
-      "rawInput": "Raw JSON",
+      "rawInput": "Show raw input",
       "decision": {
         "approve": "Approved",
         "reject": "Rejected"
@@ -4291,6 +4296,43 @@
       "approve": "Approve",
       "reject": "Reject",
       "cancel": "Cancel request"
+    },
+    "preview": {
+      "creation": {
+        "scopeOne": "Create 1 ticket",
+        "scopeMany": "Create {count} tickets",
+        "approveOne": "Approve creating 1 ticket",
+        "approveMany": "Approve creating {count} tickets",
+        "count": "{count} {priority}",
+        "oneDecision": "One decision"
+      },
+      "context": {
+        "requestedBy": "Requested by {name}",
+        "expiresIn": "Expires in {time}"
+      },
+      "fields": { "title": "Title", "description": "Description", "priority": "Priority", "type": "Type", "status": "Status" },
+      "edit": {
+        "scope": "Update {ref}", "view": "Edit comparison view", "compare": "Compare", "original": "Original", "proposed": "Proposed",
+        "unavailable": "Original values unavailable", "originalLabel": "Original at request time", "proposedLabel": "Proposed",
+        "clearDescription": "Clear description"
+      },
+      "closure": { "scope": "Close {ref}", "reason": "Reason" },
+      "links": { "type": "Type: {type}" },
+      "tree": {
+        "title": "Frozen input fields",
+        "field": "{count} field",
+        "fields": "{count} fields",
+        "item": "{count} item",
+        "items": "{count} items"
+      },
+      "otherFields": "Other fields",
+      "what": "What",
+      "noDescription": "No description",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "previous": "Previous item",
+      "next": "Next item",
+      "position": "{index} of {count}"
     },
     "toast": {
       "decisionFailed": "Could not submit the decision.",

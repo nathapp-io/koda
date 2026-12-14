@@ -27,10 +27,14 @@ export type GateOutcome<TResult> =
 const NO_POLICY_ON_TIMEOUT: ApprovalRequestRecord['onTimeout'] = 'reject';
 
 /**
- * The gate's request seam: the duplicate lookup, the insert of one pending request, and the
- * cancellation of a duplicate that no longer satisfies the call (whole-branch fix B1).
+ * The gate's request seam: the duplicate lookup, the insert of one pending request, the opening-time
+ * ticket capture of an edit, and the cancellation of a duplicate that no longer satisfies the call
+ * (whole-branch fix B1).
  */
-type RequestStore = Pick<PrismaApprovalRequestRepository, 'create' | 'findPendingDuplicate' | 'transition'>;
+type RequestStore = Pick<
+  PrismaApprovalRequestRepository,
+  'create' | 'findPendingDuplicate' | 'transition' | 'captureTicketBefore'
+>;
 
 /**
  * The input a request stores and hashes for `command`, before it is frozen (US-001 of `gate-secret`).
@@ -229,6 +233,11 @@ export class ApprovalGate {
           redeem: requestRedeems(command, redacted, opened.parsed),
         }, now),
       );
+      // SPEC approval-previews US-001: the opening values of the fields this edit submits, in the same
+      // transaction, so a capture that fails aborts the ask rather than leaving a request whose comparison
+      // has no originals. The repository decides what is capturable: anything it cannot read as an edit
+      // (a create, a closure, a redeem, a contradictory wrapper, an unresolvable ticket) opens as before.
+      await this.requests.captureTicketBefore(created);
       await this.events.record(created);
       return created;
     }));

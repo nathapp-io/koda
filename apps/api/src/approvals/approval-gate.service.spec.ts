@@ -30,6 +30,7 @@ describe('ApprovalGate', () => {
     create: ReturnType<typeof vi.fn<(record: ApprovalRequestRecord) => Promise<ApprovalRequestRecord>>>;
     findPendingDuplicate: ReturnType<typeof vi.fn<(match: PendingApprovalMatch, now: Date) => Promise<ApprovalRequestRecord | null>>>;
     transition: ReturnType<typeof vi.fn<(id: string, from: string, patch: Partial<ApprovalRequestRecord>) => Promise<ApprovalRequestRecord | null>>>;
+    captureTicketBefore: ReturnType<typeof vi.fn<(record: ApprovalRequestRecord) => Promise<void>>>;
   };
   let transactions: { run: ReturnType<typeof vi.fn> };
   let gate: ApprovalGate;
@@ -46,6 +47,7 @@ describe('ApprovalGate', () => {
       create: vi.fn(async (record: ApprovalRequestRecord) => record),
       findPendingDuplicate: vi.fn().mockResolvedValue(null),
       transition: vi.fn().mockResolvedValue(null),
+      captureTicketBefore: vi.fn().mockResolvedValue(undefined),
     };
     transactions = { run: vi.fn(<T>(fn: () => Promise<T>) => fn()) };
     events = { record: vi.fn().mockResolvedValue(undefined) };
@@ -672,6 +674,58 @@ describe('ApprovalGate', () => {
         inputHash: approvalInputHash({ name: 'a' }),
         redeem: true,
       }));
+    });
+  });
+
+  /**
+   * SPEC approval-previews US-001: the opening-time ticket capture is part of opening the request — the
+   * same transaction, immediately after the insert — so a capture that fails never leaves an ask whose
+   * comparison silently has no originals. What is capturable is the repository's decision (the pure rules
+   * in `approval-ticket-snapshot.ts`); the gate only asks, once, for the request it created.
+   */
+  describe('US-001 — opening-time ticket capture', () => {
+    const openPending = () => {
+      resolve.mockResolvedValue({ mode: 'agent', floor: 'none', policy: null, source: 'default' });
+      return agent(() => gate.gate('label.delete', input, opts, now));
+    };
+
+    it('AC-1: captures the request it created, inside the opening transaction', async () => {
+      requests.captureTicketBefore.mockImplementation(async () => {
+        expect(currentBookkeepingReason()).toBe('approval.request-open');
+      });
+
+      const outcome = await openPending();
+
+      const created = requests.create.mock.calls[0]?.[0];
+      expect(outcome).toMatchObject({ status: 'pending', request: { id: created?.id } });
+      expect(requests.captureTicketBefore).toHaveBeenCalledExactlyOnceWith(created);
+      expect(transactions.run).toHaveBeenCalledTimes(1);
+      expect(events.record).toHaveBeenCalledTimes(1);
+    });
+
+    it('AC-2: a retried call that answers the still-pending request captures nothing', async () => {
+      resolve.mockResolvedValue({ mode: 'agent', floor: 'none', policy: null, source: 'default' });
+      const existing = storedRequest();
+      requests.findPendingDuplicate.mockResolvedValue(existing);
+
+      await expect(agent(() => gate.gate('label.delete', input, opts, now)))
+        .resolves.toEqual({ status: 'pending', request: existing });
+      expect(requests.captureTicketBefore).not.toHaveBeenCalled();
+    });
+
+    it('AC-10: a failing capture aborts the opening and records no event', async () => {
+      const failure = new Error('snapshot write failed');
+      requests.captureTicketBefore.mockRejectedValue(failure);
+
+      await expect(openPending()).rejects.toBe(failure);
+
+      expect(requests.create).toHaveBeenCalledTimes(1);
+      expect(events.record).not.toHaveBeenCalled();
+    });
+
+    it('asks for no capture when no policy opens a request', async () => {
+      await expect(agent(() => gate.gate('label.delete', input, opts, now))).resolves.toMatchObject({ status: 'executed' });
+      expect(requests.captureTicketBefore).not.toHaveBeenCalled();
     });
   });
 });

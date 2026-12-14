@@ -44,6 +44,80 @@ test.describe('Fleet approvals (scripted runner)', () => {
     await deleteOwnPolicies(token, SLUG);
   });
 
+  test('approval preview remains viewport-contained at mobile, tablet and desktop widths', async ({ page }) => {
+    test.setTimeout(90_000);
+    const now = new Date().toISOString();
+    const summary = (id: string, permissionKey: string) => ({
+      id, projectId, actorType: 'USER', actorId: 'e2e-admin', onBehalfOfType: null, onBehalfOfId: null,
+      origin: 'assistant', redeem: false, requiredMode: 'human', status: 'pending', satisfiedBy: null,
+      approverType: null, approverId: null, expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      decidedAt: null, settledAt: null, createdAt: now, permissionKey,
+    });
+    const edit = {
+      ...summary('preview-edit', 'ticket.update'),
+      input: { projectId, threadId: null, jobId: null, args: { ref: 'KOD-42', description: '```ts\nconst wrapped = "long-token-".repeat(35);\n```', priority: 'HIGH' } },
+      details: { ticketBefore: { description: 'Reconnect fails', priority: 'MEDIUM' } }, result: null, decisions: [],
+    };
+    const link = {
+      ...summary('preview-link', 'ticket.link.add'),
+      input: { slug: SLUG, ref: 'KOD-42', link: { url: 'https://example.test/' + 'path-segment-'.repeat(45), linkType: 'pr' } },
+      details: null, result: null, decisions: [],
+    };
+    const batch = {
+      ...summary('preview-batch', 'ticket.create'),
+      input: { projectId, threadId: null, jobId: null, args: { tickets: [{ type: 'TASK', title: 'Fenced detail', description: '```ts\nconst fenced = "long-line".repeat(35);\n```' }] } },
+      details: null, result: null, decisions: [],
+    };
+    const records = [summary('preview-edit', 'ticket.update'), summary('preview-link', 'ticket.link.add'), summary('preview-batch', 'ticket.create')];
+    // One answer per endpoint, because they are different shapes: `GET /approvals/:id` is one request,
+    // `GET /approvals` is a page and `GET /approvals/counts` is the count snapshot.
+    //
+    // The counts answer is the zero snapshot on purpose. The header badge polls it on every page, and a
+    // nonzero `total` makes `useApprovalRequestNotifications` announce each pending row with a toast that
+    // never expires (`duration: Infinity`). Those toasts are fixed to the bottom-right corner, so at 390 px
+    // they cover the inbox rows this journey clicks and Playwright refuses the click ("subtree intercepts
+    // pointer events") — three retries in a row failed that way. The notices are the P3b inbox's own
+    // behaviour, not something this layout journey sets out to test, and a zero snapshot is the one answer
+    // that keeps them off the screen (`useApprovalRequestNotifications.refresh` dismisses everything and
+    // reads no list). The rows themselves still come from the stubbed list below.
+    await page.route('**/api/approvals**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const id = path.split('/').at(-1);
+      const byId: Record<string, unknown> = { 'preview-edit': edit, 'preview-link': link, 'preview-batch': batch };
+      const data = path.endsWith('/counts')
+        ? { total: 0, unscoped: 0, projects: [] }
+        : byId[id ?? ''] ?? {
+          total: records.length, current: 1, size: 100, hasNext: false, hasPrev: false, records,
+        };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ret: 0, data }) });
+    });
+    await webLogin(page);
+
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/${SLUG}/approvals`);
+      await waitForHydration(page);
+      await page.getByTestId('approval-request-row-preview-edit').getByTestId('approval-request-toggle').click();
+      await expect(page.getByTestId('approval-preview-original-description')).toBeVisible();
+      await expect(page.getByTestId('approval-preview-proposed-description').locator('pre')).toBeVisible();
+      await page.getByTestId('approval-request-raw').locator('summary').click();
+      await expect(page.getByTestId('approval-request-input')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      await page.getByTestId('approval-request-row-preview-link').getByTestId('approval-request-toggle').click();
+      await expect(page.getByTestId('approval-preview-link-1')).toContainText('KOD-42');
+      await expect(page.getByTestId('approval-preview-link-1')).toContainText('path-segment-');
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      await page.getByTestId('approval-request-row-preview-batch').getByTestId('approval-request-toggle').click();
+      await page.getByTestId('approval-preview-item-1').click();
+      await expect(page.getByTestId('approval-preview-description-1').locator('pre')).toBeVisible();
+      await page.getByTestId('approval-request-raw').locator('summary').click();
+      await expect(page.getByTestId('approval-request-input')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+  });
+
   test('hard stop -> raise and resume with re-queue -> the cancelled job runs again', async ({ page }) => {
     test.setTimeout(150_000);
 

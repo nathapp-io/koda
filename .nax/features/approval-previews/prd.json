@@ -1,0 +1,374 @@
+{
+  "project": "koda",
+  "feature": "approval-previews",
+  "branchName": "feat/approval-previews",
+  "createdAt": "2026-12-14T11:02:42.684Z",
+  "updatedAt": "2026-12-14T13:51:44.055Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Capture original ticket fields",
+      "description": "**Goal** — Capture sparse, masked opening-time ticket originals for new supported edit approval requests without changing the frozen command or decision identity.\n\n**Motivation** — Neither makes it easy to spot the high-priority item, compare an edit or distinguish a nine-ticket request from nine independent decisions.\n\n**Approach** — One read-only preview serves both surfaces. Preserve the request as the decision boundary. Store a sparse snapshot alongside new updates and use the authorized detail response for comparisons.\n\n**Baseline** at `00d1f0bc1`. The assistant executor gates a wrapper containing projectId, threadId, jobId and args (MCP supplies null threadId and jobId). REST controllers freeze slug plus operation fields. ApprovalRequestDetail exposes permissionKey and input, with optional enrichment through details. It has no reliable tool discriminator. Use both permission and exact payload structure.\n\n**Target · capture**. ApprovalGate.openRequest currently reuses pending requests and creates a new row inside a transaction before recording its event. Extend that transaction after creation for non-redeem assistant and REST edits only. A new Prisma ApprovalTicketSnapshot has requestId String primary key referencing ApprovalRequest.id with cascade delete, projectId String, ticketId String and before Json. Add the inverse optional relation. Keep Prisma work in PrismaApprovalRequestRepository. Assistant references require KEY-number. Match a nondeleted ticket in the request project by scoped ID (REST only) or by that project's key and number as in findTicketScoped. Reject contradictory wrapper identity. Copy only submitted title, description, priority, status and type keys that the operation supports, preserving nulls and masking secrets in text with the existing masking policy. This is a point-in-time read during opening. Preserve the command input, hash, duplicate identity and replay contract. No backfill.\n\n**Interface** — Extend the gate's RequestStore pick with captureTicketBefore(created) on the existing repository. Persisted snapshots feed the new repository readTicketBefore(requestId, projectId) at the detail route; US-002 implements that read seam alongside detail enrichment. Neither method changes the stored ApprovalRequestRecord.input. No further TypeScript signature is prescribed. Recognize assistant ticket.update ref plus supported submitted edits, REST ticket.update slug/ref/patch, and REST ticket.transition.* slug/ref/patch containing status and submitted companion fields; direct transition commands without such patches are not captured updates. A closure body is not an update patch. MCP null threadId and jobId are valid.\n\n**Failure handling** — Missing, deleted, mismatched or unsupported ticket: Open normally without a snapshot. Snapshot persistence failure: Abort the opening transaction and use the existing gate error path.\n\n**Scope** — In: schema, additive migration, repository snapshot capture, gate transaction call, credential masking and integration behavior. Extend apps/api/src/approvals/approval-gate.service.spec.ts — extend the typed request mock and initializer with a captureTicketBefore stub for the expanded RequestStore. Preserve the existing gate assertions. Out: US-002's snapshot-read seam and viewer authorization/detail enrichment, and US-003–US-006's decoding and UI. Keep approval policies, command registration, hashing and redemption semantics unchanged. Exclude historical reconstruction, backfill and live ticket comparisons.",
+      "acceptanceCriteria": [
+        "[integration] S1. With PrismaApprovalRequestRepository.captureTicketBefore spied on the expanded typed RequestStore fixture, ApprovalGate.gate opening a pending assistant ticket.update calls it once with the created request.",
+        "[integration] S1. Repeating the identical pending ApprovalGate.gate call after a ticket edit leaves the capture call count at one.",
+        "[integration] A pending MCP assistant edit with null threadId and jobId for KOD-42 through ApprovalGate.gate persists an ApprovalTicketSnapshot with only submitted original fields, including a null description.",
+        "[integration] A REST ticket.update through ApprovalGate.gate resolves a CUID to the matching nondeleted ticket within the request project.",
+        "[integration] A REST status patch through ApprovalGate.gate captures the original status and submitted companion fields in one snapshot.",
+        "[integration] ApprovalGate.gate masks a Bearer credential in a captured title as `Bearer [masked]`.",
+        "[integration] ApprovalGate.gate stores the same frozen command input for an edit regardless of original title.",
+        "[integration] ApprovalGate.gate leaves a pending request without a snapshot for a missing, deleted, foreign or prefix-mismatched ticket.",
+        "[integration] ApprovalGate.gate skips capture for contradictory scope, malformed edits, redeem requests and non-update operations.",
+        "[integration] A snapshot write failure in ApprovalGate.gate rolls back the pending request.",
+        "[integration] Deleting a captured ApprovalRequest through the repository retention path leaves no associated snapshot.",
+        "[integration] When ApprovalGate.gate opens a pending ticket.assign request for an existing ticket, then it opens normally without an ApprovalTicketSnapshot."
+      ],
+      "tags": [
+        "approval-previews",
+        "api",
+        "prisma",
+        "security",
+        "transactions"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds transactional persistence across gate and repository, project-scoped reference matching, null-preserving sparse capture, retention cascade and credential masking; security override requires strict isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/approvals/approval-gate.service.ts",
+        "apps/api/src/approvals/prisma-approval-request.repository.ts",
+        "apps/api/src/tickets/prisma-tickets.repository.ts",
+        "apps/api/test/integration/approvals/approval-gate-pending.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270117090000_approval_ticket_snapshot/migration.sql",
+        "apps/api/test/integration/approvals/approval-ticket-snapshot.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/approvals/approval-gate.service.spec.ts",
+          "reason": "extend the typed request mock and initializer with a captureTicketBefore stub for the expanded RequestStore. Preserve the existing gate assertions."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d8d9cc6c380a37dfe654a183e931a5f65ca175b7"
+    },
+    {
+      "id": "US-002",
+      "title": "Authorize historical detail",
+      "description": "**Goal** — Add optional authorized ticket originals to approval detail without exposing history through summaries or weakening existing request visibility.\n\n**Motivation** — This feature supplies the evidence those controls act on.\n\n**Approach** — **Target · detail**. ApprovalRequestsController.get currently calls ApprovalRequestQueries.getDetail(principalRef, id). Extend with an optional third KodaPrincipal argument supplied from the same authenticated request. ProjectAccessModule is an available provider source for ProjectAccessService in ApprovalEngineModule. Add new authorization calls in getDetail for snapshot enrichment. After existing visibility checks, use the authenticated principal for project membership enforcement and ticket.read in the same project. Require a successful project access check and an allowed permission decision. Preserve command enrichment. For an authorized matching snapshot merge a reserved details.ticketBefore object keyed by submitted fields. Example response fragment for a priority-only edit follows.\n\n```json\n{\"details\":{\"ticketBefore\":{\"priority\":\"MEDIUM\"}}}\n```\n\nA missing principal or failed check omits enrichment. Keep this within the open details record of GET /approvals/:id. List rows remain summaries. Preserve invisible-request 404 behavior.\n\n**Interface** — ApprovalRequestQueries.getDetail(principalRef, id) retains two-argument compatibility and accepts an optional third KodaPrincipal. The HTTP controller passes the same authenticated request principal. ProjectAccessService.assertProjectMembership(projectId, principal) must succeed and PermissionService.can(principal, 'ticket.read', { projectId }) must return an allowed decision for that viewer/project before readTicketBefore(requestId, projectId) is consumed. Implement PrismaApprovalRequestRepository.readTicketBefore(requestId, projectId) over US-001's persisted snapshots, constraining the read to the request's project. Preserve all command-owned details; add ticketBefore only for a supported matching edit snapshot, limited to submitted fields. No new endpoint or closed response schema is required.\n\n**Failure handling** — Missing, partial, malformed or inaccessible history: Show submitted values only, with no live lookup. At this API seam, missing principal, access denial/failure, mismatched project, unavailable snapshot or snapshot read failure omits ticketBefore while preserving the existing readable detail and command enrichment. Visibility is resolved first, so invisible and absent requests retain the same 404 and never trigger snapshot reads. Recheck current authorization on each GET rather than caching previous permission.\n\n**Scope** — In: project-constrained repository snapshot reading, query/controller wiring, ProjectAccessModule import, optional historical enrichment and authorization regression fixtures. Modify apps/api/src/fleet/approvals/commands/fleet-ask-details.spec.ts — supply the fourth project access collaborator to the three-argument query fixture while preserving all command detail expectations. Out: US-001's capture/migration and US-005's rendering/complete-history view selection. Exclude historical reconstruction, backfill and live ticket comparisons. Keep approval policies, command registration, hashing and redemption semantics unchanged.",
+      "acceptanceCriteria": [
+        "[integration] S2. With readTicketBefore spied, GET /approvals/:id by an authorized viewer calls it once with the visible edit's request ID and project ID.",
+        "[integration] GET /approvals/:id after a later ticket change returns the opening values in details.ticketBefore.",
+        "[integration] An invisible request at GET /approvals/:id returns the same 404 as an absent request.",
+        "[integration] GET /approvals/:id skips readTicketBefore for invisible requests.",
+        "[integration] GET /approvals/:id omits ticketBefore if project access fails or ticket.read is denied for the authenticated principal.",
+        "[integration] GET /approvals/:id with access services spied checks ProjectAccessService.assertProjectMembership(projectId, principal) and PermissionService.can(principal, 'ticket.read', { projectId }) for the same authenticated viewer.",
+        "[integration] GET /approvals/:id after revocation omits previously visible ticketBefore.",
+        "[integration] GET /approvals/:id preserves the existing detail for legacy edits, mismatched snapshot projects and snapshot read failures.",
+        "[integration] GET /approvals/:id returns unchanged Bash and budget command detail fixtures.",
+        "[integration] GET /approvals excludes historical ticket values from summaries.",
+        "[unit] ApprovalRequestQueries.getDetail with only PrincipalRef and id returns no ticketBefore."
+      ],
+      "tags": [
+        "approval-previews",
+        "api",
+        "security",
+        "authorization"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Extends the existing query/controller/repository and imports an already exported access provider using standard patterns; project membership and ticket.read authorization require strict security-isolated TDD despite the bounded scope.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/approvals/approval-request.queries.ts",
+        "apps/api/src/approvals/approval-requests.controller.ts",
+        "apps/api/src/approvals/approval-engine.module.ts",
+        "apps/api/src/approvals/prisma-approval-request.repository.ts",
+        "apps/api/test/integration/approvals/approval-request-details.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/approvals/commands/fleet-ask-details.spec.ts",
+          "reason": "supply the fourth project access collaborator to the three-argument query fixture while preserving all command detail expectations."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "54969f2ea8816ad908d8d15787e125ecf640996b"
+    },
+    {
+      "id": "US-003",
+      "title": "Decode frozen input safely",
+      "description": "**Goal** — Introduce a pure permission-and-shape decoder that preserves the exact submitted scope and gives unknown input a lossless labelled fallback.\n\n**Motivation** — A reviewer checking nine proposed tickets currently sees one escaped JSON value under `args` in the Inbox.\n\n**Approach** — **Baseline** at `00d1f0bc1`. The assistant executor gates a wrapper containing projectId, threadId, jobId and args (MCP supplies null threadId and jobId). REST controllers freeze slug plus operation fields. ApprovalRequestDetail exposes permissionKey and input, with optional enrichment through details. It has no reliable tool discriminator. Use both permission and exact payload structure. The following table defines the proposed decoder.\n\n| Permission | Assistant args | REST input | Preview |\n| --- | --- | --- | --- |\n| ticket.create | tickets array of type, title, optional description and priority | slug, ticket | ordered rows with priority counts, default MEDIUM |\n| ticket.update | ref and submitted edits | slug, ref, patch | edit comparison |\n| ticket.transition.* | none | slug, ref, patch containing status | edit comparison including status |\n| ticket.transition.close | none | slug, ref, body (nonblank reason string) | closure |\n| ticket.link.add | links array of ref, url and optional linkType | slug, ref, link | link rows |\n\nRender an accessible labelled tree for unknown inputs and additional fields, with explicit indices, empty containers, false, zero and null. At depth six show the remaining subtree as wrapped escaped text. Treat headings and values as untrusted.\n\n**Interface** — decodeApprovalPreview(detail), exported from apps/web/lib/approval-preview.ts, is the pure seam consumed by ApprovalInputPreview. No TypeScript return declaration is prescribed; expose a discriminated decoded representation sufficient for ordered creation rows/counts, submitted edit fields, closure, links and generic/remainder tree nodes. Accept ApprovalRequestDetail without adding a tool-discriminator dependency. The presentation story owns rendering, but this story owns validated classification, field presence, immutable source data and bounded tree data.\n\n**Design notes** — One request can contain up to twenty ticket creations. Compare shows only submitted fields, including unchanged values if explicitly submitted. A missing key differs from an explicit empty string or REST null, both of which clear the description. Unknown extra fields in a recognized operation stay available as a labelled remainder at their input location; invalid or conflicting discriminating shapes must not be guessed into a recognized operation. Preserve displayable values and leave server-provided input untouched for raw rendering. Do not recursively expand the subtree beyond depth six.\n\n**Failure handling** — Unknown, ambiguous or invalid payload: Show the labelled tree and escaped raw disclosure. This story returns generic/remainder data; US-004 supplies the disclosure and renderer.\n\n**Scope** — In: pure decoder and unit tests, using existing approval DTO types and reveal-invisible conventions. Out: US-004's Vue components, Inbox integration, raw disclosure and interaction; US-005's comparison controls/history completeness rendering; US-001/US-002's persistence and authorization. Exclude new assistant tools, global styling changes and new dependencies.",
+      "acceptanceCriteria": [
+        "[unit] decodeApprovalPreview maps one to twenty assistant ticket.create entries in thread and MCP wrappers (including null threadId and jobId) to ordered rows retaining type, title, description and effective priority.",
+        "[unit] decodeApprovalPreview counts two explicit HIGH and seven omitted assistant priorities as two HIGH and seven MEDIUM.",
+        "[unit] decodeApprovalPreview maps a REST ticket.create wrapper to one row counted as MEDIUM for omitted priority.",
+        "[unit] decodeApprovalPreview selects exactly submitted assistant or REST edit fields, preserving empty strings and explicit REST description nulls.",
+        "[unit] decodeApprovalPreview treats a transition patch containing status as an edit on ticket.transition.start.",
+        "[unit] decodeApprovalPreview maps a ticket.transition.close input with a nonblank string body to its reference and reason.",
+        "[unit] decodeApprovalPreview maps assistant and REST ticket.link.add inputs to ordered reference, URL and optional type tuples.",
+        "[unit] decodeApprovalPreview selects generic output for conflicting shapes, mismatched permissions, incomplete items or empty and oversized batches.",
+        "[unit] decodeApprovalPreview retains unrecognized fields in a labelled remainder on recognized operations.",
+        "[unit] decodeApprovalPreview represents nested arrays, empty containers, null, false and zero distinctly in generic output.",
+        "[unit] decodeApprovalPreview preserves the subtree at depth six as escaped display text without further tree expansion."
+      ],
+      "tags": [
+        "approval-previews",
+        "web",
+        "decoder",
+        "validation"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "A new pure decoder abstraction handles several permission-dependent wrapper grammars, lossless remainders, sparse values and bounded recursive data; it does not perform authentication or authorization decisions.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/lib/approval-requests.ts",
+        "apps/web/tests/lib/approval-requests.spec.ts",
+        "apps/web/lib/reveal-invisible.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/approval-preview.ts",
+        "apps/web/tests/lib/approval-preview.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "51880275d3cf5772d2abf91cc052d4792c708d47"
+    },
+    {
+      "id": "US-004",
+      "title": "Review ticket batches and generic input in the Inbox",
+      "description": "**Goal** — Replace generic nested JSON summaries with a shared read-only structured preview for ticket creations and arbitrary input while preserving parent decision controls and specialized views.\n\n**Motivation** — A reviewer checking nine proposed tickets currently sees one escaped JSON value under `args` in the Inbox.\n\n**Approach** — One read-only preview serves both surfaces. Preserve the request as the decision boundary. Store a sparse snapshot alongside new updates and use the authorized detail response for comparisons.\n\n**Review layout**\n\n```text\nCreate 9 tickets                         1 decision\nKoda · requested by Mei · expires in 12 min\n2 High   7 Medium                         Expand all\nPrevious item           1 of 9             Next item\n▸ 1  BUG    High      Save fails on reconnect\n▾ 2  TASK   Medium    Document recovery steps\n     What\n     Restore the unsent draft before retrying.\n…\n▸ Show raw input\nApprove creation of 9 tickets\n[Reject]                                  [Approve]\n```\n\nThe scope line sits beside the existing decision area. The controls belong to the parent. Keep request navigation outside item navigation. All rows stay visible in input order. Previous and Next move focus to the adjacent row, expand it and scroll within the review area. Stop at either end. Opening a disclosure selects its row. Expand all becomes Collapse all. On narrow screens stack metadata, controls and comparison columns. Use existing theme tokens, textual priority labels, native keyboard controls, visible focus and localized English and Chinese plural/count strings.\n\n**Target · shared presentation**. ApprovalRequestPanel currently uses inputFields(input) to stringify nested generic values. Use a new pure decoder and ApprovalInputPreview for the generic branch. Keep one closed raw disclosure per authorized detail, including specialized panels. Render an accessible labelled tree for unknown inputs and additional fields, with explicit indices, empty containers, false, zero and null. At depth six show the remaining subtree as wrapped escaped text. Treat headings and values as untrusted. Use existing image-free sanitized Markdown for descriptions and reveal invisible characters in display text. Keep the server-provided frozen input intact in the escaped raw view. Constrain grid children and preformatted blocks to the card and wrap long tokens.\n\n**Interface** — The Inbox passes detail to ApprovalInputPreview, which uses decodeApprovalPreview(detail). Integrate this seam through the generic branch of ApprovalRequestPanel; it emits existing parent decisions, and the preview never calls decide. Raw disclosure ownership must be coordinated so the shared preview can also be used in threads without duplicating raw input in the Inbox, while Bash/budget continue to get exactly one raw disclosure. Use the loaded authorized detail only, not list rows or action masked text.\n\n**Failure handling** — Unknown, ambiguous or invalid payload: Show the labelled tree and escaped raw disclosure. Generic tree values must not become Markdown or HTML. Description Markdown must remove executable markup, unsafe links and remote images using the existing image-free sanitizer.\n\n**Scope** — In: new ApprovalInputPreview component and unit tests, create-batch counts/rows/keyboard navigation/expand-all, generic labelled tree and remainder rendering, raw disclosure integration, parent scope wording, existing context display and en/zh strings. Modify apps/web/tests/components/approval-request-panel.spec.ts — R3-40 pins compact JSON for meta. Assert nested meta → a → 1 with the real child registered. Retain scalar labels, existing test IDs and one raw disclosure for that fixture. Preserve the Inbox's detail identity/race, stale/busy and specialized panel behavior. Out: US-003's decoder classification, US-005's edit comparison/closure/link presentation and US-006's thread loading lifecycle. Exclude per-item decisions, editing frozen inputs and requesting revisions. Exclude new assistant tools, global styling changes and new dependencies.",
+      "acceptanceCriteria": [
+        "[integration] S3. With decodeApprovalPreview spied, opening an ApprovalRequestInbox row invokes it with the loaded generic detail.",
+        "[integration] Opening a nine-ticket ApprovalRequestInbox row renders nine numbered type, priority and title rows in order.",
+        "[integration] ApprovalRequestInbox shows the two HIGH and seven MEDIUM count breakdown for the mixed batch.",
+        "[integration] ApprovalRequestInbox identifies the nine creations as one approval beside the existing controls.",
+        "[integration] ApprovalRequestInbox displays available project, requester and expiry context for a pending batch.",
+        "[unit] ApprovalInputPreview opens an initially collapsed description as formatted Markdown on keyboard activation.",
+        "[unit] ApprovalInputPreview renders a hostile description without executable markup, unsafe links or remote images.",
+        "[unit] ApprovalInputPreview makes invisible control characters visible in displayed ticket text.",
+        "[unit] ApprovalInputPreview toggles every description via Expand all and Collapse all.",
+        "[unit] After opening row four manually in ApprovalInputPreview, Previous item and Next item focus the adjacent expanded row in view within the review area.",
+        "[unit] ApprovalInputPreview disables the outward navigation control at each boundary.",
+        "[integration] ApprovalRequestInbox renders nested fields of unknown, ambiguous or invalid inputs as a labelled tree including array indices.",
+        "[integration] ApprovalRequestInbox exposes one initially closed Show raw input disclosure with escaped pretty-printed frozen JSON for generic, Bash and budget requests.",
+        "[integration] ApprovalRequestInbox keeps the existing Bash and budget specialized views available.",
+        "[integration] ApprovalRequestInbox shows localized preview controls in English and Chinese."
+      ],
+      "tags": [
+        "approval-previews",
+        "web",
+        "inbox",
+        "accessibility",
+        "security",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "A new reusable recursive renderer, batch focus/scroll state and integration with specialized panels warrant three-session-lite; it reuses the existing image-free sanitizer and does not implement authentication or permission checks.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/lib/approval-preview.ts",
+        "apps/web/components/approvals/ApprovalRequestPanel.vue",
+        "apps/web/components/approvals/ApprovalRequestInbox.vue",
+        "apps/web/lib/markdown.ts",
+        "apps/web/tests/components/approval-request-panel.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/approvals/ApprovalInputPreview.vue",
+        "apps/web/tests/components/approval-input-preview.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/approval-request-panel.spec.ts",
+          "reason": "R3-40 pins compact JSON for meta. Assert nested meta → a → 1 with the real child registered. Retain scalar labels, existing test IDs and one raw disclosure for that fixture."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "cacf82424ac86980b524228bc889175c0f553748"
+    },
+    {
+      "id": "US-005",
+      "title": "Compare edits and review closures and links",
+      "description": "**Goal** — Extend the shared preview to compare submitted edits with authorized opening-time originals and clearly present closures and links.\n\n**Motivation** — Neither makes it easy to spot the high-priority item, compare an edit or distinguish a nine-ticket request from nine independent decisions.\n\n**Approach** —\n\n```text\nUpdate KOD-42                 [Compare] [Original] [Proposed]\nField                Original at request time       Proposed\nPriority             Medium                         High\nDescription          Reconnect fails                Clear description\n```\n\nCompare is the initial view with a complete snapshot. Render both descriptions safely. Show only submitted fields, including unchanged values if explicitly submitted. Without original values show Proposed plus “Original values unavailable” and omit comparison controls. A missing key differs from an explicit empty string or REST null, both of which clear the description. Close shows the reference and reason. Link operations pair each reference with its URL and optional link type. Display URLs as wrapping text.\n\nThe scope line sits beside the existing decision area. The controls belong to the parent. Keep request navigation outside item navigation. All rows stay visible in input order. Previous and Next move focus to the adjacent row, expand it and scroll within the review area. Stop at either end. Opening a disclosure selects its row. Expand all becomes Collapse all. On narrow screens stack metadata, controls and comparison columns. Use existing theme tokens, textual priority labels, native keyboard controls, visible focus and localized English and Chinese plural/count strings.\n\n**Interface** — The Inbox consumes details.ticketBefore through the existing detail client. Example: {\"details\":{\"ticketBefore\":{\"priority\":\"MEDIUM\"}}}. Continue using decodeApprovalPreview(detail) and ApprovalInputPreview from US-003/US-004. Validate history for all submitted fields before offering Compare/Original; an original description null is present data, not a missing key. Switching Compare/Original/Proposed reuses the selected frozen detail without another request. Keep only submitted supported fields visible in comparisons and reset comparison/item selection whenever request identity changes. Closure is ticket.transition.close with slug/ref/nonblank string body; a transition patch containing status remains an edit. Links come from assistant ref/url/optional linkType rows or REST slug/ref/link.\n\n**Failure handling** — Missing, partial, malformed or inaccessible history: Show submitted values only, with no live lookup. Do not compare partially available history or reconstruct it from present-day tickets. Use the same image-free sanitized Markdown path for both description columns, with safe visible-character treatment. Preserve the close reason as text, not parsed JSON or executable Markdown, and present URLs as wrapping text.\n\n**Scope** — In: comparison mode selection and complete-history validation, explicit clear wording, closure/link presentation, en/zh labels, reset on selection, local responsive containment and Inbox request-level decision regressions. Extend the existing component/Inbox and fleet approval browser tests, including 390, 768 and 1440 CSS pixel widths. Out: US-001's capture, US-002's authorization, US-003's operation classification, US-004's initial batch/generic renderer, and US-006's thread integration. Exclude historical reconstruction, backfill and live ticket comparisons. Exclude per-item decisions, editing frozen inputs and requesting revisions.",
+      "acceptanceCriteria": [
+        "[integration] S4. Stub the approval detail client and open an edit in ApprovalRequestInbox. The client receives the selected request ID.",
+        "[integration] ApprovalRequestInbox initially pairs only submitted fields with authorized ticketBefore values in Compare view.",
+        "[integration] ApprovalRequestInbox switches between Original and Proposed for the same frozen edit without another detail request.",
+        "[unit] ApprovalInputPreview displays sanitized Markdown for both sides of a description edit.",
+        "[unit] ApprovalInputPreview labels a proposed empty string or REST null description as a clear operation.",
+        "[unit] ApprovalInputPreview distinguishes an original null description from missing history.",
+        "[integration] ApprovalRequestInbox shows Proposed alone with an unavailable notice for missing, partial or malformed originals.",
+        "[integration] ApprovalRequestInbox shows the reference and verbatim reason for a close request with a string body.",
+        "[integration] ApprovalRequestInbox presents each link's reference, wrapping URL text and supplied type together.",
+        "[integration] Switching ApprovalRequestInbox rows resets comparison and item selection to the new request's initial view.",
+        "[integration] ApprovalRequestInbox stays within the viewport at 390, 768 and 1440 CSS pixels with long URLs, expanded fenced code, comparisons and open raw JSON.",
+        "[integration] ApprovalRequestInbox submits one request decision for a nine-item batch only after explicit approval.",
+        "[integration] ApprovalRequestInbox presents comparison and operation labels in the selected English or Chinese locale.",
+        "[integration] When historical values are missing, partial, malformed or inaccessible, then ApprovalRequestInbox presents submitted values only without a live ticket lookup."
+      ],
+      "tags": [
+        "approval-previews",
+        "web",
+        "inbox",
+        "comparisons",
+        "security",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Adds local comparison state, complete-history validation and closure/link branches to the existing shared renderer using the established decoder, detail client and sanitizer; no new authorization mechanism or abstraction is required.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/approvals/ApprovalInputPreview.vue",
+        "apps/web/lib/approval-preview.ts",
+        "apps/web/tests/components/approval-request-inbox.spec.ts",
+        "apps/web/tests/e2e/fleet-approvals.e2e.spec.ts",
+        "apps/web/tests/components/approval-input-preview.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "0351fcbf7accc6ac7b111fd03c9fa4cd2d8cd32e"
+    },
+    {
+      "id": "US-006",
+      "title": "Inspect input in thread review",
+      "description": "**Goal** — Add on-demand read-only structured input inspection to linked thread action cards without changing request navigation, eligibility or bulk decisions.\n\n**Motivation** — The thread shows a text preview.\n\n**Approach** — **Target · threads**. ThreadReview keeps inactive ThreadActionCard instances mounted. Offer “Review input” on linked actions, including preview-only cards in bulk confirmation. Add a new detail lookup to ThreadActionCard on explicit expansion with useApprovalInbox().get(action.id). Match the response to the current action and invalidate in-flight results on collapse, selection change, identity change or disposal. Hide inactive content and clear old detail. Keep masked text until successful. The reader never calls decide. Keep eligibility, countdown, confirmation membership and independent request navigation in their existing owners.\n\n**Interface** — ThreadReview exposes the same ApprovalInputPreview through ThreadActionCard. Use US-004/US-005's shared component and one initially closed raw disclosure only after a matching successful authorized detail read. Linked means action.approvalId !== null; the required read call is useApprovalInbox().get(action.id). Preserve the existing useApprovalRequests decision client and the available/approve exposure used by ThreadReview; do not repurpose either for reading. Pass explicit activity state from the parent because hidden wrappers leave cards mounted: in normal review only the selected action is active; in bulk confirmation every eligible visible action card is active and independently inspectable. Selection or visibility changes invalidate the previous inspection without changing confirmation membership. Accept a fetched detail only when its id equals the captured action.id and that action identity is still current, active and expanded. Keep standalone ThreadActionCard consumers compatible. No mount-time or navigation-only prefetch; explicit Review input and explicit retry are the only new read triggers.\n\n**Failure handling** — Thread detail denied, stale or failed: Retain masked text, ignore late results and allow explicit retry after failure. Use a generation/identity check or equivalent cancellation boundary across each collapse, deactivation, action replacement and unmount so a late success cannot reopen old detail or reveal raw input. Inspection is independent of decision authority: expired/unauthorized actions retain their existing restrictions while an available detail is open.\n\n**Scope** — In: read-only expansion/retry controls, loading/success/error lifecycle, parent activity propagation, same shared preview, masked fallback, en/zh accessibility copy, browser-width containment and preservation of frozen bulk confirmation semantics. New eligible actions before submission invalidate confirmation with zero decisions; arrivals during a successful submission do not expand its frozen eligible IDs. Preserve failed decision retry through the existing controls. Out: US-001/US-002's API behavior, US-003's decoder and US-004/US-005's shared rendering implementation. Keep runner command cards, recurring grants and standing permission workflows independent. Exclude per-item decisions, editing frozen inputs and requesting revisions.",
+      "acceptanceCriteria": [
+        "[integration] S5. With useApprovalInbox().get spied, the ThreadReview call trace from mounting multiple linked cards through expanding Review input consists solely of one lookup for the explicitly expanded action ID after activation.",
+        "[integration] S5. With ApprovalInputPreview spied, expanding a ThreadReview action passes the matching authorized detail to the shared component.",
+        "[integration] ThreadReview skips detail lookup for legacy actions with null approvalId.",
+        "[integration] ThreadReview retains masked text after denial or failed loading.",
+        "[integration] ThreadReview exposes no raw disclosure after denial or failed loading.",
+        "[integration] Retrying a failed ThreadReview detail load fetches the same action on explicit retry.",
+        "[integration] ThreadReview discards mismatched or late results after collapse, navigation, action replacement or unmount.",
+        "[integration] ThreadReview inspection of a batch through item navigation sends no decision.",
+        "[integration] ThreadReview exposes read-only structured detail on demand for each eligible card in bulk confirmation.",
+        "[integration] ThreadReview sends zero decisions when a new eligible action invalidates confirmation before submission.",
+        "[integration] ThreadReview sends only the frozen eligible IDs once each when another request arrives during successful bulk submission.",
+        "[integration] ThreadReview preserves existing decision restrictions for expired and unauthorized actions while detail is open.",
+        "[integration] ThreadReview keeps approval failures retryable through its existing decision controls.",
+        "[integration] ThreadReview stays within 390, 768 and 1440 CSS pixel viewports with expanded long descriptions and raw input.",
+        "[integration] ThreadReview renders accessible Review input and retry controls in both English and Chinese."
+      ],
+      "tags": [
+        "approval-previews",
+        "web",
+        "threads",
+        "security",
+        "async-state",
+        "accessibility"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Mounted inactive cards require race-safe lazy authorized reads and identity invalidation while preserving requester restrictions, expiry checks and frozen bulk decisions; access-control regression risk mandates security-isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/components/approvals/ApprovalInputPreview.vue",
+        "apps/web/components/fleet/threads/ThreadActionCard.vue",
+        "apps/web/components/fleet/threads/ThreadReview.vue",
+        "apps/web/composables/useApprovalInbox.ts",
+        "apps/web/tests/components/thread-review.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d2a6367d544072e1c075d53f5a6b4146b02a59c6"
+    }
+  ],
+  "analysis": "Purpose and completion: close #645 by giving reviewers structured, read-only evidence for the exact frozen request in both the approval Inbox and linked thread assistant actions. A batch of up to twenty creations is still one request and one decision. Success includes sparse opening-time originals for new edits, separately authorized historical detail, strict permission-plus-shape decoding, safe generic fallback and raw JSON, accessible batch/comparison interaction, and lazy thread inspection without changing decision semantics. The spec baseline is 00d1f0bc1; PR #650 owns review navigation and decision controls. The supplied six-story decomposition and dependency graph are binding.\n\nDiscovery and stack: codebase-memory MCP is unavailable in this session, so findings come from repository reads and text searches rather than graph navigation. The detected Next.js label is incorrect: apps/web/nuxt.config.ts:1 and apps/web/nuxt.config.ts:24-36 configure Nuxt and Vue components; .nax/mono/apps/web/context.md:16-39 identifies Nuxt 4 SSR, Jest and Playwright. API uses NestJS/Fastify, Prisma/PostgreSQL, transaction-aware Nathapp repositories, and Vitest (.nax/mono/apps/api/context.md:21-29). Keep web as a Nuxt client, not a second workflow engine; no generated web client or new dependency is needed. Read app guidance before implementation, including the Nathapp capability catalog for API code; documentation MCP is also unavailable in this drafting session. No implementation or test execution is being claimed by this PRD.\n\nUS-001 capture seam: apps/api/src/approvals/approval-gate.service.ts:28-32 defines RequestStore as a Pick of create/findPendingDuplicate/transition; expand it with captureTicketBefore. The gate parses through the registered command and obtains project scope before opening (approval-gate.service.ts:124-130). openRequest freezes and hashes command input before duplicate lookup (approval-gate.service.ts:196-214); a sufficiently strict pending duplicate is returned before the transaction (approval-gate.service.ts:221-223). The insertion and event are together inside bookkeeping and txManager.run (approval-gate.service.ts:227-244). Call captureTicketBefore(created) after create and before the event in that same transaction; only supported non-redeem edit rows cause a point-in-time ticket read/write. Duplicate reuse must never recapture, including after the ticket changes. Do not change the input/hash, duplicate identity, supersession, policy resolution or replay. apps/api/src/approvals/approval-input.ts:24-33 JSON-round-trips before hashing; before-data must be stored separately, never appended to frozen input. apps/api/src/approvals/prisma-approval-request.repository.ts:25-30 injects a transaction manager and PrismaService; all snapshot Prisma operations belong here through its transaction-aware client. deleteSettledBefore at prisma-approval-request.repository.ts:191-211 purges request rows, so database cascade must remove snapshots without a second retention mechanism.\n\nPayload and scoping facts: apps/api/src/fleet/assistant/commands/assistant-tool.command.ts:12-17 declares the wrapper projectId/threadId/jobId/args, and :47-55 parses the wrapper then tool arguments. apps/api/src/fleet/assistant/assistant-tool.executor.ts:280-287 supplies null threadId/jobId for MCP; :298-305 and :331-343 supply thread identities for thread writes. Do not equate assistant shape with actorType SYSTEM: MCP callers can be agents. Wrapper projectId must match request.projectId, and REST slug must identify that same project. Assistant refs are KEY-number only. apps/api/src/tickets/prisma-tickets.repository.ts:314-342 provides the scoping precedent: parse the reference, reject another project's prefix, resolve number within project, constrain ID fallback to project, exclude soft deletes. Capture should mirror that predicate within the approval repository rather than introduce a TicketsModule dependency. REST ID fallback is allowed; assistant ID fallback is not. apps/api/src/fleet/assistant/tools/update-ticket-tool.ts:31-62 supports submitted title/description/priority/status, not arbitrary keys; :77-91 already masks the text preview. apps/api/src/tickets/ticket-route.commands.ts:76-97 registers REST updates and status PATCH variants, with status PATCH gated on an edge permission plus ticket.update. Direct transition routes can have the same permission but a different shape, so only a patch containing status is an edit; close with string body is a closure. REST close is registered at ticket-route.commands.ts:143-150. Type is snapshot-eligible only for an operation that supports it. Use own-key presence, not truthiness, to keep explicit clears and unchanged submitted fields. apps/api/src/fleet/assistant/assistant-tool-safety.ts:264-275 exports maskSecrets and specifically produces Bearer [masked]; mask captured text without altering command input. Missing/deleted/foreign/unsupported targets or malformed/contradictory edit shape skip capture, but an attempted snapshot persistence failure must propagate and roll back opening.\n\nSchema/migration: apps/api/prisma/schema.prisma:2195-2232 contains ApprovalRequest, its frozen Json input, and existing optional child relations. Add ApprovalTicketSnapshot with requestId String primary key and request relation onDelete Cascade, projectId String, ticketId String and before Json, plus the inverse optional relation on ApprovalRequest. Use the exact migration path prisma/migrations/20270117090000_approval_ticket_snapshot/migration.sql within apps/api. Only the request foreign key/cascade is required by this design; do not turn historical evidence into a live ticket dependency. This is additive deployment: migrate and regenerate Prisma before using snapshot delegates; legacy requests remain without history and there is no backfill. A point-in-time read during opening is not historical reconstruction or a promise that redemption will see the same live ticket. Keep enum values in existing TypeScript constants, not new Prisma enums.\n\nUS-002 authorization seam: apps/api/src/approvals/approval-request.queries.ts:26 defines the open details record, :31 the current three-collaborator constructor, :45-51 the missing/invisible shared error, and :54-64 command-owned enrichment with safe failure logging. Extend getDetail(PrincipalRef, id) with an optional third authenticated KodaPrincipal argument, append ProjectAccessService as the fourth constructor collaborator, and preserve existing callers with only two method arguments. apps/api/src/approvals/approval-requests.controller.ts:80-95 is the existing GET /approvals/:id route; pass the same @Principal principal to the query, not a reconstructed identity. After visibility, require ProjectAccessService.assertProjectMembership(projectId, principal) success AND PermissionService.can(principal, 'ticket.read', { projectId }).allowed before reading/merging historical values. apps/api/src/projects/project-access.service.ts:36-46 resolves project.read authority, and :49-51 exposes assertProjectMembership; do not substitute membership-row or role-claim checks. apps/api/src/projects/project-access.module.ts:8-21 exports the provider; import this module into ApprovalEngineModule, whose imports currently contain only WebhookDispatchModule (apps/api/src/approvals/approval-engine.module.ts:33). Read only readTicketBefore(requestId, projectId), after visibility and authorization, and omit ticketBefore on absent principal, access failure, denied decision, project mismatch, missing/malformed snapshot or snapshot-read failure. Recheck on each detail read to honor revocation. Never replace successful Bash/budget command enrichment with a failure of snapshot enrichment. Do not log snapshot text, frozen input, credentials or raw exception contents.\n\nContract compatibility: apps/api/src/approvals/dto/approval-request.dto.ts:73-76 already exposes details as nullable object with additionalProperties; :106-112 maps detail input and enrichment unchanged. Keep ticketBefore inside that existing open record, e.g. {details:{ticketBefore:{priority:'MEDIUM'}}}; do not add history to summary DTOs or list rows. Summary construction is explicit at approval-request.dto.ts:33-49. apps/web/lib/approval-requests.ts:112-118 already has input: unknown and details: Record<string, unknown> | null; no generated client edit is needed. If implementation changes documented controller/DTO contracts beyond this open record, regenerate OpenAPI and affected CLI using repository commands rather than editing generated artifacts. The principal parameter is an internal authorization seam, not a new client parameter.\n\nUS-003 decoder: apps/web/lib/approval-requests.ts:96-109 currently defines InputField/inputFields, stringifying nested objects compactly, while :112-118 defines ApprovalRequestDetail. Build the new pure decodeApprovalPreview(detail) in lib/approval-preview.ts, tested independently of components. There is no trustworthy tool discriminator in the detail, and variant is not part of the web summary. Require both permissionKey and an unambiguous exact supported payload shape. Recognize assistant wrappers, including null thread/job IDs, and REST wrappers. Unknown extra fields must remain visible in a labelled remainder, not be silently discarded; conflicting discriminating shapes or invalid/incomplete operations fall back entirely to generic input. Create drafts require type/title and valid optional fields and have 1..20 entries, default priority MEDIUM, stable input order and counts. apps/api/src/fleet/assistant/tools/create-tickets-tool.ts:26-55 is the actual draft/parser precedent; :65-69 uses the same priority default. apps/api/src/fleet/assistant/tools/link-tickets-tool.ts:21-58 supplies ordered ref/url/linkType shape and bounded assistant batches; do not invent a link type when none was supplied. Preserve original strings, explicit empties and REST description null in decoded data; distinguish missing keys. Generic node representation must distinguish object/array, empty containers, null, false and zero, label indices explicitly, and stop expanding at depth six while retaining that entire remaining subtree as escaped display text. Escaping is a presentation boundary, not permission to mutate frozen JSON. apps/web/lib/reveal-invisible.ts:14-28 provides visible <U+XXXX> markers for display; raw must remain the server's frozen value.\n\nUS-004 shared presentation and Inbox: apps/web/components/approvals/ApprovalRequestPanel.vue:3-19 currently presents generic dl fields then exactly one native raw disclosure for every kind; :34-65 selects Bash/budget/generic decision views. Replace only the generic input presentation with ApprovalInputPreview, retaining specialized views and parent-owned decisions. The preview must also be usable read-only from threads; coordinate ownership of raw input so each authorized detail has exactly one initially closed raw disclosure, never one in both parent and child. The Inbox already fetches detail on row open and renders the parent panel (apps/web/components/approvals/ApprovalRequestInbox.vue:88-101); metadata is present on rows at :54-84. Its loadDetail/closeRow use generation checks and detail identity (:274-304); preserve these, route query navigation, polling, live reconciliation, busy/stale gating and mutation recovery. Add the creation scope/one-decision line beside parent decision controls, with metadata and priority counts; do not move request navigation into item controls. All ticket rows remain visible in order. Native disclosures, focusable controls, visible focus, adjacent focus/expansion and review-area-local scrolling must be implemented rather than merely changing an index. Local expansion/item/comparison state resets on request identity change. Use existing tokens and textual labels, not raw colors or priority-only dots. apps/web/lib/markdown.ts:73-80 falls back to escaped content; :118-120 offers renderMarkdownWithoutImages, sanitizing after image removal as well. Reuse that image-free helper for untrusted descriptions, reveal invisible characters safely, interpolate every other heading/value, and constrain children/pre/code/raw with min-width and wrapping at card boundaries. Avoid double-escaping display markers into incorrect text. Both locales must receive new count/plural/operation/control strings. docs/ux/redesign/MASTER-PLAN.md:14-24 establishes keyboard/mobile and non-color-only priorities; :34-42 pins local UI conventions. Follow existing theme patterns without global styling changes.\n\nUS-005 comparisons: consume authorized details.ticketBefore from the loaded detail, not a live ticket request. Completeness means every submitted supported edit field has a correctly typed original; original description null is a present value. Missing/partial/malformed/inaccessible history forces Proposed-only plus the unavailable notice and no comparison controls, not a speculative partial comparison. When complete, Compare initially pairs only submitted fields (including explicitly unchanged values); Original and Proposed are client-local views of the same frozen edit. Empty string and REST null description are explicit clears, not omitted keys. Safely render Markdown on both sides. Preserve closure reason as text verbatim (apart from visible-character display) with its ref; links pair ref, wrapping non-clickable URL text and optional supplied type. Do not introduce per-item approval or mutate the frozen input.\n\nUS-006 thread seam and races: apps/web/components/fleet/threads/ThreadActionCard.vue:26-38 currently owns action decisions via useApprovalRequests, :41-57 retries failed decisions, and :60-63 exposes available/approve to its parent. Keep that decision client separate from the new read client. useApprovalInbox().get(id) is already a direct authorized detail lookup at apps/web/composables/useApprovalInbox.ts:111; use get(action.id) exactly as specified for a linked action, using approvalId !== null for eligibility to inspect, not as a replacement lookup argument. Match the fetched approval detail to the current linked action identity. apps/web/components/fleet/threads/ThreadReview.vue:29-34 explicitly preserves mounted cards; :49-64 computes eligibility and frozen confirmation identity; :91-112 freezes the submission batch and rechecks eligibility per card. :139-149 hides inactive wrappers but keeps action cards alive. Therefore DOM hidden alone cannot invalidate an asynchronous fetch: communicate activation/selection state to each action card, clear old detail and invalidate its request generation on collapse, deactivation/navigation, identity replacement and disposal. In bulk confirmation, eligible preview-only cards can inspect on explicit expansion without deciding; no prefetch on mounting/activation alone. Masked action.preview remains until a matching authorized detail succeeds, with no raw disclosure on denial/failure. A failed request exposes an explicit retry, not a background retry loop. Preserve expiry checks, requester restrictions, confirmation membership, frozen eligible batch semantics, delivery acknowledgement, runner cards and request navigation in their current owners. Other consumers include apps/web/components/fleet/threads/ThreadTimeline.vue:99, project thread page at apps/web/pages/[project]/threads/[id].vue:259 and workspace thread page at apps/web/pages/threads/[id].vue:208; any new activity prop must preserve standalone/default use while ThreadReview passes explicit state.\n\nTests and regression anchors: US-001 extends the typed request mock and initializer at apps/api/src/approvals/approval-gate.service.spec.ts:28-50 with captureTicketBefore without discarding gate assertions. Existing real-DB coverage in apps/api/test/integration/approvals/approval-gate-pending.integration.spec.ts:65-153 covers pending insertion, content-free outbox, duplicate reuse and rollback; extend it and add the specified snapshot integration spec. US-002 extends apps/api/test/integration/approvals/approval-request-details.integration.spec.ts:28-58 and :76-96, preserving Bash/budget behavior, no-hook details and safe enrichment failure; apps/api/src/fleet/approvals/commands/fleet-ask-details.spec.ts:54-59 directly constructs the current three-argument query fixture and must receive a fourth project-access collaborator while its exact variant/details expectations remain. A two-argument getDetail call must not gain history. Module wiring tests, if required, belong alongside source with mocked services, not DB integration suites. Web component tests use a custom loadSfc/mountSfc harness, not implicit Nuxt auto-registration: apps/web/tests/components/approval-request-panel.spec.ts:20-26 mounts with uiStubs; :44-54 currently pins compact JSON meta. Update this specific anchor to a real preview child and nested meta -> a -> 1, preserving scalar labels/test IDs/one raw disclosure. apps/web/tests/components/approval-request-inbox.spec.ts:79-95 loads/registers the real parent; register the new shared child as needed so integration spies verify Inbox -> loaded detail -> decoder and not an unresolved element. Other affected panel consumers include tests/components/approval-request-fleet-panels.spec.ts and tests/pages/approvals-pages.spec.ts. apps/web/tests/components/thread-review.spec.ts:11-29 mounts real action cards with the decision client stub, and :55-160 protects navigation-only behavior, bulk snapshot invalidation, refusal stop, late changes and unavailable requests; add the read-client and shared-preview spies without weakening these assertions. Existing thread-action-card, thread-timeline and both thread page tests are downstream regression surfaces. apps/web/tests/e2e/fleet-approvals.e2e.spec.ts:46-104 protects the existing budget Inbox flow; extend browser-level coverage for actual layout/focus/Markdown/raw overflow at 390/768/1440, since the fake-node component harness cannot prove viewport fit. Use waitForHydration, not networkidle, because signed-in pages hold live streams.\n\nExecution and risks: US-001 and US-003 can start independently; US-002 follows US-001; US-004 follows US-003; US-005 joins US-002 and US-004; US-006 follows US-005. Principal/history authorization, credential masking, untrusted HTML and stale asynchronous detail are the main security risks. Use strict three-session-tdd for capture/credential paths, historical-detail authorization and thread access/decision lifecycle restrictions. The pure decoder and new recursive Inbox renderer use three-session-tdd-lite. US-005 uses tdd-simple for local comparison/completeness state and additional presentation branches over upstream helpers; it reuses the existing sanitizer and performs no authorization checks. Do not use historical values as an authorization shortcut or a live comparison. Missing optional enrichment must degrade without failing readable legacy requests. Add no backfill and no dependencies; roll out the additive database capability and safe optional API enrichment before relying on comparisons. API tests must use Vitest vi.*, lazy TS imports and the shared DB gate; run DB-backed integration/e2e through host named RunCommand testScoped in apps/api, never bypass NAX_SANDBOXED or provision an alternative DB. Unavailable host Postgres is infrastructure failure, not a passing skipped suite. Web pure/component coverage uses Jest; Playwright proves browser layout and navigation. Acceptance files under .nax are generated and must not be edited or copied. All tests accompany behavior stories, not separate coverage stories.\n\nSecond-pass adversarial audit: enumerated all 76 explicit spec acceptance criteria, mapped in original order to US-001[1..11], US-002[1..11], US-003[1..11], US-004[1..15], US-005[1..13] and US-006[1..15]. All remain in their prescribed stories with the original assertions and trailing qualifiers intact, including matching nondeleted project tickets, original null descriptions, unchanged Bash/budget fixtures, existing detail and decision restrictions, same frozen edits without another request, frozen eligible IDs once each, and retry through existing controls. The three additional assertions cover the explicit failure table: unsupported ticket operation opens without a snapshot (concretely ticket.assign), unknown/ambiguous/invalid payload gets tree plus raw, and unavailable history uses submitted values with no live lookup. No new inferred hardening criterion was promoted into acceptanceCriteria. Negative paths are present in every story: capture skip/rollback; denied/invisible/revoked detail; invalid decoder input; hostile/generic rendering; incomplete history; and denied/stale thread reads or invalidated confirmation. Observable regression anchors cover duplicate capture identity and frozen input (US-001), legacy/no-principal/command-owned detail (US-002), generic value preservation (US-003/US-004), specialized panels and one raw disclosure (US-004), no additional comparison fetch and one explicit batch decision (US-005), and existing expiry/authority/retry/frozen-batch behavior (US-006).\n\nAudit corrections and codebase fit: repository snapshot-read implementation belongs to US-002 beside query enrichment; US-001 owns schema and transactional capture. This narrows responsibilities without altering binding dependencies. readTicketBefore is a prescribed new seam, not an existing method. For threads, apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:392 sets both id and approvalId to row.request.id; the new lookup and response-id comparison therefore use action.id, while null approvalId continues to identify legacy unlinked cards. ThreadReview activity must follow its actual hidden condition (ThreadReview.vue:139): selected-only normally, every eligible visible card during confirmation. Activity must not be confused with canDecide or previewOnly, and inspection cannot mutate the eligible confirmation snapshot. Existing image-free sanitization is already implemented at apps/web/lib/markdown.ts:118-120, so rendering stories reuse it rather than introduce a new sanitizer or permission check. Routing was reduced accordingly: US-002 medium with the mandatory strict security override; US-004 complex/lite for the new recursive UI and focus state; US-005 medium/tdd-simple for bounded local view extensions. US-001 and US-006 retain complex/strict for transactional credential capture and authorization-result/decision lifecycle risk. Each contextFiles list contains every spec-recommended path within its five-file budget; the fifth US-005 entry is an upstream test output. No story-created path appears in its own contextFiles. The six exact story IDs, workdirs and binding dependency arrays are unchanged and reference only existing stories. All five feature-level exclusions remain verbatim at top level, with nearby boundary exclusions echoed in story scopes. No story-local exclusion has been hoisted or assigned to another story.",
+  "outOfScope": [
+    "Keep approval policies, command registration, hashing and redemption semantics unchanged.",
+    "Exclude historical reconstruction, backfill and live ticket comparisons.",
+    "Exclude per-item decisions, editing frozen inputs and requesting revisions.",
+    "Keep runner command cards, recurring grants and standing permission workflows independent.",
+    "Exclude new assistant tools, global styling changes and new dependencies."
+  ],
+  "routingProfile": "native-codex-ds"
+}

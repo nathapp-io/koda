@@ -93,20 +93,6 @@ export const APPROVAL_STATUS_DOT: Record<RequestStatus, string> = {
   cancelled: 'bg-muted-foreground',
 }
 
-/** One labelled line of a frozen input (R3-40): scalars as text, anything nested as compact JSON. */
-export interface InputField {
-  key: string
-  value: string
-}
-
-/** The top-level fields of a frozen input; a non-object input is one unnamed field. */
-export function inputFields(input: unknown): InputField[] {
-  const show = (value: unknown): string =>
-    value === null || typeof value !== 'object' ? String(value) : JSON.stringify(value)
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) return [{ key: '', value: show(input) }]
-  return Object.entries(input as Record<string, unknown>).map(([key, value]) => ({ key, value: show(value) }))
-}
-
 /** `ApprovalRequestDto`: the summary plus what only the open row needs. */
 export interface ApprovalRequestDetail extends ApprovalRequestSummary {
   input: unknown

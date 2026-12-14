@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { WebhookDispatchModule } from '../webhook/webhook-dispatch.module';
+import { ProjectAccessModule } from '../projects/project-access.module';
 import { ApprovalAskService } from './approval-ask.service';
 import { ApprovalCommandRegistry } from './approval-command.registry';
 import { ApprovalExecutionService } from './approval-execution.service';
@@ -31,7 +32,7 @@ import { ApprovalRouteGate } from './route/approval-route-gate';
  * route command, after it has refused a non-principal actor and one that does not hold the key.
  */
 @Module({
-  imports: [WebhookDispatchModule],
+  imports: [WebhookDispatchModule, ProjectAccessModule],
   exports: [ApprovalPolicyResolver, ApprovalPolicyService, ApprovalCommandRegistry, ApprovalGate, ApprovalRouteGate, ApprovalAskService, ApprovalDecisionService, ApprovalExecutionService, ApprovalRequestQueries, ApprovalMcpTools, ApprovalLabelReader],
   providers: [
     ApprovalMcpTools,

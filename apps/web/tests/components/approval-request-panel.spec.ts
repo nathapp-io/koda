@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals'
 import { ref } from 'vue'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import type { ApprovalRequestDetail } from '../../lib/approval-requests'
 
@@ -10,6 +10,23 @@ const required = (node: FakeNode | undefined): FakeNode => {
   return node
 }
 
+const T = enI18n()
+
+/**
+ * US-004: the panel's generic branch renders the real `ApprovalInputPreview`, so a test of the decide
+ * surface sees the preview's own markup. Its Markdown renderer is stubbed: jest cannot load `marked`
+ * (ESM-only) and this spec is about what the panel renders, not how Markdown is rendered (see
+ * `tests/components/approval-input-preview.spec.ts`).
+ */
+const markdownStub = {
+  renderMarkdownWithoutImages: (markdown: string) => `<p>${markdown}</p>`,
+  sanitizeHtmlFragment: (html: string) => html,
+}
+
+const Preview = loadSfc(webFile('components', 'approvals', 'ApprovalInputPreview.vue'), { useI18n: () => T }, {
+  '~/lib/markdown': markdownStub,
+})
+
 const request = (over: Partial<ApprovalRequestDetail> = {}): ApprovalRequestDetail => ({
   id: 'r1', permissionKey: 'label.create', projectId: 'p1', actorType: 'AGENT', actorId: 'agent-1',
   onBehalfOfType: null, onBehalfOfId: null, origin: 'rest', redeem: false, requiredMode: 'human', status: 'pending',
@@ -17,11 +34,16 @@ const request = (over: Partial<ApprovalRequestDetail> = {}): ApprovalRequestDeta
   createdAt: '2026-01-01T00:00:00Z', input: { label: 'safe' }, result: null, details: null, decisions: [], ...over,
 })
 
-function mount(detail: ApprovalRequestDetail, userId: string | null = 'viewer') {
+function mount(detail: ApprovalRequestDetail, userId: string | null = 'viewer', props: Record<string, unknown> = {}) {
   return mountSfc(webFile('components', 'approvals', 'ApprovalRequestPanel.vue'), {
-    props: { request: detail, userId, busy: false },
-    components: uiStubs,
-    globals: { ref, useI18n: () => enI18n() },
+    props: { request: detail, userId, busy: false, ...props },
+    components: { ...uiStubs, ApprovalsApprovalInputPreview: Preview },
+    alias: {
+      '~/lib/markdown': markdownStub,
+      // A fixed clock: the real countdown ticks with setInterval, and the panel owns no timer of its own.
+      '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: ref(new Date('2026-11-01T00:00:00.000Z')) }) },
+    },
+    globals: { ref, useI18n: () => T },
   })
 }
 
@@ -41,15 +63,56 @@ describe('ApprovalRequestPanel', () => {
     app.unmount()
   })
 
-  test('R3-40: the frozen input reads as labelled fields, with the raw JSON kept behind a disclosure', () => {
+  test('R3-40: the frozen input reads as a labelled tree, with the raw JSON kept behind a disclosure', () => {
     const app = mount(request({ input: { labelId: 'l1', force: true, meta: { a: 1 } } }))
-    const fields = required(app.one('[data-testid="approval-request-input-fields"]'))
-    const text = app.textOf(fields)
-    expect(text).toContain('labelId')
-    expect(text).toContain('l1')
-    expect(text).toContain('true')
-    expect(text).toContain('{"a":1}')
-    expect(app.find('details')).toHaveLength(1)
+    const tree = required(app.one('[data-testid="approval-preview-tree"]'))
+    const lines = app.find('li', tree).map((line) => app.textOf(line))
+    // Scalar labels keep their values…
+    expect(lines).toContain(`labelId l1`)
+    expect(lines).toContain(`force true`)
+    // …and a nested value is a labelled child node under its parent, not one compact JSON blob.
+    expect(lines).toContain(`meta ${T.t('approvals.preview.tree.field', { count: 1 })}`)
+    expect(lines).toContain(`a 1`)
+    expect(lines.indexOf(`a 1`)).toBeGreaterThan(lines.indexOf(`meta ${T.t('approvals.preview.tree.field', { count: 1 })}`))
+    expect(app.find('[data-testid="approval-request-raw"]')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('US-004 AC-13: the raw disclosure is the only one, and it is closed and escaped', () => {
+    const frozen = { html: '<script>bad</script>', nested: { a: [1, 2] } }
+    const app = mount(request({ input: frozen }))
+    const disclosures = app.find('[data-testid="approval-request-raw"]')
+    expect(disclosures).toHaveLength(1)
+    // Closed until asked: a reviewer sees the preview, not a wall of JSON.
+    expect(disclosures[0]?.props.open).toBeUndefined()
+    // The server's own frozen input, pretty-printed and displayed as text (never re-parsed as HTML).
+    expect(required(app.one('[data-testid="approval-request-input"]')).children[0]?.text).toBe(JSON.stringify(frozen, null, 2))
+    expect(app.find('script')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('US-004 AC-4: a ticket batch names the one approval its decide controls submit', () => {
+    const app = mount(request({
+      permissionKey: 'ticket.create',
+      input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets: [{ type: 'TASK', title: 'One' }, { type: 'TASK', title: 'Two' }] } },
+    }))
+    const scope = required(app.one('[data-testid="approval-request-approved-scope"]'))
+    expect(app.textOf(scope)).toBe(T.t('approvals.preview.creation.approveMany', { count: 2 }))
+    // It sits with the controls it words, not with the item list.
+    const form = required(app.one('form'))
+    expect(app.find('[data-testid="approval-request-approved-scope"]', form)).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('US-004 AC-5: the panel names the project, the requester and the time left when it knows them', () => {
+    const app = mount(request({
+      actorName: 'Mei', expiresAt: '2026-11-01T00:10:00.000Z', projectSlug: 'sandbox',
+    }), 'viewer', { projectSlug: 'sandbox' })
+    const context = required(app.one('[data-testid="approval-request-context"]'))
+    const text = app.textOf(context)
+    expect(text).toContain('sandbox')
+    expect(text).toContain(T.t('approvals.preview.context.requestedBy', { name: 'Mei' }))
+    expect(text).toContain(T.t('approvals.preview.context.expiresIn', { time: '10:00' }))
     app.unmount()
   })
 

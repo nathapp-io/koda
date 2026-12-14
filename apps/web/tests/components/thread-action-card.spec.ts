@@ -4,6 +4,7 @@ import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import { extractApiError } from '../../composables/useApi'
 import { countdownText, secondsLeft } from '../../lib/fleet-approvals'
+import type { ApprovalRequestDetail } from '../../lib/approval-requests'
 import type { PendingActionDto } from '../../lib/thread-types'
 
 /**
@@ -12,6 +13,10 @@ import type { PendingActionDto } from '../../lib/thread-types'
  *
  * The card's own clock comes from its `now` prop (the timeline passes `useApprovalCountdown().now`), so every countdown
  * assertion here is a fixed instant.
+ *
+ * US-006 adds the read-only inspection of the action's frozen input. Its lifecycle is covered end to end by
+ * `thread-review.spec.ts` through the review panel; these two tests pin the parts only a standalone card can show —
+ * a replaced `action` prop on the same mounted card, and a card its parent has deactivated.
  */
 
 const card = webFile('components', 'fleet', 'threads', 'ThreadActionCard.vue')
@@ -29,6 +34,32 @@ const action = (over: Partial<PendingActionDto> = {}): PendingActionDto => ({
   ...over,
 })
 
+/** One authorized frozen edit, shaped as `GET /approvals/:id` answers it. */
+const detail = (id: string): ApprovalRequestDetail => ({
+  id,
+  projectId: 'p1',
+  actorType: 'USER',
+  actorId: 'u1',
+  onBehalfOfType: null,
+  onBehalfOfId: null,
+  origin: 'assistant',
+  redeem: false,
+  requiredMode: 'human',
+  status: 'pending',
+  satisfiedBy: null,
+  approverType: null,
+  approverId: null,
+  expiresAt: EXPIRES_AT,
+  decidedAt: null,
+  settledAt: null,
+  createdAt: '2026-10-14T09:59:00.000Z',
+  permissionKey: 'ticket.update',
+  input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', priority: 'HIGH' } },
+  result: null,
+  details: null,
+  decisions: [],
+})
+
 /** Lets the queued decide promise and the render queue drain. */
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i += 1) {
@@ -37,18 +68,29 @@ const settle = async (): Promise<void> => {
   }
 }
 
+/** The shared preview, recorded by the detail id it was handed. */
+const sharedPreview = {
+  name: 'StubApprovalInputPreview',
+  props: ['detail', 'showRaw'],
+  setup: (props: { detail?: ApprovalRequestDetail | null }) => () =>
+    Vue.h('x-stub-shared-preview', { 'data-testid': 'shared-preview', 'data-detail-id': props.detail?.id ?? '' }),
+}
+
 function mount(
   value: PendingActionDto,
-  opts: { canDecide?: boolean; now?: Date; decide?: jest.Mock } = {},
+  opts: { canDecide?: boolean; now?: Date; decide?: jest.Mock; get?: jest.Mock; active?: boolean } = {},
 ) {
   const decide = opts.decide ?? jest.fn(async () => ({}))
+  const get = opts.get ?? jest.fn(async (id: string) => detail(id))
   const useApprovalRequests = jest.fn(() => ({ decide }))
+  const useApprovalInbox = jest.fn(() => ({ get }))
   const toast = toastRecorder()
   const app = mountSfc(card, {
-    components: uiStubs,
-    props: { action: value, canDecide: opts.canDecide ?? true, now: opts.now ?? NOW },
+    components: { ...uiStubs, ApprovalsApprovalInputPreview: sharedPreview },
+    props: { action: value, canDecide: opts.canDecide ?? true, now: opts.now ?? NOW, active: opts.active ?? true },
     alias: {
       '~/composables/useApprovalRequests': { useApprovalRequests },
+      '~/composables/useApprovalInbox': { useApprovalInbox },
     },
     globals: { useI18n: () => enI18n(), useAppToast: () => toast },
   })
@@ -59,7 +101,7 @@ function mount(
   }
   const click = (id: string): void => { (byId(id)[0].props.onClick as () => void)() }
   const disabled = (id: string): unknown => byId(id)[0]?.props.disabled
-  return { app, decide, useApprovalRequests, toast, byId, textOf, click, disabled, settle }
+  return { app, decide, get, useApprovalRequests, toast, byId, textOf, click, disabled, settle }
 }
 
 describe('ThreadActionCard (S5b 2aw-D11, US-005)', () => {
@@ -183,6 +225,55 @@ describe('ThreadActionCard (S5b 2aw-D11, US-005)', () => {
     expect(m.decide).toHaveBeenCalledTimes(2)
     expect(m.decide).toHaveBeenLastCalledWith('a1', 'approve')
     expect(m.byId('thread-action')).toHaveLength(0)
+    m.app.unmount()
+  })
+})
+
+describe('ThreadActionCard US-006: read-only input inspection', () => {
+  test('a replacement action drops the open input and never opens the answer that was in flight', async () => {
+    let answer: (value: ApprovalRequestDetail) => void = () => undefined
+    const get = jest.fn(() => new Promise<ApprovalRequestDetail>((resolve) => { answer = resolve }))
+    const m = mount(action(), { get })
+    await m.settle()
+
+    m.click('thread-action-review-input')
+    await m.settle()
+    expect(m.byId('thread-action-input')).toHaveLength(1)
+
+    // The same mounted card is handed a different action: nothing of a1 may survive it.
+    m.app.setProps({ action: action({ id: 'a9', approvalId: 'ap9' }) })
+    await m.settle()
+    expect(m.byId('thread-action-input')).toHaveLength(0)
+
+    answer(detail('a1'))
+    await m.settle()
+    expect(m.byId('thread-action-input')).toHaveLength(0)
+    expect(m.byId('shared-preview')).toHaveLength(0)
+    expect(get).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('a card its parent deactivated closes the input and disables the control', async () => {
+    const m = mount(action(), { active: true })
+    await m.settle()
+
+    m.click('thread-action-review-input')
+    await m.settle()
+    expect(m.byId('shared-preview')).toHaveLength(1)
+
+    m.app.setProps({ active: false })
+    await m.settle()
+
+    expect(m.byId('thread-action-input')).toHaveLength(0)
+    expect(m.byId('shared-preview')).toHaveLength(0)
+    expect(m.disabled('thread-action-review-input')).toBe(true)
+    // Activating a disabled control starts nothing.
+    m.click('thread-action-review-input')
+    await m.settle()
+    expect(m.byId('thread-action-input')).toHaveLength(0)
+    expect(m.get).toHaveBeenCalledTimes(1)
+    // The masked summary is untouched by any of it.
+    expect(m.textOf('thread-action-preview')).toBe('Write docs/plan.md')
     m.app.unmount()
   })
 })
