@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { buildScopedRun, expandTargets, hasUnresolvedTarget, needsDatabase } from '../../../scripts/test-scoped';
+import { buildScopedRun, expandTargets, hasUnresolvedTarget, naxDatabaseEnv, needsDatabase } from '../../../scripts/test-scoped';
 
 describe('test-scoped', () => {
   describe('needsDatabase', () => {
@@ -125,5 +125,19 @@ describe('test-scoped', () => {
       const run = buildScopedRun(['tenancy'], ['tenancy'], true);
       expect(run.env.KODA_DB_TESTS).toBe('1');
     });
+  });
+});
+
+describe('naxDatabaseEnv', () => {
+  it('defaults to the Compose test database and enforces locking even with inherited overrides', () => {
+    const env = naxDatabaseEnv({ DATABASE_URL: 'postgres://localhost/dev', KODA_DB_RUN_LOCK: 'off' });
+    expect(new URL(env.KODA_TEST_DATABASE_URL).host).toBe('localhost:5433');
+    expect(new URL(env.KODA_TEST_DATABASE_URL).pathname).toBe('/koda_test');
+    expect(env.KODA_DB_RUN_LOCK).toBe('on');
+  });
+
+  it('respects an explicit host test URL', () => {
+    const url = 'postgres://localhost:6543/private_test';
+    expect(naxDatabaseEnv({ KODA_TEST_DATABASE_URL: url }).KODA_TEST_DATABASE_URL).toBe(url);
   });
 });

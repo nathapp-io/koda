@@ -7,7 +7,7 @@
     "commands": {
       "build": "bun run build:generate",
       "test": "bun run test",
-      "testScoped": "bun run test:scoped {{files}}",
+      "testScoped": "bun run test:scoped --nax {{files}}",
       "typecheck": "bun run type-check",
       "lint": "bun run lint:report"
     }

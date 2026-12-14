@@ -1,5 +1,5 @@
 import {
-  acquireDbRunLock, acquireProcessDbRunLock, releaseRememberedDbRunLock, rememberDbRunLock, type DbLockSession,
+  dbRunLockKey, acquireDbRunLock, acquireProcessDbRunLock, releaseRememberedDbRunLock, rememberDbRunLock, type DbLockSession,
 } from './db-run-lock';
 
 /**
@@ -52,7 +52,7 @@ describe('acquireDbRunLock', () => {
 
     // Throwing — not answering a lock nobody holds — is what keeps `globalSetup` from force-resetting the other run.
     await expect(attempt).rejects.toThrow(/another DB-mode run has held this test database/);
-    await expect(attempt).rejects.toThrow(/KODA_DB_RUN_LOCK=off/);
+    await expect(attempt).rejects.not.toThrow(/KODA_DB_RUN_LOCK=off/);
     expect(db.calls).toEqual(['tryLock:30000', 'close']);
   });
 
@@ -73,7 +73,7 @@ describe('acquireDbRunLock', () => {
     });
 
     await expect(attempt).rejects.toThrow(/could not open the test-database lock session .*ECONNREFUSED/);
-    await expect(attempt).rejects.toThrow(/KODA_DB_RUN_LOCK=off/);
+    await expect(attempt).rejects.not.toThrow(/KODA_DB_RUN_LOCK=off/);
   });
 
   it('still closes the session when closing it fails during the abort', async () => {
@@ -156,4 +156,11 @@ describe('remembered lock', () => {
   it('is a no-op when globalSetup remembered nothing', async () => {
     await expect(releaseRememberedDbRunLock()).resolves.toBeUndefined();
   });
+});
+
+it('serializes local Compose and explicit loopback aliases on the same lock', () => {
+  const key = dbRunLockKey('postgresql://localhost:5433/koda_test');
+  expect(dbRunLockKey('postgres://user@127.0.0.1:5433/koda_test')).toBe(key);
+  expect(dbRunLockKey('postgres://[::1]:5433/koda_test')).toBe(key);
+  expect(dbRunLockKey('postgres://localhost:5433/other_test')).not.toBe(key);
 });

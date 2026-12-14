@@ -11,6 +11,7 @@
  * The caller still passes the result through `assertSafeTestDatabaseUrl` before resetting it.
  */
 import { createConnection } from 'net';
+import { assertSafeTestDatabaseUrl } from './test-database-url';
 
 export type TestDatabaseSource = 'explicit' | 'compose' | 'testcontainers';
 
@@ -42,7 +43,7 @@ export function probeDatabase(databaseUrl: string): Promise<boolean> {
   }
   const port = url.port ? Number(url.port) : 5432;
   return new Promise((resolve) => {
-    const socket = createConnection({ host: url.hostname, port });
+    const socket = createConnection({ host: url.hostname === '[::1]' ? '::1' : url.hostname, port });
     const done = (reachable: boolean): void => {
       socket.destroy();
       resolve(reachable);
@@ -79,6 +80,14 @@ export async function resolveTestDatabase(
 ): Promise<TestDatabase> {
   const explicitUrl = env['KODA_TEST_DATABASE_URL'];
   if (explicitUrl) {
+    assertSafeTestDatabaseUrl(explicitUrl);
+    if (!(await deps.probe(explicitUrl))) {
+      throw new Error(
+        'KODA_TEST_DATABASE_URL is unreachable. Check the host test URL or run `bun run test:db:up` in apps/api ' +
+        'on the host. In nax, retry through the named apps/api RunCommand testScoped. ' +
+        'If still unavailable, report an infrastructure failure.',
+      );
+    }
     return { databaseUrl: explicitUrl, source: 'explicit', stop: noStop };
   }
   const useCompose = env['KODA_TEST_DB_CONTAINER'] !== '1';

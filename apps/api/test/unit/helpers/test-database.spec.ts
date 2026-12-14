@@ -16,8 +16,8 @@ function container(): TestDatabase & { stopped: boolean } {
 }
 
 describe('resolveTestDatabase', () => {
-  it('uses KODA_TEST_DATABASE_URL first, without probing or starting anything', async () => {
-    const probe = vi.fn();
+  it('uses KODA_TEST_DATABASE_URL first, probing only the explicit database', async () => {
+    const probe = vi.fn(async () => true);
     const start = vi.fn();
     const db = await resolveTestDatabase(
       { KODA_TEST_DATABASE_URL: 'postgresql://koda:koda@localhost:6543/koda_test' },
@@ -26,8 +26,26 @@ describe('resolveTestDatabase', () => {
     );
     expect(db.databaseUrl).toBe('postgresql://koda:koda@localhost:6543/koda_test');
     expect(db.source).toBe('explicit');
-    expect(probe).not.toHaveBeenCalled();
+    expect(probe).toHaveBeenCalledExactlyOnceWith(db.databaseUrl);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('reports an unavailable explicit database without leaking credentials or falling back', async () => {
+    const start = vi.fn();
+    const url = 'postgresql://koda:secret@localhost:6543/koda_test';
+    const attempt = resolveTestDatabase({ KODA_TEST_DATABASE_URL: url }, COMPOSE_URL, {
+      probe: async () => false, start,
+    });
+    await expect(attempt).rejects.toThrow(/KODA_TEST_DATABASE_URL.*test:db:up.*testScoped/);
+    await expect(attempt).rejects.not.toThrow(/secret/);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsafe explicit targets before probing', async () => {
+    const probe = vi.fn();
+    await expect(resolveTestDatabase({ KODA_TEST_DATABASE_URL: 'postgres://localhost/dev' }, COMPOSE_URL,
+      { probe, start: vi.fn() })).rejects.toThrow(/refusing/);
+    expect(probe).not.toHaveBeenCalled();
   });
 
   it('uses the compose test database when it answers', async () => {

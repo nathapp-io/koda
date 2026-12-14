@@ -56,6 +56,8 @@ export function dbRunLockKey(databaseUrl: string): bigint {
   let key = databaseUrl;
   try {
     const url = new URL(databaseUrl);
+    // Compose uses localhost while explicit URLs often use its loopback address.
+    if (url.hostname === '127.0.0.1' || url.hostname === '[::1]') url.hostname = 'localhost';
     key = `${url.host}${url.pathname}`;
   } catch {
     // Not a URL: key on the whole string rather than share one lock with every other malformed value.
@@ -130,7 +132,7 @@ export async function acquireDbRunLock(
     // force-resets it.
     throw new Error(
       `koda: could not open the test-database lock session (${String(error)}); aborting instead of resetting a test `
-      + 'database this run cannot lock (set KODA_DB_RUN_LOCK=off to run unserialised on a database nobody else uses)',
+      + 'database this run cannot lock. Check host PostgreSQL availability and test credentials.',
     );
   }
 
@@ -153,10 +155,9 @@ export async function acquireDbRunLock(
   await closeQuietly(session);
   throw new Error(lockError === undefined
     ? `koda: another DB-mode run has held this test database for ${waitedMs}s and did not release it; aborting instead `
-      + 'of force-resetting the database it is using (let that run finish, or set KODA_DB_RUN_LOCK=off when this '
-      + 'database is not shared)'
+      + 'of force-resetting the database it is using. Let that run finish before retrying.'
     : `koda: the test-database lock failed (${String(lockError)}); aborting instead of resetting a test database this `
-      + 'run cannot lock (set KODA_DB_RUN_LOCK=off to run unserialised on a database nobody else uses)');
+      + 'run cannot lock. Check host PostgreSQL availability and test credentials.');
 }
 
 /** The held-lock handle: one release per lock, and teardown never fails on it. */
