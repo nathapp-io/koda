@@ -35,7 +35,6 @@ const STATE_KEYS: Record<string, string> = {
 /** A message the author may still take back: the turn that will run it has not started. */
 const WAITING = 'waiting'
 const REFUSAL_KEYS: Record<string, string> = {
-  model_not_found: 'modelUnavailable',
   disabled: 'disabled', archived: 'archived', costCap: 'costCap', budgetPaused: 'budgetPaused',
   runnerOffline: 'runnerOffline', runnerOutdated: 'runnerOutdated', closing: 'closing',
   turnRunning: 'turnRunning', inputQueueFull: 'inputQueueFull', permissions: 'permissions',
@@ -73,6 +72,7 @@ const stateKey = computed(() => STATE_KEYS[props.message.status] ?? null)
 const canDiscard = computed(() => props.message.status === WAITING && props.canDiscard)
 const errorReasonKey = computed(() => {
   const reason = props.message.errorReason?.replace(/^threads\./, '')
+  if (reason === 'model_not_found') return 'fleet.threads.message.modelUnavailable'
   const refusal = reason && Object.prototype.hasOwnProperty.call(REFUSAL_KEYS, reason) ? REFUSAL_KEYS[reason] : undefined
   return refusal ? `fleet.threads.refusal.${refusal}` : GENERIC_SEND_ERROR
 })

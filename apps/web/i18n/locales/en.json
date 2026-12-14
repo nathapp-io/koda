@@ -2117,6 +2117,7 @@
         "retry": "Send again"
       },
       "message": {
+        "modelUnavailable": "The provider rejected this model. Choose another model or update the runner’s model adapter.",
         "required": "Message cannot be empty.",
         "tooLong": "Message must be 32768 bytes or fewer.",
         "system": "System note",
@@ -2156,7 +2157,6 @@
         "turnRunning": "A turn is running. Stop it to send a new message.",
         "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run.",
         "permissions": "You do not have permission to send this message.",
-        "modelUnavailable": "The provider rejected this model. Choose another model or update the runner’s model adapter.",
         "couldNotSend": "This message could not be sent."
       },
       "pr": {
