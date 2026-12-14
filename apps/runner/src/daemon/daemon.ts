@@ -462,6 +462,7 @@ async function startOwnedDaemon(
       providerKeys.apply(requested, granted, errors);
       for (const error of errors) log.warn('provider key refused', { jobId: error.jobId, providerId: error.providerId, reason: error.reason });
     },
+    onThreadCapacityPressure: (capacity) => supervisor.releaseIdleThread(capacity),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
     onReprobe: () => { void reprobe(); },
     onTokens: (requested, granted, errors) => {

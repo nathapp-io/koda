@@ -582,12 +582,15 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       }
       return 0;
     }
+    // Drop provisional provider JSON when the adapter identifies a catalog rejection.
+    const rejectedModel = line.status === 'errored' && line.error?.code === 'model_not_found';
     const finalOutput = line.status === 'completed' && line.output !== '' && line.outputTruncated !== true;
     const streaming = message.status === 'streaming';
     await db.chatMessage.update({ where: { id: message.id }, data: {
       ...(finalOutput ? { content: line.output } : {}),
       ...(streaming ? { status: line.status === 'completed' ? 'complete' : line.status } : {}),
-      ...(streaming && line.status === 'errored' ? { errorReason: (line.error?.message ?? line.error?.code ?? null)?.slice(0, ERROR_REASON_MAX) ?? null } : {}),
+      ...(streaming && rejectedModel ? { content: '', errorReason: 'model_not_found' } :
+        streaming && line.status === 'errored' ? { errorReason: (line.error?.message ?? line.error?.code ?? null)?.slice(0, ERROR_REASON_MAX) ?? null } : {}),
     } });
     await db.chatThread.update({ where: { id: threadId }, data: { pendingQuestion: Prisma.DbNull, lastActivityAt: new Date() } });
     return 0;

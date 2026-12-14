@@ -7,7 +7,7 @@ import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { THREAD_ROUTE_VARIANTS } from './thread-route.commands';
 import { THREAD_TICKET_REF_PATTERN, type ChatThreadRecord, type ChatThreadDetail, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
@@ -206,10 +206,20 @@ export class ThreadsController {
   @ApiResponse({ status: 200 })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.stop nor created the thread' })
   @ApprovalGated()
-  async stop(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+  @ApiQuery({ name: 'expectedTurnId', required: false, type: String })
+  @ApiQuery({ name: 'expectedJobId', required: false, type: String })
+  async stop(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal,
+    @Query('expectedJobId') expectedJobId?: string, @Query('expectedTurnId') expectedTurnId?: string) {
+    if ((expectedJobId !== undefined || expectedTurnId !== undefined) &&
+      (!expectedJobId || typeof expectedTurnId !== 'string' || !expectedTurnId || expectedTurnId.length > 200)) {
+      throw new ValidationAppException({ reason: 'expectedTurnId' }, 'threads.input');
+    }
+    if (expectedJobId !== undefined && (typeof expectedJobId !== 'string' || !expectedJobId || expectedJobId.length > 200)) {
+      throw new ValidationAppException({ reason: 'expectedJobId' }, 'threads.input');
+    }
     const outcome = await this.routeGate.run<void>({
       key: 'thread.stop', variant: THREAD_ROUTE_VARIANTS.stop, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(expectedJobId ? { expectedJobId, expectedTurnId } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

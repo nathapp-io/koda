@@ -156,12 +156,14 @@ export class ThreadRouteCommands implements OnModuleInit {
       toResult: (result) => result,
     }, this.loader));
 
-    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string }, Record<string, never>>({
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; expectedJobId?: string; expectedTurnId?: string }, Record<string, never>>({
       key: 'thread.stop', variant: THREAD_ROUTE_VARIANTS.stop,
-      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
+      parse: (input) => typeof input === 'object' && input !== null && Object.hasOwn(input, 'expectedJobId')
+        ? parseRouteInput(input, ['slug', 'projectId', 'id', 'expectedJobId', 'expectedTurnId'])
+        : parseRouteInput(input, ['slug', 'projectId', 'id']),
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.stop', { projectId: input.projectId })).allowed;
-        await this.threads.stop(input.projectId, input.id, principal.id, canOperate);
+        await this.threads.stop(input.projectId, input.id, principal.id, canOperate, input.expectedJobId, input.expectedTurnId);
         return {};
       },
       toResult: (result) => result,

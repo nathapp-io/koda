@@ -251,11 +251,18 @@ export interface ThreadDto {
   movedAfterSeq?: number | null
 }
 
+export interface ThreadSlotHolder {
+  turnId?: string
+  id: string
+  title: string
+  jobId: string
+}
+
 export interface ThreadQueuedTurn {
   jobId: string
   queuedAt: string
   verdict: string
-  reasons: { runnerName: string; reason: string }[]
+  reasons: { runnerName: string; reason: string; holders?: ThreadSlotHolder[] }[]
 }
 
 export interface ThreadDetailDto extends ThreadDto {

@@ -81,6 +81,11 @@ export class ThreadJobEffects {
     if (typeof messageId !== 'string') return [];
     const db = this.prisma.client;
     const lead = await db.chatMessage.findUnique({ where: { id: messageId }, select: { id: true, threadId: true } });
+    if (result === 'rejected' && detail === 'idle_released' && lead) {
+      const ids = await this.restoreWaitingBatch(lead.threadId, [messageId]);
+      await this.replaceCommandPayload(command.id, { messageId });
+      return [...this.messagesChanged(lead.threadId, ids), ...this.threadChanged(lead.threadId)];
+    }
     const joined = result === 'rejected' && lead
       ? await db.chatMessage.findMany({ where: { batchLeadId: messageId, status: 'pending' }, select: { id: true } })
       : [];
@@ -113,6 +118,17 @@ export class ThreadJobEffects {
     return [...this.messagesChanged(message.threadId, [message.id]), ...this.threadChanged(message.threadId)];
   }
 
+  /** Only inputs known to be unconsumed can be retried. Rebuild the batch under the normal waiting rules. */
+  private async restoreWaitingBatch(threadId: string, leads: string[]): Promise<string[]> {
+    if (!leads.length) return [];
+    const where = { threadId, role: 'user', status: 'pending', OR: [{ id: { in: leads } }, { batchLeadId: { in: leads } }] };
+    const rows = await this.prisma.client.chatMessage.findMany({ where, select: { id: true } });
+    await this.prisma.client.chatMessage.updateMany({
+      where, data: { status: 'waiting', batchLeadId: null, jobId: null, turnId: null },
+    });
+    return rows.map(row => row.id);
+  }
+
   /**
    * A THREAD job ended: its pending and streaming messages become errored, its pending question clears and a live
    * session snapshot of this job closes. Runs inside the terminal transition; the returned live events are published
@@ -127,6 +143,19 @@ export class ThreadJobEffects {
     const threadId = job.threadId;
     // Lock order job -> thread -> messages, like the ingest fold and send; it also keeps findMany and updateMany on one set.
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
+    // A send can commit between the sync response and the idle close report. Recover commands that
+    // never left the API before the terminal transition withdraws them. Delivered inputs may have run.
+    let restored: string[] = [];
+    if (job.state === FleetJobState.COMPLETED && job.stateReason === 'idle') {
+      const inputs = await this.prisma.client.fleetCommand.findMany({
+        where: { jobId: job.id, leaseEpoch: job.leaseEpoch, type: FleetCommandType.THREAD_INPUT, deliveredAt: null, ackedAt: null },
+        select: { payload: true },
+      });
+      restored = await this.restoreWaitingBatch(threadId, inputs.flatMap(({ payload }) => {
+        const id = (payload as { messageId?: unknown } | null)?.messageId;
+        return typeof id === 'string' ? [id] : [];
+      }));
+    }
     const open = { threadId, status: { in: ['pending', 'streaming'] } };
     const errored = await this.prisma.client.chatMessage.findMany({ where: open, select: { id: true } });
     await this.prisma.client.chatMessage.updateMany({ where: open, data: { status: 'errored', errorReason: job.state.toLowerCase() } });
@@ -142,7 +171,7 @@ export class ThreadJobEffects {
     await this.closeSnapshot(job, threadId, at);
     await this.requestWaitingCheck(threadId);
     return [
-      ...this.messagesChanged(threadId, [...errored, ...steering].map(({ id }) => id), at),
+      ...this.messagesChanged(threadId, [...restored, ...[...errored, ...steering].map(({ id }) => id)], at),
       ...this.threadChanged(threadId, at),
     ];
   }

@@ -18,7 +18,7 @@ import { GitTokenBroker } from '../git-broker/git-token.broker';
 import type { GitTokenPurpose } from '../git-broker/git-token.broker';
 import { RUNNER_DISABLED_REASON } from '../jobs/fleet-jobs.service';
 import { FleetJobLivePublisher } from '../jobs/fleet-job-live.publisher';
-import { PlacementService } from '../jobs/placement.service';
+import { PlacementService, type ThreadPressure } from '../jobs/placement.service';
 import { RunnerNotifier } from '../jobs/runner-notifier';
 import { fetchableProjectRepos } from '../jobs/project-repos-assign';
 import type { FleetJobRecord, FleetRepoRef } from '../jobs/domain/fleet-job.domain';
@@ -54,6 +54,20 @@ interface ProviderGrantOutcome {
 @Injectable()
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
+  // Like RunnerNotifier, this coordinates long polls on the single API instance.
+  private readonly releaseRequests = new Set<string>();
+
+  private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<number | undefined> {
+    if (this.releaseRequests.has(pressure.jobId)) return;
+    const job = await this.repo.findById(pressure.jobId);
+    if (job?.state !== 'QUEUED' || (job.pinnedRunnerId && job.pinnedRunnerId !== runnerId)) return;
+    // Concurrent polls can finish the read together. Claim synchronously and allow retry if the
+    // chosen runner was busy, disconnected or lost the response.
+    if (this.releaseRequests.has(pressure.jobId)) return;
+    this.releaseRequests.add(pressure.jobId);
+    setTimeout(() => this.releaseRequests.delete(pressure.jobId), 5_000).unref();
+    return pressure.capacity;
+  }
 
   constructor(
     @Inject(FLEET_JOB_REPOSITORY) private readonly repo: IFleetJobRepository,
@@ -117,9 +131,10 @@ export class SyncService {
         this.logger.error(`Sync: placement for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       }
     }
+    let pressure: ThreadPressure | undefined;
     if (req.protocolVersion >= 4) {
       try {
-        await this.placement.fillRunnerThreads(runnerId, now);
+        pressure = await this.placement.fillRunnerThreads(runnerId, now);
       } catch (error) {
         this.logger.error(`Sync: placement for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       }
@@ -134,7 +149,9 @@ export class SyncService {
       // US-006: a grant or a refusal is an answer, so the runner must not wait out the long poll for it.
       provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0;
     if (idle) {
-      await this.notifier.wait(runnerId, this.fleetConfig.syncWaitMs, async () =>
+      // Keep polling bounded when every turn is busy, but deliver pressure promptly.
+      const waitMs = pressure === undefined ? this.fleetConfig.syncWaitMs : Math.min(this.fleetConfig.syncWaitMs, 1000);
+      await this.notifier.wait(runnerId, waitMs, async () =>
         (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)));
       commands = await this.deliver(runnerId, new Date());
     }
@@ -143,10 +160,19 @@ export class SyncService {
     // returns rather than in a response the runner would have to poll again for. A lost response loses that request
     // (the operator presses Re-check again) — the column is already cleared and that is deliberate.
     const reprobe = await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
+    let threadCapacityPressure: number | undefined;
+    if (pressure) {
+      try {
+        threadCapacityPressure = await this.reserveIdleRelease(pressure, runnerId);
+      } catch {
+        this.logger.warn('Could not recheck queued turn for idle release');
+      }
+    }
     return {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,
       providerKeys: provider.providerKeys, providerKeyErrors: provider.providerKeyErrors,
       unknownJobIds: [...new Set([...unknownJobIds, ...tokens.unknownJobIds, ...provider.unknownJobIds])],
+      ...(threadCapacityPressure !== undefined ? { threadCapacityPressure } : {}),
       archivedThreadIds: await this.threads.archivedThreadIds(runnerId),
       // Strictly `=== true`: the repository answers a boolean, and a truthy non-boolean from a mis-wired double
       // must not put a `reprobe` key on the wire.

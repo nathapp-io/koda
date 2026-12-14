@@ -150,6 +150,19 @@ export class Supervisor {
     this.track(key, new ThreadJobRun(this.threadDeps(threads), row.jobId, row.leaseEpoch), from);
   }
 
+  /** Recheck local occupancy after commands. A repeated hint during teardown must not evict another session. */
+  releaseIdleThread(capacity: number): void {
+    if (!Number.isInteger(capacity) || capacity < 1) return;
+    const threads = [...this.runs.values()].filter((run): run is ThreadJobRun => run instanceof ThreadJobRun);
+    if (threads.length < capacity || threads.some((run) => run.isClosing)) return;
+    let oldest: ThreadJobRun | undefined;
+    for (const run of threads) {
+      const since = run.idleSince;
+      if (since !== null && since < (oldest?.idleSince ?? Infinity)) oldest = run;
+    }
+    oldest?.releaseIdle();
+  }
+
   /** Fleet S5a §5: a THREAD command reaches the run that holds the (job, epoch); any other row is not held. */
   async threadCommand(command: FleetCommandOut): Promise<ThreadCommandOutcome> {
     const row = this.deps.journal.getJob(command.jobId, command.leaseEpoch);

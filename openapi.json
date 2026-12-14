@@ -15591,6 +15591,22 @@
             }
           },
           {
+            "name": "expectedJobId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedTurnId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "slug",
             "required": true,
             "in": "path",
@@ -30365,9 +30381,37 @@
           "createdAt"
         ]
       },
+      "ThreadSlotHolderDto": {
+        "type": "object",
+        "properties": {
+          "turnId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "jobId"
+        ]
+      },
       "QueuedTurnReasonDto": {
         "type": "object",
         "properties": {
+          "holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadSlotHolderDto"
+            }
+          },
           "runnerName": {
             "type": "string"
           },

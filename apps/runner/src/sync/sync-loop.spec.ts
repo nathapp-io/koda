@@ -72,6 +72,19 @@ beforeEach(() => {
   tokenAsks = []; delivered = []; archived = [];
 });
 
+test('applies input before the capacity hint and never replays an absent hint', async () => {
+  const seen: number[] = [];
+  const loop = makeLoop({ onThreadCapacityPressure: capacity => {
+    expect(handled[0]?.[0]?.type).toBe('THREAD_INPUT');
+    seen.push(capacity);
+  } });
+  script.push(ok({ commands: [{ ...assignCmd, type: 'THREAD_INPUT', payload: { messageId: 'm1', text: 'resume' } }],
+    threadCapacityPressure: 2 }), ok({}));
+  await loop.syncOnce();
+  await loop.syncOnce();
+  expect(seen).toEqual([2]);
+});
+
 describe('acks and the cursor', () => {
   test('advances the cursor of the epoch that was reported', async () => {
     add('j1', 2);

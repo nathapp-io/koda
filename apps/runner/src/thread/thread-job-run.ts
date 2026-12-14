@@ -193,6 +193,26 @@ type ThreadCloseReason = 'idle' | 'closed' | 'cost_cap' | 'stream_cap' | 'cancel
 
 /** The one reason a turn's own failure ends the run with. */
 const SESSION_ERROR = 'session_error';
+const MODEL_UNAVAILABLE = 'The provider rejected this model. Choose another model or update the runner’s model adapter.';
+
+/** Some ACP versions forward a provider rejection as a warning and JSON instead of a turn error. */
+function rejectedModel(event: Extract<SessionEvent, { type: 'turn_end' }>, backend?: ThreadAssign['backend']): boolean {
+  if (event.status === 'errored' && event.error?.code === 'model_not_found') return true;
+  if (backend?.kind !== 'acp' || backend.agent !== 'codex') return false;
+  const text = event.status === 'errored' ? event.error?.message : event.output;
+  if (typeof text !== 'string' || text.length > 16384 || !text.includes('model_not_found')) return false;
+  const start = text.indexOf('{');
+  if (start < 0) return false;
+  // Never treat ordinary assistant prose or an example JSON object as an instruction to close.
+  if (event.status !== 'errored' && !text.slice(0, start).trim().startsWith('Warning: Model metadata for')) return false;
+  try {
+    const data = JSON.parse(text.slice(start));
+    return data?.type === 'error' && data.status === 400 && data.error?.code === 'model_not_found'
+      && data.error.subreason === 'model_not_in_accessible_catalog';
+  } catch {
+    return false;
+  }
+}
 
 /** What a turn sends: the text alone (`input` undefined), the text with the images it may read, or nothing at all
  * because the run stopped before the turn could be planned. */
@@ -270,6 +290,7 @@ export class ThreadJobRun {
   private ended = false;
   /** A turn's iteration is in flight: the idle timer is stopped and a close waits for it to end. */
   private turnRunning = false;
+  private activeTurnId: string | null = null;
   /**
    * B3: the running turn's own abort, so `THREAD_STOP_TURN` ends that turn's image reads without touching the run —
    * the session stays open for the next input. Null while no turn runs; cleared with the turn slot.
@@ -285,6 +306,7 @@ export class ThreadJobRun {
   private readonly pendingSteers = new Map<string, { reported: boolean }>();
   /** The one-shot idle timer's abort, while it is armed. */
   private idleAbort: AbortController | null = null;
+  private idleAt = 0;
   /** The heartbeat's abort, while it is armed. */
   private heartbeatAbort: AbortController | null = null;
   /**
@@ -1338,6 +1360,14 @@ export class ThreadJobRun {
           const stream = plan.input === undefined ? await session.send(sendText) : await session.send(sendText, plan.input);
           if (stream !== undefined && stream !== null) for await (const event of stream) {
             if (!this.accepting()) break;
+            if (event?.type === 'turn_start') this.activeTurnId = event.turnId;
+            if (event?.type === 'turn_end') this.activeTurnId = null;
+            if (event?.type === 'turn_end' && rejectedModel(event, this.row()?.assign.thread?.backend)) {
+              const error = { code: 'model_not_found', message: MODEL_UNAVAILABLE };
+              this.consume({ ...event, status: 'errored', output: '', error }, writer);
+              failure = error;
+              break;
+            }
             this.consume(event, writer);
           }
           if (this.accepting()) writer.flush();
@@ -1461,6 +1491,7 @@ export class ThreadJobRun {
   private releaseTurn(): void {
     // STEER-ENH-1: the turn owns its still-pending steers until it ends, and its ending is their verdict.
     this.releasePendingSteers();
+    this.activeTurnId = null;
     this.turnRunning = false;
     // The turn's own lifetime ends with it: nothing of this turn is left to stop, and the next turn gets its own.
     this.turnAbort = null;
@@ -1469,13 +1500,26 @@ export class ThreadJobRun {
     done?.();
   }
 
+  get isClosing(): boolean {
+    return this.closing || this.halted;
+  }
+
+  get idleSince(): number | null {
+    return this.idleAbort && !this.turnRunning && !this.closing && this.accepting() ? this.idleAt : null;
+  }
+
+  releaseIdle(): void {
+    if (this.idleSince !== null) this.requestClose('idle');
+  }
+
   /** The idle timer runs only while no turn does; its expiry closes the run. */
   private armIdle(): void {
     this.stopIdle();
     if (!this.accepting() || this.closing) return;
     const abort = new AbortController();
     this.idleAbort = abort;
-    const dueAtMs = this.deps.now().getTime() + this.deps.tuning.threadIdleMs;
+    this.idleAt = this.deps.now().getTime();
+    const dueAtMs = this.idleAt + this.deps.tuning.threadIdleMs;
     void this.deps.sleep(this.deps.tuning.threadIdleMs, abort.signal).then(() => {
       // A sleeper that returns before the injected clock reaches the deadline cannot pace the timer: it neither
       // expires now nor re-arms, because either would busy-loop instead of waiting out `threadIdleMs`.
@@ -1695,6 +1739,9 @@ export class ThreadJobRun {
   command(type: 'THREAD_INPUT' | 'THREAD_STOP_TURN' | 'THREAD_CLOSE' | 'THREAD_PUBLISH' | 'THREAD_STEER', payload: unknown): ThreadCommandOutcome;
   command(type: ThreadCommandType, payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome>;
   command(type: ThreadCommandType, payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
+    if (type === 'THREAD_INPUT' && this.closing && this.closeReason === 'idle') {
+      return { result: 'rejected', detail: 'idle_released' };
+    }
     if (this.closing || this.halted) return { result: 'rejected', detail: 'session_closed' };
     const action = this.row()?.assign.thread?.action;
     if (action === 'PUBLISH' || action === 'DISCARD') return { result: 'rejected', detail: 'no_session' };
@@ -1707,7 +1754,12 @@ export class ThreadJobRun {
       case 'THREAD_INPUT': return this.applyInput(payload);
       case 'THREAD_STEER': return this.applySteer(payload);
       case 'THREAD_ANSWER': return this.applyAnswer(payload);
-      case 'THREAD_STOP_TURN': return this.applyStopTurn();
+      case 'THREAD_STOP_TURN':
+        if (payload && typeof payload === 'object' && 'expectedTurnId' in payload &&
+          (!this.activeTurnId || payload.expectedTurnId !== this.activeTurnId)) {
+          return { result: 'rejected', detail: 'turn_changed' };
+        }
+        return this.applyStopTurn();
       case 'THREAD_CLOSE': return this.applyClose();
       default: return { result: 'rejected', detail: 'unsupported' };
     }

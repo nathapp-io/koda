@@ -130,6 +130,24 @@ describe('US-006 Supervisor and CommandHandler THREAD routing', () => {
     expect(probe, 'the ready fixture must have a writer; an empty input must reach payload validation').toMatchObject({ detail: 'invalid payload' });
   });
 
+  test('pressure releases only the oldest idle thread and ignores repeated hints', async () => {
+    const b = setup();
+    await b.handler.handle([assignCommand()]);
+    await ready(b);
+    b.time.advance(100);
+    b.supervisor.releaseIdleThread(2);
+    await b.handler.handle([assignCommand('assign-2', 'j2')]);
+    await waitFor(async () => (await b.supervisor.threadCommand(cmd('THREAD_INPUT', 'probe', 'j2'))).detail === 'invalid payload',
+      { timeoutMs: 1_500, intervalMs: 5, message: 'second session never opened' });
+    expect(states(b)).toEqual([{ to: 'RUNNING' }]);
+    b.supervisor.releaseIdleThread(2);
+    b.supervisor.releaseIdleThread(2);
+    await waitFor(() => states(b).at(-1)?.to === 'COMPLETED',
+      { timeoutMs: 1_500, intervalMs: 5, message: 'oldest idle session never closed' });
+    expect(states(b).at(-1)?.reason).toBe('idle');
+    expect(states(b, 'j2')).toEqual([{ to: 'RUNNING' }]);
+  });
+
   test('US-006 AC-1: THREAD ASSIGN starts the assigned row', async () => {
     const b = setup();
     await b.handler.handle([assignCommand()]);

@@ -1,3 +1,4 @@
+import { withSlotHolders } from './queued-holders';
 import { threadModeKey, validateThreadMode } from './thread-mode';
 import { PermissionService } from '../../permissions/permission.service';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
@@ -123,7 +124,7 @@ export class ThreadsService {
         : Promise.resolve(null),
       this.threads.publishPrSupported(result), this.threads.movable(result), this.openTicketPr(result),
     ]);
-    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr };
+    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn: await withSlotHolders(this.threads, scope, queuedTurn), publishPrSupported, movable, ticketOpenPr };
   }
 
   /**
@@ -197,8 +198,13 @@ export class ThreadsService {
   }
 
   /** #428: a turn no runner has started is cancelled server-side; any other turn gets the runner's stop command. */
-  async stop(projectId: string, threadId: string, userId: string, canOperate = false): Promise<void> {
+  async stop(projectId: string, threadId: string, userId: string, canOperate = false, expectedJobId?: string, expectedTurnId?: string): Promise<void> {
     const scope = { kind: 'project' as const, projectId };
+    // A confirmed interruption targets a running session, never a replacement queued after confirmation.
+    if (expectedJobId) {
+      if (!canOperate) throw new ForbiddenAppException({}, 'permissions');
+      return this.threads.command(scope, threadId, userId, FleetCommandType.THREAD_STOP_TURN, { expectedTurnId }, canOperate, expectedJobId);
+    }
     const unstarted = await this.threads.unstartedTurnJob(scope, threadId, userId, canOperate);
     if (unstarted && await cancelUnstartedTurn(this.fleetJobs, userId, unstarted, { id: threadId, workspace: false })) return;
     return this.threads.command(scope, threadId, userId, FleetCommandType.THREAD_STOP_TURN, {}, canOperate);

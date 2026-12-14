@@ -1858,6 +1858,12 @@
       },
       "queued": {
         "title": "This turn is still queued",
+        "startNow": "Start now",
+        "startFor": "Start now by stopping the turn in {title}",
+        "stopConfirm": "Stop the current turn in “{title}”? Unfinished work may be lost. The runner will take the next eligible turn in queue order.",
+        "confirmStop": "Stop turn",
+        "stopPending": "Stop request awaiting approval ({id})",
+        "stopRequested": "Stop requested. Waiting for the runner to free the slot.",
         "reasonOn": "{runner}: {reason}",
         "verdict": {
           "never": "No runner can run this turn",
@@ -2111,6 +2117,7 @@
         "retry": "Send again"
       },
       "message": {
+        "modelUnavailable": "The provider rejected this model. Choose another model or update the runner’s model adapter.",
         "required": "Message cannot be empty.",
         "tooLong": "Message must be 32768 bytes or fewer.",
         "system": "System note",

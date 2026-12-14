@@ -316,6 +316,25 @@ describe('ThreadJobRun commands and cancellation (US-005)', () => {
     context.run.halt(); await started; context.journal.close();
   });
 
+  test('a delayed stop for an earlier turn cannot cancel the next turn on the same job', async () => {
+    const gate = deferred<void>();
+    let startedTurn = false;
+    const context = setup({ send: async function* () {
+      yield { type: 'turn_start', turnId: 'second' } as SessionEvent;
+      startedTurn = true;
+      await gate.promise;
+      yield completed;
+    } });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' });
+    expect(await eventually(() => startedTurn)).toBe(true);
+    expect(context.run.command('THREAD_STOP_TURN', { expectedTurnId: 'first' })).toMatchObject({ result: 'rejected' });
+    expect(context.calls).not.toContain('cancel');
+    expect(context.run.command('THREAD_STOP_TURN', { expectedTurnId: 'second' })).toEqual({ result: 'ok' });
+    expect(context.calls).toContain('cancel');
+    gate.resolve(); context.run.halt(); await started; context.journal.close();
+  });
+
   test('US-005 AC-8: stopping a held turn cancels its session', async () => {
     const gate = deferred<void>();
     const context = setup({ send: async function* () { await gate.promise; yield completed; } });
@@ -360,7 +379,7 @@ describe('ThreadJobRun commands and cancellation (US-005)', () => {
     const context = setup({ holdDrain: true }); const { started } = await running(context);
     context.clock.advance(tuning.threadIdleMs);
     expect(await Promise.race([context.logs.waitDrain().then(() => true), Bun.sleep(500).then(() => false)])).toBe(true);
-    expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' })).toEqual({ result: 'rejected', detail: 'session_closed' });
+    expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' })).toEqual({ result: 'rejected', detail: 'idle_released' });
     context.logs.releaseDrain(); await started; context.journal.close();
   });
 

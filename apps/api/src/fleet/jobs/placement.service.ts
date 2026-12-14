@@ -38,11 +38,16 @@ export interface PlacementOutcome {
 /** C10 (branch review B3): one placement pass's vault availability answers, keyed by job scope. */
 type VaultMemo = Map<string, Promise<ReadonlySet<string>>>;
 
+export interface ThreadPressure {
+  jobId: string;
+  capacity: number;
+}
+
 export interface QueuedVerdict {
   jobId: string;
   queuedAt: Date;
   verdict: Exclude<UnplaceableVerdict, 'fits_not_placed'>;
-  reasons: Array<{ runnerName: string; reason: MisfitReason }>;
+  reasons: Array<{ runnerName: string; reason: MisfitReason; runnerId?: string; holders?: Array<{ id: string; title: string; jobId: string; turnId?: string }> }>;
 }
 
 /** The answer for a scope the vault can serve nothing for; shared, never mutated. */
@@ -117,7 +122,9 @@ export class PlacementService {
     return {
       jobId: job.id, queuedAt: job.queuedAt,
       verdict: judgement.verdict as Exclude<UnplaceableVerdict, 'fits_not_placed'>,
-      reasons: judgement.misfits.map(({ runnerName, reason }) => ({ runnerName, reason })),
+      reasons: judgement.misfits.map(({ runnerId, runnerName, reason }) => ({
+        runnerName, reason, ...(reason === 'thread_capacity' ? { runnerId } : {}),
+      })),
     };
   }
 
@@ -178,7 +185,9 @@ export class PlacementService {
       return { outcome: { assigned: true, runnerId: best.runner.id, leaseEpoch: assigned.leaseEpoch, misfits }, live: [assigned.live] };
     });
     this.live.publish(live);
-    if (outcome.runnerId) this.notifier.notify(outcome.runnerId);
+    // Wake one compatible host now instead of waiting for its long poll to expire.
+    const wake = outcome.runnerId ?? outcome.misfits.find(m => m.reason === 'thread_capacity')?.runnerId;
+    if (wake) this.notifier.notify(wake);
     return outcome;
   }
 
@@ -225,19 +234,22 @@ export class PlacementService {
     return assigned;
   }
 
-  async fillRunnerThreads(runnerId: string, now = new Date()): Promise<void> {
-    const { live, assigned } = await this.txManager.run(async () => {
+  /** Return the runner's slot limit only when a queued turn needs an idle session to yield. */
+  async fillRunnerThreads(runnerId: string, now = new Date()): Promise<ThreadPressure | undefined> {
+    const { live, assigned, pressure } = await this.txManager.run(async () => {
       const locked = await this.repo.lockRunners([runnerId]);
       const [runner] = await this.repo.findPlacementRunners(locked);
-      if (!runner || !runner.enabled) return { live: [] as LiveFleetJobEvent[], assigned: 0 };
+      if (!runner?.enabled || !runner.threadCapacity) return { live: [] as LiveFleetJobEvent[], assigned: 0, pressure: undefined };
       const pauses = await this.budgets.snapshot(now);
       const candidate = { ...runner, budgetPaused: pauses.runnerPaused(runner.id) };
       let load = toLoads(await this.repo.findActiveLoads([runner.id])).get(runner.id) ?? EMPTY_LOAD;
-      let slots = (runner.threadCapacity ?? 0) - (load.threads ?? 0);
+      let slots = runner.threadCapacity - (load.threads ?? 0);
+      let pressure: ThreadPressure | undefined;
+      const capacity = runner.threadCapacity;
       const events: LiveFleetJobEvent[] = [];
       let count = 0;
       // US-004: the thread scan pages the same way, filtered to THREAD jobs this runner may host.
-      await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, () => slots <= 0, async (id) => {
+      await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, () => pressure !== undefined || (count > 0 && slots <= 0), async (id) => {
         const job = await this.repo.lockById(id, { skipLocked: true });
         if (!job || job.state !== FleetJobState.QUEUED || !isThreadKind(job.command)) return;
         if (job.pinnedRunnerId && job.pinnedRunnerId !== runner.id) return;
@@ -249,7 +261,10 @@ export class PlacementService {
         // logged and skipped, never allowed to fail the request).
         if (!repo || !thread) return;
         const placementJob = toPlacementJob(job, repo, placementThreadOf(thread, this.fleetConfig.threadsEnabled));
-        if (firstMisfit(placementJob, candidate, load, now, this.fleetConfig.runnerOfflineSec) !== null) return;
+        const reason = firstMisfit(placementJob, candidate, load, now, this.fleetConfig.runnerOfflineSec);
+        // Capacity is checked after compatibility and trust. Never overbook while a close is in flight.
+        if (reason === 'thread_capacity') pressure = { jobId: job.id, capacity };
+        if (reason !== null) return;
         const done = await this.assign(job, repo, runner, now);
         if (!done) return;
         events.push(done.live);
@@ -259,10 +274,11 @@ export class PlacementService {
         // another project's thread (or another slot) sees it (US-004).
         load = addJobToLoad(load, { runnerId: runner.id, repoId: job.repoId, command: job.command, projectId: job.projectId, bashMode: job.bashMode });
       });
-      return { live: events, assigned: count };
+      return { live: events, assigned: count, pressure };
     });
     this.live.publish(live);
     if (assigned > 0) this.notifier.notify(runnerId);
+    return pressure;
   }
 
   /**
