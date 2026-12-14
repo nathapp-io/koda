@@ -15599,6 +15599,14 @@
             }
           },
           {
+            "name": "expectedTurnId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "slug",
             "required": true,
             "in": "path",
@@ -30376,6 +30384,9 @@
       "ThreadSlotHolderDto": {
         "type": "object",
         "properties": {
+          "turnId": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },

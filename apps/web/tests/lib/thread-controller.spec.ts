@@ -189,11 +189,11 @@ describe('US-003 thread-controller', () => {
   test('does not interrupt a replacement session and reports approval-gated stops', async () => {
     const h = makeHarness()
     h.get.mockReturnValue(thread({ activeJob: { id: 'current', state: 'RUNNING' } }))
-    expect(await h.ctl.stopHolder('other', 'stale')).toEqual({ ok: false })
+    expect(await h.ctl.stopHolder('other', 'stale', 'turn1')).toEqual({ ok: false })
     expect(h.post).not.toHaveBeenCalled()
     h.post.mockReturnValue(pendingApproval('thread.stop'))
-    expect(await h.ctl.stopHolder('other', 'current')).toEqual({ ok: false, pendingApproval: 'approval-thread.stop' })
-    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/other/stop?expectedJobId=current', {})
+    expect(await h.ctl.stopHolder('other', 'current', 'turn1')).toEqual({ ok: false, pendingApproval: 'approval-thread.stop' })
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/other/stop?expectedJobId=current&expectedTurnId=turn1', {})
   })
 
   test('US-003 AC01: load() pages messages at 200 per page and holds 203 after a short second page', async () => {

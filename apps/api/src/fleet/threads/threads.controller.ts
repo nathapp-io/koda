@@ -206,15 +206,20 @@ export class ThreadsController {
   @ApiResponse({ status: 200 })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.stop nor created the thread' })
   @ApprovalGated()
+  @ApiQuery({ name: 'expectedTurnId', required: false, type: String })
   @ApiQuery({ name: 'expectedJobId', required: false, type: String })
   async stop(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal,
-    @Query('expectedJobId') expectedJobId?: string) {
+    @Query('expectedJobId') expectedJobId?: string, @Query('expectedTurnId') expectedTurnId?: string) {
+    if ((expectedJobId !== undefined || expectedTurnId !== undefined) &&
+      (!expectedJobId || typeof expectedTurnId !== 'string' || !expectedTurnId || expectedTurnId.length > 200)) {
+      throw new ValidationAppException({ reason: 'expectedTurnId' }, 'threads.input');
+    }
     if (expectedJobId !== undefined && (typeof expectedJobId !== 'string' || !expectedJobId || expectedJobId.length > 200)) {
       throw new ValidationAppException({ reason: 'expectedJobId' }, 'threads.input');
     }
     const outcome = await this.routeGate.run<void>({
       key: 'thread.stop', variant: THREAD_ROUTE_VARIANTS.stop, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(expectedJobId ? { expectedJobId } : {}) },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(expectedJobId ? { expectedJobId, expectedTurnId } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

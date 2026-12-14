@@ -18,17 +18,30 @@ function harness(pressure?: number) {
   repository.findPendingCommands.mockResolvedValue([]);
   repository.hasPendingReprobe.mockResolvedValue(false);
   repository.takeReprobeRequest.mockResolvedValue(false);
+  repository.findById.mockResolvedValue({ state: 'QUEUED' } as never);
   const notifier = createMock<RunnerNotifier>();
   const service = new SyncService(
-    repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock({ fillRunnerThreads: async () => pressure }), createMock(), notifier,
+    repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock({ fillRunnerThreads: async () => pressure ? { jobId: 'j1', capacity: pressure } : undefined }), createMock(), notifier,
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
-  return { repository, notifier, sync: () => service.sync('runner-1', { ...base }) as Promise<SyncResponse> };
+  return { repository, notifier, sync: (runnerId = 'runner-1') => service.sync(runnerId, { ...base }) as Promise<SyncResponse> };
 }
 
 describe('SyncService re-probe delivery', () => {
+  it('only one concurrent runner receives a release request for an unpinned turn', async () => {
+    const h = harness(2);
+    const replies = await Promise.all([h.sync(), h.sync('runner-2')]);
+    expect(replies.filter(reply => reply.threadCapacityPressure === 2)).toHaveLength(1);
+  });
+
+  it('does not evict when the queued job was assigned during the long poll', async () => {
+    const h = harness(2);
+    h.repository.findById.mockResolvedValue({ state: 'ASSIGNED' } as never);
+    expect((await h.sync()).threadCapacityPressure).toBeUndefined();
+  });
+
   it('delivers thread pressure promptly with a bounded wait', async () => {
     const h = harness(2);
     expect((await h.sync()).threadCapacityPressure).toBe(2);

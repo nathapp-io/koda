@@ -9,7 +9,7 @@ export async function withSlotHolders(threads: ChatThreadRepository, scope: Thre
   return {
     ...queued,
     reasons: queued.reasons.map(({ runnerId, ...row }) => runnerId ? {
-      ...row, holders: sessions.filter(s => s.runnerId === runnerId).map(({ id, title, jobId }) => ({ id, title, jobId })),
+      ...row, holders: sessions.filter(s => s.runnerId === runnerId).map(({ id, title, jobId, turnId }) => ({ id, title, jobId, turnId })),
     } : row),
   };
 }

@@ -17,7 +17,7 @@ const { t } = useI18n()
           <NuxtLink class="break-all underline" :to="project ? `/${encodeURIComponent(project)}/threads/${encodeURIComponent(holder.id)}` : `/threads/${encodeURIComponent(holder.id)}`">
             {{ holder.title }}
           </NuxtLink>
-          <button v-if="project && canStopAny" type="button" :disabled="busy" class="rounded border px-2 py-1 text-sm"
+          <button v-if="project && canStopAny && holder.turnId" type="button" :disabled="busy" class="rounded border px-2 py-1 text-sm"
             :aria-label="t('fleet.threads.queued.startFor', { title: holder.title })" @click="$emit('startNow', holder)">
             {{ t('fleet.threads.queued.startNow') }}
           </button>

@@ -32,7 +32,7 @@ describe('FleetThreadsThreadQueuedNotice', () => {
   })
   test('slot holder titles are visible but only project operators may interrupt a turn', () => {
     const value = thread({ ...queued, reasons: [{ runnerName: 'r1', reason: 'thread_capacity',
-      holders: [{ id: 't2', title: 'Visible thread', jobId: 'j2' }] }] })
+      holders: [{ id: 't2', title: 'Visible thread', jobId: 'j2', turnId: 'turn1' }] }] })
     for (const options of [{}, { project: 'demo' }, { project: 'demo', canStopAny: true }]) {
       const app = mount(value, options)
       expect(app.text()).toContain('Visible thread')

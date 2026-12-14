@@ -198,12 +198,12 @@ export class ThreadsService {
   }
 
   /** #428: a turn no runner has started is cancelled server-side; any other turn gets the runner's stop command. */
-  async stop(projectId: string, threadId: string, userId: string, canOperate = false, expectedJobId?: string): Promise<void> {
+  async stop(projectId: string, threadId: string, userId: string, canOperate = false, expectedJobId?: string, expectedTurnId?: string): Promise<void> {
     const scope = { kind: 'project' as const, projectId };
     // A confirmed interruption targets a running session, never a replacement queued after confirmation.
     if (expectedJobId) {
       if (!canOperate) throw new ForbiddenAppException({}, 'permissions');
-      return this.threads.command(scope, threadId, userId, FleetCommandType.THREAD_STOP_TURN, {}, canOperate, expectedJobId);
+      return this.threads.command(scope, threadId, userId, FleetCommandType.THREAD_STOP_TURN, { expectedTurnId }, canOperate, expectedJobId);
     }
     const unstarted = await this.threads.unstartedTurnJob(scope, threadId, userId, canOperate);
     if (unstarted && await cancelUnstartedTurn(this.fleetJobs, userId, unstarted, { id: threadId, workspace: false })) return;

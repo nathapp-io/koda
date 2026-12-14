@@ -226,12 +226,13 @@ const endedJob = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'J', command: 'THREAD', threadId: 'T', state: 'CRASHED', ...over,
 } as FleetJobRecord);
 
-function endedPrisma(opts: { open?: Array<{ id: string }>; steering?: Array<{ id: string }>; session?: unknown } = {}) {
+function endedPrisma(opts: { undelivered?: string; open?: Array<{ id: string }>; steering?: Array<{ id: string }>; session?: unknown } = {}) {
   const thread = { id: 'T', session: opts.session === undefined ? null : opts.session };
   const chatMessage = {
     // thread-steer US-003: the end reads the open batch first, then the messages still steering.
     findMany: vi.fn(async ({ where }: { where: { status?: unknown } } = {}) =>
-      where?.status === 'steering' ? (opts.steering ?? []) : (opts.open ?? [])),
+      where?.status === 'pending' ? [{ id: 'm1' }, { id: 'm2' }] :
+        where?.status === 'steering' ? (opts.steering ?? []) : (opts.open ?? [])),
     updateMany: vi.fn(async () => ({ count: (opts.open ?? []).length })),
   };
   const chatThread = {
@@ -240,8 +241,9 @@ function endedPrisma(opts: { open?: Array<{ id: string }>; steering?: Array<{ id
     update: vi.fn(async () => thread),
   };
   const $queryRaw = vi.fn(async () => []);
-  const client = { chatMessage, chatThread, fleetJob: {}, fleetCommand: {}, $queryRaw };
-  return { prisma: { client } as never, chatMessage, chatThread, $queryRaw };
+  const fleetCommand = { findMany: vi.fn(async () => opts.undelivered ? [{ payload: { messageId: opts.undelivered } }] : []) };
+  const client = { chatMessage, chatThread, fleetJob: {}, fleetCommand, $queryRaw };
+  return { prisma: { client } as never, chatMessage, chatThread, fleetCommand, $queryRaw };
 }
 
 const liveSession = (over: Record<string, unknown> = {}) => ({
@@ -249,6 +251,19 @@ const liveSession = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('ThreadJobEffects.onJobEnded (#264)', () => {
+  it('resumes an undelivered follow-up and its joined messages after idle release', async () => {
+    const { prisma, chatMessage, fleetCommand } = endedPrisma({ undelivered: 'm1' });
+    const events = await new ThreadJobEffects(prisma).onJobEnded(endedJob({ state: 'COMPLETED', stateReason: 'idle', leaseEpoch: 2 }));
+    expect(fleetCommand.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      jobId: 'J', leaseEpoch: 2, type: 'THREAD_INPUT', deliveredAt: null, ackedAt: null,
+    } }));
+    expect(chatMessage.updateMany).toHaveBeenCalledWith({
+      where: { threadId: 'T', role: 'user', status: 'pending', OR: [{ id: { in: ['m1'] } }, { batchLeadId: { in: ['m1'] } }] },
+      data: { status: 'waiting', batchLeadId: null, jobId: null, turnId: null },
+    });
+    expect(events.map(e => e.type)).toEqual(['message', 'message', 'thread']);
+  });
+
   it('moves the pending and streaming messages to errored with the job state as the reason', async () => {
     const { prisma, chatMessage } = endedPrisma({ open: [{ id: 'm1' }, { id: 'm2' }] });
     await new ThreadJobEffects(prisma).onJobEnded(endedJob());
@@ -442,6 +457,14 @@ describe('ThreadJobEffects.onInputAck for a rejected THREAD_INPUT batch (thread-
     const client = { chatMessage, fleetCommand: { update: vi.fn(async () => ({})) }, fleetJob: { findUnique: vi.fn(async () => ({ id: 'J', threadId: 'T' })) } };
     return { prisma: { client } as never, chatMessage };
   }
+
+  it('returns a batch rejected during idle close to waiting', async () => {
+    const { prisma, chatMessage } = inputPrisma({ joined: [{ id: 'm1' }, { id: 'm2' }] });
+    await new ThreadJobEffects(prisma).onInputAck(inputAckCommand(), 'rejected', 'idle_released');
+    expect(chatMessage.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { status: 'waiting', batchLeadId: null, jobId: null, turnId: null },
+    }));
+  });
 
   it('AC-14: errors the lead and every pending message joined to it', async () => {
     const { prisma, chatMessage } = inputPrisma({ joined: [{ id: 'm2' }] });

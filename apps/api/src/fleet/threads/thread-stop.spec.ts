@@ -59,10 +59,10 @@ describe('ThreadsService.stop (#428)', () => {
   it('restricts confirmed interruptions to managers and never cancels a replacement queued turn', async () => {
     const { service, threads, cancelBeforeRunner } = setup(turn);
     await expect(service.stop('p1', 't1', 'u1', false, 'j1')).rejects.toThrow();
-    await service.stop('p1', 't1', 'u1', true, 'j1');
+    await service.stop('p1', 't1', 'u1', true, 'j1', 'turn1');
     expect(cancelBeforeRunner).not.toHaveBeenCalled();
     expect(threads.command).toHaveBeenCalledExactlyOnceWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1',
-      FleetCommandType.THREAD_STOP_TURN, {}, true, 'j1');
+      FleetCommandType.THREAD_STOP_TURN, { expectedTurnId: 'turn1' }, true, 'j1');
   });
 
   it('keeps the stop command path when no turn is unstarted', async () => {

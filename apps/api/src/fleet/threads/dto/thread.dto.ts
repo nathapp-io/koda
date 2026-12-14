@@ -154,6 +154,7 @@ export class PendingActionDto {
 }
 
 export class ThreadSlotHolderDto {
+  @ApiProperty({ required: false }) turnId?: string;
   @ApiProperty() id: string;
   @ApiProperty() title: string;
   @ApiProperty() jobId: string;

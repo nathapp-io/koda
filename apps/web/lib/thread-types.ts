@@ -252,6 +252,7 @@ export interface ThreadDto {
 }
 
 export interface ThreadSlotHolder {
+  turnId?: string
   id: string
   title: string
   jobId: string

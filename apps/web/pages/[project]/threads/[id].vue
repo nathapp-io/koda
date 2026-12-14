@@ -143,7 +143,7 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
 const freeingSlot = ref(false)
 async function startNow(holder: ThreadSlotHolder) {
   const queuedId = controller.thread.value?.queuedTurn?.jobId
-  if (!queuedId || freeingSlot.value || !permissions.value.has('thread.stop')) return
+  if (!queuedId || !holder.turnId || freeingSlot.value || !permissions.value.has('thread.stop')) return
   freeingSlot.value = true
   try {
     if (!(await confirm({
@@ -153,8 +153,8 @@ async function startNow(holder: ThreadSlotHolder) {
     }))) return
     await controller.reloadThread()
     const queue = controller.thread.value?.queuedTurn
-    if (queue?.jobId !== queuedId || !queue.reasons.some(row => row.holders?.some(h => h.jobId === holder.jobId))) return
-    const result = await controller.stopHolder(holder.id, holder.jobId)
+    if (queue?.jobId !== queuedId || !queue.reasons.some(row => row.holders?.some(h => h.jobId === holder.jobId && h.turnId === holder.turnId))) return
+    const result = await controller.stopHolder(holder.id, holder.jobId, holder.turnId)
     if (result.pendingApproval) toast.success(t('fleet.threads.queued.stopPending', { id: result.pendingApproval }))
     else if (result.error) toast.error(extractApiError(result.error))
     else if (result.ok) toast.success(t('fleet.threads.queued.stopRequested'))

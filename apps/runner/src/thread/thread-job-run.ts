@@ -290,6 +290,7 @@ export class ThreadJobRun {
   private ended = false;
   /** A turn's iteration is in flight: the idle timer is stopped and a close waits for it to end. */
   private turnRunning = false;
+  private activeTurnId: string | null = null;
   /**
    * B3: the running turn's own abort, so `THREAD_STOP_TURN` ends that turn's image reads without touching the run —
    * the session stays open for the next input. Null while no turn runs; cleared with the turn slot.
@@ -1359,6 +1360,8 @@ export class ThreadJobRun {
           const stream = plan.input === undefined ? await session.send(sendText) : await session.send(sendText, plan.input);
           if (stream !== undefined && stream !== null) for await (const event of stream) {
             if (!this.accepting()) break;
+            if (event?.type === 'turn_start') this.activeTurnId = event.turnId;
+            if (event?.type === 'turn_end') this.activeTurnId = null;
             if (event?.type === 'turn_end' && rejectedModel(event, this.row()?.assign.thread?.backend)) {
               const error = { code: 'model_not_found', message: MODEL_UNAVAILABLE };
               this.consume({ ...event, status: 'errored', output: '', error }, writer);
@@ -1488,6 +1491,7 @@ export class ThreadJobRun {
   private releaseTurn(): void {
     // STEER-ENH-1: the turn owns its still-pending steers until it ends, and its ending is their verdict.
     this.releasePendingSteers();
+    this.activeTurnId = null;
     this.turnRunning = false;
     // The turn's own lifetime ends with it: nothing of this turn is left to stop, and the next turn gets its own.
     this.turnAbort = null;
@@ -1735,6 +1739,9 @@ export class ThreadJobRun {
   command(type: 'THREAD_INPUT' | 'THREAD_STOP_TURN' | 'THREAD_CLOSE' | 'THREAD_PUBLISH' | 'THREAD_STEER', payload: unknown): ThreadCommandOutcome;
   command(type: ThreadCommandType, payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome>;
   command(type: ThreadCommandType, payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
+    if (type === 'THREAD_INPUT' && this.closing && this.closeReason === 'idle') {
+      return { result: 'rejected', detail: 'idle_released' };
+    }
     if (this.closing || this.halted) return { result: 'rejected', detail: 'session_closed' };
     const action = this.row()?.assign.thread?.action;
     if (action === 'PUBLISH' || action === 'DISCARD') return { result: 'rejected', detail: 'no_session' };
@@ -1747,7 +1754,12 @@ export class ThreadJobRun {
       case 'THREAD_INPUT': return this.applyInput(payload);
       case 'THREAD_STEER': return this.applySteer(payload);
       case 'THREAD_ANSWER': return this.applyAnswer(payload);
-      case 'THREAD_STOP_TURN': return this.applyStopTurn();
+      case 'THREAD_STOP_TURN':
+        if (payload && typeof payload === 'object' && 'expectedTurnId' in payload &&
+          (!this.activeTurnId || payload.expectedTurnId !== this.activeTurnId)) {
+          return { result: 'rejected', detail: 'turn_changed' };
+        }
+        return this.applyStopTurn();
       case 'THREAD_CLOSE': return this.applyClose();
       default: return { result: 'rejected', detail: 'unsupported' };
     }

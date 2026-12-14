@@ -332,7 +332,7 @@ export function parseThreadTicketRef(ref: string): { key: string; number: number
 }
 
 export interface ChatThreadRepository {
-  slotHolders(scope: ThreadScope, runnerIds: string[]): Promise<Array<{ runnerId: string; id: string; title: string; jobId: string }>>;
+  slotHolders(scope: ThreadScope, runnerIds: string[]): Promise<Array<{ runnerId: string; id: string; title: string; jobId: string; turnId?: string }>>;
   lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null>;
   setPreApproval(projectId: string, threadId: string, preApproval: ThreadPreApproval): Promise<ChatThreadRecord>;
   clearPreApproval(projectId: string, threadId: string): Promise<boolean>;
