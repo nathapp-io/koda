@@ -212,7 +212,7 @@ export const THREAD_IMAGE_LIMITS = {
 /** thread-agents-modes US-008: a text answer to a pending question, or a decision on a pending approval. */
 export type ThreadAnswerPayload = { requestId: string; text: string } | { requestId: string; decision: 'allow' | 'deny' };
 
-export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
+export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
 
 /** The log stream a THREAD job writes (PUT /fleet/runner/jobs/:jobId/logs/thread). */
 export const THREAD_STREAM = 'thread' as const;

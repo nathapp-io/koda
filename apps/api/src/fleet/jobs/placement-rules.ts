@@ -162,10 +162,14 @@ function hasTrustDomainMisfit(job: PlacementJob, load: RunnerLoad): boolean {
  * create asks the same question of every enabled thread-capable runner and refuses a backend none of them offers.
  * Only the backend is judged there; placement's other thread rules (scope, modes, capacity) are not.
  */
-export function servesThreadBackend(backends: RunnerCapabilities['threadBackends'], backend: ThreadBackend): boolean {
+export function servesThreadBackend(
+  backends: RunnerCapabilities['threadBackends'],
+  backend: ThreadBackend,
+  nativeCatalog?: readonly string[],
+): boolean {
   if (backend.kind === 'native') {
-    const models = backends?.native;
-    return !!models?.length && (backend.model === undefined || models.includes(backend.model));
+    const models = [...(backends?.native ?? []), ...(nativeCatalog ?? [])];
+    return models.length > 0 && (backend.model === undefined || models.includes(backend.model));
   }
   if (!backends?.acp?.includes(backend.agent)) return false;
   // Older runners can run agent defaults without a discovery catalog. Explicit selections
@@ -219,7 +223,7 @@ export function threadCapabilityMisfit(thread: PlacementThread, capabilities: Ru
   if (action === 'SESSION') {
     const mode = threadModeMisfit(thread.mode, capabilities);
     if (mode) return mode;
-    if (!servesThreadBackend(capabilities.threadBackends, thread.backend)) return 'thread_backend';
+    if (!servesThreadBackend(capabilities.threadBackends, thread.backend, capabilities.threadNativeCatalog)) return 'thread_backend';
     // thread-images US-007: an image turn is refused only after the backend, so a runner that cannot host the
     // session at all names that cause instead. Recoverable: a runner upgrade (US-011) advertises the capability.
     if (thread.images && capabilities.threadImages !== true) return 'thread_images';
