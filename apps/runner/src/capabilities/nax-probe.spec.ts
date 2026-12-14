@@ -1,16 +1,77 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { normaliseCatalog, type Catalog } from '@nathapp/nax-ai';
+import type { RunnerCapabilities } from '@nathapp/fleet-protocol';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NaxUnavailableError } from '../nax/nax-cli';
 import { FakeNaxCli, TIMED_OUT, naxError, type FakeRequirements } from '../../test/helpers/fake-nax-cli';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import type { AcpAgentProbe } from './acp-agent-probe';
-import { MAX_REPORT_BYTES, NaxCapabilityProbe, listProfileNames } from './nax-probe';
+import { boundReport, MAX_REPORT_BYTES, NaxCapabilityProbe, listProfileNames } from './nax-probe';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 const clock = () => new Date('2026-10-01T00:00:00.000Z');
 const NATIVE: FakeRequirements = { transport: 'native', providers: [], sandbox: false };
+
+const catalogWith = (id: string) => normaliseCatalog([{
+  id: 'openai-codex', baseUrl: 'https://example.invalid', auth: { kind: 'api-key' as const }, defaultProtocol: 'openai-completions',
+  models: [{ id, protocol: 'openai-completions', supportsTools: true, pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, thinkingLevels: [] }],
+}]);
+
+describe('NaxCapabilityProbe native catalog (US-004)', () => {
+  test('AC-1/2: reports configured models separately from eligible catalog models', async () => {
+    const home = await naxHome([]);
+    await writeFile(join(home, 'config.json'), JSON.stringify({ models: { native: { balanced: 'openai-codex/configured' } } }));
+    const { capabilities } = await probeWith(home, new FakeNaxCli({ auth: [{ providerId: 'openai-codex', available: true }] }), ['git', 'gh'], undefined, async () => true, async () => catalogWith('c')).run();
+    expect(capabilities.threadBackends?.native).toEqual(['openai-codex/configured']);
+    expect(capabilities.threadNativeCatalog).toEqual(['openai-codex/configured', 'openai-codex/c']);
+    expect(capabilities.threadNativeCatalog?.at(-1)).toBe('openai-codex/c');
+  });
+
+  test('AC-3: omits the catalog when it adds no model beyond configured models', async () => {
+    const home = await naxHome([]);
+    await writeFile(join(home, 'config.json'), JSON.stringify({ models: { native: { balanced: 'openai-codex/c' } } }));
+    const { capabilities } = await probeWith(home, new FakeNaxCli({ auth: [{ providerId: 'openai-codex', available: true }] }), ['git', 'gh'], undefined, async () => true, async () => catalogWith('c')).run();
+    expect(capabilities.threadBackends?.native).toEqual(['openai-codex/c']);
+    expect('threadNativeCatalog' in capabilities).toBe(false);
+  });
+
+  test('AC-4/5: keeps configured models and warns when loading the catalog fails', async () => {
+    const home = await naxHome([]);
+    await writeFile(join(home, 'config.json'), JSON.stringify({ models: { native: { balanced: 'openai-codex/configured' } } }));
+    const { capabilities, warnings } = await probeWith(home, new FakeNaxCli({ auth: [{ providerId: 'openai-codex', available: true }] }), ['git', 'gh'], undefined, async () => true, async () => { throw new Error('offline'); }).run();
+    expect(capabilities.threadBackends?.native).toEqual(['openai-codex/configured']);
+    expect('threadNativeCatalog' in capabilities).toBe(false);
+    expect(warnings).toContain('native model catalog unavailable: offline');
+  });
+
+  test('AC-6/7: sheds catalog suffix first without changing profiles or credentials', () => {
+    const profiles = { keep: { protocol: 'native' as const, providers: ['openai-codex'], sandbox: false } };
+    const credentials = [{ providerId: 'openai-codex', available: true, stored: null, ambient: false }];
+    const catalog = Array.from({ length: 100 }, (_, i) => `openai-codex/${String(i).padStart(3, '0')}-${'x'.repeat(900)}`);
+    const caps = { nax: { version: '0.83.1', protocols: ['native' as const] }, sandbox: { available: true, probedAt: clock().toISOString() }, profiles, credentials, threadBackends: { native: [], acp: [] }, threadNativeCatalog: catalog, tools: { git: true, gh: true, glab: false }, executors: ['host' as const] } as RunnerCapabilities;
+    const { capabilities, warnings } = boundReport(caps);
+    expect(Buffer.byteLength(JSON.stringify(capabilities))).toBeLessThanOrEqual(MAX_REPORT_BYTES);
+    expect(capabilities.profiles).toEqual(profiles);
+    expect(capabilities.credentials).toEqual(credentials);
+    expect(capabilities.threadNativeCatalog?.length).toBeGreaterThan(0);
+    expect(capabilities.threadNativeCatalog?.length).toBeLessThan(catalog.length);
+    expect(warnings).toEqual([`reported ${capabilities.threadNativeCatalog?.length} of ${catalog.length} native catalog models: the report would exceed the server's ${MAX_REPORT_BYTES}-byte cap`]);
+  });
+
+  test('AC-8: removes the catalog completely then sheds profiles if the report remains oversized', () => {
+    const catalog = ['openai-codex/c'];
+    const profiles = { huge: { protocol: 'native' as const, providers: [], sandbox: false, description: 'x'.repeat(MAX_REPORT_BYTES) } };
+    const caps = { nax: { version: '0.83.1', protocols: ['native' as const] }, sandbox: { available: true, probedAt: clock().toISOString() }, profiles, credentials: [], threadBackends: { native: [], acp: [] }, threadNativeCatalog: catalog, tools: { git: true, gh: true, glab: false }, executors: ['host' as const] } as RunnerCapabilities;
+    const { capabilities, warnings } = boundReport(caps);
+    expect('threadNativeCatalog' in capabilities).toBe(false);
+    expect(capabilities.profiles).toEqual({});
+    expect(Buffer.byteLength(JSON.stringify(capabilities))).toBeLessThanOrEqual(MAX_REPORT_BYTES);
+    expect(warnings.some((warning) => warning.startsWith('reported 0 of 1 native catalog models:'))).toBe(true);
+    expect(warnings.some((warning) => warning.startsWith('reported 0 of 1 profiles:'))).toBe(true);
+  });
+});
 
 describe('NaxCapabilityProbe thread images (US-011)', () => {
   test('AC-8 advertises thread image support', async () => {
@@ -52,13 +113,14 @@ async function naxHome(profiles: readonly string[]): Promise<string> {
   return home;
 }
 
-function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>) {
+function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>) {
   const removed: string[] = [];
   const empty = join(home, 'empty');
   const prober = new NaxCapabilityProbe({
     nax, naxHome: home, now: clock, toolWorks: async (command) => have.includes(command),
     ...(acpProbe === undefined ? {} : { acpProbe }),
     ...(vaultHelper === undefined ? {} : { vaultHelper }),
+    loadCatalog: loadCatalog ?? (async () => normaliseCatalog([])),
     makeEmptyDir: async () => {
       await mkdir(empty, { recursive: true });
       return { dir: empty, remove: async () => { removed.push(empty); } };
