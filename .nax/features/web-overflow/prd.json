@@ -3,7 +3,7 @@
   "feature": "web-overflow",
   "branchName": "feat/web-overflow",
   "createdAt": "2026-12-14T16:00:17.009Z",
-  "updatedAt": "2026-12-14T16:02:21.859Z",
+  "updatedAt": "2026-12-14T16:15:19.032Z",
   "userStories": [
     {
       "id": "US-001",
@@ -36,8 +36,8 @@
         "responsive"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
