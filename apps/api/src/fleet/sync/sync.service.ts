@@ -117,9 +117,10 @@ export class SyncService {
         this.logger.error(`Sync: placement for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       }
     }
+    let threadCapacityPressure: number | undefined;
     if (req.protocolVersion >= 4) {
       try {
-        await this.placement.fillRunnerThreads(runnerId, now);
+        threadCapacityPressure = await this.placement.fillRunnerThreads(runnerId, now);
       } catch (error) {
         this.logger.error(`Sync: placement for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       }
@@ -134,7 +135,9 @@ export class SyncService {
       // US-006: a grant or a refusal is an answer, so the runner must not wait out the long poll for it.
       provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0;
     if (idle) {
-      await this.notifier.wait(runnerId, this.fleetConfig.syncWaitMs, async () =>
+      // Keep polling bounded when every turn is busy, but deliver pressure promptly.
+      const waitMs = threadCapacityPressure === undefined ? this.fleetConfig.syncWaitMs : Math.min(this.fleetConfig.syncWaitMs, 1000);
+      await this.notifier.wait(runnerId, waitMs, async () =>
         (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)));
       commands = await this.deliver(runnerId, new Date());
     }
@@ -147,6 +150,7 @@ export class SyncService {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,
       providerKeys: provider.providerKeys, providerKeyErrors: provider.providerKeyErrors,
       unknownJobIds: [...new Set([...unknownJobIds, ...tokens.unknownJobIds, ...provider.unknownJobIds])],
+      ...(threadCapacityPressure !== undefined ? { threadCapacityPressure } : {}),
       archivedThreadIds: await this.threads.archivedThreadIds(runnerId),
       // Strictly `=== true`: the repository answers a boolean, and a truthy non-boolean from a mis-wired double
       // must not put a `reprobe` key on the wire.

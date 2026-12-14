@@ -32,6 +32,7 @@ function deferred() {
 }
 
 function setup(options: {
+  backend?: ThreadAssign['backend'];
   send?: (text: string) => AsyncGenerator<unknown>;
   holdDrain?: boolean;
   streamMaxBytes?: number;
@@ -47,7 +48,7 @@ function setup(options: {
   const clock = manualClock(Date.parse('2026-01-01T00:00:00.000Z'));
   const journal = Journal.open(':memory:');
   const assign = assignFor('THREAD', {
-    jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321, thread,
+    jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321, thread: { ...thread, backend: options.backend ?? thread.backend },
     ...(options.maxCostUsd === undefined ? {} : { maxCostUsd: options.maxCostUsd }),
   });
   journal.insertJob({ assign, leaseEpoch, repoKey: 'acme/app', jobDir });
@@ -158,6 +159,21 @@ async function waitForStreamLine(
 afterAll(async () => { await Promise.all(roots.map((path) => rm(path, { recursive: true, force: true }))); });
 
 describe('ThreadJobRun turns, idle, caps and failure (US-004)', () => {
+  test('capacity pressure only closes a session after its turn has finished', async () => {
+    const gate = deferred();
+    const context = setup({ send: async function* () { await gate.promise; yield completed; } });
+    const { started } = await running(context);
+    expect(context.run.idleSince).toBeNull();
+    context.run.releaseIdle();
+    expect(context.closeCalls()).toBe(0);
+    gate.resolve();
+    expect(await eventually(() => context.run.idleSince != null)).toBe(true);
+    context.run.releaseIdle();
+    await started;
+    expect(stateEvents(context.journal).at(-1)).toEqual({ to: 'COMPLETED', reason: 'idle' });
+    context.journal.close();
+  });
+
   test('US-004 AC-1: a completed turn followed by the idle deadline completes with idle reason', async () => {
     const context = setup();
     const { started } = await running(context);
@@ -231,6 +247,35 @@ describe('ThreadJobRun turns, idle, caps and failure (US-004)', () => {
     const { started } = await running(context);
     await Bun.sleep(25);
     expect(context.journal.getJob(jobId, leaseEpoch)?.state).toBe('RUNNING');
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test('Codex catalog rejection is readable and releases its session immediately', async () => {
+    const output = 'Warning: Model metadata for test not found.\n' + JSON.stringify({
+      type: 'error', status: 400, error: { code: 'model_not_found', subreason: 'model_not_in_accessible_catalog' },
+    });
+    const context = setup({ backend: { kind: 'acp', agent: 'codex' }, send: async function* () {
+      yield { ...completed, output };
+    } });
+    const { started } = await running(context);
+    expect(await eventually(() => context.closeCalls() === 1)).toBe(true);
+    await started;
+    expect(stateEvents(context.journal).at(-1)).toEqual({ to: 'FAILED', reason: 'session_error' });
+    expect((await streamLines(context)).find(row => row.type === 'turn_end')).toMatchObject({
+      status: 'errored', output: '', error: { code: 'model_not_found', message: expect.stringContaining('Choose another model') },
+    });
+    context.journal.close();
+  });
+
+  test('an example JSON reply is not a provider failure', async () => {
+    const context = setup({ backend: { kind: 'acp', agent: 'codex' }, send: async function* () {
+      yield { ...completed, output: JSON.stringify({
+        type: 'error', status: 400, error: { code: 'model_not_found', subreason: 'model_not_in_accessible_catalog' },
+      }) };
+    } });
+    const { started } = await running(context);
+    expect(await eventually(() => context.run.idleSince !== null)).toBe(true);
+    expect(context.closeCalls()).toBe(0);
     context.run.halt(); await started; context.journal.close();
   });
 

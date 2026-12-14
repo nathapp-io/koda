@@ -66,6 +66,17 @@ describe('ThreadRouteCommands', () => {
     expect(registry.get('thread.answer', THREAD_ROUTE_VARIANTS.answer)).toMatchObject({ key: 'thread.answer', variant: 'rest:threads.answer' });
   });
 
+  it('preserves the confirmed job through approval and rechecks thread.stop', async () => {
+    const { registry, threads, permissions, principal } = build();
+    const command = registry.get('thread.stop', THREAD_ROUTE_VARIANTS.stop);
+    if (!command) throw new Error('Missing stop command');
+    const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', expectedJobId: 'j1' });
+    permissions.can.mockResolvedValue({ allowed: true });
+    await command.execute(input);
+    expect(permissions.can).toHaveBeenCalledWith(principal, 'thread.stop', { projectId: 'p1' });
+    expect(threads.stop).toHaveBeenCalledWith('p1', 't1', 'a1', true, 'j1');
+  });
+
   it('AC-8: recomputes thread.answer authority and passes its validated request to the service', async () => {
     const { registry, threads, permissions, principal } = build();
     const command = registry.get('thread.answer', THREAD_ROUTE_VARIANTS.answer);

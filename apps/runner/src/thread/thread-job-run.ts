@@ -193,6 +193,26 @@ type ThreadCloseReason = 'idle' | 'closed' | 'cost_cap' | 'stream_cap' | 'cancel
 
 /** The one reason a turn's own failure ends the run with. */
 const SESSION_ERROR = 'session_error';
+const MODEL_UNAVAILABLE = 'The provider rejected this model. Choose another model or update the runner’s model adapter.';
+
+/** Some ACP versions forward a provider rejection as a warning and JSON instead of a turn error. */
+function rejectedModel(event: Extract<SessionEvent, { type: 'turn_end' }>, backend?: ThreadAssign['backend']): boolean {
+  if (event.status === 'errored' && event.error?.code === 'model_not_found') return true;
+  if (backend?.kind !== 'acp' || backend.agent !== 'codex') return false;
+  const text = event.status === 'errored' ? event.error?.message : event.output;
+  if (typeof text !== 'string' || text.length > 16384 || !text.includes('model_not_found')) return false;
+  const start = text.indexOf('{');
+  if (start < 0) return false;
+  // Never treat ordinary assistant prose or an example JSON object as an instruction to close.
+  if (event.status !== 'errored' && !text.slice(0, start).trim().startsWith('Warning: Model metadata for')) return false;
+  try {
+    const data = JSON.parse(text.slice(start));
+    return data?.type === 'error' && data.status === 400 && data.error?.code === 'model_not_found'
+      && data.error.subreason === 'model_not_in_accessible_catalog';
+  } catch {
+    return false;
+  }
+}
 
 /** What a turn sends: the text alone (`input` undefined), the text with the images it may read, or nothing at all
  * because the run stopped before the turn could be planned. */
@@ -285,6 +305,7 @@ export class ThreadJobRun {
   private readonly pendingSteers = new Map<string, { reported: boolean }>();
   /** The one-shot idle timer's abort, while it is armed. */
   private idleAbort: AbortController | null = null;
+  private idleAt = 0;
   /** The heartbeat's abort, while it is armed. */
   private heartbeatAbort: AbortController | null = null;
   /**
@@ -1338,6 +1359,12 @@ export class ThreadJobRun {
           const stream = plan.input === undefined ? await session.send(sendText) : await session.send(sendText, plan.input);
           if (stream !== undefined && stream !== null) for await (const event of stream) {
             if (!this.accepting()) break;
+            if (event?.type === 'turn_end' && rejectedModel(event, this.row()?.assign.thread?.backend)) {
+              const error = { code: 'model_not_found', message: MODEL_UNAVAILABLE };
+              this.consume({ ...event, status: 'errored', output: '', error }, writer);
+              failure = error;
+              break;
+            }
             this.consume(event, writer);
           }
           if (this.accepting()) writer.flush();
@@ -1469,13 +1496,26 @@ export class ThreadJobRun {
     done?.();
   }
 
+  get isClosing(): boolean {
+    return this.closing || this.halted;
+  }
+
+  get idleSince(): number | null {
+    return this.idleAbort && !this.turnRunning && !this.closing && this.accepting() ? this.idleAt : null;
+  }
+
+  releaseIdle(): void {
+    if (this.idleSince !== null) this.requestClose('idle');
+  }
+
   /** The idle timer runs only while no turn does; its expiry closes the run. */
   private armIdle(): void {
     this.stopIdle();
     if (!this.accepting() || this.closing) return;
     const abort = new AbortController();
     this.idleAbort = abort;
-    const dueAtMs = this.deps.now().getTime() + this.deps.tuning.threadIdleMs;
+    this.idleAt = this.deps.now().getTime();
+    const dueAtMs = this.idleAt + this.deps.tuning.threadIdleMs;
     void this.deps.sleep(this.deps.tuning.threadIdleMs, abort.signal).then(() => {
       // A sleeper that returns before the injected clock reaches the deadline cannot pace the timer: it neither
       // expires now nor re-arms, because either would busy-loop instead of waiting out `threadIdleMs`.

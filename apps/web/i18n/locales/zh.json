@@ -1858,6 +1858,12 @@
       },
       "queued": {
         "title": "此轮仍在排队",
+        "startNow": "立即开始",
+        "startFor": "停止 {title} 中的回合并立即开始",
+        "stopConfirm": "停止“{title}”中的当前回合？未完成的工作可能会丢失。运行器将按队列顺序处理下一个符合条件的回合。",
+        "confirmStop": "停止回合",
+        "stopPending": "停止请求正在等待审批（{id}）",
+        "stopRequested": "已请求停止，正在等待运行器释放槽位。",
         "reasonOn": "{runner}：{reason}",
         "verdict": {
           "never": "没有运行器可以执行此轮",
@@ -2150,6 +2156,7 @@
         "turnRunning": "对话正在进行，请先停止再发送新消息。",
         "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。",
         "permissions": "你没有权限发送此消息。",
+        "modelUnavailable": "提供商不支持此模型。请选择其他模型或更新运行器的模型适配器。",
         "couldNotSend": "无法发送此消息。"
       },
       "pr": {

@@ -83,6 +83,7 @@ export interface ThreadController {
    * WORKSPACE thread discards over `/threads/:id/messages/:messageId/discard` all the same.
    */
   discardMessage: (messageId: string) => Promise<ThreadActionResult>
+  stopHolder: (id: string, jobId: string) => Promise<ThreadActionResult>
   stopTurn: () => Promise<ThreadActionResult>
   endSession: () => Promise<ThreadActionResult>
   /**
@@ -496,6 +497,20 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     }
   }
 
+  const stopHolder = async (id: string, jobId: string): Promise<ThreadActionResult> => {
+    try {
+      if (!deps.slug) return { ok: false }
+      const path = apiPath`/projects/${deps.slug}/threads/${id}`
+      const current = await deps.api.get<ThreadDetailDto>(path)
+      if (current.activeJob?.id !== jobId || current.activeJob.state !== 'RUNNING') return { ok: false }
+      const result = await deps.api.post(`${path}/stop?expectedJobId=${encodeURIComponent(jobId)}`, {})
+      if (pendingApproval(result, 'thread.stop')) return { ok: false, pendingApproval: result.id }
+      return { ok: true }
+    } catch (error: unknown) {
+      return { ok: false, error }
+    }
+  }
+
   const stopTurn = (): Promise<ThreadActionResult> => postAction(`${threadPath}/stop`)
   const endSession = (): Promise<ThreadActionResult> => postAction(`${threadPath}/end-session`)
 
@@ -605,6 +620,7 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     stop,
     send,
     discardMessage,
+    stopHolder,
     stopTurn,
     endSession,
     move,

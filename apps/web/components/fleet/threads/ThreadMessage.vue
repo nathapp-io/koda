@@ -35,6 +35,7 @@ const STATE_KEYS: Record<string, string> = {
 /** A message the author may still take back: the turn that will run it has not started. */
 const WAITING = 'waiting'
 const REFUSAL_KEYS: Record<string, string> = {
+  model_not_found: 'modelUnavailable',
   disabled: 'disabled', archived: 'archived', costCap: 'costCap', budgetPaused: 'budgetPaused',
   runnerOffline: 'runnerOffline', runnerOutdated: 'runnerOutdated', closing: 'closing',
   turnRunning: 'turnRunning', inputQueueFull: 'inputQueueFull', permissions: 'permissions',

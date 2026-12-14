@@ -65,6 +65,7 @@ export interface SyncLoopDeps {
   readonly providerRequests?: () => readonly ProviderKeyRequest[];
   /** US-008: the server's answer to this request's provider requests (ProviderKeyCache.apply). */
   readonly onProviderKeys?: (requested: readonly ProviderKeyRequest[], grants: readonly ProviderKeyGrant[], errors: readonly ProviderKeyError[]) => void;
+  readonly onThreadCapacityPressure?: (capacity: number) => void;
   /** Fleet S5a §3: the thread ids the server has archived. An absent field keeps the previous list. */
   readonly onArchivedThreads?: (ids: readonly string[]) => void;
   /** US-006: the server requested an immediate capability re-probe. */
@@ -223,6 +224,8 @@ export class SyncLoop {
         this.pendingAcksAt.set(ack.commandId, stamp);
       }
     }
+    // A THREAD_INPUT delivered with this response gets first use of its session.
+    if (response.threadCapacityPressure !== undefined) this.deps.onThreadCapacityPressure?.(response.threadCapacityPressure);
     return { kind: 'ok' };
   }
 

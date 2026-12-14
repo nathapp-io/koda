@@ -332,6 +332,7 @@ export function parseThreadTicketRef(ref: string): { key: string; number: number
 }
 
 export interface ChatThreadRepository {
+  slotHolders(scope: ThreadScope, runnerIds: string[]): Promise<Array<{ runnerId: string; id: string; title: string; jobId: string }>>;
   lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null>;
   setPreApproval(projectId: string, threadId: string, preApproval: ThreadPreApproval): Promise<ChatThreadRecord>;
   clearPreApproval(projectId: string, threadId: string): Promise<boolean>;
@@ -421,7 +422,7 @@ export interface ChatThreadRepository {
   archivedThreadIds(runnerId: string): Promise<string[]>;
   changeMode(projectId: string, threadId: string, actor: { id: string; type: 'USER' | 'AGENT' }, mode: ThreadMode, canOperate: boolean): Promise<ChatThreadRecord>;
   updateCap(scope: ThreadScope, threadId: string, userId: string, maxCostUsd: string, canOperate?: boolean): Promise<ChatThreadRecord>;
-  command(scope: ThreadScope, threadId: string, userId: string, type: string, payload: object, canOperate?: boolean): Promise<void>;
+  command(scope: ThreadScope, threadId: string, userId: string, type: string, payload: object, canOperate?: boolean, expectedJobId?: string): Promise<void>;
   /**
    * #428: the thread's current job when it is a SESSION turn in QUEUED or ASSIGNED, else null (a PUBLISH or DISCARD
    * job is never Stop's to cancel). Same scope (404) and creator (403) checks as `command`. Read-only: the cancel

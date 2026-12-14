@@ -153,7 +153,14 @@ export class PendingActionDto {
   @ApiProperty({ description: 'When the action was proposed' }) createdAt: Date;
 }
 
+export class ThreadSlotHolderDto {
+  @ApiProperty() id: string;
+  @ApiProperty() title: string;
+  @ApiProperty() jobId: string;
+}
+
 export class QueuedTurnReasonDto {
+  @ApiProperty({ type: [ThreadSlotHolderDto], required: false }) holders?: ThreadSlotHolderDto[];
   @ApiProperty() runnerName: string;
   @ApiProperty() reason: MisfitReason;
 }

@@ -262,6 +262,21 @@ The runner reports what this machine can really do, bounded by what the server a
 providers each, 64 credentials, and 64 KiB for the whole report. Anything that does not fit is dropped and named in
 `journalctl` as a capability-probe warning, because a report the server rejects leaves the runner unplaceable.
 
+### Thread capacity and Codex model errors
+
+Upgrade both the API and the runner for automatic slot release. When a compatible turn waits at capacity,
+the API sends the slot limit on sync. The runner handles incoming commands first, then closes its oldest
+idle session. A turn waiting for an answer or approval is still running. The next assignment waits for
+the close to be reported. If every turn is active, a project operator with project-wide `thread.stop`
+can use **Start now** to request a stop after confirmation. Normal queue order still applies.
+
+For [Koda #644](https://github.com/nathapp-io/koda/issues/644), a model can appear in the Codex picker
+and fail on the first turn with `model_not_in_accessible_catalog`. The fallback in `@nathapp/nax-agent-acp`
+0.96.5 uses `codex-acp@~2.1.1`. Until [Nax #3173](https://github.com/nathapp-io/nax/issues/3173) ships,
+check the service user's PATH. A local `codex-acp` takes precedence, and 2.14.1 is the version probed in
+the issue. Verify with a first turn as well as the capability probe. When upgrading Nax, keep the runner's
+three Nax dependencies and the API's `@nathapp/nax-agent` on the same release.
+
 ## Operate from the CLI
 
 Runner and repo-registry commands need a global-admin user's access token (`KODA_API_KEY=<token>`); dispatch and

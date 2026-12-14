@@ -68,6 +68,11 @@ describe('US-020 expansion notes', () => {
 })
 
 describe('US-016 refusal translations', () => {
+  test('model catalog errors show a recovery suggestion', () => {
+    const app = mountMessage(message({ role: 'assistant', status: 'errored', errorReason: 'model_not_found' }), () => enI18n())
+    expect(app.text()).toContain('Choose another model')
+    app.unmount()
+  })
   test('AC-1: cost-cap error reason renders refusal copy', () => {
     const app = mountMessage(message({ role: 'user', status: 'errored', errorReason: 'threads.costCap' }), () => enI18n())
     expect(app.text()).toContain('The cost cap has been reached.')

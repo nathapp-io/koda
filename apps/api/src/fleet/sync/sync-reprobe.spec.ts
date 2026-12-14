@@ -12,7 +12,7 @@ const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 
  * harness leaves every collaborator but the job repository and the notifier mocked — the request
  * column lives on the runner row, which this service reaches only through those two methods.
  */
-function harness() {
+function harness(pressure?: number) {
   const repository = createMock<IFleetJobRepository>();
   repository.recordRunnerSync.mockResolvedValue({ previousBootId: 'b1', enabled: true });
   repository.findPendingCommands.mockResolvedValue([]);
@@ -20,7 +20,7 @@ function harness() {
   repository.takeReprobeRequest.mockResolvedValue(false);
   const notifier = createMock<RunnerNotifier>();
   const service = new SyncService(
-    repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock(), createMock(), notifier,
+    repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock({ fillRunnerThreads: async () => pressure }), createMock(), notifier,
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
@@ -29,6 +29,12 @@ function harness() {
 }
 
 describe('SyncService re-probe delivery', () => {
+  it('delivers thread pressure promptly with a bounded wait', async () => {
+    const h = harness(2);
+    expect((await h.sync()).threadCapacityPressure).toBe(2);
+    expect(h.notifier.wait.mock.calls[0]?.[1]).toBe(1_000);
+  });
+
   it('AC-7: an idle sync waits with a ready predicate that is true for a pending re-probe', async () => {
     const h = harness();
     h.repository.hasPendingReprobe.mockResolvedValue(true);

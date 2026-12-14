@@ -41,7 +41,7 @@ function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read
     lockById: vi.fn(async () => job),
     findPlacementRunners: vi.fn(async () => runners),
     lockRunners: vi.fn(async () => runners.map((r) => r.id)),
-    findActiveLoads: vi.fn(async () => []),
+    findActiveLoads: vi.fn(async (): Promise<Array<{ runnerId: string; repoId: string; projectId: string; command: string; bashMode: string }>> => []),
     findQueuedPage: vi.fn(async () => [{ id: 'j1', queuedAt: NOW }]),
     findThreadAssign: vi.fn(async () => threadAssign),
     findProjectWeb: vi.fn(async () => ({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null })),
@@ -53,18 +53,19 @@ function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read
   const transitions = { record: vi.fn(async () => ({ live: {} })) };
   const txManager = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
   const budgets = { snapshot: vi.fn(async () => ({ runnerPaused: () => false, match: () => null })) };
+  const notify = vi.fn();
   const service = new PlacementService(
     repo as never,
     transitions as never,
     { publish: vi.fn() } as never,
-    { notify: vi.fn() } as never,
+    { notify } as never,
     budgets as never,
     txManager as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
   );
   let runners: PlacementRunnerRow[] = [runnerRow()];
-  return { service, repo, setRunners: (rows: PlacementRunnerRow[]) => { runners = rows; } };
+  return { service, repo, notify, setRunners: (rows: PlacementRunnerRow[]) => { runners = rows; } };
 }
 
 describe('US-005: placeJob carries the thread kind into placement', () => {
@@ -110,6 +111,23 @@ describe('US-005: placeJob carries the thread kind into placement', () => {
 });
 
 describe('US-005: fillRunnerThreads (a runner sync) carries the thread kind into placement', () => {
+  it.each(['REPO', 'PROJECT'] as const)('only requests idle release for a compatible %s turn at capacity', async (kind) => {
+    const { service, repo, notify } = fixture(kind);
+    repo.findActiveLoads.mockResolvedValue(Array.from({ length: 2 }, () => ({
+      runnerId: 'r1', repoId: 'repo1', projectId: 'p1', command: 'THREAD', bashMode: 'raw',
+    })));
+    await service.placeJob('j1', NOW);
+    expect(notify).toHaveBeenCalledTimes(kind === 'REPO' ? 1 : 0);
+    expect(await service.fillRunnerThreads('r1', NOW)).toBe(kind === 'REPO' ? 2 : undefined);
+    expect(repo.casAssign).not.toHaveBeenCalled();
+  });
+
+  it('never requests idle release when thread hosting is disabled', async () => {
+    const { service, setRunners } = fixture('REPO');
+    setRunners([runnerRow({ threadCapacity: 0 })]);
+    expect(await service.fillRunnerThreads('r1', NOW)).toBeUndefined();
+  });
+
   it('AC-7: queues no ASSIGN for a PROJECT THREAD job on a runner without projectThreads', async () => {
     const { service, repo } = fixture('PROJECT');
     await service.fillRunnerThreads('r1', NOW);

@@ -1,3 +1,4 @@
+import { withSlotHolders } from './queued-holders';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -159,7 +160,7 @@ export class WorkspaceThreadsService {
       this.threads.publishPrSupported(thread), this.threads.movable(thread),
     ]);
     // ticket-spec-step US-002: a WORKSPACE thread never takes a ticket, so it never reports an open PR.
-    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr: false };
+    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn: await withSlotHolders(this.threads, scope, queuedTurn), publishPrSupported, movable, ticketOpenPr: false };
   }
 
   async messages(userId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {

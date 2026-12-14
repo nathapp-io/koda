@@ -304,6 +304,19 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(row, null);
   }
 
+  async slotHolders(scope: ThreadScope, runnerIds: string[]) {
+    const rows = await this.prisma.client.fleetThreadTurn.findMany({
+      where: {
+        action: 'SESSION', thread: scopeWhere(scope),
+        job: { state: 'RUNNING', runnerId: { in: runnerIds } },
+      },
+      select: { jobId: true, thread: { select: { id: true, title: true } }, job: { select: { runnerId: true } } },
+      orderBy: { thread: { lastActivityAt: 'asc' } },
+      take: 16 * runnerIds.length,
+    });
+    return rows.flatMap(({ jobId, thread, job }) => job.runnerId ? [{ ...thread, jobId, runnerId: job.runnerId }] : []);
+  }
+
   async list(scope: ThreadScope | ThreadHistoryScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]> {
     const statusWhere = status === 'ACTIVE'
       ? { status: 'ACTIVE', OR: [{ session: { equals: Prisma.DbNull } }, { session: { path: ['state'], equals: 'live' } }] }
@@ -546,7 +559,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return result;
   }
 
-  async command(scope: ThreadScope, threadId: string, userId: string, type: string, payload: object, canOperate = false): Promise<void> {
+  async command(scope: ThreadScope, threadId: string, userId: string, type: string, payload: object, canOperate = false, expectedJobId?: string): Promise<void> {
     let runnerId: string | null = null;
     await this.txManager.run(async () => {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
@@ -574,6 +587,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       }
       const job = await this.currentThreadJob(threadId);
       if (!current || current.id !== job?.id || job.state !== 'RUNNING' || !job.runnerId) throw new ConflictAppException({}, 'threads.noSession');
+      if (expectedJobId !== undefined && expectedJobId !== job.id) throw new ConflictAppException({}, 'threads.noSession');
       // C2-D7: a PUBLISH or DISCARD job has no session to stop or end (the question check above already ran).
       if (type === FleetCommandType.THREAD_STOP_TURN || type === FleetCommandType.THREAD_CLOSE) {
         const turn = await this.prisma.client.fleetThreadTurn.findUnique({ where: { jobId: job.id }, select: { action: true } });

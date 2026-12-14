@@ -1,3 +1,4 @@
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
@@ -150,6 +151,13 @@ describe('PrismaChatThreadRepository rejected close retries (US-005)', () => {
 
     await expect(repo.command({ kind: 'project', projectId: 'P' }, 'T', 'U', 'THREAD_ANSWER', { requestId: 'q1', text: 'answer' }))
       .rejects.toMatchObject({ prefix: 'threads.noSession', httpStatus: 409 });
+    expect(jobs.createCommand).not.toHaveBeenCalled();
+  });
+
+  it('rejects an approved stop when the confirmed session has been replaced', async () => {
+    const { repo, jobs } = commandRepo({ action: 'SESSION', pendingQuestion: null });
+    await expect(repo.command({ kind: 'project', projectId: 'P' }, 'T', 'U', 'THREAD_STOP_TURN', {}, true, 'old'))
+      .rejects.toThrow(ConflictAppException);
     expect(jobs.createCommand).not.toHaveBeenCalled();
   });
 
@@ -344,6 +352,21 @@ describe('PrismaChatThreadRepository listing filters and creator names (US-001)'
 
     expect(userFindMany).toHaveBeenCalledTimes(1);
     expect(listed.map(thread => thread.createdByName)).toEqual(['Ada', 'Builder', null]);
+  });
+
+  it('restricts slot holders to the current project or the viewer’s private threads', async () => {
+    const findMany = vi.fn(async () => []);
+    const prisma = { client: { fleetThreadTurn: { findMany } } } as never;
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    await repo.slotHolders({ kind: 'project', projectId: 'P' }, ['r1']);
+    await repo.slotHolders({ kind: 'workspace', userId: 'u1' }, ['r1']);
+    const filter = { action: 'SESSION', job: { state: 'RUNNING', runnerId: { in: ['r1'] } } };
+    expect(findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: {
+      ...filter, thread: { projectId: 'P', kind: { not: 'WORKSPACE' } },
+    } }));
+    expect(findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: {
+      ...filter, thread: { createdById: 'u1', kind: 'WORKSPACE' },
+    } }));
   });
 
   it('filters by title/feature literally and creator while preserving scope and status', async () => {

@@ -325,6 +325,13 @@ describe('PrismaThreadIngestRepository.fold (US-003)', () => {
     expect(messages[0]).toMatchObject({ content: 'partial', status: 'cancelled' });
   });
 
+  it('replaces provisional model rejection JSON with a localizable reason', async () => {
+    const { client, messages } = fakeClient({ nextSeq: 2 });
+    await repoWith(client).fold(batch([start('t1'), delta('{"type":"error"}'),
+      end({ status: 'errored', output: '', error: { code: 'model_not_found', message: 'provider error' } })]));
+    expect(messages[0]).toMatchObject({ status: 'errored', content: '', errorReason: 'model_not_found' });
+  });
+
   it('US-003 AC7: an errored turn_end sets status errored and errorReason to the error message', async () => {
     const { client, messages } = fakeClient({ nextSeq: 2 });
     const repo = repoWith(client);

@@ -14,8 +14,8 @@ const thread = (queuedTurn?: ThreadDetailDto['queuedTurn']): ThreadDetailDto => 
 })
 const reason = { runnerName: 'r1', reason: 'thread_backend' }
 const queued = { jobId: 'j', queuedAt: '2026-01-01T00:00:00.000Z', verdict: 'no_fit', reasons: [reason] }
-const mount = (value: ThreadDetailDto) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), {
-  props: { thread: value }, globals: { useI18n: () => ({ ...i18nStub(), t: (key: string, params?: Record<string, string>) => key === 'fleet.threads.queued.reasonOn' ? `${params?.runner}: ${params?.reason}` : key }) },
+const mount = (value: ThreadDetailDto, options: { project?: string; canStopAny?: boolean } = {}) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), {
+  props: { thread: value, ...options }, globals: { useI18n: () => ({ ...i18nStub(), t: (key: string, params?: Record<string, string>) => key === 'fleet.threads.queued.reasonOn' ? `${params?.runner}: ${params?.reason}` : key }) },
 })
 
 describe('FleetThreadsThreadQueuedNotice', () => {
@@ -30,6 +30,17 @@ describe('FleetThreadsThreadQueuedNotice', () => {
       for (const verdict of verdicts) expect(fleet.threads.queued.verdict[verdict]?.trim()).not.toBe('')
     }
   })
+  test('slot holder titles are visible but only project operators may interrupt a turn', () => {
+    const value = thread({ ...queued, reasons: [{ runnerName: 'r1', reason: 'thread_capacity',
+      holders: [{ id: 't2', title: 'Visible thread', jobId: 'j2' }] }] })
+    for (const options of [{}, { project: 'demo' }, { project: 'demo', canStopAny: true }]) {
+      const app = mount(value, options)
+      expect(app.text()).toContain('Visible thread')
+      expect(app.find('button')).toHaveLength(options.canStopAny ? 1 : 0)
+      app.unmount()
+    }
+  })
+
   test('AC-1: renders nothing when queuedTurn is null', () => {
     const app = mount(thread(null))
     expect(app.one('[data-testid="thread-queued-notice"]')).toBeUndefined()

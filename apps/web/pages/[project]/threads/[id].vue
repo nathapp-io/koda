@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
 import { moveConfirmCopy } from '~/lib/thread-move'
-import type { ThreadApprovalDecision, ThreadMode } from '~/lib/thread-types'
+import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
@@ -140,6 +140,33 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
   if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
   return result
 }
+const freeingSlot = ref(false)
+async function startNow(holder: ThreadSlotHolder) {
+  const queuedId = controller.thread.value?.queuedTurn?.jobId
+  if (!queuedId || freeingSlot.value || !permissions.value.has('thread.stop')) return
+  freeingSlot.value = true
+  try {
+    if (!(await confirm({
+      title: t('fleet.threads.queued.startNow'),
+      body: t('fleet.threads.queued.stopConfirm', { title: holder.title }),
+      confirmLabel: t('fleet.threads.queued.confirmStop'),
+    }))) return
+    await controller.reloadThread()
+    const queue = controller.thread.value?.queuedTurn
+    if (queue?.jobId !== queuedId || !queue.reasons.some(row => row.holders?.some(h => h.jobId === holder.jobId))) return
+    const result = await controller.stopHolder(holder.id, holder.jobId)
+    if (result.pendingApproval) toast.success(t('fleet.threads.queued.stopPending', { id: result.pendingApproval }))
+    else if (result.error) toast.error(extractApiError(result.error))
+    else if (result.ok) toast.success(t('fleet.threads.queued.stopRequested'))
+    await controller.reloadThread()
+  }
+  catch (error) {
+    toast.error(extractApiError(error))
+  }
+  finally {
+    freeingSlot.value = false
+  }
+}
 const onStop = (): Promise<void> => runAction(() => controller.stopTurn())
 const onEndSession = (): Promise<void> => runAction(() => controller.endSession())
 /**
@@ -236,7 +263,8 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @plan="onPlan"
         @run="onRun"
       />
-      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" />
+      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" :project="slug" :busy="freeingSlot"
+        :can-stop-any="permissions.has('thread.stop')" @start-now="startNow" />
       <!-- R3-2: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
         v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"
