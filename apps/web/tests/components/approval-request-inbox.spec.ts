@@ -492,6 +492,36 @@ describe('ApprovalRequestInbox — frozen approval previews', () => {
     m.app.unmount()
   })
 
+  test('US-005 AC-10: switching requests resets edit mode and batch item selection', async () => {
+    const editA = editDetail('edit-a', { priority: 'MEDIUM', description: 'Original A' })
+    const editB = { ...editDetail('edit-b', { priority: 'LOW', description: 'Original B' }), input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-43', priority: 'HIGH', description: 'Proposed B' } } }
+    const batchA = { ...detailOf(row('batch-a', { permissionKey: 'ticket.create' })), input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets: [{ type: 'TASK', title: 'A1' }, { type: 'TASK', title: 'A2' }] } } }
+    const batchB = { ...detailOf(row('batch-b', { permissionKey: 'ticket.create' })), input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets: [{ type: 'TASK', title: 'B1' }, { type: 'TASK', title: 'B2' }] } } }
+    const details = new Map([['edit-a', editA], ['edit-b', editB], ['batch-a', batchA], ['batch-b', batchB]])
+    const summaries = [editSummary('edit-a'), editSummary('edit-b'), row('batch-a', { permissionKey: 'ticket.create' }), row('batch-b', { permissionKey: 'ticket.create' })]
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf(summaries) : details.get(path.slice('/approvals/'.length)))
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-a')
+    ;(m.byId('approval-preview-view-original')[0].props.onClick as () => void)()
+    await m.settle()
+    await m.toggle('edit-b')
+    expect(m.byId('approval-preview-view-compare')).toHaveLength(1)
+    expect(m.byId('approval-preview-view-original')[0].props['aria-pressed']).toBe(false)
+    expect(m.app.text()).toContain('Proposed B')
+
+    await m.toggle('edit-b')
+    await m.toggle('batch-a')
+    ;(m.byId('approval-preview-item-2')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.textOf(m.byId('approval-preview-position')[0])).toBe('2 of 2')
+    await m.toggle('batch-b')
+    expect(m.app.textOf(m.byId('approval-preview-position')[0])).toBe('1 of 2')
+    expect(m.byId('approval-preview-item-1')[0].props['aria-expanded']).toBe(false)
+    expect(m.byId('approval-preview-item-2')[0].props['aria-expanded']).toBe(false)
+    m.app.unmount()
+  })
+
   test.each([undefined, { priority: 'MEDIUM' }, { priority: 42, description: '**Old**' }])('US-005 AC-7/14: incomplete history %p shows submitted-only without live ticket read', async (history) => {
     const detail = editDetail('edit-1', history)
     const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
