@@ -13,7 +13,7 @@ describe('project repositories navigation', () => {
     expect(layout).toContain("if (path === `/${project}/repos`)")
     expect(layout).toContain("t('nav.repositories')")
     expect(layout.indexOf(':to="`/${projectSlug}/repos`"')).toBeLessThan(layout.indexOf(':to="`/${projectSlug}/fleet/overview`"'))
-    expect(layout.indexOf(':to="`/${projectSlug}/fleet/overview`"')).toBeLessThan(layout.indexOf(':to="`/${projectSlug}/fleet`"'))
+    expect(layout.indexOf(':to="`/${projectSlug}/repos`"')).toBeLessThan(layout.indexOf('data-testid="nav-group-fleet"'))
   })
 
   test('palette command navigates to the current project repos page', () => {

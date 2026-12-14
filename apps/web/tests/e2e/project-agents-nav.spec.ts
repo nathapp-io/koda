@@ -28,6 +28,7 @@ test.describe('Project agents nav (issue #252)', () => {
     await waitForHydration(page)
 
     const aside = page.getByRole('complementary', { name: 'Primary' })
+    await page.getByTestId('nav-group-tools').locator('summary').click()
     await expect(aside.locator(`a[href="/${slug}/agents"]`)).toBeVisible()
     await aside.locator(`a[href="/${slug}/agents"]`).click()
     await expect(page).toHaveURL(new RegExp(`/${slug}/agents$`))

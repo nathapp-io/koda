@@ -10,3 +10,25 @@ export function defaultNavGroupOpen(projectSlug: string | null | undefined): boo
 export function withRecentProject(recent: readonly string[], slug: string, limit = 5): string[] {
   return [slug, ...recent.filter((entry) => entry !== slug)].slice(0, limit)
 }
+
+export type ProjectNavGroup = 'tools' | 'knowledge' | 'fleet'
+
+/** A project's secondary destinations. Primary routes never require a disclosure. */
+export function projectNavGroup(path: string): ProjectNavGroup | null {
+  const [, , section, leaf] = path.split('/')
+  if (['labels', 'agents', 'approvals', 'approval-policies'].includes(section)) return 'tools'
+  if (['kb', 'timeline', 'memory', 'code-intel'].includes(section)) return 'knowledge'
+  if (section === 'flows' || (section === 'fleet' && ['overview', 'analytics', 'budgets', 'schedules'].includes(leaf))) return 'fleet'
+  return null
+}
+
+/** Vue Router does not mark a sibling detail route as an active list link. */
+export function projectNavParent(path: string): string | undefined {
+  const [, , section, leaf] = path.split('/')
+  if (section === 'tickets') return 'board'
+  if (section === 'fleet' && leaf === 'jobs') return 'runs'
+  if (section === 'fleet' && leaf === 'repos') return 'repos'
+  if (section === 'fleet' && leaf === 'schedules') return 'schedules'
+  if (section === 'flows' || section === 'threads') return section
+  return undefined
+}

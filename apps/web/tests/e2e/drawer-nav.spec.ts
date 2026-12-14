@@ -30,8 +30,10 @@ test.describe('Drawer navigation (mobile, <1024px)', () => {
     await expect(aside).toBeHidden()
     await toggle.click()
     await expect(aside).toBeVisible()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(toggle).toHaveAttribute('aria-controls', 'primary-nav')
+    // The header is inert while the drawer is open.
+    await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-controls', 'primary-nav')
+    await expect(page.locator('header').first().locator('..')).toHaveAttribute('inert', '')
 
     await page.keyboard.press('Escape')
     await expect(aside).toBeHidden()
@@ -44,6 +46,7 @@ test.describe('Drawer navigation (mobile, <1024px)', () => {
     const aside = page.getByRole('complementary', { name: 'Primary' })
     await page.getByRole('button', { name: 'Toggle sidebar' }).click()
     await expect(aside).toBeVisible()
+    await page.getByTestId('nav-group-knowledge').locator('summary').click()
     await aside.getByRole('link', { name: 'Knowledge Base' }).click()
     await expect(page).toHaveURL(new RegExp(`/${slug}/kb`))
     await expect(aside).toBeHidden()

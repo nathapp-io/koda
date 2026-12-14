@@ -92,14 +92,18 @@ function mountPalette(projectSlug: string | undefined): Mounted {
 }
 
 describe('US-004 AC2: the command palette threads entry', () => {
-  test('AC2: with projectSlug web the palette offers an entry with id threads, after project-agents', () => {
+  test('AC2: with projectSlug web the palette offers an entry with id threads, before project-agents', () => {
     const { optionIds, unmount } = mountPalette('web')
 
     const ids = optionIds()
     expect(ids).toContain('threads')
     const agentsAt = ids.indexOf('project-agents')
     const threadsAt = ids.indexOf('threads')
-    expect(threadsAt).toBeGreaterThan(agentsAt)
+    expect(threadsAt).toBeGreaterThan(-1)
+    expect(threadsAt).toBeLessThan(agentsAt)
+    expect(ids.indexOf('fleet')).toBeGreaterThan(threadsAt)
+    expect(ids.indexOf('fleet')).toBeLessThan(ids.indexOf('fleet-overview'))
+    expect(ids).toContain('flows')
     unmount()
   })
 

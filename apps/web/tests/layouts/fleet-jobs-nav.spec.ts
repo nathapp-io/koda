@@ -42,10 +42,10 @@ describe('fleet jobs navigation', () => {
     expect(layout).toContain("if (path === `/${project}/fleet/analytics`) return t('fleet.analytics.title')")
   })
 
-  test('a project link to /:project/fleet/overview with Gauge above Fleet jobs, and its breadcrumb leaf (S2b (c) D425)', () => {
+  test('a project link to /:project/fleet/overview with Gauge below Run history, and its breadcrumb leaf (S2b (c) D425)', () => {
     expect(projectLinks).toContain(':to="`/${projectSlug}/fleet/overview`"')
     expect(projectLinks).toMatch(/<Gauge class="h-4 w-4 shrink-0" \/>\s*\{\{ t\('nav\.projectFleetOverview'\) \}\}/) // R3-9: the project-scoped label
-    expect(projectLinks.indexOf('/fleet/overview`')).toBeLessThan(projectLinks.indexOf(':to="`/${projectSlug}/fleet`"'))
+    expect(projectLinks.indexOf('/fleet/overview`')).toBeGreaterThan(projectLinks.indexOf(':to="`/${projectSlug}/fleet`"'))
     expect(layout).toContain("if (path === `/${project}/fleet/overview`) return t('fleet.dashboard.title')")
   })
 })
