@@ -4280,7 +4280,7 @@
     },
     "panel": {
       "input": "Frozen input",
-      "rawInput": "Raw JSON",
+      "rawInput": "Show raw input",
       "decision": {
         "approve": "Approved",
         "reject": "Rejected"
@@ -4291,6 +4291,35 @@
       "approve": "Approve",
       "reject": "Reject",
       "cancel": "Cancel request"
+    },
+    "preview": {
+      "creation": {
+        "scopeOne": "Create 1 ticket",
+        "scopeMany": "Create {count} tickets",
+        "approveOne": "Approve creating 1 ticket",
+        "approveMany": "Approve creating {count} tickets",
+        "count": "{count} {priority}",
+        "oneDecision": "One decision"
+      },
+      "context": {
+        "requestedBy": "Requested by {name}",
+        "expiresIn": "Expires in {time}"
+      },
+      "tree": {
+        "title": "Frozen input fields",
+        "field": "{count} field",
+        "fields": "{count} fields",
+        "item": "{count} item",
+        "items": "{count} items"
+      },
+      "otherFields": "Other fields",
+      "what": "What",
+      "noDescription": "No description",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "previous": "Previous item",
+      "next": "Next item",
+      "position": "{index} of {count}"
     },
     "toast": {
       "decisionFailed": "Could not submit the decision.",

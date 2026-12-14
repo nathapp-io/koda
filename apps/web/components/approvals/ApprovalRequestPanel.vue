@@ -1,17 +1,22 @@
 <template>
-  <section class="space-y-4 text-sm" data-testid="approval-request-panel">
-    <div>
-      <h3 v-if="kind === 'generic'" class="font-medium">{{ t('approvals.panel.input') }}</h3>
-      <!-- R3-40: labelled fields first; the exact frozen JSON stays one click away. -->
-      <dl v-if="kind === 'generic'" class="mt-2 grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs" data-testid="approval-request-input-fields">
-        <template v-for="field in fields" :key="field.key">
-          <dt class="break-all font-mono text-muted-foreground">{{ field.key }}</dt>
-          <dd class="break-all">{{ field.value }}</dd>
-        </template>
-      </dl>
-      <details class="mt-2">
+  <section class="min-w-0 space-y-4 text-sm" data-testid="approval-request-panel">
+    <div class="min-w-0 space-y-2">
+      <template v-if="kind === 'generic'">
+        <h3 v-if="creation === null" class="font-medium">{{ t('approvals.panel.input') }}</h3>
+        <!-- US-004: project, requester and time left, beside the decision this card asks for. -->
+        <p v-if="contextLine !== null" class="break-words text-xs text-muted-foreground" data-testid="approval-request-context">
+          {{ contextLine }}
+        </p>
+        <!-- US-004: the structured read-only preview; the frozen JSON stays one disclosure below it. -->
+        <ApprovalsApprovalInputPreview :detail="request" :show-raw="false" />
+      </template>
+      <!-- US-004: exactly one raw disclosure per authorized detail, generic and fleet keys alike. -->
+      <details class="min-w-0" data-testid="approval-request-raw">
         <summary class="cursor-pointer text-xs text-muted-foreground">{{ t('approvals.panel.rawInput') }}</summary>
-        <pre class="mt-2 whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs" data-testid="approval-request-input">{{ inputText }}</pre>
+        <pre
+          class="mt-2 max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs"
+          data-testid="approval-request-input"
+        >{{ inputText }}</pre>
       </details>
     </div>
     <div v-if="request.decisions.length" class="space-y-2">
@@ -43,6 +48,10 @@
       @decide="emit('decide', $event)"
     />
     <form v-else-if="actions.decide" class="space-y-2" @submit.prevent="approve">
+      <!-- US-004: a batch is one approval, and the control that sends it says so. -->
+      <p v-if="approvalScope !== null" class="text-xs font-medium" data-testid="approval-request-approved-scope">
+        {{ approvalScope }}
+      </p>
       <label for="approval-request-comment">{{ t('approvals.panel.comment') }}</label>
       <Textarea id="approval-request-comment" v-model="comment" :disabled="busy" :placeholder="t('approvals.panel.commentPlaceholder')" data-testid="approval-request-comment" />
       <p v-if="commentError" class="text-status-rejected" data-testid="approval-request-comment-error">{{ commentError }}</p>
@@ -68,8 +77,11 @@
  */
 import { computed, ref } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
+import { decodeApprovalPreview } from '~/lib/approval-preview'
+import type { CreationPreview } from '~/lib/approval-preview'
 import { requestPanelKind } from '~/lib/approval-request-fleet'
-import { buildCommentSchema, inputFields, viewerActions } from '~/lib/approval-requests'
+import { buildCommentSchema, viewerActions } from '~/lib/approval-requests'
+import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
 import { useLocalDates } from '~/lib/local-dates'
 import type { ApprovalRequestDetail, DecideRequestBody } from '~/lib/approval-requests'
 
@@ -91,7 +103,34 @@ const actions = computed(() => viewerActions(props.request, props.userId))
 const kind = computed(() => requestPanelKind(props.request))
 const settled = computed(() => props.request.status !== 'pending')
 const inputText = computed(() => JSON.stringify(props.request.input, null, 2) ?? 'undefined')
-const fields = computed(() => inputFields(props.request.input))
+
+/** US-004: what the frozen input is, decoded once here and again inside the preview it renders. */
+const preview = computed(() => decodeApprovalPreview(props.request))
+const creation = computed<CreationPreview | null>(() => (preview.value.kind === 'creation' ? preview.value : null))
+
+/** "Approve creating 9 tickets": one decision, and its own words beside the buttons it belongs to. */
+const approvalScope = computed(() => {
+  const count = creation.value?.rows.length ?? 0
+  if (count === 0) return null
+  return t(count === 1 ? 'approvals.preview.creation.approveOne' : 'approvals.preview.creation.approveMany', { count })
+})
+
+/**
+ * The review card's second line: project, requester and the time left. Only what is known is shown —
+ * a project whose name this surface cannot resolve is left out rather than guessed from its id.
+ */
+const contextLine = computed(() => {
+  const slug = props.projectSlug ?? null
+  const project = slug !== null && slug !== '' ? slug : (props.request.projectId === null ? t('approvals.inbox.noProject') : null)
+  const parts = [
+    project,
+    t('approvals.preview.context.requestedBy', { name: props.request.actorName ?? props.request.actorId }),
+  ]
+  const seconds = props.request.expiresAt === null ? null : secondsLeft(props.request.expiresAt, now.value)
+  if (seconds !== null && seconds > 0) parts.push(t('approvals.preview.context.expiresIn', { time: countdownText(seconds) }))
+  return parts.filter((part): part is string => part !== null).join(' · ')
+})
+
 const commentSchema = computed(() => buildCommentSchema(t))
 
 function body(decision: 'approve' | 'reject'): void {

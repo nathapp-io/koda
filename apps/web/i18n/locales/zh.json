@@ -4280,7 +4280,7 @@
     },
     "panel": {
       "input": "冻结的输入",
-      "rawInput": "原始 JSON",
+      "rawInput": "显示原始输入",
       "decision": {
         "approve": "已批准",
         "reject": "已拒绝"
@@ -4291,6 +4291,35 @@
       "approve": "批准",
       "reject": "拒绝",
       "cancel": "取消请求"
+    },
+    "preview": {
+      "creation": {
+        "scopeOne": "创建 1 个工单",
+        "scopeMany": "创建 {count} 个工单",
+        "approveOne": "批准创建 1 个工单",
+        "approveMany": "批准创建 {count} 个工单",
+        "count": "{count} 个{priority}",
+        "oneDecision": "一个决定"
+      },
+      "context": {
+        "requestedBy": "请求者 {name}",
+        "expiresIn": "{time} 后过期"
+      },
+      "tree": {
+        "title": "冻结的输入字段",
+        "field": "{count} 个字段",
+        "fields": "{count} 个字段",
+        "item": "{count} 个元素",
+        "items": "{count} 个元素"
+      },
+      "otherFields": "其他字段",
+      "what": "内容",
+      "noDescription": "没有描述",
+      "expandAll": "全部展开",
+      "collapseAll": "全部折叠",
+      "previous": "上一项",
+      "next": "下一项",
+      "position": "第 {index} 项，共 {count} 项"
     },
     "toast": {
       "decisionFailed": "无法提交决策。",
