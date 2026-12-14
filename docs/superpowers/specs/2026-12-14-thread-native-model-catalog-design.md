@@ -85,3 +85,17 @@ The picker already has a search box and a scrolling list. Changes:
 ## Open questions for the spec
 
 None blocking. Delivery: one nax spec (fleet-protocol, runner, api, web), as for the web tools, images and MCP features.
+
+## Refinements made while writing the nax spec (2026-12-14)
+
+- `threadBackends.native` carries only the configured list (tier models, then override models, at most 32); catalog
+  models go only in `threadNativeCatalog`. The web uses `native` to mark the "Configured" group.
+- `threadNativeCatalog` is a plain `string[]` on the wire (not an object).
+- `boundReport` sheds `threadNativeCatalog` entries first when a report is over the 64 KB cap, before credentials
+  and profiles, which decide nax job placement. (Prod's report is about 12 KB; its "first 64 of 79 profiles" warning is
+  the probe's profile COUNT limit, not the byte cap.)
+- The runner does not pass `catalogOverrides` to the native session today; it now does, so an override model
+  (a custom provider such as `strata`) opens.
+- Override models are listed whatever their provider's credential state, as in nax chat.
+- The catalog comes from the runner's existing `loadBundledCatalog` (cached per process, retried after a failure).
+- Spec: `.nax/features/thread-native-catalog/spec.md` (6 stories: api x2, runner x3, web).
