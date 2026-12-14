@@ -1,0 +1,119 @@
+import { expect, test } from '@playwright/test'
+import { createUser, E2E_ADMIN, login } from './fixtures/api-client'
+import { waitForHydration, webLogin } from './fixtures/page-helpers'
+
+const desktopWidths = [1024, 1280, 1440]
+const locales = ['en', 'zh'] as const
+const longLocalPart = 'a'.repeat(50)
+
+async function ready(page: import('@playwright/test').Page) {
+  await waitForHydration(page)
+  await page.evaluate(async () => { await document.fonts.ready })
+}
+
+async function geometry(page: import('@playwright/test').Page, selector: string) {
+  return page.locator(selector).evaluate((node) => {
+    const rect = node.getBoundingClientRect()
+    const style = getComputedStyle(node)
+    return { left: rect.left, right: rect.right, width: rect.width,
+      contentWidth: rect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) }
+  })
+}
+
+async function expectNoDocumentOverflow(page: import('@playwright/test').Page) {
+  const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
+  expect(widths.scroll).toBeLessThanOrEqual(widths.client + 1)
+}
+
+test.describe('workspace dashboard viewport fit', () => {
+  test('empty dashboard remains within desktop bounds in both locales and with a long account', async ({ page }) => {
+    const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password)
+    const email = `${longLocalPart}@koda-e2e.test`
+    const user = { email, name: 'Overflow User', password: 'Passw0rd!e2e' }
+    await createUser(token, user)
+
+    for (const locale of locales) {
+      await page.setViewportSize({ width: 1024, height: 900 })
+      await webLogin(page, email, user.password)
+      await page.context().addCookies([{ name: 'koda_locale', value: locale, url: page.url() }])
+      await page.goto('/')
+      await ready(page)
+      await expect(page.getByText(locale === 'en' ? 'Create your first project to get started' : '创建您的第一个项目以开始').first()).toBeVisible()
+
+      for (const width of desktopWidths) {
+        await page.setViewportSize({ width, height: 900 })
+        await ready(page)
+        await expectNoDocumentOverflow(page)
+        const header = await geometry(page, 'header')
+        const headerControls = page.locator('header [data-testid="header-account-link"]')
+        const trigger = page.locator('header button').nth(1)
+        const controlsBounds = await geometry(page, 'header > div:last-child')
+        expect(controlsBounds.left).toBeGreaterThanOrEqual(header.left - 1)
+        expect(controlsBounds.right).toBeLessThanOrEqual(header.right + 1)
+        if (width === 1024) expect(controlsBounds.left).toBeGreaterThanOrEqual((await trigger.boundingBox())?.right ?? 0)
+        await expect(headerControls).toBeVisible()
+        const main = await geometry(page, '#main')
+        const sidebar = await geometry(page, 'aside')
+        expect(Math.abs(main.left - sidebar.right)).toBeLessThanOrEqual(1)
+        const card = await geometry(page, '#main > div > div.rounded-lg')
+        expect(Math.abs(card.width - main.contentWidth)).toBeLessThanOrEqual(1)
+        const hint = await geometry(page, '#main > div > div.rounded-lg p')
+        expect(hint.left).toBeGreaterThanOrEqual(card.left - 1)
+        expect(hint.right).toBeLessThanOrEqual(card.right + 1)
+        for (const selector of ['[data-testid="notification-bell"]', '[data-testid="header-account-link"]', 'header button:last-child']) {
+          if (await page.locator(selector).count()) {
+            const bounds = await geometry(page, selector)
+            expect(bounds.left).toBeGreaterThanOrEqual(-1)
+            expect(bounds.right).toBeLessThanOrEqual(width + 1)
+          }
+        }
+      }
+      await page.context().clearCookies()
+    }
+  })
+
+  test('sidebar collapse, mobile drawer and desktop return preserve content geometry', async ({ page }) => {
+    await webLogin(page)
+    await page.goto('/')
+    await ready(page)
+    const toggle = page.locator('#sidebar-toggle')
+    await page.setViewportSize({ width: 1280, height: 900 })
+    const original = await geometry(page, '#main')
+    const originalCard = await geometry(page, '#main > div > div.rounded-lg')
+    await toggle.click()
+    await expect.poll(async () => (await geometry(page, '#main')).left).toBeLessThanOrEqual(1)
+    const expanded = await geometry(page, '#main')
+    const clientWidth = await page.evaluate(() => document.documentElement.clientWidth)
+    expect(Math.abs(expanded.width - clientWidth)).toBeLessThanOrEqual(1)
+    await toggle.click()
+    expect(Math.abs((await geometry(page, '#main')).left - original.left)).toBeLessThanOrEqual(1)
+    const restoredCard = await geometry(page, '#main > div > div.rounded-lg')
+    expect(Math.abs(restoredCard.left - originalCard.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(restoredCard.right - originalCard.right)).toBeLessThanOrEqual(1)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expectNoDocumentOverflow(page)
+    const closed = await geometry(page, '#main')
+    await toggle.click()
+    expect(Math.abs((await geometry(page, '#main')).left - closed.left)).toBeLessThanOrEqual(1)
+    await toggle.click()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    expect(Math.abs((await geometry(page, '#main')).left - original.left)).toBeLessThanOrEqual(1)
+  })
+
+  test('seeded populated home and failed home request retain their expected states', async ({ page }) => {
+    await webLogin(page)
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByTestId('home-projects')).toBeVisible()
+    for (const width of desktopWidths) {
+      await page.setViewportSize({ width, height: 900 })
+      await expectNoDocumentOverflow(page)
+    }
+
+    await page.route('**/api/home', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ret: 1, msg: 'failed' }) }))
+    await page.reload()
+    await ready(page)
+    await expect(page.getByText('Failed to load data')).toBeVisible()
+    await expect(page.getByText('Create your first project')).toHaveCount(0)
+  })
+})

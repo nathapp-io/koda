@@ -588,7 +588,7 @@ const backTo = computed(() => {
     <!-- Main area -->
     <div :inert="drawerActive" class="flex min-w-0 flex-1 flex-col" :class="sidebarOpen ? 'lg:ml-56' : ''">
       <!-- Header -->
-      <header class="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur sm:px-6">
+      <header class="sticky top-0 z-30 flex h-14 min-w-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur sm:px-6">
         <div class="flex min-w-0 items-center gap-2">
           <Button
             id="sidebar-toggle"
@@ -615,10 +615,10 @@ const backTo = computed(() => {
           </button>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 shrink items-center gap-3">
           <NotificationBell v-if="auth.user.value" />
           <FleetApprovalBadge v-if="auth.user.value" :key="projectSlug ?? ''" :slug="projectSlug ?? null" :viewing="viewedApproval" />
-          <span class="hidden max-w-[16rem] truncate text-sm text-muted-foreground md:inline">
+          <span class="hidden min-w-0 max-w-[16rem] flex-1 truncate text-sm text-muted-foreground md:inline">
             {{ auth.user.value?.email }}
           </span>
           <NuxtLink to="/settings/account" data-testid="header-account-link" class="text-sm text-muted-foreground hover:text-foreground">{{ t('nav.account') }}</NuxtLink>
