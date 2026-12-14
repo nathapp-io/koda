@@ -13,6 +13,13 @@ import { costText, estimatedCostText, isUnmeteredThread, sessionLabel } from '~/
 const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[]; projectSlug?: string }>()
 const { t } = useI18n()
 
+const pendingCount = computed(() => (props.thread.pendingActions?.length ?? 0) + (props.thread.pendingApprovals?.length ?? 0))
+function jumpToReview() {
+  const review = document.getElementById('thread-review')
+  review?.scrollIntoView({ block: 'start' })
+  review?.focus({ preventScroll: true })
+}
+
 const runner = computed(() => props.runners.find(r => r.id === props.thread.runnerId) ?? null)
 const skillNames = computed(() => props.thread.skills.flatMap(source => source.skills.map(skill => skill.name)))
 const totalTokens = computed(() => (props.thread.tokens ? props.thread.tokens.input + props.thread.tokens.output : null))
@@ -32,9 +39,12 @@ const featureLabel = computed(() => {
 <template>
   <div class="space-y-2" data-testid="thread-header">
     <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-xl font-semibold">{{ props.thread.title }}</h1>
+      <h1 class="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{{ props.thread.title }}</h1>
       <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{{ featureLabel }}</span>
       <span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ props.thread.backend.kind }}<span v-if="props.thread.backend.model"> · {{ props.thread.backend.model }}</span></span>
+      <Button v-if="pendingCount" class="ml-auto" size="sm" variant="outline" data-testid="thread-review-jump" @click="jumpToReview">
+        {{ t('threadReview.jump', { count: pendingCount }) }}
+      </Button>
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
       <span v-if="runner" class="inline-flex items-center gap-1.5">

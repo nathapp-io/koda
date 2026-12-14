@@ -1,4 +1,23 @@
 {
+  "threadReview": {
+    "jump": "查看请求（{count}）",
+    "position": "第 {index} 项，共 {count} 项",
+    "prev": "上一项",
+    "next": "下一项",
+    "action": "操作",
+    "runner": "运行器",
+    "failed": "批量审批已停止。请检查剩余请求后再重试。",
+    "sending": "正在提交审批…",
+    "check": "请查看这些一次性请求。每项将单独提交。",
+    "changed": "请求已更改。请取消并重新查看。",
+    "cancel": "取消",
+    "confirm": "批准 {count} 项请求",
+    "all": "全部批准（{count}）",
+    "queued": "排队中",
+    "latest": "跳至最新消息",
+    "activity": "工具调用（{count}）",
+    "issues": "{count} 项需要关注"
+  },
   "projectSearch": {
     "subtitle": "在此项目中搜索你有权访问的来源。",
     "placeholder": "搜索项目知识",

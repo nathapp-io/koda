@@ -1,5 +1,5 @@
 import {
-  cutUtf8, linkApprovalRequest, setApprovalDecision, setToolResult, upsertInformationalQuestion, upsertToolCall,
+  cutUtf8, linkApprovalRequest, setApprovalDecision, setToolResult, upsertToolSummary, upsertInformationalQuestion, upsertToolCall,
   type ToolSummaryEntry,
 } from './tool-summary';
 
@@ -80,6 +80,12 @@ describe('tool-summary (US-004)', () => {
     const linked = linkApprovalRequest(upsertToolCall([], call('c1')), 'c1', 'a1');
     const decided = setApprovalDecision(linked, 'a1', 'profile');
     expect(decided[0]).toMatchObject({ callId: 'c1', decidedBy: 'profile' });
+  });
+
+  it.each(['allow', 'deny'] as const)('preserves the explicit %s decision separately from the profile', (decision) => {
+    const entries = linkApprovalRequest(upsertToolCall([], call('c1')), 'c1', 'a1');
+    expect(upsertToolSummary(entries, { type: 'approval_resolved', requestId: 'a1', decidedBy: 'profile', decision })[0])
+      .toMatchObject({ decision, decidedBy: 'profile' });
   });
 
   it('US-004 AC8: an informational question adds an ask_human entry keyed by its requestId', () => {

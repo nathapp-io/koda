@@ -6,7 +6,7 @@ import { toolChipState } from '~/lib/thread-view'
 /**
  * Fleet S5a §4.62 (US-006): one folded tool call. Collapsed by default; expanding shows the
  * `input` and `preview`, both plain text (B4-D1) — never `v-html`. The chip's state comes from
- * the pure `toolChipState` (profile-denied, running while streaming, unfinished when never
+ * the pure `toolChipState` (explicitly denied, running while streaming, unfinished when never
  * resolved, else ok/error).
  */
 const props = defineProps<{ entry: ToolSummaryEntry; messageStatus: string }>()
@@ -20,7 +20,7 @@ const expanded = ref(false)
   <div class="rounded-md border border-border bg-muted/40 px-2 py-1 text-xs" data-testid="thread-tool-chip">
     <button
       type="button"
-      class="inline-flex items-center gap-1.5 font-mono hover:text-foreground"
+      class="inline-flex max-w-full flex-wrap items-center gap-1.5 text-left font-mono hover:text-foreground"
       :aria-expanded="expanded ? 'true' : 'false'"
       @click="expanded = !expanded"
     >

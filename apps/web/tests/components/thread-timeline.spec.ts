@@ -390,9 +390,9 @@ describe('US-006 AC1-AC13: components/fleet/threads transcript components', () =
     expect(app.one('[data-testid="thread-streaming"]')).toBeDefined()
   })
 
-  test('AC6: a ThreadToolChip decided by profile shows the fleet.threads.tool.denied label', () => {
+  test('AC6: a ThreadToolChip explicitly denied by profile shows the fleet.threads.tool.denied label', () => {
     const app = mountToolChip(
-      toolEntry({ name: 'search_repo', isError: true, decidedBy: 'profile' }),
+      toolEntry({ name: 'search_repo', isError: true, decidedBy: 'profile', decision: 'deny' }),
       'streaming',
     )
 

@@ -12,6 +12,7 @@ export interface ToolSummaryEntry {
   isError: boolean | null;
   preview: string;
   decidedBy: string | null;
+  decision?: 'allow' | 'deny';
   requestId?: string;
 }
 
@@ -50,8 +51,8 @@ export function linkApprovalRequest(entries: readonly ToolSummaryEntry[], callId
   return entries.map((entry) => (entry.callId === callId ? { ...entry, requestId } : entry));
 }
 
-export function setApprovalDecision(entries: readonly ToolSummaryEntry[], requestId: string, decidedBy: string): ToolSummaryEntry[] {
-  return entries.map((entry) => (entry.requestId === requestId ? { ...entry, decidedBy } : entry));
+export function setApprovalDecision(entries: readonly ToolSummaryEntry[], requestId: string, decidedBy: string, decision?: 'allow' | 'deny'): ToolSummaryEntry[] {
+  return entries.map((entry) => (entry.requestId === requestId ? { ...entry, decidedBy, decision } : entry));
 }
 
 /** Applies one tool or approval stream event to a message's summary. */
@@ -64,7 +65,7 @@ export function upsertToolSummary(entries: readonly ToolSummaryEntry[], line: To
     case 'approval_requested':
       return line.callId === undefined ? [...entries] : linkApprovalRequest(entries, line.callId, line.requestId);
     case 'approval_resolved':
-      return setApprovalDecision(entries, line.requestId, line.decidedBy);
+      return setApprovalDecision(entries, line.requestId, line.decidedBy, line.decision);
   }
 }
 

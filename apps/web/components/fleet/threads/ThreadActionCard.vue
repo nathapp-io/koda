@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { revealInvisible } from '~/lib/reveal-invisible'
 import { extractApiError } from '~/composables/useApi'
 import { useApprovalRequests } from '~/composables/useApprovalRequests'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
@@ -15,11 +16,13 @@ import type { PendingActionDto } from '~/lib/thread-types'
  */
 const props = defineProps<{
   action: PendingActionDto
+  previewOnly?: boolean
   canDecide: boolean
   /** The 1-second clock the thread timeline owns (`useApprovalCountdown`), for the expiry line. */
   now: Date
 }>()
 
+const emit = defineEmits<{ decided: [] }>()
 const { t } = useI18n()
 const toast = useAppToast()
 const approvals = useApprovalRequests()
@@ -36,28 +39,36 @@ const expiresIn = computed(() => {
 })
 
 /** Approves or rejects the action; a failure toasts the API's own message and leaves the card decidable (2aw-D11). */
-async function decide(decision: 'approve' | 'reject'): Promise<void> {
-  if (props.action.approvalId === null || deciding.value) return
+async function decide(decision: 'approve' | 'reject'): Promise<boolean> {
+  if (!canDecideNow.value || deciding.value || decided.value) return false
   deciding.value = true
   try {
     await approvals.decide(props.action.id, decision)
     decided.value = true
+    emit('decided')
+    return true
   } catch (err: unknown) {
     toast.error(extractApiError(err))
+    return false
   } finally {
     deciding.value = false
   }
 }
+defineExpose({
+  available: computed(() => canDecideNow.value && !deciding.value && !decided.value),
+  approve: () => decide('approve'),
+})
 </script>
 
 <template>
   <div v-if="!decided" class="rounded-md border border-border bg-card p-3 text-sm" data-testid="thread-action">
-    <p class="font-medium" data-testid="thread-action-title">{{ t('fleet.threads.action.title', { tool: props.action.tool }) }}</p>
-    <p class="mt-1 whitespace-pre-wrap break-words" data-testid="thread-action-preview">{{ props.action.preview }}</p>
+    <p class="text-xs text-muted-foreground">{{ props.action.projectSlug }}</p>
+    <p class="font-medium" data-testid="thread-action-title">{{ t('fleet.threads.action.title', { tool: revealInvisible(props.action.tool).text }) }}</p>
+    <p class="mt-1 whitespace-pre-wrap break-words" data-testid="thread-action-preview">{{ revealInvisible(props.action.preview).text }}</p>
     <p v-if="expiresIn !== null" class="mt-1 text-xs text-muted-foreground" data-testid="thread-action-expires">
       {{ t('fleet.threads.action.expiresIn', { time: expiresIn }) }}
     </p>
-    <div v-if="canDecideNow" class="mt-2 flex items-center gap-2">
+    <div v-if="canDecideNow && !previewOnly" class="mt-2 flex items-center gap-2">
       <Button size="sm" :disabled="deciding" data-testid="thread-action-approve" @click="decide('approve')">
         {{ t('fleet.threads.action.approve') }}
       </Button>
@@ -65,6 +76,6 @@ async function decide(decision: 'approve' | 'reject'): Promise<void> {
         {{ t('fleet.threads.action.reject') }}
       </Button>
     </div>
-    <p v-else class="mt-2 text-muted-foreground" data-testid="thread-action-awaiting">{{ t('fleet.threads.action.awaiting') }}</p>
+    <p v-else-if="!previewOnly" class="mt-2 text-muted-foreground" data-testid="thread-action-awaiting">{{ t('fleet.threads.action.awaiting') }}</p>
   </div>
 </template>

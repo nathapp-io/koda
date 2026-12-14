@@ -160,9 +160,9 @@ export function composerState(
 
 export type ToolChipState = 'running' | 'ok' | 'error' | 'denied' | 'unfinished'
 
-/** One tool chip: profile-denied, running while streaming, unfinished when never resolved, else ok/error. */
+/** One tool chip: explicitly denied, running while streaming, unfinished when never resolved, else ok/error. */
 export function toolChipState(entry: ToolSummaryEntry, messageStatus: string): ToolChipState {
-  if (entry.decidedBy === 'profile') return 'denied'
+  if (entry.decision === 'deny') return 'denied'
   if (entry.isError === null) return messageStatus === STREAMING ? 'running' : 'unfinished'
   return entry.isError ? 'error' : 'ok'
 }

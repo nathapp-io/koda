@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
@@ -29,9 +29,11 @@ import type { ThreadApprovalDecision, ThreadApprovalDelivery, ThreadPendingAppro
  */
 const props = defineProps<{
   approval: ThreadPendingApprovalDto
+  previewOnly?: boolean
   canDecide: boolean
   decide: (requestId: string, decision: ThreadApprovalDecision) => Promise<ThreadActionResult>
 }>()
+const emit = defineEmits<{ queued: [value: boolean] }>()
 const { t } = useI18n()
 
 const toolText = computed(() => revealInvisible(props.approval.tool))
@@ -76,7 +78,11 @@ const rejectionText = computed(() => {
 })
 
 async function send(decision: ThreadApprovalDecision): Promise<void> {
-  if (busy.value) return
+  await submit(decision)
+}
+
+async function submit(decision: ThreadApprovalDecision): Promise<boolean> {
+  if (busy.value || !props.canDecide) return false
   busy.value = true
   sent.value = false
   errorText.value = ''
@@ -88,8 +94,10 @@ async function send(decision: ThreadApprovalDecision): Promise<void> {
       sent.value = true
       supersededDelivery.value = previousDelivery
     } else errorText.value = extractApiError(result.error)
+    return result.ok
   } catch (error) {
     errorText.value = extractApiError(error)
+    return false
   } finally {
     busy.value = false
   }
@@ -99,11 +107,16 @@ async function send(decision: ThreadApprovalDecision): Promise<void> {
 function resend(): void {
   if (lastDecision.value !== null) void send(lastDecision.value)
 }
+watch(queued, value => emit('queued', value))
+defineExpose({
+  available: computed(() => props.canDecide && !busy.value && !queued.value),
+  approve: () => submit('allow'),
+})
 </script>
 
 <template>
   <div class="rounded-md border border-border bg-card p-3 text-sm" data-testid="thread-approval">
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <p class="font-medium whitespace-pre-wrap break-words" data-testid="thread-approval-tool">{{ toolText.text }}</p>
       <Badge v-if="props.approval.unsandboxed" variant="outline" data-testid="thread-approval-unsandboxed">
         {{ t('fleet.threads.approval.unsandboxed') }}
@@ -124,7 +137,7 @@ function resend(): void {
     <p v-if="invisibleCount > 0" class="mt-1 text-xs text-status-rejected" data-testid="thread-approval-invisible">
       {{ t('fleet.threads.approval.invisible', { count: invisibleCount }) }}
     </p>
-    <div v-if="props.canDecide" class="mt-2 flex items-center gap-2">
+    <div v-if="props.canDecide && !previewOnly" class="mt-2 flex flex-wrap items-center gap-2">
       <Button size="sm" :disabled="busy || queued" data-testid="thread-approval-approve" @click="send('allow')">
         {{ t('fleet.threads.approval.approve') }}
       </Button>
@@ -135,7 +148,7 @@ function resend(): void {
         {{ t('fleet.threads.approval.retry') }}
       </Button>
     </div>
-    <p v-else class="mt-2 text-muted-foreground" data-testid="thread-approval-awaiting">{{ t('fleet.threads.approval.awaiting') }}</p>
+    <p v-else-if="!previewOnly" class="mt-2 text-muted-foreground" data-testid="thread-approval-awaiting">{{ t('fleet.threads.approval.awaiting') }}</p>
     <p v-if="queued" class="mt-1 text-xs text-muted-foreground" data-testid="thread-approval-queued">{{ t('fleet.threads.approval.queued') }}</p>
     <p v-if="rejectionText" class="mt-1 text-xs text-status-rejected" role="alert" data-testid="thread-approval-rejected">{{ rejectionText }}</p>
     <p v-if="errorText" class="mt-1 text-xs text-status-rejected" role="alert" data-testid="thread-approval-error">{{ errorText }}</p>
