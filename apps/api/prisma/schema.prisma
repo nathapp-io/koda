@@ -2228,6 +2228,7 @@ model ApprovalRequest {
   decisions ApprovalDecision[]
   assistantAction AssistantActionRequest?
   fleetAsk FleetApprovalAsk?
+  ticketSnapshot ApprovalTicketSnapshot?
 
   @@index([status, expiresAt])
   @@index([projectId, status, createdAt])
@@ -2270,6 +2271,26 @@ model ApprovalDecision {
 
   @@index([requestId])
   @@index([deciderId, decidedAt])
+}
+
+/// SPEC approval-previews US-001: the opening-time values of the fields a pending ticket edit submits,
+/// captured in the transaction that opens the request. One row per request at most (`requestId` is the
+/// primary key), so a request either has the snapshot its comparison needs or has none.
+///
+/// `before` is sparse on purpose: only the keys the request actually submitted appear, and an absent key
+/// means "not submitted". A submitted key holds the ticket's own value at opening time — a JSON `null`
+/// when the column is null (a cleared description) — with text masked through the shared masking policy,
+/// so no credential the gate stores in `ApprovalRequest.input` reaches this row.
+///
+/// Nothing backfills or recomputes it: it is a point-in-time read, and a later ticket change leaves it
+/// alone. `projectId` and `ticketId` carry no foreign key, for the same reason a snapshot is not a live
+/// join: a soft-deleted ticket still has an opening snapshot.
+model ApprovalTicketSnapshot {
+  requestId String   @id
+  projectId String
+  ticketId  String
+  before    Json
+  request   ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 }
 
 /// Permissions P3d-1: the fleet's row for one ask on the approval engine. jobId and budgetPolicyId have no

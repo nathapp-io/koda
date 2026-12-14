@@ -6,6 +6,13 @@ import type { DecideScopes } from '../permissions/permission.service';
 import type { PrincipalRef } from '../permissions/permissions.types';
 import type { ApprovalRequestFilter, ApprovalRequestCounts } from './approval-request.queries';
 import { visibleRequestWhere } from './approval-visibility';
+import {
+  keyNumberRef,
+  snapshotBefore,
+  ticketSnapshotPlan,
+  type SnapshotTicket,
+  type TicketSnapshotPlan,
+} from './approval-ticket-snapshot';
 import { Prisma, type ApprovalRequest, type ApprovalDecision, type PrismaClient } from '../generated/prisma/client';
 import type { ApprovalDecisionRecord, ApprovalRequestRecord, ApprovalRequestStatus } from './domain/approval.domain';
 import { SETTLED_APPROVAL_STATUSES } from './domain/approval.domain';
@@ -123,6 +130,71 @@ export class PrismaApprovalRequestRepository extends AbstractPrismaRepository<Ap
   async findPendingDuplicate(match: PendingApprovalMatch, now: Date): Promise<ApprovalRequestRecord | null> {
     const row = await this.prisma.client.approvalRequest.findFirst({ where: { ...match, status: 'pending', expiresAt: { gt: now } }, orderBy: { createdAt: 'asc' } });
     return row ? this.toDomain(row) : null;
+  }
+
+  /**
+   * SPEC approval-previews US-001: keep the opening-time values of the fields a newly opened edit submits.
+   *
+   * The gate calls this inside the transaction that opened the request, right after the insert, so the
+   * request and its snapshot are one write: a capture that fails aborts the ask instead of leaving a
+   * request whose comparison silently has no originals. Everything the capture cannot recognise is a
+   * normal open with no snapshot — a create, a closure, a redeem, a contradictory wrapper, or a ticket
+   * that is missing, soft-deleted, foreign to the request's project, or named with a foreign prefix.
+   *
+   * It reads the ticket as it stands now, once: this is a point-in-time capture, never a live comparison,
+   * and no later ticket change reaches it.
+   */
+  async captureTicketBefore(created: ApprovalRequestRecord): Promise<void> {
+    const plan = ticketSnapshotPlan(created);
+    const projectId = created.projectId;
+    if (plan === null || projectId === null) return;
+
+    const project = await this.prisma.client.project.findUnique({
+      where: { id: projectId }, select: { key: true, slug: true, deletedAt: true },
+    });
+    if (project === null || project.deletedAt !== null) return;
+    // A REST wrapper names its project by slug; one that names another project is not this request's ask.
+    if (plan.slug !== null && plan.slug !== project.slug) return;
+
+    const ticket = await this.findSnapshotTicket(projectId, project.key, plan);
+    if (ticket === null) return;
+
+    await this.prisma.client.approvalTicketSnapshot.create({
+      data: {
+        requestId: created.id,
+        projectId,
+        ticketId: ticket.id,
+        before: snapshotBefore(ticket, plan.fields) as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  /**
+   * The non-deleted ticket a capture plan names, read in the request's project only.
+   *
+   * A `KEY-42` ref resolves by that project's key and number, and a foreign prefix never resolves even when
+   * the project owns the same number — the rule `findTicketScoped` applies everywhere else. A reference
+   * that is no ref is a ticket id, which only a REST command may submit, and only within the project.
+   */
+  private async findSnapshotTicket(
+    projectId: string,
+    projectKey: string,
+    plan: TicketSnapshotPlan,
+  ): Promise<SnapshotTicket | null> {
+    const select = {
+      id: true, title: true, description: true, priority: true, status: true, type: true, deletedAt: true,
+    };
+    const ref = keyNumberRef(plan.ref);
+    if (ref === null) {
+      if (!plan.scopedId) return null;
+      return this.prisma.client.ticket.findFirst({ where: { id: plan.ref, projectId, deletedAt: null }, select });
+    }
+    if (ref.prefix !== projectKey) return null;
+
+    const row = await this.prisma.client.ticket.findUnique({
+      where: { projectId_number: { projectId, number: ref.number } }, select,
+    });
+    return row === null || row.deletedAt !== null ? null : row;
   }
 
   async findDue(now: Date, limit: number): Promise<ApprovalRequestRecord[]> {
