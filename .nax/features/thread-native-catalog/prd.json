@@ -3,7 +3,7 @@
   "feature": "thread-native-catalog",
   "branchName": "feat/thread-native-catalog",
   "createdAt": "2026-12-14T08:42:21.480Z",
-  "updatedAt": "2026-12-14T09:22:30.945Z",
+  "updatedAt": "2026-12-14T09:34:53.717Z",
   "userStories": [
     {
       "id": "US-001",
@@ -342,14 +342,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two existing production modules gain an injected catalog load and conditional backend option using established seams; session opening and provider credential eligibility still require strict security TDD."
+        "reasoning": "Two existing production modules gain an injected catalog load and conditional backend option using established seams; session opening and provider credential eligibility still require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-host.ts",
@@ -387,7 +390,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c8a6d8ecf8212239681a82405454df63dea1b766"
     },
     {
       "id": "US-006",
