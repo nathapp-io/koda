@@ -5,7 +5,7 @@ import ThreadImageAttach from './ThreadImageAttach.vue'
 const attach = ref<InstanceType<typeof ThreadImageAttach>>()
 const props = defineProps<{
   values: { firstMessage?: string, title?: string, maxCostUsd?: number, agent?: string, model?: string, effort?: string }
-  agents: AgentChoice[]
+  agents: AgentChoice[] | null
   titleSuggestion: string
   uploadPath?: string
   isSubmitting: boolean
@@ -47,7 +47,7 @@ const titleOnly = computed(() => !props.values.firstMessage?.trim() && !!props.v
           @update:images="emit('images', $event)"
           @busy="emit('busy', $event)"
         />
-        <FormField name="model">
+        <FormField v-if="agents !== null" name="model">
           <FormItem class="min-w-0 max-w-full">
             <FormLabel class="sr-only">{{ t('fleet.threads.new.backend') }}</FormLabel>
             <FleetThreadsBackendPicker

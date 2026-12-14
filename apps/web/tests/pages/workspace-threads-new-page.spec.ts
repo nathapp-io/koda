@@ -78,6 +78,8 @@ interface PageOver {
   post?: jest.Mock
   postRaw?: jest.Mock
   projectsFail?: boolean
+  noDefaultHome?: boolean
+  readRunners?: (path: string) => Promise<{ records: FleetRunnerSummary[] }>
   /** Mirrors production `useApi()`: it reads i18n state, so it only works with a component instance. */
   setupOnlyApi?: boolean
   /** The global (no project) keys the caller holds; the Re-check gate reads `fleet.runner.update` there. */
@@ -90,12 +92,13 @@ function mountPage(over: PageOver = {}) {
   const paths: string[] = []
   const get = jest.fn(async (path: string) => {
     paths.push(path)
+    if (path === '/threads/default-home' && over.noDefaultHome) throw new ApiError(409, 'Choose a hosting project.', undefined, 409)
     if (path === '/threads/default-home') return (over.projects ?? defaultProjects)[0] ?? null
     if (path === '/projects') {
       if (over.projectsFail === true) throw new ApiError(500, 'projects unavailable')
       return over.projects ?? defaultProjects
     }
-    if (path.endsWith('/fleet/runners')) return { records: over.runners ?? [], hasNext: false }
+    if (path.endsWith('/fleet/runners')) return over.readRunners?.(path) ?? { records: over.runners ?? [], hasNext: false }
     if (path.endsWith('/fleet/repos')) return { records: [], hasNext: false }
     return {}
   })
@@ -258,6 +261,54 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     expect(m.app.textOf(must(options[0], 'automatic option'))).toBe('fleet.threads.workspace.homeAutomatic')
     expect(m.app.textOf(must(options[1], 'first project option'))).toBe('Web')
     expect(m.app.textOf(must(options[2], 'second project option'))).toBe('API')
+    m.app.unmount()
+  })
+
+  test('a missing automatic home asks once for a project and waits for a manual selection', async () => {
+    const m = mountPage({ noDefaultHome: true, runners: [runner({ id: 'rn1', threadBackends: native(['m1']) })] })
+    await m.settle()
+    expect(m.paths.some(path => path.endsWith('/fleet/runners'))).toBe(false)
+    expect(m.app.text()).toContain('Choose a hosting project.')
+    expect(m.app.text()).not.toContain('fleet.threads.start.noHost')
+    expect(m.app.text()).not.toContain('fleet.threads.new.noBackend')
+    expect(m.app.one('[data-testid="thread-new-picker"]')).toBeFalsy()
+    await submit(m.app)
+    expect(m.post).not.toHaveBeenCalled()
+
+    pickHomeProject(m.app, 'api')
+    await m.settle()
+    expect(m.paths).toContain('/projects/api/fleet/runners')
+    expect(offeredModels(m.app)).toEqual(['', 'm1'])
+    expect(m.app.text()).not.toContain('Choose a hosting project.')
+
+    pickHomeProject(m.app, '')
+    await m.settle()
+    expect(m.app.text()).toContain('Choose a hosting project.')
+    expect(m.app.text()).not.toContain('fleet.threads.new.noBackend')
+    m.app.unmount()
+  })
+
+  test('runner warnings require a completed read for the current hosting project', async () => {
+    let resolve!: (result: { records: FleetRunnerSummary[] }) => void
+    const first = new Promise<{ records: FleetRunnerSummary[] }>(done => { resolve = done })
+    const m = mountPage({ readRunners: path => path.includes('/web/') ? first : Promise.resolve({ records: [] }) })
+    await m.settle()
+    expect(m.app.text()).not.toContain('fleet.threads.new.noBackend')
+    pickHomeProject(m.app, 'api')
+    await m.settle()
+    expect(m.app.text()).toContain('fleet.threads.new.noBackend')
+    resolve({ records: [runner({ id: 'old', threadBackends: native(['stale']) })] })
+    await m.settle()
+    expect(offeredModels(m.app)).toEqual([])
+    expect(m.app.text()).toContain('fleet.threads.new.noBackend')
+    m.app.unmount()
+  })
+
+  test('a failed runner request shows the load error instead of an availability warning', async () => {
+    const m = mountPage({ readRunners: async () => { throw new ApiError(500, 'Runner lookup failed') } })
+    await m.settle()
+    expect(m.app.text()).toContain('Runner lookup failed')
+    expect(m.app.text()).not.toContain('fleet.threads.new.noBackend')
     m.app.unmount()
   })
 
