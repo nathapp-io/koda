@@ -4,6 +4,10 @@ import { waitForHydration, webLogin } from './fixtures/page-helpers'
 
 const token = `ke_${'x'.repeat(192)}`
 const sizes = [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1280, height: 800 }]
+const commandHints = {
+  en: "Run it as the runner's service user. Replace the server URL if the runner reaches koda at another address. The runner requires https unless the server is loopback or you add --insecure-http.",
+  zh: '请以执行机的服务用户身份运行。如果执行机通过其他地址访问 koda，请替换服务器 URL。除非服务器是本机回环地址或添加 --insecure-http，执行机要求使用 https。',
+}
 
 async function installEnrollment(page: Page) {
   const origin = new URL(page.url()).origin
@@ -101,7 +105,26 @@ test.describe('runner enrollment result overflow', () => {
         )
         expect(await commandText.innerText()).toBe(command)
         const hint = dialog.locator('p').last()
-        expect(await hint.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(await hint.evaluate(node => node.clientWidth))
+        expect(await hint.innerText()).toBe(commandHints[locale])
+        const hintLayout = await hint.evaluate(node => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const rects = Array.from(range.getClientRects())
+          const textTop = Math.min(...rects.map(rect => rect.top))
+          const textBottom = Math.max(...rects.map(rect => rect.bottom))
+          return {
+            clientWidth: node.clientWidth,
+            scrollWidth: node.scrollWidth,
+            clientHeight: node.clientHeight,
+            scrollHeight: node.scrollHeight,
+            textHeight: textBottom - textTop,
+            lineClamp: getComputedStyle(node).webkitLineClamp,
+          }
+        })
+        expect(hintLayout.scrollWidth).toBeLessThanOrEqual(hintLayout.clientWidth + 1)
+        expect(hintLayout.scrollHeight).toBeLessThanOrEqual(hintLayout.clientHeight + 1)
+        expect(hintLayout.textHeight).toBeLessThanOrEqual(hintLayout.clientHeight + 1)
+        expect(hintLayout.lineClamp).toBe('none')
         await page.getByRole('button', { name: /done|完成/i }).click()
       }
     })
@@ -123,25 +146,28 @@ test.describe('runner enrollment result overflow', () => {
     expect(accessibleNames[0]).not.toBe(accessibleNames[1])
     await buttons.nth(0).click()
     await buttons.nth(1).click()
-    expect(await page.evaluate(() => (window as Window & { __clipboardCalls: string[] }).__clipboardCalls)).toEqual([token, command])
+    expect(await page.evaluate(() => Reflect.get(window, '__clipboardCalls') as string[])).toEqual([token, command])
     await page.evaluate(() => {
       Object.defineProperty(window, '__writeCalls', { configurable: true, value: 0 })
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {
-        (window as Window & { __writeCalls: number }).__writeCalls += 1
+        Reflect.set(window, '__writeCalls', (Reflect.get(window, '__writeCalls') as number) + 1)
         throw new Error('denied')
       } } })
     })
     await buttons.nth(0).click()
     await expect(page.getByText(/could not copy|复制失败|无法复制/i)).toBeVisible()
-    await expect.poll(() => page.evaluate(() => (window as Window & { __writeCalls: number }).__writeCalls)).toBe(1)
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__writeCalls') as number)).toBe(1)
     await page.waitForTimeout(100)
-    expect(await page.evaluate(() => (window as Window & { __writeCalls: number }).__writeCalls)).toBe(1)
+    expect(await page.evaluate(() => Reflect.get(window, '__writeCalls') as number)).toBe(1)
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
     await buttons.nth(1).click()
     await expect(page.getByText(/could not copy|复制失败/i)).toBeVisible()
     const tokenValue = dialog.locator('[data-testid="enrollment-token"]')
     await tokenValue.focus()
-    expect(await tokenValue.evaluate(node => [node.selectionStart, node.selectionEnd])).toEqual([0, token.length])
+    expect(await tokenValue.evaluate(node => {
+      const textarea = node as HTMLTextAreaElement
+      return [textarea.selectionStart, textarea.selectionEnd]
+    })).toEqual([0, token.length])
     expect(await dialog.locator('pre').evaluate(node => {
       const range = document.createRange()
       range.selectNodeContents(node)
