@@ -113,12 +113,14 @@ program
   .option('--trust-workspace', 'when nax does not trust the workspace root yet, trust it (nax trust add, as --user)', false)
   .option('--apply-apparmor', 'Linux 24.04+: write and load a targeted AppArmor profile so bwrap may create user namespaces', false)
   .option('--print', 'print the unit and the commands; change nothing', false)
-  .action((opts: { user: string; binary?: string; path?: string; trustWorkspace: boolean; applyApparmor: boolean; print: boolean }) =>
+  .option('--name <name>', 'a second runner on this host: service koda-runner-<name> (Linux) / dev.koda.runner-<name> (macOS)')
+  .action((opts: { user: string; binary?: string; path?: string; trustWorkspace: boolean; applyApparmor: boolean; print: boolean; name?: string }) =>
     serviceAction(() => installService({ ...opts, home: home() }, systemServiceDeps(say))));
 
 program
   .command('uninstall-service')
   .description('Stop and remove the service install-service wrote; run with sudo')
-  .action(() => serviceAction(() => uninstallService(systemServiceDeps(say))));
+  .option('--name <name>', 'the --name it was installed with')
+  .action((opts: { name?: string }) => serviceAction(() => uninstallService(systemServiceDeps(say), opts)));
 
 await program.parseAsync(process.argv);

@@ -22,6 +22,10 @@ The service runs the bun and the entry file that run `install-service`. `sudo` r
 explicitly as above (run it as the service user, with sudo rights), and check the printed `ExecStart` or
 `ProgramArguments`. `--print` shows the unit and the commands and changes nothing. An upgrade keeps the same paths.
 
+A second runner on the same host (say one for a test server and one for production) needs its own service:
+add `--name prod` to install `koda-runner-prod` / `dev.koda.runner-prod`, and pass the same `--name` to
+`uninstall-service`. See `docs/deployment/runner.md`.
+
 ## Upgrade
 
 ```sh

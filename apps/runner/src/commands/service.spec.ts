@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { basename, dirname } from 'node:path';
 import { APPARMOR_PROFILE_PATH, USERNS_SYSCTL } from '../service/apparmor';
 import { NAX_CALL_TIMEOUT_MS } from '../nax/nax-cli';
-import { LAUNCHD_PLIST_PATH, SYSTEMD_UNIT_PATH, ServiceError, launchdPlist, systemdUnit } from '../service/units';
+import { LAUNCHD_PLIST_PATH, SYSTEMD_UNIT_PATH, ServiceError, launchdPlist, serviceNames, systemdUnit } from '../service/units';
 import { installService, uninstallService, type ExecResult, type InstallOptions, type ServiceDeps } from './service';
 
 const HOME = '/home/koda-runner/.koda-runner';
@@ -74,6 +74,7 @@ function world(over: Partial<ServiceDeps> = {}, files: Record<string, string> = 
   return { files: store, execs, execTimeouts, lines, state, deps };
 }
 const options = (over: Partial<InstallOptions> = {}): InstallOptions => ({ user: 'koda-runner', home: HOME, trustWorkspace: false, applyApparmor: false, print: false, ...over });
+const macSpec = { user: 'koda-runner', userHome: '/Users/koda-runner', runnerHome: HOME, command: ['/usr/local/bin/koda-runner'], path: PATH };
 const linuxSpec = { user: 'koda-runner', userHome: '/home/koda-runner', runnerHome: HOME, command: ['/usr/local/bin/koda-runner'], path: PATH };
 
 describe('installService on Linux (D105)', () => {
@@ -272,5 +273,83 @@ describe('uninstallService (D105)', () => {
   });
   test('not root is refused', async () => {
     await expect(uninstallService(world({ euid: 501 }).deps)).rejects.toThrow(/must run as root/);
+  });
+});
+
+describe('named services (#604)', () => {
+  const prod = serviceNames('prod');
+  const macHome = '/Users/koda-runner/.koda-runner';
+  const macWorld = (files: Record<string, string> = {}): World => {
+    const w = world({ platform: 'darwin' }, {
+      [`${macHome}/runner.json`]: JSON.stringify({ serverUrl: 'https://koda.example.com', workspaceRoot: `${macHome}/workspace` }), [`${macHome}/identity.json`]: '{}', ...files,
+    });
+    w.state.owner = 502;
+    return w;
+  };
+  test('macOS: --name prod installs dev.koda.runner-prod next to an existing dev.koda.runner', async () => {
+    const w = macWorld({ [LAUNCHD_PLIST_PATH]: 'the test runner\n' });
+    await installService(options({ home: macHome, name: 'prod' }), w.deps);
+    expect(w.files.get(prod.launchdPlistPath)).toBe(launchdPlist({ ...macSpec, runnerHome: macHome }, 'dev.koda.runner-prod'));
+    expect(w.files.get(LAUNCHD_PLIST_PATH)).toBe('the test runner\n');
+    expect(w.execs.at(-1)).toEqual(['launchctl', 'bootstrap', 'system', prod.launchdPlistPath]);
+    expect(w.lines.join('\n')).toContain('system/dev.koda.runner-prod');
+  });
+  test('Linux: --name prod writes and enables koda-runner-prod.service', async () => {
+    const w = world();
+    await installService(options({ name: 'prod' }), w.deps);
+    expect(w.files.get(prod.systemdUnitPath)).toBe(systemdUnit(linuxSpec));
+    expect(w.files.has(SYSTEMD_UNIT_PATH)).toBe(false);
+    expect(w.execs.at(-1)).toEqual(['systemctl', 'enable', '--now', 'koda-runner-prod.service']);
+    expect(w.lines.join('\n')).toContain('journalctl -u koda-runner-prod -f');
+  });
+  test('a taken path names the uninstall command for that service, and --name for another', async () => {
+    const w = world({}, { [prod.systemdUnitPath]: systemdUnit(linuxSpec) });
+    await expect(installService(options({ name: 'prod' }), w.deps)).rejects.toThrow(/koda-runner uninstall-service --name prod".*or pick another --name/);
+  });
+  test('--print warns when the target path already exists', async () => {
+    const w = world({ euid: 501 }, { [SYSTEMD_UNIT_PATH]: '[Unit]\nDescription=someone else\n' });
+    await installService(options({ print: true }), w.deps);
+    expect(w.lines.some((line) => line.startsWith('warning:') && line.includes(SYSTEMD_UNIT_PATH) && line.includes('--name'))).toBe(true);
+  });
+  test('an invalid name is refused before anything runs', async () => {
+    const w = world();
+    await expect(installService(options({ name: 'Prod' }), w.deps)).rejects.toThrow(ServiceError);
+    expect(w.execs).toEqual([]);
+  });
+  test('macOS: uninstall --name prod boots out and removes only dev.koda.runner-prod', async () => {
+    const w = macWorld({ [LAUNCHD_PLIST_PATH]: launchdPlist(macSpec), [prod.launchdPlistPath]: launchdPlist(macSpec, prod.launchdLabel) });
+    await uninstallService(w.deps, { name: 'prod' });
+    expect(w.execs).toEqual([['launchctl', 'bootout', 'system/dev.koda.runner-prod']]);
+    expect(w.files.has(prod.launchdPlistPath)).toBe(false);
+    expect(w.files.has(LAUNCHD_PLIST_PATH)).toBe(true);
+  });
+  test('macOS: a hand-written plist is neither booted out nor removed', async () => {
+    const w = macWorld({ [LAUNCHD_PLIST_PATH]: 'hand-written\n' });
+    await uninstallService(w.deps);
+    expect(w.execs).toEqual([]);
+    expect(w.files.get(LAUNCHD_PLIST_PATH)).toBe('hand-written\n');
+    expect(w.lines.some((line) => line.startsWith('note:') && line.includes('not written by koda-runner'))).toBe(true);
+  });
+  test('Linux: a unit we did not write is not stopped', async () => {
+    const w = world({}, { [SYSTEMD_UNIT_PATH]: '[Unit]\nDescription=someone else\n' });
+    await uninstallService(w.deps);
+    expect(w.execs.some((argv) => argv[0] === 'systemctl' && argv[1] === 'disable')).toBe(false);
+  });
+  test('nothing installed under that name: nothing is stopped, with a note', async () => {
+    const w = macWorld();
+    await uninstallService(w.deps, { name: 'prod' });
+    expect(w.execs).toEqual([]);
+    expect(w.lines.some((line) => line.startsWith('note:') && line.includes(prod.launchdPlistPath))).toBe(true);
+  });
+  test('Linux: the shared AppArmor profile stays while another koda-runner unit remains', async () => {
+    const w = world({}, {
+      [SYSTEMD_UNIT_PATH]: systemdUnit(linuxSpec), [prod.systemdUnitPath]: systemdUnit(linuxSpec),
+      [APPARMOR_PROFILE_PATH]: '# Written by koda-runner install-service --apply-apparmor.\n',
+    });
+    await uninstallService(w.deps, { name: 'prod' });
+    expect(w.files.has(prod.systemdUnitPath)).toBe(false);
+    expect(w.files.has(APPARMOR_PROFILE_PATH)).toBe(true);
+    expect(w.execs.some((argv) => argv[0] === 'apparmor_parser')).toBe(false);
+    expect(w.lines.some((line) => line.includes('koda-runner.service') && line.includes(APPARMOR_PROFILE_PATH))).toBe(true);
   });
 });

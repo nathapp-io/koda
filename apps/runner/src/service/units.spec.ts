@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeTempDirs } from '../../test/helpers/tmp';
-import { ServiceError, launchdPlist, systemdUnit, validateSpec, type ServiceSpec } from './units';
+import { ServiceError, launchdPlist, serviceNames, systemdUnit, validateSpec, type ServiceSpec } from './units';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
@@ -112,5 +112,26 @@ describe('validateSpec (D105, Review focus 5)', () => {
     ['no command at all', { command: [] }],
   ])('%s is refused, never escaped', (_what, over) => {
     expect(() => validateSpec({ ...SPEC, ...over } as ServiceSpec)).toThrow(ServiceError);
+  });
+});
+
+describe('serviceNames (#604)', () => {
+  test('no name keeps the single-service names', () => {
+    expect(serviceNames()).toEqual({
+      name: null, systemdUnit: 'koda-runner.service', systemdUnitPath: '/etc/systemd/system/koda-runner.service',
+      launchdLabel: 'dev.koda.runner', launchdPlistPath: '/Library/LaunchDaemons/dev.koda.runner.plist',
+    });
+  });
+  test('a name suffixes the unit, the label and both paths', () => {
+    expect(serviceNames('prod')).toEqual({
+      name: 'prod', systemdUnit: 'koda-runner-prod.service', systemdUnitPath: '/etc/systemd/system/koda-runner-prod.service',
+      launchdLabel: 'dev.koda.runner-prod', launchdPlistPath: '/Library/LaunchDaemons/dev.koda.runner-prod.plist',
+    });
+  });
+  test.each(['', 'Prod', 'a b', '-prod', 'prod-', 'prod.x', '../x', 'a'.repeat(33)])('%p is refused', (name) => {
+    expect(() => serviceNames(name)).toThrow(ServiceError);
+  });
+  test('the plist carries the named label', () => {
+    expect(launchdPlist(SPEC, serviceNames('prod').launchdLabel)).toContain('<key>Label</key>\n  <string>dev.koda.runner-prod</string>');
   });
 });

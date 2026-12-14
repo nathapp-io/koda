@@ -5,6 +5,8 @@ export const SYSTEMD_UNIT = 'koda-runner.service';
 export const SYSTEMD_UNIT_PATH = '/etc/systemd/system/koda-runner.service';
 export const LAUNCHD_LABEL = 'dev.koda.runner';
 export const LAUNCHD_PLIST_PATH = '/Library/LaunchDaemons/dev.koda.runner.plist';
+export const SYSTEMD_DIR = '/etc/systemd/system';
+const LAUNCHD_DIR = '/Library/LaunchDaemons';
 /**
  * OPS-1: launchd's KeepAlive dict restarts the runner on a failed exit only, so under launchd a server refusal
  * (which no restart can fix) must exit 0. The plist names the supervisor; `runCommand` reads the same names.
@@ -56,6 +58,34 @@ export function validateSpec(spec: ServiceSpec): ServiceSpec {
   return spec;
 }
 
+/** #604: one host may run several runners (a test and a prod server), each its own service. */
+export interface ServiceNames {
+  /** null: the default, unsuffixed service. */
+  readonly name: string | null;
+  readonly systemdUnit: string;
+  readonly systemdUnitPath: string;
+  readonly launchdLabel: string;
+  readonly launchdPlistPath: string;
+}
+
+const SERVICE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+/** `--name prod` -> `koda-runner-prod.service` / `dev.koda.runner-prod`; no name keeps the original names. */
+export function serviceNames(name?: string): ServiceNames {
+  if (name === undefined) {
+    return { name: null, systemdUnit: SYSTEMD_UNIT, systemdUnitPath: SYSTEMD_UNIT_PATH, launchdLabel: LAUNCHD_LABEL, launchdPlistPath: LAUNCHD_PLIST_PATH };
+  }
+  if (!SERVICE_NAME.test(name)) {
+    throw new ServiceError(`--name ${JSON.stringify(name)} must be 1-32 lowercase letters, digits and -, not starting or ending with -`);
+  }
+  const unit = `koda-runner-${name}.service`;
+  const label = `${LAUNCHD_LABEL}-${name}`;
+  return { name, systemdUnit: unit, systemdUnitPath: `${SYSTEMD_DIR}/${unit}`, launchdLabel: label, launchdPlistPath: `${LAUNCHD_DIR}/${label}.plist` };
+}
+
+/** Every unit install-service may have written, named or not: `koda-runner.service`, `koda-runner-<name>.service`. */
+export const isRunnerUnitFile = (file: string): boolean => file === SYSTEMD_UNIT || /^koda-runner-[a-z0-9-]+\.service$/.test(file);
+
 /** Commander reads the program's `--home` only before the subcommand. */
 const programArguments = (spec: ServiceSpec): string[] => [...spec.command, '--home', spec.runnerHome, 'run'];
 
@@ -89,7 +119,7 @@ export function systemdUnit(spec: ServiceSpec): string {
 }
 
 /** Values need no XML escaping: `validateSpec` admits none of `<`, `>`, `&`. */
-export function launchdPlist(spec: ServiceSpec): string {
+export function launchdPlist(spec: ServiceSpec, label: string = LAUNCHD_LABEL): string {
   const args = programArguments(spec).map((arg) => `    <string>${arg}</string>`).join('\n');
   const log = `${spec.runnerHome}/runner.log`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -98,7 +128,7 @@ ${PLIST_MARKER}
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>${LAUNCHD_LABEL}</string>
+  <string>${label}</string>
   <key>ProgramArguments</key>
   <array>
 ${args}
