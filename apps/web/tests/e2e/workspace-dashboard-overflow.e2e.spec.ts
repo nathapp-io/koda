@@ -11,13 +11,17 @@ async function ready(page: import('@playwright/test').Page) {
   await page.evaluate(async () => { await document.fonts.ready })
 }
 
-async function geometry(page: import('@playwright/test').Page, selector: string) {
-  return page.locator(selector).evaluate((node) => {
+async function elementGeometry(locator: import('@playwright/test').Locator) {
+  return locator.evaluate((node) => {
     const rect = node.getBoundingClientRect()
     const style = getComputedStyle(node)
     return { left: rect.left, right: rect.right, width: rect.width,
       contentWidth: rect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) }
   })
+}
+
+async function geometry(page: import('@playwright/test').Page, selector: string) {
+  return elementGeometry(page.locator(selector))
 }
 
 async function expectNoDocumentOverflow(page: import('@playwright/test').Page) {
@@ -50,7 +54,11 @@ test.describe('workspace dashboard viewport fit', () => {
         const controlsBounds = await geometry(page, 'header > div:last-child')
         expect(controlsBounds.left).toBeGreaterThanOrEqual(header.left - 1)
         expect(controlsBounds.right).toBeLessThanOrEqual(header.right + 1)
-        if (width === 1024) expect(controlsBounds.left).toBeGreaterThanOrEqual((await trigger.boundingBox())?.right ?? 0)
+        if (width === 1024) {
+          // boundingBox() has no `right`: measure the trigger's own rect instead.
+          const triggerBounds = await elementGeometry(trigger)
+          expect(controlsBounds.left).toBeGreaterThanOrEqual(triggerBounds.right - 1)
+        }
         await expect(headerControls).toBeVisible()
         const main = await geometry(page, '#main')
         const sidebar = await geometry(page, 'aside')
@@ -102,10 +110,16 @@ test.describe('workspace dashboard viewport fit', () => {
     await expectNoDocumentOverflow(page)
     const closed = await geometry(page, '#main')
     await toggle.click()
+    await expect(page.locator('aside')).toBeVisible()
     expect(Math.abs((await geometry(page, '#main')).left - closed.left)).toBeLessThanOrEqual(1)
-    await toggle.click()
+    // The open drawer sits over an inert #main, so #sidebar-toggle cannot be clicked to close it:
+    // dismiss through the drawer's own close button, then check the desktop return.
+    await page.getByRole('button', { name: 'Close sidebar' }).click()
+    await expect(page.locator('aside')).toBeHidden()
     await page.setViewportSize({ width: 1280, height: 900 })
-    expect(Math.abs((await geometry(page, '#main')).left - original.left)).toBeLessThanOrEqual(1)
+    await ready(page)
+    await expect.poll(async () => Math.abs((await geometry(page, '#main')).left - original.left)).toBeLessThanOrEqual(1)
+    await expect(page.locator('aside')).toBeVisible()
   })
 
   test('seeded populated home and failed home request retain their expected states', async ({ page }) => {
@@ -118,10 +132,20 @@ test.describe('workspace dashboard viewport fit', () => {
       await expectNoDocumentOverflow(page)
     }
 
-    await page.route('**/api/home', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ret: 1, msg: 'failed' }) }))
-    await page.reload()
+    // Home is read through useAsyncData: a reload fetches /api/home inside the Nitro server, which
+    // page.route cannot see. Leave home client-side (the sidebar link) so the failing request is
+    // the browser's own and the interception below really is what / renders.
+    const homeRequests: string[] = []
+    await page.route('**/api/home', (route) => {
+      homeRequests.push(route.request().url())
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ret: 1, msg: 'failed' }) })
+    })
+    await page.goto('/agents')
     await ready(page)
+    await page.locator('a[href="/"]').first().click()
+    await expect(page).toHaveURL(/\/$/)
     await expect(page.getByText('Failed to load data')).toBeVisible()
     await expect(page.getByText('Create your first project')).toHaveCount(0)
+    expect(homeRequests.some(url => url.includes('/api/home'))).toBe(true)
   })
 })
