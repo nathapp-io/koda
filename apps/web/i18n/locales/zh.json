@@ -4305,6 +4305,13 @@
         "requestedBy": "请求者 {name}",
         "expiresIn": "{time} 后过期"
       },
+      "fields": { "title": "标题", "description": "描述", "priority": "优先级", "type": "类型", "status": "状态" },
+      "edit": {
+        "scope": "更新 {ref}", "view": "编辑比较视图", "compare": "比较", "original": "原始值", "proposed": "提议值",
+        "unavailable": "原始值不可用", "originalLabel": "请求时的原始值", "proposedLabel": "提议值", "clearDescription": "清除描述"
+      },
+      "closure": { "scope": "关闭 {ref}", "reason": "原因" },
+      "links": { "type": "类型：{type}" },
       "tree": {
         "title": "冻结的输入字段",
         "field": "{count} 个字段",

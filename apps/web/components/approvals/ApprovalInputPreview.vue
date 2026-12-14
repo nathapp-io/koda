@@ -109,17 +109,31 @@
       </div>
     </template>
 
-    <!--
-      Everything else reads as the labelled tree: an unknown, ambiguous or invalid payload, and (until
-      US-005 adds their views) a frozen edit, closure or link operation. Values are interpolated text,
-      so markup in a hostile value is shown, never executed.
-    -->
-    <PreviewTree
-      v-else
-      :lines="tree"
-      :label="t('approvals.preview.tree.title')"
-      data-testid="approval-preview-tree"
-    />
+    <section v-else-if="edit !== null" class="min-w-0 space-y-3" data-testid="approval-preview-edit">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="font-medium">{{ t('approvals.preview.edit.scope', { ref: edit.ref }) }}</p>
+        <div v-if="historyComplete" class="flex flex-wrap gap-1" role="group" :aria-label="t('approvals.preview.edit.view')">
+          <Button v-for="view in ['compare', 'original', 'proposed'] as const" :key="view" type="button" variant="outline" size="sm" :aria-pressed="editView === view" :data-testid="`approval-preview-view-${view}`" @click="editView = view">{{ t(`approvals.preview.edit.${view}`) }}</Button>
+        </div>
+      </div>
+      <p v-if="!historyComplete" class="text-xs text-muted-foreground" data-testid="approval-preview-history-unavailable">{{ t('approvals.preview.edit.unavailable') }}</p>
+      <div class="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <template v-for="field in edit.fields" :key="field.key">
+          <template v-if="editView === 'compare' && historyComplete">
+            <p class="min-w-0 break-words font-medium">{{ t(`approvals.preview.fields.${field.key}`) }}</p>
+            <div class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-original-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.edit.originalLabel') }}</p><div v-if="field.key === 'description' && originalValue(field.key) !== null" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(String(originalValue(field.key)))" /><p v-else class="break-words">{{ field.key === 'description' ? t('approvals.preview.noDescription') : fieldText(field.key, originalValue(field.key)) }}</p></div>
+            <div class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-proposed-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.edit.proposed') }}</p><div v-if="field.key === 'description' && field.value !== null && field.value !== ''" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(field.value)" /><p v-else-if="field.key === 'description'" class="break-words">{{ t('approvals.preview.edit.clearDescription') }}</p><p v-else class="break-words">{{ fieldText(field.key, field.value) }}</p></div>
+          </template>
+          <template v-else>
+            <p class="min-w-0 break-words font-medium">{{ t(`approvals.preview.fields.${field.key}`) }}</p>
+            <div class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-${editView}-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ t(`approvals.preview.edit.${editView === 'original' && historyComplete ? 'originalLabel' : 'proposedLabel'}`) }}</p><div v-if="field.key === 'description' && shownValue(field.key) !== null && shownValue(field.key) !== ''" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(String(shownValue(field.key)))" /><p v-else-if="field.key === 'description'">{{ shownValue(field.key) === null || shownValue(field.key) === '' ? t('approvals.preview.edit.clearDescription') : t('approvals.preview.noDescription') }}</p><p v-else>{{ fieldText(field.key, shownValue(field.key)) }}</p></div>
+          </template>
+        </template>
+      </div>
+    </section>
+    <section v-else-if="closure !== null" class="min-w-0 space-y-2" data-testid="approval-preview-closure"><p class="font-medium">{{ t('approvals.preview.closure.scope', { ref: closure.ref }) }}</p><p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.closure.reason') }}</p><p class="min-w-0 whitespace-pre-wrap break-words">{{ revealText(closure.reason) }}</p></section>
+    <section v-else-if="links !== null" class="min-w-0 space-y-2" data-testid="approval-preview-links"><article v-for="link in links.rows" :key="link.index" class="grid min-w-0 grid-cols-1 gap-1 rounded-md border border-border p-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-start" :data-testid="`approval-preview-link-${link.index}`"><strong>{{ revealText(link.ref) }}</strong><span class="min-w-0 break-all [overflow-wrap:anywhere]">{{ revealText(link.url) }}</span><span v-if="link.linkType" class="text-muted-foreground">{{ t('approvals.preview.links.type', { type: link.linkType }) }}</span></article></section>
+    <PreviewTree v-else :lines="tree" :label="t('approvals.preview.tree.title')" data-testid="approval-preview-tree" />
 
     <!--
       US-004: exactly one raw disclosure per authorized detail. The Inbox's panel renders it itself (and
@@ -151,7 +165,7 @@
 import { computed, defineComponent, h, nextTick, ref, watch } from 'vue'
 import type { PropType } from 'vue'
 import { decodeApprovalPreview } from '~/lib/approval-preview'
-import type { CreationPreview, PreviewContainerNode, PreviewNode, PriorityCount } from '~/lib/approval-preview'
+import type { ClosurePreview, CreationPreview, EditPreview, LinksPreview, PreviewContainerNode, PreviewEditFieldKey, PreviewNode, PriorityCount } from '~/lib/approval-preview'
 import type { ApprovalRequestDetail } from '~/lib/approval-requests'
 import { renderMarkdownWithoutImages, sanitizeHtmlFragment } from '~/lib/markdown'
 import { revealInvisible } from '~/lib/reveal-invisible'
@@ -171,6 +185,37 @@ const preview = computed(() => decodeApprovalPreview(props.detail))
 const creation = computed<CreationPreview | null>(() => (preview.value.kind === 'creation' ? preview.value : null))
 /** The batch's rows in input order; empty for anything that is not a ticket batch. */
 const rows = computed(() => creation.value?.rows ?? [])
+const edit = computed<EditPreview | null>(() => preview.value.kind === 'edit' ? preview.value : null)
+const closure = computed<ClosurePreview | null>(() => preview.value.kind === 'closure' ? preview.value : null)
+const links = computed<LinksPreview | null>(() => preview.value.kind === 'links' ? preview.value : null)
+type EditView = 'compare' | 'original' | 'proposed'
+const editView = ref<EditView>('compare')
+const historyComplete = computed(() => {
+  if (edit.value === null) return false
+  const before = props.detail.details?.ticketBefore
+  if (typeof before !== 'object' || before === null || Array.isArray(before)) return false
+  const record = before as Record<string, unknown>
+  return edit.value.fields.every(({ key }) => Object.prototype.hasOwnProperty.call(record, key) && validHistoricalValue(key, record[key]))
+})
+function validHistoricalValue(key: PreviewEditFieldKey, value: unknown): boolean {
+  if (key === 'description') return value === null || typeof value === 'string'
+  if (key === 'title') return typeof value === 'string'
+  if (key === 'priority') return ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(String(value))
+  if (key === 'type') return ['BUG', 'ENHANCEMENT', 'TASK', 'QUESTION'].includes(String(value))
+  return ['CREATED', 'VERIFIED', 'IN_PROGRESS', 'VERIFY_FIX', 'CLOSED', 'REJECTED'].includes(String(value))
+}
+function originalValue(key: PreviewEditFieldKey): unknown {
+  return (props.detail.details?.ticketBefore as Record<string, unknown>)[key]
+}
+function shownValue(key: PreviewEditFieldKey): unknown {
+  return editView.value === 'original' && historyComplete.value ? originalValue(key) : edit.value?.fields.find((field) => field.key === key)?.value
+}
+function fieldText(key: PreviewEditFieldKey, value: unknown): string {
+  const text = String(value)
+  if (key === 'priority' || key === 'type' || key === 'status') return t(`tickets.${key === 'type' ? 'type' : key}.${text}`)
+  return revealText(text)
+}
+watch(() => props.detail.id, () => { editView.value = 'compare' })
 
 /** Display text always reveals invisibles: a bidi override must never hide what a row says. */
 const revealText = (value: string): string => revealInvisible(value).text

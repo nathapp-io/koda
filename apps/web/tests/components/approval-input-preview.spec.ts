@@ -260,6 +260,39 @@ describe('ApprovalInputPreview — one ticket batch item', () => {
   })
 })
 
+describe('ApprovalInputPreview — edits, closures and links', () => {
+  const editDetail = (value: unknown, before: unknown) => ({
+    ...summary,
+    permissionKey: 'ticket.update',
+    input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', description: value, priority: 'HIGH' } },
+    details: before === undefined ? null : { ticketBefore: before },
+    result: null,
+    decisions: [],
+  }) as ApprovalRequestDetail
+
+  test('US-005: Compare displays sanitized Markdown for original and proposed description', async () => {
+    const m = mount(editDetail('**New** description', { description: '**Old** description', priority: 'MEDIUM' }))
+    expect(textOf(m.container)).toContain('Original at request time')
+    expect(textOf(m.container)).toContain('Proposed')
+    expect(m.container.querySelectorAll('strong').length).toBe(2)
+    expect(m.container.querySelector('script')).toBeNull()
+    m.unmount()
+  })
+
+  test.each(['', null])('US-005: proposed description %p is labelled as a clear operation', (value) => {
+    const m = mount(editDetail(value, { description: 'old', priority: 'MEDIUM' }))
+    expect(textOf(m.container)).toContain('Clear description')
+    m.unmount()
+  })
+
+  test('US-005: original null description counts as present historical data', () => {
+    const m = mount(editDetail('new', { description: null, priority: 'MEDIUM' }))
+    expect(textOf(m.container)).toContain('No description')
+    expect(textOf(m.container)).not.toContain('Original values unavailable')
+    m.unmount()
+  })
+})
+
 describe('ApprovalInputPreview — item navigation', () => {
   const item = (m: Mounted, index: number): HTMLElement | null => m.byId(`approval-preview-item-${index}`)
 

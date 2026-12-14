@@ -4305,6 +4305,14 @@
         "requestedBy": "Requested by {name}",
         "expiresIn": "Expires in {time}"
       },
+      "fields": { "title": "Title", "description": "Description", "priority": "Priority", "type": "Type", "status": "Status" },
+      "edit": {
+        "scope": "Update {ref}", "view": "Edit comparison view", "compare": "Compare", "original": "Original", "proposed": "Proposed",
+        "unavailable": "Original values unavailable", "originalLabel": "Original at request time", "proposedLabel": "Proposed",
+        "clearDescription": "Clear description"
+      },
+      "closure": { "scope": "Close {ref}", "reason": "Reason" },
+      "links": { "type": "Type: {type}" },
       "tree": {
         "title": "Frozen input fields",
         "field": "{count} field",

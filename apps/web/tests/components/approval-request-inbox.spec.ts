@@ -463,6 +463,98 @@ describe('ApprovalRequestInbox — opening a row', () => {
   })
 })
 
+describe('ApprovalRequestInbox — frozen approval previews', () => {
+  const editSummary = (id: string): ApprovalRequestSummary => row(id, { permissionKey: 'ticket.update' })
+  const editDetail = (id: string, ticketBefore?: unknown): ApprovalRequestDetail => ({
+    ...detailOf(editSummary(id)),
+    input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', priority: 'HIGH', description: '**Proposed**' } },
+    details: ticketBefore === undefined ? null : { ticketBefore },
+  })
+
+  test('US-005 AC-1..3: detail lookup uses selected id and compares only submitted fields; view switches reuse it', async () => {
+    const detail = editDetail('edit-1', { priority: 'MEDIUM', description: '**Original**', title: 'not submitted' })
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-1')
+    expect(get).toHaveBeenCalledWith('/approvals/edit-1')
+    expect(m.byId('approval-preview-view-compare')).toHaveLength(1)
+    expect(m.app.text()).toContain('Original at request time')
+    expect(m.app.text()).not.toContain('not submitted')
+    const reads = get.mock.calls.filter(([path]) => path === '/approvals/edit-1').length
+    ;(m.byId('approval-preview-view-original')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.text()).toContain(T.t('tickets.priority.MEDIUM'))
+    ;(m.byId('approval-preview-view-proposed')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.text()).toContain(T.t('tickets.priority.HIGH'))
+    expect(get.mock.calls.filter(([path]) => path === '/approvals/edit-1')).toHaveLength(reads)
+    m.app.unmount()
+  })
+
+  test.each([undefined, { priority: 'MEDIUM' }, { priority: 42, description: '**Old**' }])('US-005 AC-7/14: incomplete history %p shows submitted-only without live ticket read', async (history) => {
+    const detail = editDetail('edit-1', history)
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-1')
+    expect(m.byId('approval-preview-history-unavailable')).toHaveLength(1)
+    expect(m.byId('approval-preview-view-compare')).toHaveLength(0)
+    expect(m.app.text()).toContain('Proposed')
+    expect(get.mock.calls.filter(([path]) => path.startsWith('/tickets'))).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('US-005 AC-12: nine-item batch posts one request decision only after approve is submitted', async () => {
+    const tickets = Array.from({ length: 9 }, (_, index) => ({ type: 'TASK', title: `Ticket ${index + 1}` }))
+    const batch = { ...detailOf(row('batch', { permissionKey: 'ticket.create' })), input: { projectId: 'p1', threadId: null, jobId: null, args: { tickets } } }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([batch]) : batch)
+    const post = jest.fn(async () => batch)
+    const m = mountInbox({ get, post })
+    await m.settle()
+    await m.toggle('batch')
+    expect(m.byId('approval-preview-item-9')).toHaveLength(1)
+    expect(post).not.toHaveBeenCalled()
+    const form = m.app.one('form')
+    if (!form) throw new Error('approval form was not rendered')
+    ;(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
+    await m.settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/approvals/batch/decisions', { decision: 'approve' })
+    m.app.unmount()
+  })
+
+  test('US-005 AC-13: comparison labels follow selected locale', async () => {
+    const detail = editDetail('edit-1', { priority: 'MEDIUM', description: 'old' })
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get, i18n: localeI18n(zhJson) })
+    await m.settle()
+    await m.toggle('edit-1')
+    expect(m.app.text()).toContain('比较')
+    expect(m.app.text()).toContain('请求时的原始值')
+    expect(m.app.text()).toContain('描述')
+    m.app.unmount()
+  })
+
+  test('US-005 AC-8/9: closure preserves reason text and link row keeps reference, URL and type together', async () => {
+    const close = { ...detailOf(row('close', { permissionKey: 'ticket.transition.close' })), input: { slug: 'sandbox', ref: 'KOD-42', body: '**literal**\\nreason' } }
+    const link = { ...detailOf(row('link', { permissionKey: 'ticket.link.add' })), input: { slug: 'sandbox', ref: 'KOD-42', link: { url: 'https://example.test/' + 'long'.repeat(50), linkType: 'pr' } } }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([close, link]) : path.endsWith('/close') ? close : link)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('close')
+    expect(m.app.text()).toContain('KOD-42')
+    expect(m.app.text()).toContain('**literal**\\nreason')
+    await m.toggle('close')
+    await m.toggle('link')
+    const linkRow = m.byId('approval-preview-link-1')[0]
+    expect(m.app.textOf(linkRow)).toContain('KOD-42')
+    expect(m.app.textOf(linkRow)).toContain('https://example.test/')
+    expect(m.app.textOf(linkRow)).toContain('pr')
+    m.app.unmount()
+  })
+})
+
 describe('ApprovalRequestInbox — the enriched detail after a decision', () => {
   /** The decide answer carries the request but never its engine `details` block (the API enriches on read). */
   const decideAnswer = (over: Partial<ApprovalRequestDetail> = {}): ApprovalRequestDetail =>
