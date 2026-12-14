@@ -78,13 +78,26 @@ export function ticketSnapshotPlan(created: ApprovalRequestRecord): TicketSnapsh
  * `KEY-42`, or the ticket id a REST reference may be instead. The `findTicketScoped` shape comes first,
  * and the assistant's own (which allows digits in the project key) after it, so a reference resolves the
  * way the surface that submitted it resolves one.
+ *
+ * A numeric suffix the column cannot hold answers null: `Ticket.number` is a 32-bit `Int`, so a reference
+ * past that range names no ticket — and asking PostgreSQL for it raises `out of range for type integer`,
+ * which would fail the opening instead of opening without a snapshot.
  */
 export function keyNumberRef(ref: string): { prefix: string; number: number } | null {
   const shared = parseTicketRef(ref);
-  if (shared !== null) return shared;
+  if (shared !== null) return inTicketNumberRange(shared.number) ? shared : null;
 
   const match = KEY_NUMBER_SHAPE.exec(ref);
-  return match === null ? null : { prefix: match[1] as string, number: Number(match[2] as string) };
+  if (match === null) return null;
+  const number = Number(match[2] as string);
+  return inTicketNumberRange(number) ? { prefix: match[1] as string, number } : null;
+}
+
+/** The widest value `Ticket.number` holds. A number outside it matches no row, so it is never queried. */
+const MAX_TICKET_NUMBER = 2_147_483_647;
+
+function inTicketNumberRange(number: number): boolean {
+  return Number.isSafeInteger(number) && number >= 1 && number <= MAX_TICKET_NUMBER;
 }
 
 /**

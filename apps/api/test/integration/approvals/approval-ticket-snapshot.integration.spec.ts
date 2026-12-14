@@ -255,6 +255,9 @@ interface TicketSeed {
       await openRestEdit(foreignProjectTicket.id, { title: 'foreign' }),
       // The project owns number 42 in the other case; a foreign prefix never resolves here either way.
       await openAssistantEdit({ ref: `${OTHER_PROJECT_KEY}-42`, title: 'prefix' }),
+      // A reference past the column's range names no ticket at all: it must open, not fail the lookup.
+      await openAssistantEdit({ ref: `${PROJECT_KEY}-2147483648`, title: 'out of range' }),
+      await openRestEdit(`${PROJECT_KEY}-2147483648`, { title: 'out of range too' }),
     ];
 
     for (const request of requests) expect(await snapshotCount(request.id)).toBe(0);
