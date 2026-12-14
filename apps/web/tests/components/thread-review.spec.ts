@@ -718,15 +718,16 @@ describe('US-006 AC-13: a failed decision is still retryable', () => {
   })
 })
 
-describe('US-006 AC-14: containment of the expanded detail', () => {
-  /**
-   * The harness renders without a layout engine, so a rendered card cannot be measured: what is pinned
-   * here is the containment contract the three widths depend on — the new region and the card narrow
-   * (`min-w-0`), displayed text wraps anywhere, and the raw block scrolls inside itself instead of
-   * widening the card (`max-w-full overflow-auto`). The contract is the same at every width, which is
-   * exactly why it holds at 390, 768 and 1440 pixels.
-   */
-  test.each([390, 768, 1440])('the expanded detail and raw input stay inside the card at %ipx', async (width) => {
+/**
+ * US-006 AC-14's layout is measured in a real browser: `tests/e2e/thread-review-input-containment.e2e.spec.ts`
+ * › "an expanded long description and raw input stay inside 390, 768 and 1440 CSS pixels" renders the shared
+ * preview in the card's own class lists, lays it out in chromium with the app's built CSS, and asserts the
+ * rendered boxes at each width. This file renders through the harness's node renderer, which has no layout
+ * engine, so what it pins instead is the class contract that measurement depends on — a fast guard that fails
+ * when the narrowing or wrapping the browser measurement relies on is removed.
+ */
+describe('US-006 AC-14 (class-contract guard; the layout itself is measured in the e2e)', () => {
+  test.each([390, 768, 1440])('the expanded detail keeps its containment classes at %ipx', async (width) => {
     const m = setup({ actions: [action], approvals: [] }, { preview: realPreview() })
     await m.settle()
 
