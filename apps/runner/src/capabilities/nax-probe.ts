@@ -200,7 +200,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
       // US-011 (round 1, F2): with the vault enabled, a configured tier is offered for a provider koda may serve even
       // when this machine has no credential for it; the flag is exactly what tells the API this runner's keys can come
       // from koda. Without a vault the advertised list stays what this machine can actually use.
-      const threadModels = nativeModelsForProviders(nativeConfig, tierProvidersFor(nativeConfig, availableProviders, vault.enabled));
+      const threadModels = nativeModelsForProviders(nativeConfig, tierProvidersFor(nativeConfig, availableProviders, vault.enabled), null);
       const bounded = boundReport({
         nax: { version, protocols },
         sandbox: { ...sandbox, probedAt: this.deps.now().toISOString() },
@@ -209,7 +209,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // thread-agents-modes US-002: only an agent that is both launchable and logged in may host a thread; every
         // offer (a logged-out or absent agent included) rides along so the web can say why it is unusable.
         threadBackends: {
-          native: threadModels.models,
+          native: threadModels.configured ?? threadModels.models,
           acp: acp.offers.filter((offer) => offer.launchable && offer.loggedIn === true).map((offer) => offer.agent),
           ...(acp.offers.length === 0 ? {} : { acpOffers: acp.offers }),
         },

@@ -55,7 +55,7 @@ export function threadNativeModels(naxHome: string, latest: () => RunnerCapabili
     if (report === null) return { models: [], defaultModel: null };
     const configured = await readNativeModelConfig(naxHome);
     const tiers = configured.tiers.length > 0 ? configured.tiers : tiersFromReport(report);
-    const config: NativeModelConfig = { tiers, providers: configured.providers };
-    return nativeModelsForProviders(config, tierProvidersFor(config, availableProviders(report.credentials), report.providerVault === true));
+    const config: NativeModelConfig = { tiers, providers: configured.providers, overrides: configured.overrides, catalogOverrides: configured.catalogOverrides };
+    return nativeModelsForProviders(config, tierProvidersFor(config, availableProviders(report.credentials), report.providerVault === true), null);
   };
 }
