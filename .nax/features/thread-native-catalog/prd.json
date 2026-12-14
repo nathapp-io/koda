@@ -3,7 +3,7 @@
   "feature": "thread-native-catalog",
   "branchName": "feat/thread-native-catalog",
   "createdAt": "2026-12-14T08:42:21.480Z",
-  "updatedAt": "2026-12-14T08:57:27.225Z",
+  "updatedAt": "2026-12-14T09:05:38.721Z",
   "userStories": [
     {
       "id": "US-001",
@@ -122,14 +122,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Existing DTO projection, Swagger and list-route seams need an additive model-id field and regeneration; authentication, permissions and credential handling remain unchanged."
+        "reasoning": "Existing DTO projection, Swagger and list-route seams need an additive model-id field and regeneration; authentication, permissions and credential handling remain unchanged.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/runners/dto/runner-summary.dto.ts",
@@ -167,7 +170,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a0a116933072daeb803006d817d1d9ffd5a69b04"
     },
     {
       "id": "US-003",
