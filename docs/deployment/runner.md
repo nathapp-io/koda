@@ -102,6 +102,24 @@ It checks the user, the enrolled home (owned by that user), nax on `--path`, and
 `/Library/LaunchDaemons/dev.koda.runner.plist` (`launchctl bootstrap system`). Paths with spaces or quotes are
 refused.
 
+### Two runners on one host
+
+A host may run more than one runner, for example one enrolled with a test server and one with production, each
+with its own `--home`. Give every runner after the first its own service with `--name`:
+
+```bash
+sudo /Users/koda-runner/.bun/bin/bun "$R" --home /Users/koda-runner/.koda-runner-prod install-service --user koda-runner \
+  --path /Users/koda-runner/.bun/bin:/usr/local/bin:/usr/bin:/bin --name prod
+```
+
+`--name prod` installs `koda-runner-prod.service` or `dev.koda.runner-prod`; without it the names stay
+`koda-runner.service` and `dev.koda.runner`. Pass the same `--name` to `uninstall-service`. In the Operate table
+below, use the named unit or label in place of the default one.
+
+`uninstall-service` stops and removes a service only when its file carries the marker `install-service` writes.
+A service you wrote by hand is left loaded and in place. On Linux the shared AppArmor profile for bwrap is removed
+only with the last runner unit `install-service` wrote.
+
 Every command it runs is bounded: the nax trust calls get 30 s, everything else 120 s, and a timeout is reported as
 the failure it is rather than a hang. When a check cannot be completed — nax not on the service user's `PATH`, or
 `/etc/apparmor.d` unreadable — it says so instead of assuming there is nothing to find.
@@ -234,7 +252,7 @@ A runner with protocol v3 streams nax's run log, stdout and stderr to koda while
 | Probe nax again (after changing nax profiles or credentials) | `sudo systemctl reload koda-runner` | `sudo launchctl kill HUP system/dev.koda.runner` |
 | Restart | `sudo systemctl restart koda-runner` | `sudo launchctl kickstart -k system/dev.koda.runner` |
 | Status | `sudo -u koda-runner -H koda-runner status` | same |
-| Remove | `sudo koda-runner uninstall-service` | same |
+| Remove | `sudo koda-runner uninstall-service` (`--name <name>` for a named service) | same |
 
 A job the machine cannot run fails before nax starts, with a `stateReason` such as
 `capability mismatch: provider zai unavailable` or `project untrusted`. A provider the machine simply cannot report

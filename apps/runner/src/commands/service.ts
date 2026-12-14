@@ -5,8 +5,8 @@ import { errorMessage, firstLine } from '../errors';
 import { NAX_CALL_TIMEOUT_MS, parseNaxJson } from '../nax/nax-cli';
 import { APPARMOR_DIR, APPARMOR_MARKER, APPARMOR_PROFILE_NAME, APPARMOR_PROFILE_PATH, USERNS_SYSCTL, apparmorProfile, attachesTo, userNamespacesRestricted } from '../service/apparmor';
 import {
-  LAUNCHD_LABEL, LAUNCHD_PLIST_PATH, PLIST_MARKER, SYSTEMD_UNIT, SYSTEMD_UNIT_PATH, ServiceError, UNIT_MARKER, assertSafePath, assertUserName, launchdPlist,
-  systemdUnit, validateSpec, type ServiceSpec,
+  PLIST_MARKER, SYSTEMD_DIR, ServiceError, UNIT_MARKER, assertSafePath, assertUserName, isRunnerUnitFile, launchdPlist, serviceNames, systemdUnit,
+  validateSpec, type ServiceNames, type ServiceSpec,
 } from '../service/units';
 
 export interface ExecResult {
@@ -51,7 +51,15 @@ export interface InstallOptions {
   readonly trustWorkspace: boolean;
   readonly applyApparmor: boolean;
   readonly print: boolean;
+  /** #604: a second runner on the host gets its own service, `koda-runner-<name>` / `dev.koda.runner-<name>`. */
+  readonly name?: string;
 }
+
+export interface UninstallOptions {
+  readonly name?: string;
+}
+
+const nameFlag = (names: ServiceNames): string => (names.name ? ` --name ${names.name}` : '');
 
 type Platform = 'linux' | 'darwin';
 
@@ -187,6 +195,7 @@ async function applyApparmor(options: InstallOptions, spec: ServiceSpec, deps: S
 }
 
 interface Plan {
+  readonly names: ServiceNames;
   readonly spec: ServiceSpec;
   readonly uid: number;
   readonly target: string;
@@ -196,6 +205,7 @@ interface Plan {
 
 async function planInstall(options: InstallOptions, platform: Platform, deps: ServiceDeps): Promise<Plan> {
   if (!options.home) throw new ServiceError('--home <dir> is required: the enrolled runner home of the service user');
+  const names = serviceNames(options.name);
   assertUserName(options.user);
   const account = await lookupUser(platform, options.user, deps);
   const spec = validateSpec({
@@ -203,12 +213,21 @@ async function planInstall(options: InstallOptions, platform: Platform, deps: Se
     command: options.binary ? [options.binary] : deps.selfCommand, path: options.path ?? deps.env['PATH'] ?? '',
   });
   return platform === 'linux'
-    ? { spec, uid: account.uid, target: SYSTEMD_UNIT_PATH, content: systemdUnit(spec), commands: [['systemctl', 'daemon-reload'], ['systemctl', 'enable', '--now', SYSTEMD_UNIT]] }
-    : { spec, uid: account.uid, target: LAUNCHD_PLIST_PATH, content: launchdPlist(spec), commands: [['launchctl', 'bootstrap', 'system', LAUNCHD_PLIST_PATH]] };
+    ? {
+      names, spec, uid: account.uid, target: names.systemdUnitPath, content: systemdUnit(spec),
+      commands: [['systemctl', 'daemon-reload'], ['systemctl', 'enable', '--now', names.systemdUnit]],
+    }
+    : {
+      names, spec, uid: account.uid, target: names.launchdPlistPath, content: launchdPlist(spec, names.launchdLabel),
+      commands: [['launchctl', 'bootstrap', 'system', names.launchdPlistPath]],
+    };
 }
 
+const takenMessage = (plan: Plan): string =>
+  `${plan.target} already exists; if koda-runner wrote it, run "koda-runner uninstall-service${nameFlag(plan.names)}" first, or pick another --name for a second runner on this host`;
+
 async function preflight(plan: Plan, deps: ServiceDeps): Promise<RunnerFiles> {
-  if ((await deps.readFile(plan.target)) !== null) throw new ServiceError(`${plan.target} already exists; run "koda-runner uninstall-service" first`);
+  if ((await deps.readFile(plan.target)) !== null) throw new ServiceError(takenMessage(plan));
   const files = await readRunnerFiles(plan.spec.runnerHome, deps);
   if ((await deps.ownerUid(plan.spec.runnerHome)) !== plan.uid) {
     throw new ServiceError(`${plan.spec.runnerHome} must be owned by ${plan.spec.user} (chown -R ${plan.spec.user} ${plan.spec.runnerHome})`);
@@ -224,6 +243,7 @@ export async function installService(options: InstallOptions, deps: ServiceDeps)
   const plan = await planInstall(options, platform, deps);
   deps.log('note: launchd/systemd do not load shell startup files. For nax plugin credentials, set runner.json naxCommand to an absolute wrapper that loads a service-user-owned 0600 env file and validates required variables; see docs/deployment/runner.md (Service environment). Never put tokens in the plist/unit.');
   if (options.print) {
+    if ((await deps.readFile(plan.target)) !== null) deps.log(`warning: ${takenMessage(plan)}`);
     deps.log(`# ${plan.target}\n${plan.content}# then:\n${plan.commands.map((c) => c.join(' ')).join('\n')}`);
     return;
   }
@@ -233,9 +253,10 @@ export async function installService(options: InstallOptions, deps: ServiceDeps)
   if (platform === 'linux') await applyApparmor(options, plan.spec, deps);
   await deps.writeFile(plan.target, plan.content);
   for (const command of plan.commands) await run(deps, command);
+  const unit = plan.names.systemdUnit.replace(/\.service$/, '');
   deps.log(platform === 'linux'
-    ? `installed ${SYSTEMD_UNIT}: logs with "journalctl -u koda-runner -f"; probe nax again with "systemctl reload koda-runner"`
-    : `installed ${LAUNCHD_LABEL}: logs in ${plan.spec.runnerHome}/runner.log; probe nax again with "sudo launchctl kill HUP system/${LAUNCHD_LABEL}"`);
+    ? `installed ${plan.names.systemdUnit}: logs with "journalctl -u ${unit} -f"; probe nax again with "systemctl reload ${unit}"`
+    : `installed ${plan.names.launchdLabel}: logs in ${plan.spec.runnerHome}/runner.log; probe nax again with "sudo launchctl kill HUP system/${plan.names.launchdLabel}"`);
 }
 
 async function stopQuietly(deps: ServiceDeps, argv: readonly string[]): Promise<void> {
@@ -243,32 +264,67 @@ async function stopQuietly(deps: ServiceDeps, argv: readonly string[]): Promise<
   if (result.code !== 0) deps.log(`note: ${argv.join(' ')}: ${whyItFailed(result, undefined)} (not loaded?)`);
 }
 
-/** D112: install-service refuses to overwrite a unit, so a file at that path may be a package's or the operator's. */
-async function removeOurs(deps: ServiceDeps, path: string, isOurs: (text: string) => boolean): Promise<void> {
+/**
+ * D112, #604: install-service refuses to overwrite a unit, so a file at that path may be a package's or the operator's.
+ * The marker is checked BEFORE the service is stopped: a service koda did not write is neither stopped nor removed.
+ * Returns whether koda's own file was there (and is now stopped and removed).
+ */
+async function stopAndRemoveOurs(deps: ServiceDeps, path: string, isOurs: (text: string) => boolean, stop: readonly string[]): Promise<boolean> {
   const text = await deps.readFile(path);
-  if (text === null) return;
-  if (!isOurs(text)) {
-    deps.log(`note: ${path} was not written by koda-runner; leaving it in place`);
-    return;
+  if (text === null) {
+    deps.log(`note: nothing installed at ${path}; nothing to stop (another runner on this host? pass its --name)`);
+    return false;
   }
+  if (!isOurs(text)) {
+    deps.log(`note: ${path} was not written by koda-runner; leaving it in place and its service running`);
+    return false;
+  }
+  await stopQuietly(deps, stop);
   await deps.removeFile(path);
+  return true;
 }
 
-/** D105: reverses install-service, including the AppArmor profile it wrote (and only that one). */
-export async function uninstallService(deps: ServiceDeps): Promise<void> {
+/** Other koda units written by install-service: while one remains, it may still need the shared bwrap profile. */
+async function otherRunnerUnits(deps: ServiceDeps, removed: string): Promise<readonly string[] | null> {
+  let files: readonly string[];
+  try {
+    files = await deps.listDir(SYSTEMD_DIR);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    deps.log(`note: cannot read ${SYSTEMD_DIR} (${errorMessage(error)}); keeping ${APPARMOR_PROFILE_PATH} in case another runner needs it`);
+    return null;
+  }
+  const candidates = files.filter((file) => isRunnerUnitFile(file) && file !== removed);
+  const texts = await Promise.all(candidates.map(async (file) => ({ file, text: await deps.readFile(join(SYSTEMD_DIR, file)) })));
+  return texts.filter((t) => t.text?.startsWith(UNIT_MARKER)).map((t) => t.file);
+}
+
+async function removeApparmorIfUnused(deps: ServiceDeps, removedUnit: string): Promise<void> {
+  if (!(await deps.readFile(APPARMOR_PROFILE_PATH))?.startsWith(APPARMOR_MARKER)) return;
+  const others = await otherRunnerUnits(deps, removedUnit);
+  if (others === null) return;
+  if (others.length > 0) {
+    deps.log(`note: keeping ${APPARMOR_PROFILE_PATH}: ${others.join(', ')} still runs nax here`);
+    return;
+  }
+  await run(deps, ['apparmor_parser', '-R', APPARMOR_PROFILE_PATH]);
+  await deps.removeFile(APPARMOR_PROFILE_PATH);
+}
+
+/** D105: reverses install-service, including the AppArmor profile it wrote (and only that one, once no runner needs it). */
+export async function uninstallService(deps: ServiceDeps, options: UninstallOptions = {}): Promise<void> {
   const platform = platformOf(deps);
+  const names = serviceNames(options.name);
   requireRoot(deps);
   if (platform === 'linux') {
-    await stopQuietly(deps, ['systemctl', 'disable', '--now', SYSTEMD_UNIT]);
-    await removeOurs(deps, SYSTEMD_UNIT_PATH, (text) => text.startsWith(UNIT_MARKER));
+    const removed = await stopAndRemoveOurs(deps, names.systemdUnitPath, (text) => text.startsWith(UNIT_MARKER), ['systemctl', 'disable', '--now', names.systemdUnit]);
+    if (!removed) return;
     await run(deps, ['systemctl', 'daemon-reload']);
-    if ((await deps.readFile(APPARMOR_PROFILE_PATH))?.startsWith(APPARMOR_MARKER)) {
-      await run(deps, ['apparmor_parser', '-R', APPARMOR_PROFILE_PATH]);
-      await deps.removeFile(APPARMOR_PROFILE_PATH);
-    }
+    await removeApparmorIfUnused(deps, names.systemdUnit);
   } else {
-    await stopQuietly(deps, ['launchctl', 'bootout', `system/${LAUNCHD_LABEL}`]);
-    await removeOurs(deps, LAUNCHD_PLIST_PATH, (text) => text.includes(PLIST_MARKER));   // the marker follows the XML header
+    // the marker follows the XML header
+    const removed = await stopAndRemoveOurs(deps, names.launchdPlistPath, (text) => text.includes(PLIST_MARKER), ['launchctl', 'bootout', `system/${names.launchdLabel}`]);
+    if (!removed) return;
   }
   deps.log('uninstalled; nax jobs that were running keep running until they end, with no daemon reporting them');
 }
