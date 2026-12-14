@@ -9,7 +9,7 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { IRunnerRepository, RUNNER_REPOSITORY, RunnerPatch } from './domain/runner.domain';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { RunnerDto, RunnerView } from './dto/runner.dto';
-import { RunnerSummaryDto } from './dto/runner-summary.dto';
+import { RunnerSummaryDto, type RunnerSummaryThreadBackends } from './dto/runner-summary.dto';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { fieldsSummary } from '../../audit/audit-summary';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
@@ -33,9 +33,11 @@ export class RunnersService {
     return { now, offlineSec: this.fleetConfig.runnerOfflineSec };
   }
 
-  async list(page: IPageOption, now = new Date()): Promise<IPageResult<RunnerDto>> {
+  async list(page: IPageOption, now = new Date()): Promise<IPageResult<RunnerDto & { threadBackends: RunnerSummaryThreadBackends }>> {
     const view = this.view(now);
-    return remapPage(await this.repo.findRunnerPage(page), (r) => RunnerDto.from(r, view));
+    return remapPage(await this.repo.findRunnerPage(page), (r) => Object.assign(RunnerDto.from(r, view), {
+      threadBackends: RunnerSummaryDto.from(r, view).threadBackends,
+    }));
   }
 
   /** Every runner, as a project member may see it (runners are global, overview D118). */

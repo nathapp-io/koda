@@ -36,6 +36,7 @@ function setup(overrides: {
   backend?: ThreadAssign['backend'];
   models?: string[];
   defaultModel?: string | null;
+  modelSet?: import('../../src/thread/native-models').NativeModelSet;
   createError?: Error;
   resumeError?: Error;
   tools?: CreateAgentSessionOptions['tools'];
@@ -89,7 +90,7 @@ function setup(overrides: {
     naxHome: '/nax-home',
     nativeModels: async () => {
       calls.nativeModels += 1;
-      return { models: overrides.models ?? ['m/x', 'm/b'], defaultModel: overrides.defaultModel === undefined ? 'm/b' : overrides.defaultModel };
+      return overrides.modelSet ?? { models: overrides.models ?? ['m/x', 'm/b'], defaultModel: overrides.defaultModel === undefined ? 'm/b' : overrides.defaultModel };
     },
     agent,
     ...(overrides.processes ? { processes: overrides.processes } : {}),
@@ -251,6 +252,39 @@ test('US-006 AC-10: does not create a session for an unadvertised model', async 
   const h = setup({ models: ['m/x'] });
   await h.open('job-1', thread({ backend: { kind: 'native', model: 'm/z' } }));
   expect(h.calls.create).toHaveLength(0);
+});
+
+test('US-005 AC-4: opens a catalog-only model through the native backend', async () => {
+  const h = setup({ backend: { kind: 'native', model: 'openai-codex/c' }, modelSet: { models: ['openai-codex/c'], defaultModel: 'openai-codex/c', configured: [] } });
+  const result = await h.open();
+  expect(result.ok).toBe(true);
+  expect(h.calls.native[0]?.model).toBe('openai-codex/c');
+});
+
+test('US-005 AC-5: refuses an absent model without constructing a native backend', async () => {
+  const h = setup({ backend: { kind: 'native', model: 'openai-codex/missing' }, modelSet: { models: ['openai-codex/c'], defaultModel: 'openai-codex/c' } });
+  expect(await h.open()).toEqual({ ok: false, reason: 'model_unknown' });
+  expect(h.calls.native).toHaveLength(0);
+});
+
+test('US-005 AC-6: forwards raw catalog overrides to the native backend', async () => {
+  const catalogOverrides = [{ provider: 'strata', models: [] }];
+  const h = setup({ modelSet: { models: ['m/x'], defaultModel: 'm/x', catalogOverrides } });
+  await h.open();
+  expect(h.calls.native[0]?.catalogOverrides).toEqual(catalogOverrides);
+});
+
+test('US-005 AC-7: omits empty catalog overrides from native backend options', async () => {
+  const h = setup({ modelSet: { models: ['m/x'], defaultModel: 'm/x', catalogOverrides: [] } });
+  await h.open();
+  expect(h.calls.native[0]).not.toHaveProperty('catalogOverrides');
+});
+
+test('US-005 AC-8: default model works with legacy model sets and no catalog override option', async () => {
+  const h = setup({ backend: { kind: 'native' }, modelSet: { models: ['opencode-go/b'], defaultModel: 'opencode-go/b' } });
+  await h.open();
+  expect(h.calls.native[0]?.model).toBe('opencode-go/b');
+  expect(h.calls.native[0]).not.toHaveProperty('catalogOverrides');
 });
 
 test('US-006 AC-11: rejects a missing default model', async () => {

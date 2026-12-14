@@ -567,6 +567,18 @@ describe('AGENT placement (US-005)', () => {
 });
 
 describe('servesThreadBackend (#399)', () => {
+  it('AC-9: admits a model from the native catalog union', () => {
+    expect(servesThreadBackend({ native: ['openai/gpt-5'], acp: [] }, { kind: 'native', model: 'zai/glm-5' }, ['openai/gpt-5', 'zai/glm-5'])).toBe(true);
+  });
+  it('AC-10: does not admit a catalog model when no catalog is supplied', () => {
+    expect(servesThreadBackend({ native: ['openai/gpt-5'], acp: [] }, { kind: 'native', model: 'zai/glm-5' }, undefined)).toBe(false);
+  });
+  it('AC-11: still admits a configured model when catalog is supplied', () => {
+    expect(servesThreadBackend({ native: ['openai/gpt-5'], acp: [] }, { kind: 'native', model: 'openai/gpt-5' }, ['zai/glm-5'])).toBe(true);
+  });
+  it('AC-12: admits an automatic native backend when only the catalog is non-empty', () => {
+    expect(servesThreadBackend({ native: [], acp: [] }, { kind: 'native' }, ['zai/glm-5'])).toBe(true);
+  });
   const backends = { native: ['opencode-go/deepseek-v4.1-flash'], acp: ['claude'] };
   it('a native backend without a model takes any native model the runner offers', () => {
     expect(servesThreadBackend(backends, { kind: 'native' })).toBe(true);
@@ -627,6 +639,11 @@ describe('threadCapabilityMisfit (US-001)', () => {
 
   it('AC-5 control: the same session fits when the runner offers the backend', () => {
     expect(threadCapabilityMisfit(thread({ kind: 'REPO', mode: 'full' }), threadCaps({ threadModes: true }))).toBeNull();
+  });
+
+  it('AC-13: a native SESSION fits when its model is in the catalog', () => {
+    const capability = threadCaps({ threadBackends: { native: ['openai/gpt-5'], acp: [] }, threadNativeCatalog: ['zai/glm-5'] });
+    expect(threadCapabilityMisfit(thread({ kind: 'REPO', backend: { kind: 'native', model: 'zai/glm-5' } }), capability)).toBeNull();
   });
 
   it('names the kind rule before the mode rule, and the mode rule before the backend rule', () => {

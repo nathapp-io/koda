@@ -38,6 +38,22 @@ const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
   return chosen.value?.models.filter(id => id.toLowerCase().includes(needle)) ?? []
 })
+const nativeGroups = computed(() => {
+  if (chosen.value?.agent !== 'native') return []
+  const configured = new Set(chosen.value.configured ?? [])
+  const matchingConfigured = matches.value.filter(id => configured.has(id))
+  const providers = new Map<string, string[]>()
+  for (const id of matches.value) {
+    if (configured.has(id)) continue
+    const slash = id.indexOf('/')
+    const provider = slash === -1 ? id : id.slice(0, slash)
+    providers.set(provider, [...(providers.get(provider) ?? []), id])
+  }
+  return [
+    ...(matchingConfigured.length ? [{ heading: t('fleet.threads.picker.configured'), models: matchingConfigured }] : []),
+    ...[...providers.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([heading, models]) => ({ heading, models })),
+  ]
+})
 
 function openPicker() {
   pending.value = { agent: props.agent, model: props.model, effort: props.effort }
@@ -126,19 +142,47 @@ function apply() {
         </label>
         <div :key="chosen.agent + query" role="group" :aria-label="t('fleet.threads.new.model')" class="max-h-[40dvh] space-y-1 overflow-y-auto p-1" data-testid="thread-new-model">
           <button
-            v-for="id in ['', ...matches]" :key="id"
-            type="button"
-            :data-model="id" :aria-pressed="id === selection.model"
+            type="button" data-model="" :aria-pressed="selection.model === ''"
             class="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-link"
-            @click="pickModel(id)"
+            @click="pickModel('')"
           >
-            <span aria-hidden="true" class="size-4 shrink-0 rounded-full" :class="id === selection.model ? 'border-[5px] border-primary' : 'border border-input'" />
+            <span aria-hidden="true" class="size-4 shrink-0 rounded-full" :class="selection.model === '' ? 'border-[5px] border-primary' : 'border border-input'" />
             <span class="min-w-0 [overflow-wrap:anywhere]">
-              <span class="block font-medium">{{ id ? id.split('/').pop() : t('fleet.threads.picker.auto') }}</span>
-              <span v-if="!id" class="block text-xs text-muted-foreground">{{ t(chosen.agent === 'native' ? 'fleet.threads.picker.nativeDefault' : 'fleet.threads.picker.agentDefault') }}</span>
-              <span v-else-if="id.includes('/')" class="block text-xs text-muted-foreground">{{ id }}</span>
+              <span class="block font-medium">{{ t('fleet.threads.picker.auto') }}</span>
+              <span class="block text-xs text-muted-foreground">{{ t(chosen.agent === 'native' ? 'fleet.threads.picker.nativeDefault' : 'fleet.threads.picker.agentDefault') }}</span>
             </span>
           </button>
+          <template v-if="chosen.agent === 'native'">
+            <section v-for="group in nativeGroups" :key="group.heading" class="space-y-1">
+              <h3 class="px-3 pt-2 text-xs font-semibold text-muted-foreground">{{ group.heading }}</h3>
+              <button
+                v-for="id in group.models" :key="id" type="button"
+                :data-model="id" :aria-pressed="id === selection.model"
+                class="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-link"
+                @click="pickModel(id)"
+              >
+                <span aria-hidden="true" class="size-4 shrink-0 rounded-full" :class="id === selection.model ? 'border-[5px] border-primary' : 'border border-input'" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">
+                  <span class="block font-medium">{{ id ? id.split('/').pop() : t('fleet.threads.picker.auto') }}</span>
+                  <span v-if="id.includes('/')" class="block text-xs text-muted-foreground">{{ id }}</span>
+                </span>
+              </button>
+            </section>
+          </template>
+          <template v-else>
+            <button
+              v-for="id in matches" :key="id" type="button"
+              :data-model="id" :aria-pressed="id === selection.model"
+              class="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-link"
+              @click="pickModel(id)"
+            >
+              <span aria-hidden="true" class="size-4 shrink-0 rounded-full" :class="id === selection.model ? 'border-[5px] border-primary' : 'border border-input'" />
+              <span class="min-w-0 [overflow-wrap:anywhere]">
+                <span class="block font-medium">{{ id.split('/').pop() }}</span>
+                <span v-if="id.includes('/')" class="block text-xs text-muted-foreground">{{ id }}</span>
+              </span>
+            </button>
+          </template>
         </div>
         <p v-if="!chosen.models.length" class="my-2 text-sm text-muted-foreground">{{ t('fleet.threads.picker.noCatalog') }}</p>
         <p v-else-if="!matches.length" role="status" class="my-2 text-sm text-muted-foreground">{{ t('fleet.threads.picker.empty') }}</p>

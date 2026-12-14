@@ -83,14 +83,14 @@ describe('native thread model discovery (US-001)', () => {
     const missingHome = join(testRoot, 'missing-home');
     await mkdir(missingHome, { recursive: true });
     const result = await nativeModelsModule?.readNativeModels(missingHome, new Set());
-    expect(result).toEqual({ models: [], defaultModel: null });
+    expect(result).toEqual({ models: [], defaultModel: null, configured: [], catalogOverrides: [] });
   });
 
   test('US-001 AC-9: returns an empty model set for invalid JSON', async () => {
     expect(nativeModelsModule).toBeDefined();
     await writeFile(join(homeDir, 'config.json'), '{not json', 'utf8');
     const result = await nativeModelsModule?.readNativeModels(homeDir, new Set());
-    expect(result).toEqual({ models: [], defaultModel: null });
+    expect(result).toEqual({ models: [], defaultModel: null, configured: [], catalogOverrides: [] });
   });
 
   test('surfaces config read errors other than a missing file', async () => {

@@ -1,5 +1,5 @@
 import { KODA_TOOL_LIMITS } from '@nathapp/fleet-protocol';
-import { CapabilityValidationError, parseAcpOffers, parseCapabilitiesCore } from './capabilities-core';
+import { CapabilityValidationError, parseAcpOffers, parseCapabilitiesCore, parseNativeCatalog } from './capabilities-core';
 
 const valid = {
   nax: { version: '0.83.0', protocols: ['native', 'acp'] },
@@ -87,6 +87,44 @@ describe('parseCapabilitiesCore threadWeb (thread-web-tools US-001)', () => {
     const err = rejection({ ...valid, threadWeb: 'yes' });
     expect(err).toBeInstanceOf(CapabilityValidationError);
     expect(err).toMatchObject({ reason: 'threadWeb' });
+  });
+});
+
+describe('thread native catalog (US-001)', () => {
+  it('AC-1: keeps a valid top-level threadNativeCatalog', () => {
+    const models = ['openai/gpt-5', 'zai/glm-5'];
+    expect(parseCapabilitiesCore({ ...valid, threadNativeCatalog: models }).threadNativeCatalog).toEqual(models);
+  });
+
+  it('AC-2: omits threadNativeCatalog when absent', () => {
+    expect(parseCapabilitiesCore(valid)).not.toHaveProperty('threadNativeCatalog');
+  });
+
+  it('AC-3: drops a non-array catalog without throwing', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadNativeCatalog: 'openai/gpt-5' })).not.toHaveProperty('threadNativeCatalog');
+  });
+
+  it('AC-4: rejects more than 256 distinct ids', () => {
+    const ids = Array.from({ length: 257 }, (_, i) => `model-${i}`);
+    expect(parseNativeCatalog(ids)).toBeNull();
+  });
+
+  it('AC-5: rejects invalid model ids', () => {
+    expect(parseNativeCatalog(['openai/gpt-5', 'bad id'])).toBeNull();
+  });
+
+  it('AC-6: rejects duplicate ids', () => {
+    expect(parseNativeCatalog(['openai/gpt-5', 'openai/gpt-5'])).toBeNull();
+  });
+
+  it('AC-7: rejects an empty catalog', () => {
+    expect(parseNativeCatalog([])).toBeNull();
+  });
+
+  it('AC-8: drops a malformed catalog while retaining valid threadBackends', () => {
+    const parsed = parseCapabilitiesCore({ ...valid, threadNativeCatalog: ['bad id'], threadBackends: { native: ['openai/gpt-5'], acp: [] } });
+    expect(parsed.threadBackends?.native).toEqual(['openai/gpt-5']);
+    expect(parsed).not.toHaveProperty('threadNativeCatalog');
   });
 });
 

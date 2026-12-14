@@ -1,4 +1,6 @@
 import type { RunnerCapabilities } from '@nathapp/fleet-protocol';
+import type { Catalog } from '@nathapp/nax-ai';
+import { loadBundledCatalog } from './cost-estimate';
 import { nativeModelsForProviders, readNativeModelConfig, tierProvidersFor, type NativeModelConfig, type NativeModelSet } from './native-models';
 
 /**
@@ -49,13 +51,25 @@ function tiersFromReport(report: ReportWithTiers): NativeModelConfig['tiers'] {
  * a configured tier stays eligible even when the machine has no credential for its provider. `open` then asks the
  * broker for that session's provider and falls back to the machine's own store when koda has no key.
  */
-export function threadNativeModels(naxHome: string, latest: () => RunnerCapabilities | null): () => Promise<NativeModelSet> {
+export function threadNativeModels(
+  naxHome: string,
+  latest: () => RunnerCapabilities | null,
+  loadCatalog: () => Promise<Catalog> = loadBundledCatalog,
+): () => Promise<NativeModelSet> {
   return async () => {
     const report = latest();
     if (report === null) return { models: [], defaultModel: null };
     const configured = await readNativeModelConfig(naxHome);
     const tiers = configured.tiers.length > 0 ? configured.tiers : tiersFromReport(report);
-    const config: NativeModelConfig = { tiers, providers: configured.providers };
-    return nativeModelsForProviders(config, tierProvidersFor(config, availableProviders(report.credentials), report.providerVault === true));
+    const config: NativeModelConfig = { tiers, providers: configured.providers, overrides: configured.overrides, catalogOverrides: configured.catalogOverrides };
+    const eligible = tierProvidersFor(config, availableProviders(report.credentials), report.providerVault === true);
+    let catalog: Catalog | null;
+    try {
+      catalog = await loadCatalog();
+    } catch {
+      // A missing bundled catalog must not make configured tiers or overrides unusable.
+      catalog = null;
+    }
+    return nativeModelsForProviders(config, eligible, catalog);
   };
 }

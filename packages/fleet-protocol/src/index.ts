@@ -79,6 +79,8 @@ export interface RunnerCapabilities {
   configJobs?: true;
   /** Fleet S5a §3: native models and ACP agents the runner can serve a thread with. Absent on older runners. */
   threadBackends?: ThreadBackends;
+  /** Native catalog models available beyond the configured native models; additive for older APIs. */
+  threadNativeCatalog?: string[];
   /** Fleet S5a §4: the runner writes thread docs and runs PUBLISH / DISCARD jobs. Absent on older runners. */
   threadWrite?: true;
   /** Can enforce read/ask/full thread profiles. */

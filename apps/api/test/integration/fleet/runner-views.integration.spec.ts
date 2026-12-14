@@ -59,6 +59,20 @@ describeIntegration('fleet runner views (PG)', () => {
     expect(page.records[0]).toEqual(expect.objectContaining({ bootId: 'boot-1', online: true }));
   });
 
+  it('US-002 AC-6: includes the validated native catalog in admin runner list records', async () => {
+    const original = await prisma.runner.findUniqueOrThrow({ where: { id: runner.runnerId }, select: { capabilities: true, protocolVersion: true } });
+    try {
+      await prisma.runner.update({
+        where: { id: runner.runnerId },
+        data: { protocolVersion: 4, capabilities: { threadBackends: { native: ['openai/gpt-5'], acp: [] }, threadNativeCatalog: ['openai/gpt-5', 'zai/glm-5'] } },
+      });
+      const page = data<{ records: Array<Record<string, unknown>> }>(await request(server).get('/api/fleet/runners').set(auth(world.tokens.root)).expect(200));
+      expect(page.records[0]).toEqual(expect.objectContaining({ threadBackends: { native: ['openai/gpt-5'], acp: [], nativeCatalog: ['openai/gpt-5', 'zai/glm-5'] } }));
+    } finally {
+      await prisma.runner.update({ where: { id: runner.runnerId }, data: original });
+    }
+  });
+
   it('moves bootedAt on a new boot id only', async () => {
     const before = (await adminGet(runner.runnerId)).bootedAt;
     await sync('boot-1');

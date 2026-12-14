@@ -38,6 +38,36 @@ describe('RunnerSummaryDto.from', () => {
     expect(dto.threadBackends).toEqual({ native: ['m1', 'm2'], acp: [] });
   });
 
+  it('US-002 AC-1: exposes a valid stored native catalog', () => {
+    const dto = RunnerSummaryDto.from(record({ threadBackends: { native: ['m1'], acp: [] }, threadNativeCatalog: ['openai/gpt-5', 'zai/glm-5'] }, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends.nativeCatalog).toEqual(['openai/gpt-5', 'zai/glm-5']);
+  });
+
+  it('US-002 AC-2: omits an absent native catalog', () => {
+    const dto = RunnerSummaryDto.from(record({ threadBackends: { native: ['m1'], acp: [] } }, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends).not.toHaveProperty('nativeCatalog');
+  });
+
+  it('US-002 AC-3: drops a malformed stored catalog without changing native models', () => {
+    const capabilities = { threadBackends: { native: ['m1'], acp: [] }, threadNativeCatalog: ['openai/gpt-5', 7] };
+    const dto = RunnerSummaryDto.from(record(capabilities, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends).toEqual({ native: ['m1'], acp: [] });
+    expect(capabilities.threadNativeCatalog).toEqual(['openai/gpt-5', 7]);
+  });
+
+  it('US-002 AC-4: hides the native catalog below the thread protocol floor', () => {
+    const dto = RunnerSummaryDto.from(record({ threadBackends: { native: ['m1'], acp: [] }, threadNativeCatalog: ['openai/gpt-5'] }, { protocolVersion: 3 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends).toEqual({ native: [], acp: [] });
+  });
+
+  it('US-002 AC-5: declares optional nativeCatalog as an array of strings in Swagger metadata', () => {
+    const metadata = Reflect.getMetadata('swagger/apiModelPropertiesArray', RunnerSummaryDto.prototype) as string[];
+    const propertyKey = metadata.find((key) => key === ':threadBackends');
+    const properties = Reflect.getMetadata('swagger/apiModelProperties', RunnerSummaryDto.prototype, propertyKey?.slice(1)) as { properties?: Record<string, { type: string; required?: boolean }> };
+    expect(properties.properties?.nativeCatalog).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect(properties.properties?.nativeCatalog).not.toHaveProperty('required', true);
+  });
+
   it('US-001 AC12: hides stored threadBackends below the protocol floor', () => {
     const dto = RunnerSummaryDto.from(record({ threadBackends: { native: ['m1', 'm2'], acp: [] } }, { protocolVersion: 3 }), { now, offlineSec: 90 });
     expect(dto.threadBackends).toEqual({ native: [], acp: [] });

@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssignPayload, RunnerCapabilities, SyncRequest, SyncResponse, ThreadAssign } from '@nathapp/fleet-protocol';
+import { normaliseCatalog, type Catalog } from '@nathapp/nax-ai';
 import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
 import { startDaemon } from '../../src/daemon/daemon';
 import { Journal } from '../../src/journal/journal';
@@ -30,6 +31,41 @@ const threadAssign = (jobId: string): AssignPayload => {
 };
 
 const response: SyncResponse = { jobAcks: [], commands: [], gitTokens: [], gitTokenErrors: [], unknownJobIds: [] };
+
+describe('US-005 thread native model catalog', () => {
+  const catalog = async (): Promise<Catalog> => normaliseCatalog([{
+    id: 'openai-codex', baseUrl: 'https://example.invalid', auth: { kind: 'api-key' }, defaultProtocol: 'openai-completions',
+    models: [{ id: 'c', protocol: 'openai-completions', supportsTools: true, pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, thinkingLevels: [] }],
+  }]);
+
+  test('AC-1: includes eligible provider catalog models beside configured tiers', async () => {
+    const base = await tmp.make('thread-native-catalog');
+    await writeFile(join(base, 'config.json'), JSON.stringify({ models: { native: { balanced: 'openai-codex/configured' } } }));
+    const report = { credentials: [{ providerId: 'openai-codex', available: true }] } as RunnerCapabilities;
+    const models = await (await import('../../src/thread/thread-host')).threadNativeModels(base, () => report, catalog)();
+    expect(models.models).toContain('openai-codex/c');
+    expect(models.configured).toEqual(['openai-codex/configured']);
+  });
+
+  test('AC-2: catalog load rejection retains the configured models', async () => {
+    const base = await tmp.make('thread-native-catalog-fallback');
+    await writeFile(join(base, 'config.json'), JSON.stringify({ models: { native: { balanced: 'openai-codex/configured' } } }));
+    const report = { credentials: [{ providerId: 'openai-codex', available: true }] } as RunnerCapabilities;
+    let loaded = false;
+    const models = await (await import('../../src/thread/thread-host')).threadNativeModels(base, () => report, async () => { loaded = true; throw new Error('offline'); })();
+    expect(loaded).toBe(true);
+    expect(models.models).toEqual(models.configured ?? []);
+    expect(models.models).toEqual(['openai-codex/configured']);
+  });
+
+  test('AC-3: null capability report returns exactly the empty legacy model set', async () => {
+    const base = await tmp.make('thread-native-catalog-no-report');
+    const models = await (await import('../../src/thread/thread-host')).threadNativeModels(base, () => null, catalog)();
+    expect(models).toEqual({ models: [], defaultModel: null });
+    expect(models).not.toHaveProperty('configured');
+    expect(models).not.toHaveProperty('catalogOverrides');
+  });
+});
 
 describe('US-007 daemon thread wiring', () => {
   test('US-007 AC-5: activeCountExcluding omits active THREAD jobs and counts active RUN jobs', () => {
@@ -91,7 +127,7 @@ describe('US-007 daemon thread wiring', () => {
     const makeNativeModels = Reflect.get(hostModule, 'threadNativeModels');
     expect(typeof makeNativeModels).toBe('function');
     if (typeof makeNativeModels === 'function') {
-      const nativeModels = Reflect.apply(makeNativeModels, undefined, [base, () => caps]);
+      const nativeModels = Reflect.apply(makeNativeModels, undefined, [base, () => caps, async () => { throw new Error('catalog disabled in fixture'); }]);
       expect(typeof nativeModels).toBe('function');
       if (typeof nativeModels === 'function') {
         const models: unknown = await Reflect.apply(nativeModels, undefined, []);

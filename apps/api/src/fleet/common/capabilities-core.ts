@@ -89,6 +89,19 @@ const isAcpProbeTime = (value: unknown): value is string =>
   typeof value === 'string' && ACP_PROBE_TIME_RE.test(value) && !Number.isNaN(Date.parse(value));
 const THREAD_BACKENDS_KEYS = new Set(['native', 'acp', 'acpOffers']);
 
+/** Returns a clean catalog only when the entire optional field is non-empty and valid. */
+export function parseNativeCatalog(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > THREAD_LIMITS.maxNativeCatalogModels) return null;
+  const catalog: string[] = [];
+  const seen = new Set<string>();
+  for (const id of value as unknown[]) {
+    if (typeof id !== 'string' || !MODEL_ID_RE.test(id) || seen.has(id)) return null;
+    seen.add(id);
+    catalog.push(id);
+  }
+  return catalog;
+}
+
 /** One offer, or null when any field is malformed (the caller drops the whole list). */
 function parseAcpOffer(v: unknown): ThreadAcpOffer | null {
   if (!isObj(v) || Object.keys(v).some((k) => !ACP_OFFER_KEYS.has(k))) return null;
@@ -250,6 +263,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (agentsRun !== undefined && agentsRun !== true) fail('agentsRun');
 
   const parsedCredentials = credentials.map(parseCredential);
+  const threadNativeCatalog = parseNativeCatalog(raw.threadNativeCatalog);
 
   return {
     nax: { version: nax.version as string, protocols: [...(nax.protocols as NaxProtocol[])] },
@@ -266,6 +280,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
     ...(interaction !== undefined ? { interaction: parseInteraction(interaction, 'interaction') } : {}),
     ...(configJobs === true ? { configJobs: true as const } : {}),
     ...(threadBackends !== undefined ? { threadBackends: parseThreadBackends(threadBackends) } : {}),
+    ...(threadNativeCatalog ? { threadNativeCatalog } : {}),
     ...(raw.threadModes === true ? { threadModes: true as const } : {}),
     ...(threadWrite === true ? { threadWrite: true as const } : {}),
     ...(projectThreads === true ? { projectThreads: true as const } : {}),

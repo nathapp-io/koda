@@ -27189,6 +27189,13 @@
                   ]
                 }
               },
+              "nativeCatalog": {
+                "type": "array",
+                "description": "Validated native model catalog; absent when the runner reports none",
+                "items": {
+                  "type": "string"
+                }
+              },
               "acpOffers": {
                 "type": "array",
                 "description": "One bounded offer per probeable ACP agent; absent when the runner reports none",

@@ -1,4 +1,5 @@
 import type { Dirent } from 'node:fs';
+import type { Catalog } from '@nathapp/nax-ai';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ import type { CapabilityProbe, ProbeResult } from './capability-probe';
 import { mapLimit } from './map-limit';
 import { readProfileDescription } from './profile-description';
 import { nativeModelsForProviders, readNativeModelConfig, tierProvidersFor } from '../thread/native-models';
+import { loadBundledCatalog } from '../thread/cost-estimate';
 import {
   MAX_PROVIDERS_PER_PROFILE, parseAuthList, parseInteraction, parseRequirements, parseSandboxProbe, toProfileNeeds, unavailableCredential,
   type Interaction,
@@ -71,6 +73,8 @@ export interface NaxProbeDeps {
    * caller that does not check (every test but the vault ones), which reports no `providerVault`.
    */
   readonly vaultHelper?: () => Promise<boolean>;
+  /** US-004: normalized native model catalog; defaults to nax-ai's bundled catalog. */
+  readonly loadCatalog?: () => Promise<Catalog>;
 }
 
 export async function makeEmptyDir(): Promise<EmptyDir> {
@@ -146,16 +150,32 @@ const neededProviders = (profiles: RunnerCapabilities['profiles']): ReadonlySet<
  * same entries. The cost is that such a runner may drop one entry it could have kept; the gain is that enabling the
  * vault never changes which other capabilities this machine reports.
  */
-function boundReport(caps: RunnerCapabilities): { readonly capabilities: RunnerCapabilities; readonly warnings: readonly string[] } {
+export function boundReport(caps: RunnerCapabilities): { readonly capabilities: RunnerCapabilities; readonly warnings: readonly string[] } {
   if (reportBytes(caps) <= MAX_REPORT_BYTES) return { capabilities: caps, warnings: [] };
   const warnings: string[] = [];
   const over = `the report would exceed the server's ${MAX_REPORT_BYTES}-byte cap`;
   let bounded = caps;
-  const needed = neededProviders(bounded.profiles);
-  const extras = bounded.credentials.filter((c) => !needed.has(c.providerId)).length;
-  if (extras > 0) {
-    bounded = { ...bounded, credentials: bounded.credentials.filter((c) => needed.has(c.providerId)) };
-    warnings.push(`dropped ${extras} credential(s) no reported profile needs: ${over}`);
+  const totalCatalog = bounded.threadNativeCatalog?.length ?? 0;
+  let shedCatalog = 0;
+  while (bounded.threadNativeCatalog !== undefined && bounded.threadNativeCatalog.length > 0 && reportBytes(bounded) > MAX_REPORT_BYTES) {
+    const retained = bounded.threadNativeCatalog.slice(0, -1);
+    bounded = retained.length === 0
+      ? Object.fromEntries(Object.entries(bounded).filter(([key]) => key !== 'threadNativeCatalog')) as RunnerCapabilities
+      : { ...bounded, threadNativeCatalog: retained };
+    shedCatalog += 1;
+  }
+  if (shedCatalog > 0) warnings.push(`reported ${totalCatalog - shedCatalog} of ${totalCatalog} native catalog models: ${over}`);
+  // B1: only while the report is still over. Shedding enough catalog entries can make it fit on its own, and a
+  // credential no profile needs is exactly the thread-only provider whose catalog models the report just kept: the API
+  // places a thread on them, and `threadNativeModels` reads the credential to decide the provider is eligible, so
+  // dropping it here would make an admitted thread answer `model_unknown`.
+  if (reportBytes(bounded) > MAX_REPORT_BYTES) {
+    const needed = neededProviders(bounded.profiles);
+    const extras = bounded.credentials.filter((c) => !needed.has(c.providerId)).length;
+    if (extras > 0) {
+      bounded = { ...bounded, credentials: bounded.credentials.filter((c) => needed.has(c.providerId)) };
+      warnings.push(`dropped ${extras} credential(s) no reported profile needs: ${over}`);
+    }
   }
   const profileCount = Object.keys(bounded.profiles).length;
   let shedProfiles = 0;
@@ -197,10 +217,17 @@ export class NaxCapabilityProbe implements CapabilityProbe {
       const providers = [...new Set([...scan.providers, ...nativeConfig.providers])].sort();
       const credentials = await this.credentials(empty.dir, providers);
       const availableProviders = new Set(credentials.list.filter((credential) => credential.available).map((credential) => credential.providerId));
+      let catalog: Catalog | null = null;
+      let catalogWarning: string | undefined;
+      try {
+        catalog = await (this.deps.loadCatalog ?? loadBundledCatalog)();
+      } catch (error) {
+        catalogWarning = `native model catalog unavailable: ${sanitizeDiagnostic(errorMessage(error))}`;
+      }
       // US-011 (round 1, F2): with the vault enabled, a configured tier is offered for a provider koda may serve even
       // when this machine has no credential for it; the flag is exactly what tells the API this runner's keys can come
       // from koda. Without a vault the advertised list stays what this machine can actually use.
-      const threadModels = nativeModelsForProviders(nativeConfig, tierProvidersFor(nativeConfig, availableProviders, vault.enabled));
+      const threadModels = nativeModelsForProviders(nativeConfig, tierProvidersFor(nativeConfig, availableProviders, vault.enabled), catalog);
       const bounded = boundReport({
         nax: { version, protocols },
         sandbox: { ...sandbox, probedAt: this.deps.now().toISOString() },
@@ -209,10 +236,11 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // thread-agents-modes US-002: only an agent that is both launchable and logged in may host a thread; every
         // offer (a logged-out or absent agent included) rides along so the web can say why it is unusable.
         threadBackends: {
-          native: threadModels.models,
+          native: threadModels.configured ?? threadModels.models,
           acp: acp.offers.filter((offer) => offer.launchable && offer.loggedIn === true).map((offer) => offer.agent),
           ...(acp.offers.length === 0 ? {} : { acpOffers: acp.offers }),
         },
+        ...(threadModels.models.length === (threadModels.configured ?? threadModels.models).length ? {} : { threadNativeCatalog: threadModels.models }),
         tools,
         executors: ['host'],
         configJobs: true,
@@ -251,6 +279,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         capabilities: vault.enabled ? bounded.capabilities : withoutProviderVault(bounded.capabilities),
         warnings: [
           ...base.warnings, ...scan.warnings, ...credentials.warnings, ...acp.warnings, ...bounded.warnings,
+          ...(catalogWarning === undefined ? [] : [catalogWarning]),
           ...(vault.warning === undefined ? [] : [vault.warning]),
         ],
       };

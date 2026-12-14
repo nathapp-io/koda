@@ -264,6 +264,7 @@ export class ThreadSessionFactory {
         // `ask` keeps gated, which its profile requires (a non-gated mode would run Bash without asking).
         ...(thread.mode === 'full' ? { bashApproval: 'raw' as const } : {}),
         model: effort === undefined ? model : `${model}[${effort}]`,
+        ...(models.catalogOverrides === undefined || models.catalogOverrides.length === 0 ? {} : { catalogOverrides: models.catalogOverrides }),
         carryHistoryAcrossModels: true,
         todo: true,
         hostPorts: {

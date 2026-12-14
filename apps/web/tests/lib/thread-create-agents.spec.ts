@@ -279,6 +279,51 @@ describe('eligibleAgents (US-011 AC-1..AC-3)', () => {
   })
 })
 
+describe('US-006 native model catalog', () => {
+  test('AC-1: native models union configured and catalog for one runner', () => {
+    const native = agentOf(eligibleAgents([runner({ threadBackends: { native: ['openai/a'], nativeCatalog: ['openai/a', 'zai/b'], acp: [] } })], 'REPO'), 'native')
+    expect(native.models).toEqual(['openai/a', 'zai/b'])
+  })
+
+  test('AC-2: native models fall back to configured models when catalog is absent', () => {
+    const native = agentOf(eligibleAgents([runner({ threadBackends: { native: ['openai/a'], acp: [] } })], 'REPO'), 'native')
+    expect(native.models).toEqual(['openai/a'])
+  })
+
+  test('AC-3: catalog union includes legacy runners without catalogs', () => {
+    const native = agentOf(eligibleAgents([
+      runner({ id: 'catalog', threadBackends: { native: [], nativeCatalog: ['zai/b'], acp: [] } }),
+      runner({ id: 'legacy', threadBackends: { native: ['openai/a'], acp: [] } }),
+    ], 'REPO'), 'native')
+    expect(native.models).toEqual(['openai/a', 'zai/b'])
+  })
+
+  test('AC-4: native configured models are tracked separately', () => {
+    const native = agentOf(eligibleAgents([runner({ threadBackends: { native: ['openai/a'], nativeCatalog: ['openai/a', 'zai/b'], acp: [] } })], 'REPO'), 'native')
+    expect(native.configured).toEqual(['openai/a'])
+  })
+
+  /**
+   * Branch review B2: `boundReport` sheds the catalog's tail under the report cap, so a runner with many configured
+   * models can report a catalog whose prefix is shorter than `native`. Preferring the catalog over `native` would hide
+   * the configured models the runner still serves; the picker offers both lists.
+   */
+  test('AC-1 regression: a bounded catalog that omits configured models still offers every configured model', () => {
+    const configured = Array.from({ length: 32 }, (_, i) => `openai/m${String(i).padStart(2, '0')}`)
+    const native = agentOf(eligibleAgents([
+      runner({ threadBackends: { native: configured, nativeCatalog: ['openai/m00', 'zai/b'], acp: [] } }),
+    ], 'REPO'), 'native')
+    expect(native.models).toEqual([...configured, 'zai/b'])
+    expect(native.configured).toEqual(configured)
+    expect(native.available).toBe(true)
+  })
+
+  test('AC-5: offline runner catalogs do not contribute models', () => {
+    const native = agentOf(eligibleAgents([runner({ online: false, threadBackends: { native: ['openai/a'], nativeCatalog: ['openai/a', 'zai/b'], acp: [] } })], 'REPO'), 'native')
+    expect(native.models).toEqual([])
+  })
+})
+
 describe('threadModeChoices (US-011 AC-6..AC-8)', () => {
   test('AC-6: only Read and Ask when the caller holds thread.mode.ask but not thread.mode.full', () => {
     const held = new Set(['thread.create', 'thread.mode.ask'])

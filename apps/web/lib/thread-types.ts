@@ -376,6 +376,8 @@ export interface ThreadAcpOffer {
 /** Runner capability report as the web sees it (runner-summary.dto.ts). */
 export interface RunnerThreadBackends {
   native: string[]
+  /** Full native catalog reported by newer runners; absent on older API responses. */
+  nativeCatalog?: string[]
   acp: ThreadAgent[]
   /** Absent when the runner reports no offers (or its offer list was malformed). */
   acpOffers?: ThreadAcpOffer[]
