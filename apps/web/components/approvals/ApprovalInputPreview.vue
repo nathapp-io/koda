@@ -117,22 +117,77 @@
         </div>
       </div>
       <p v-if="!historyComplete" class="text-xs text-muted-foreground" data-testid="approval-preview-history-unavailable">{{ t('approvals.preview.edit.unavailable') }}</p>
-      <div class="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <template v-for="field in edit.fields" :key="field.key">
-          <template v-if="editView === 'compare' && historyComplete">
-            <p class="min-w-0 break-words font-medium">{{ t(`approvals.preview.fields.${field.key}`) }}</p>
+      <!--
+        One row per submitted field: its label and its value cell(s) are that row's own grid children, so a
+        label can never pair with another field's value. Three columns only when there is a complete compare
+        to lay out; a single-value view drops the missing side and its column with it.
+      -->
+      <div class="min-w-0 space-y-2">
+        <div
+          v-for="field in edit.fields"
+          :key="field.key"
+          class="grid min-w-0 grid-cols-1 gap-2"
+          :class="comparisonComplete
+            ? 'md:grid-cols-[minmax(0,0.5fr)_minmax(0,1fr)_minmax(0,1fr)]'
+            : 'md:grid-cols-[minmax(0,0.5fr)_minmax(0,1fr)]'"
+          :data-testid="`approval-preview-field-${field.key}`"
+        >
+          <p class="min-w-0 break-words font-medium">{{ t(`approvals.preview.fields.${field.key}`) }}</p>
+          <template v-if="comparisonComplete">
             <div class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-original-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.edit.originalLabel') }}</p><div v-if="field.key === 'description' && originalValue(field.key) !== null" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(String(originalValue(field.key)))" /><p v-else class="break-words">{{ field.key === 'description' ? t('approvals.preview.noDescription') : fieldText(field.key, originalValue(field.key)) }}</p></div>
             <div class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-proposed-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.edit.proposed') }}</p><div v-if="field.key === 'description' && field.value !== null && field.value !== ''" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(field.value)" /><p v-else-if="field.key === 'description'" class="break-words">{{ t('approvals.preview.edit.clearDescription') }}</p><p v-else class="break-words">{{ fieldText(field.key, field.value) }}</p></div>
           </template>
-          <template v-else>
-            <p class="min-w-0 break-words font-medium">{{ t(`approvals.preview.fields.${field.key}`) }}</p>
-            <div class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-${editView}-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ t(`approvals.preview.edit.${editView === 'original' && historyComplete ? 'originalLabel' : 'proposedLabel'}`) }}</p><div v-if="field.key === 'description' && shownValue(field.key) !== null && shownValue(field.key) !== ''" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(String(shownValue(field.key)))" /><p v-else-if="field.key === 'description'">{{ shownValue(field.key) === null || shownValue(field.key) === '' ? t('approvals.preview.edit.clearDescription') : t('approvals.preview.noDescription') }}</p><p v-else>{{ fieldText(field.key, shownValue(field.key)) }}</p></div>
-          </template>
-        </template>
+          <div v-else class="min-w-0 break-words rounded-md border border-border p-2" :data-testid="`approval-preview-${editView}-${field.key}`"><p class="text-xs font-medium text-muted-foreground">{{ singleValueLabel }}</p><div v-if="field.key === 'description' && shownValue(field.key) !== null && shownValue(field.key) !== ''" class="markdown-body min-w-0 break-words [overflow-wrap:anywhere]" v-html="descriptionHtml(String(shownValue(field.key)))" /><p v-else-if="field.key === 'description'">{{ shownValue(field.key) === null || shownValue(field.key) === '' ? t('approvals.preview.edit.clearDescription') : t('approvals.preview.noDescription') }}</p><p v-else>{{ fieldText(field.key, shownValue(field.key)) }}</p></div>
+        </div>
+      </div>
+      <!-- US-003's remainder: what the edit submitted that this comparison does not lay out, kept visible. -->
+      <div v-if="edit.remainder.length > 0" class="min-w-0 space-y-1">
+        <p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.otherFields') }}</p>
+        <PreviewTree
+          :lines="treeLines(edit.remainder)"
+          :label="t('approvals.preview.tree.title')"
+          data-testid="approval-preview-edit-remainder"
+        />
       </div>
     </section>
-    <section v-else-if="closure !== null" class="min-w-0 space-y-2" data-testid="approval-preview-closure"><p class="font-medium">{{ t('approvals.preview.closure.scope', { ref: closure.ref }) }}</p><p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.closure.reason') }}</p><p class="min-w-0 whitespace-pre-wrap break-words">{{ revealText(closure.reason) }}</p></section>
-    <section v-else-if="links !== null" class="min-w-0 space-y-2" data-testid="approval-preview-links"><article v-for="link in links.rows" :key="link.index" class="grid min-w-0 grid-cols-1 gap-1 rounded-md border border-border p-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-start" :data-testid="`approval-preview-link-${link.index}`"><strong>{{ revealText(link.ref) }}</strong><span class="min-w-0 break-all [overflow-wrap:anywhere]">{{ revealText(link.url) }}</span><span v-if="link.linkType" class="text-muted-foreground">{{ t('approvals.preview.links.type', { type: link.linkType }) }}</span></article></section>
+    <section v-else-if="closure !== null" class="min-w-0 space-y-2" data-testid="approval-preview-closure">
+      <p class="font-medium">{{ t('approvals.preview.closure.scope', { ref: closure.ref }) }}</p>
+      <p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.closure.reason') }}</p>
+      <p class="min-w-0 whitespace-pre-wrap break-words">{{ revealText(closure.reason) }}</p>
+      <!-- US-003's remainder: what the close submitted beside its reference and reason. -->
+      <div v-if="closure.remainder.length > 0" class="min-w-0 space-y-1">
+        <p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.otherFields') }}</p>
+        <PreviewTree
+          :lines="treeLines(closure.remainder)"
+          :label="t('approvals.preview.tree.title')"
+          data-testid="approval-preview-closure-remainder"
+        />
+      </div>
+    </section>
+    <section v-else-if="links !== null" class="min-w-0 space-y-2" data-testid="approval-preview-links">
+      <article v-for="link in links.rows" :key="link.index" class="grid min-w-0 grid-cols-1 gap-1 rounded-md border border-border p-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-start" :data-testid="`approval-preview-link-${link.index}`">
+        <strong>{{ revealText(link.ref) }}</strong>
+        <span class="min-w-0 break-all [overflow-wrap:anywhere]">{{ revealText(link.url) }}</span>
+        <span v-if="link.linkType" class="text-muted-foreground">{{ t('approvals.preview.links.type', { type: link.linkType }) }}</span>
+        <!-- US-003's remainder: what this one link submitted beyond its reference, URL and type. -->
+        <div v-if="link.remainder.length > 0" class="min-w-0 sm:col-span-3">
+          <PreviewTree
+            :lines="treeLines(link.remainder)"
+            :label="t('approvals.preview.tree.title')"
+            :data-testid="`approval-preview-link-remainder-${link.index}`"
+          />
+        </div>
+      </article>
+      <!-- US-003's remainder: what the link batch submitted beside its links. -->
+      <div v-if="links.remainder.length > 0" class="min-w-0 space-y-1">
+        <p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.otherFields') }}</p>
+        <PreviewTree
+          :lines="treeLines(links.remainder)"
+          :label="t('approvals.preview.tree.title')"
+          data-testid="approval-preview-links-remainder"
+        />
+      </div>
+    </section>
     <PreviewTree v-else :lines="tree" :label="t('approvals.preview.tree.title')" data-testid="approval-preview-tree" />
 
     <!--
@@ -197,6 +252,8 @@ const historyComplete = computed(() => {
   const record = before as Record<string, unknown>
   return edit.value.fields.every(({ key }) => Object.prototype.hasOwnProperty.call(record, key) && validHistoricalValue(key, record[key]))
 })
+/** Whether a field row lays out both sides: only a complete Compare view has an original and a proposed cell. */
+const comparisonComplete = computed(() => editView.value === 'compare' && historyComplete.value)
 function validHistoricalValue(key: PreviewEditFieldKey, value: unknown): boolean {
   if (key === 'description') return value === null || typeof value === 'string'
   if (key === 'title') return typeof value === 'string'
@@ -210,6 +267,10 @@ function originalValue(key: PreviewEditFieldKey): unknown {
 function shownValue(key: PreviewEditFieldKey): unknown {
   return editView.value === 'original' && historyComplete.value ? originalValue(key) : edit.value?.fields.find((field) => field.key === key)?.value
 }
+/** The one value cell of a single-value view: the original side when showing it, the proposal otherwise. */
+const singleValueLabel = computed(() =>
+  t(`approvals.preview.edit.${editView.value === 'original' && historyComplete.value ? 'originalLabel' : 'proposedLabel'}`),
+)
 function fieldText(key: PreviewEditFieldKey, value: unknown): string {
   const text = String(value)
   if (key === 'priority' || key === 'type' || key === 'status') return t(`tickets.${key === 'type' ? 'type' : key}.${text}`)
@@ -232,25 +293,11 @@ interface TreeLine {
   text: string
 }
 
-/** The labelled tree of a payload with no card of its own: containers, their entries and scalar leaves. */
-const tree = computed<TreeLine[]>(() => treeLines(treeDocument.value))
-
-/** A key-less decode is the decoder's own fallback: the whole input as a labelled tree. */
-function genericNodes(detail: ApprovalRequestDetail): readonly PreviewNode[] {
-  const decoded = decodeApprovalPreview({ ...detail, permissionKey: '' })
-  return decoded.kind === 'generic' ? decoded.nodes : []
-}
-
 /**
- * The nodes to lay out. A generic payload brings its own; a frozen edit, closure or link operation is
- * US-005's card, and until then its input reads as this same tree rather than as a blank card.
+ * The labelled tree of a payload with no card of its own. Every operation US-003 recognizes has a card
+ * above (a batch, a comparison, a closure, links), so only the generic fallback lays out this tree.
  */
-const treeDocument = computed<readonly PreviewNode[]>(() => {
-  const value = preview.value
-  if (value.kind === 'generic') return value.nodes
-  if (value.kind === 'creation') return []
-  return genericNodes(props.detail)
-})
+const tree = computed<TreeLine[]>(() => preview.value.kind === 'generic' ? treeLines(preview.value.nodes) : [])
 
 /** A container to expand, or a leaf whose own text is displayed. */
 const isContainer = (node: PreviewNode): node is PreviewContainerNode => node.kind === 'object' || node.kind === 'array'

@@ -492,6 +492,58 @@ describe('ApprovalRequestInbox — frozen approval previews', () => {
     m.app.unmount()
   })
 
+  test('US-003 AC-9: an edit opened in the inbox shows the fields its comparison does not lay out', async () => {
+    const detail = {
+      ...editDetail('edit-1', { priority: 'MEDIUM', description: 'old' }),
+      input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', priority: 'HIGH', notify: 'mei', labels: ['ops'] } },
+    }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([editSummary('edit-1')]) : detail)
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('edit-1')
+    await m.settle()
+
+    // The comparison lays out the priority; what it does not lay out is one labelled tree beside it.
+    expect(m.byId('approval-preview-field-priority')).toHaveLength(1)
+    const remainder = m.byId('approval-preview-edit-remainder')
+    expect(remainder).toHaveLength(1)
+    expect(m.app.textOf(remainder[0])).toContain('notify mei')
+    expect(m.app.textOf(remainder[0])).toContain('labels 1 item')
+    expect(m.app.textOf(remainder[0])).toContain('[0] ops')
+    m.app.unmount()
+  })
+
+  test('US-003 AC-9: a closure and a link opened in the inbox show their own submitted leftovers', async () => {
+    const close = {
+      ...detailOf(row('close', { permissionKey: 'ticket.transition.close' })),
+      input: { slug: 'sandbox', ref: 'KOD-42', body: 'Stale duplicate', notify: 'mei' },
+    }
+    const link = {
+      ...detailOf(row('link', { permissionKey: 'ticket.link.add' })),
+      input: { slug: 'sandbox', ref: 'KOD-42', link: { url: 'https://example.test/pr/1', linkType: 'pr', title: 'The PR' }, note: 'one batch' },
+    }
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([close, link]) : path.endsWith('/close') ? close : link)
+    const m = mountInbox({ get })
+    await m.settle()
+
+    await m.toggle('close')
+    await m.settle()
+    const closure = m.byId('approval-preview-closure-remainder')
+    expect(closure).toHaveLength(1)
+    expect(m.app.textOf(closure[0])).toContain('notify mei')
+
+    await m.toggle('close')
+    await m.toggle('link')
+    await m.settle()
+    const rowRemainder = m.byId('approval-preview-link-remainder-1')
+    expect(rowRemainder).toHaveLength(1)
+    expect(m.app.textOf(rowRemainder[0])).toContain('title The PR')
+    const batchRemainder = m.byId('approval-preview-links-remainder')
+    expect(batchRemainder).toHaveLength(1)
+    expect(m.app.textOf(batchRemainder[0])).toContain('note one batch')
+    m.app.unmount()
+  })
+
   test('US-005 AC-10: switching requests resets edit mode and batch item selection', async () => {
     const editA = editDetail('edit-a', { priority: 'MEDIUM', description: 'Original A' })
     const editB = { ...editDetail('edit-b', { priority: 'LOW', description: 'Original B' }), input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-43', priority: 'HIGH', description: 'Proposed B' } } }

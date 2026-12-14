@@ -379,6 +379,31 @@ describe('US-006 AC-2: the shared preview receives the detail', () => {
   })
 })
 
+describe('US-003 AC-9: the thread surface shows submitted leftovers too', () => {
+  test('an expanded edit card renders the fields its comparison does not lay out', async () => {
+    const detail = detailFor('a1', {
+      input: {
+        projectId: 'p1',
+        threadId: null,
+        jobId: null,
+        args: { ref: 'KOD-42', description: '**Reconnect** keeps failing', priority: 'HIGH', notify: 'mei' },
+      },
+    })
+    const m = setup({ actions: [action], approvals: [] }, { get: jest.fn(async () => detail), preview: realPreview() })
+    await m.settle()
+
+    await m.click('thread-action-review-input')
+    await m.settle()
+
+    // The same shared preview, the same evidence: the comparison's own fields plus what else was frozen.
+    expect(m.one('approval-preview-field-priority')).toBeDefined()
+    const remainder = m.one('approval-preview-edit-remainder')
+    expect(remainder).toBeDefined()
+    expect(m.app.textOf(remainder as FakeNode)).toContain('notify mei')
+    m.app.unmount()
+  })
+})
+
 describe('US-006 AC-3: legacy actions are never read', () => {
   test('an action with a null approvalId offers no input control and triggers no lookup', async () => {
     const m = setup({ actions: [legacyAction, action], approvals: [] })

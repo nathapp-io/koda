@@ -168,6 +168,29 @@ function pressByKeyboard(el: HTMLElement | null): HTMLElement {
 
 const textOf = (node: Element | null): string => (node?.textContent ?? '').replace(/\s+/g, ' ').trim()
 
+/** The lines of one labelled tree, label and value as they read. */
+function treeLines(m: Mounted, testid: string): string[] {
+  const tree = m.byId(testid)
+  if (tree === null) throw new Error(`expected ${testid} to be rendered`)
+  return [...tree.querySelectorAll('li')].map((line) => textOf(line))
+}
+
+/** One edit field's row: the element that holds that field's label and its value cell(s) together. */
+function fieldRow(m: Mounted, key: string): HTMLElement {
+  const row = m.byId(`approval-preview-field-${key}`)
+  if (row === null) throw new Error(`expected the ${key} field row to be rendered`)
+  return row
+}
+
+/** The desktop column count of a field row: how many `minmax()` tracks its grid template declares. */
+function columnsOf(m: Mounted, key: string): number {
+  const template = /md:grid-cols-\[(.*?)\]/.exec(fieldRow(m, key).className)?.[1] ?? ''
+  return template.split('minmax').length - 1
+}
+
+/** The direct children of a field row, each as the text it reads — one cell per grid column. */
+const cellsOf = (m: Mounted, key: string): string[] => [...fieldRow(m, key).children].map((cell) => textOf(cell))
+
 describe('ApprovalInputPreview — one ticket batch item', () => {
   test('AC-6: an initially collapsed description opens as formatted Markdown on keyboard activation', async () => {
     const m = mount(creationDetail(MIXED_BATCH))
@@ -291,6 +314,126 @@ describe('ApprovalInputPreview — edits, closures and links', () => {
     expect(textOf(m.container)).not.toContain('Original values unavailable')
     m.unmount()
   })
+
+  /** One frozen edit whose submitted fields include ones the comparison does not lay out. */
+  const editWith = (args: Record<string, unknown>, before: unknown): ApprovalRequestDetail => ({
+    ...summary,
+    permissionKey: 'ticket.update',
+    input: { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'KOD-42', ...args } },
+    details: before === undefined ? null : { ticketBefore: before },
+    result: null,
+    decisions: [],
+  })
+
+  test('US-003 AC-9: an edit shows the submitted fields its comparison does not lay out', async () => {
+    const m = mount(editWith({ priority: 'HIGH', notify: 'mei', labels: ['ops', 'infra'] }, { priority: 'MEDIUM' }))
+
+    // `notify` and `labels` were frozen with the edit: the review shows them beside it, in their places.
+    expect(treeLines(m, 'approval-preview-edit-remainder')).toEqual([
+      'notify mei',
+      'labels 2 items',
+      '[0] ops',
+      '[1] infra',
+    ])
+
+    // The remainder belongs to the operation, not to one view: switching the comparison keeps it.
+    pressByKeyboard(m.byId('approval-preview-view-proposed'))
+    await settle()
+    expect(treeLines(m, 'approval-preview-edit-remainder')).toEqual([
+      'notify mei',
+      'labels 2 items',
+      '[0] ops',
+      '[1] infra',
+    ])
+    m.unmount()
+  })
+
+  test('US-003 AC-9: a closure shows the fields it submitted beside its reference and reason', () => {
+    const m = mount({
+      ...summary,
+      permissionKey: 'ticket.transition.close',
+      input: { slug: 'sandbox', ref: 'KOD-42', body: 'Stale duplicate', notify: 'mei' },
+      result: null,
+      details: null,
+      decisions: [],
+    })
+    expect(textOf(m.byId('approval-preview-closure'))).toContain('Stale duplicate')
+    expect(treeLines(m, 'approval-preview-closure-remainder')).toEqual(['notify mei'])
+    m.unmount()
+  })
+
+  test('US-003 AC-9: link rows keep their own extra fields and the batch keeps its own', () => {
+    const m = mount({
+      ...summary,
+      permissionKey: 'ticket.link.add',
+      input: {
+        projectId: 'p1',
+        threadId: null,
+        jobId: null,
+        args: {
+          links: [
+            { ref: 'KOD-42', url: 'https://example.test/pr/1', linkType: 'pr', title: 'The PR' },
+            { ref: 'KOD-43', url: 'https://example.test/commit/abc123', commit: 'abc123' },
+          ],
+          note: 'one batch',
+        },
+      },
+      result: null,
+      details: null,
+      decisions: [],
+    })
+    expect(textOf(m.byId('approval-preview-link-1'))).toContain('https://example.test/pr/1')
+    expect(treeLines(m, 'approval-preview-link-remainder-1')).toEqual(['title The PR'])
+    expect(treeLines(m, 'approval-preview-link-remainder-2')).toEqual(['commit abc123'])
+    expect(treeLines(m, 'approval-preview-links-remainder')).toEqual(['note one batch'])
+    m.unmount()
+  })
+
+  test('US-005: a field keeps its label and its values in one row, with comparison columns only when comparing', async () => {
+    const complete = mount(editWith({ description: '**New**', priority: 'HIGH' }, { description: '**Old**', priority: 'MEDIUM' }))
+
+    // Compare with a complete snapshot: label, original and proposed are one row's three cells, and every
+    // field row declares the same three tracks — so no label can drift into another field's column.
+    expect(columnsOf(complete, 'description')).toBe(3)
+    expect(cellsOf(complete, 'description')).toHaveLength(3)
+    expect(cellsOf(complete, 'description')[0]).toBe('Description')
+    expect(cellsOf(complete, 'description')[1]?.startsWith('Original at request time')).toBe(true)
+    expect(cellsOf(complete, 'description')[2]?.startsWith('Proposed')).toBe(true)
+    expect(columnsOf(complete, 'priority')).toBe(3)
+    complete.unmount()
+
+    // Proposed alone: two cells, two tracks. The value sits beside its own label, not under another's.
+    const proposed = mount(editWith({ description: '**New**', priority: 'HIGH' }, { description: '**Old**', priority: 'MEDIUM' }))
+    pressByKeyboard(proposed.byId('approval-preview-view-proposed'))
+    await settle()
+    expect(columnsOf(proposed, 'description')).toBe(2)
+    expect(cellsOf(proposed, 'description')).toHaveLength(2)
+    expect(cellsOf(proposed, 'description')[0]).toBe('Description')
+    expect(cellsOf(proposed, 'description')[1]?.startsWith('Proposed')).toBe(true)
+    expect(columnsOf(proposed, 'priority')).toBe(2)
+    expect(fieldRow(proposed, 'priority').querySelector('[data-testid="approval-preview-proposed-priority"]')).not.toBeNull()
+    proposed.unmount()
+
+    // Original alone: the same two columns, read from the same row.
+    const original = mount(editWith({ description: '**New**', priority: 'HIGH' }, { description: '**Old**', priority: 'MEDIUM' }))
+    pressByKeyboard(original.byId('approval-preview-view-original'))
+    await settle()
+    expect(columnsOf(original, 'description')).toBe(2)
+    expect(cellsOf(original, 'description')).toHaveLength(2)
+    expect(cellsOf(original, 'description')[0]).toBe('Description')
+    expect(cellsOf(original, 'description')[1]?.startsWith('Original at request time')).toBe(true)
+    original.unmount()
+
+    // No history at all: submitted values only, still one row per field with two columns.
+    const unavailable = mount(editWith({ description: '**New**', priority: 'HIGH' }, undefined))
+    expect(unavailable.byId('approval-preview-history-unavailable')).not.toBeNull()
+    expect(columnsOf(unavailable, 'description')).toBe(2)
+    expect(cellsOf(unavailable, 'description')).toHaveLength(2)
+    expect(cellsOf(unavailable, 'description')[0]).toBe('Description')
+    expect(cellsOf(unavailable, 'description')[1]?.startsWith('Proposed')).toBe(true)
+    expect(columnsOf(unavailable, 'priority')).toBe(2)
+    unavailable.unmount()
+  })
 })
 
 describe('ApprovalInputPreview — item navigation', () => {
@@ -359,13 +502,6 @@ describe('ApprovalInputPreview — item navigation', () => {
 })
 
 describe('ApprovalInputPreview — the labelled tree', () => {
-  /** The lines of one tree, label and value as they read. */
-  const treeLines = (m: Mounted, testid: string): string[] => {
-    const tree = m.byId(testid)
-    if (tree === null) throw new Error(`expected ${testid} to be rendered`)
-    return [...tree.querySelectorAll('li')].map((line) => textOf(line))
-  }
-
   test('an unrecognized payload renders as a tree with an accessible name', () => {
     const m = mount({ ...summary, permissionKey: 'label.create', input: { name: 'urgent', tags: ['a', 'b'] }, result: null, details: null, decisions: [] })
     const tree = m.byId('approval-preview-tree')
