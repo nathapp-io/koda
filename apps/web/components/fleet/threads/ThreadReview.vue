@@ -54,6 +54,8 @@ const requests = computed(() => [
 ].filter(row => !completed.value.has(row.key)))
 const rejected = computed(() => requests.value.filter(row => row.kind === 'runner'
   && row.item.delivery?.result === 'rejected' && !queued.value.has(row.key)))
+/** One row of the review: a thread action, or a runner's own pending approval. */
+type RequestRow = (typeof requests)['value'][number]
 const current = computed(() => Math.max(0, requests.value.findIndex(row => row.key === selected.value)))
 const eligible = computed(() => requests.value.filter(row =>
   row.allowed && !queued.value.has(row.key) && Date.parse(row.item.expiresAt) > now.value.getTime(),
@@ -70,6 +72,15 @@ function finish(key: string) {
   const index = requests.value.findIndex(row => row.key === key)
   completed.value.add(key)
   selected.value = requests.value[index]?.key ?? requests.value[0]?.key ?? ''
+}
+
+/**
+ * US-006: which request a reader is on. Every card stays mounted inside a hidden wrapper, so the parent says
+ * explicitly whether a card is active: the selected one during a normal review, and — once a bulk confirmation
+ * is open — every eligible card the confirmation shows, each inspectable on its own.
+ */
+function isActive(row: RequestRow, index: number): boolean {
+  return confirmation.value !== null ? eligible.value.includes(row) : index === current.value
 }
 
 async function beginReview() {
@@ -136,7 +147,7 @@ async function approveAll() {
       </button>
     </div>
     <h3 v-if="confirmation" ref="heading" tabindex="-1" class="scroll-mt-20 p-3 font-medium" aria-live="polite">{{ t(sending ? 'threadReview.sending' : valid ? 'threadReview.check' : 'threadReview.changed') }}</h3>
-    <div v-for="(row, index) in requests" :key="row.key" :hidden="confirmation ? !eligible.includes(row) : index !== current" class="p-2 [overflow-wrap:anywhere]">
+    <div v-for="(row, index) in requests" :key="row.key" :hidden="!isActive(row, index)" class="p-2 [overflow-wrap:anywhere]">
       <FleetThreadsThreadActionCard
         v-if="row.kind === 'action'"
         :ref="instance => register(row.key, instance)"
@@ -144,6 +155,7 @@ async function approveAll() {
         :now="now"
         :can-decide="isCreator"
         :preview-only="!!confirmation"
+        :active="isActive(row, index)"
         @decided="finish(row.key)"
       />
       <FleetThreadsThreadApprovalCard

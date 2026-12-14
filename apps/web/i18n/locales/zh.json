@@ -2132,7 +2132,12 @@
         "approve": "批准",
         "reject": "拒绝",
         "awaiting": "等待发起人决定。",
-        "decideFailed": "无法决定该操作。"
+        "decideFailed": "无法决定该操作。",
+        "reviewInput": "查看输入",
+        "hideInput": "收起输入",
+        "inputRegion": "此请求的冻结输入",
+        "inputLoading": "正在加载冻结输入…",
+        "inputFailed": "无法加载冻结输入。上方摘要即为提交的内容。"
       },
       "refusal": {
         "disabled": "该线程已禁止发送。",

@@ -2132,7 +2132,12 @@
         "approve": "Approve",
         "reject": "Reject",
         "awaiting": "Waiting for the person who asked to decide.",
-        "decideFailed": "Could not decide the action."
+        "decideFailed": "Could not decide the action.",
+        "reviewInput": "Review input",
+        "hideInput": "Hide input",
+        "inputRegion": "Frozen input of this request",
+        "inputLoading": "Loading the frozen input…",
+        "inputFailed": "Could not load the frozen input. The summary above is what was submitted."
       },
       "refusal": {
         "disabled": "Sending is disabled for this thread.",
