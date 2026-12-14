@@ -68,12 +68,18 @@ test.describe('workspace dashboard viewport fit', () => {
         const hint = await geometry(page, '#main > div > div.rounded-lg p')
         expect(hint.left).toBeGreaterThanOrEqual(card.left - 1)
         expect(hint.right).toBeLessThanOrEqual(card.right + 1)
-        for (const selector of ['[data-testid="notification-bell"]', '[data-testid="header-account-link"]', 'header button:last-child']) {
-          if (await page.locator(selector).count()) {
-            const bounds = await geometry(page, selector)
-            expect(bounds.left).toBeGreaterThanOrEqual(-1)
-            expect(bounds.right).toBeLessThanOrEqual(width + 1)
-          }
+        // One locator per control: `header button:last-child` is not a single element (a `:last-child`
+        // suffix matches the last child of every parent), so measure the logout button as the header's
+        // last button in DOM order instead.
+        const actionControls = [
+          page.locator('header [data-testid="notification-bell"]'),
+          page.locator('header [data-testid="header-account-link"]'),
+          page.locator('header button').last(),
+        ]
+        for (const control of actionControls) {
+          const bounds = await elementGeometry(control)
+          expect(bounds.left).toBeGreaterThanOrEqual(-1)
+          expect(bounds.right).toBeLessThanOrEqual(width + 1)
         }
       }
       await page.context().clearCookies()

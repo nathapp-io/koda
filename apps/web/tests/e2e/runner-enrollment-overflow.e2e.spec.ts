@@ -148,20 +148,24 @@ test.describe('runner enrollment result overflow', () => {
     await buttons.nth(1).click()
     expect(await page.evaluate(() => Reflect.get(window, '__clipboardCalls') as string[])).toEqual([token, command])
     await page.evaluate(() => {
-      Object.defineProperty(window, '__writeCalls', { configurable: true, value: 0 })
+      // `writable: true`: Reflect.set on a defineProperty value without it silently fails, so the
+      // counter below would stay at 0 however many times writeText ran.
+      Object.defineProperty(window, '__writeCalls', { configurable: true, writable: true, value: 0 })
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {
         Reflect.set(window, '__writeCalls', (Reflect.get(window, '__writeCalls') as number) + 1)
         throw new Error('denied')
       } } })
     })
     await buttons.nth(0).click()
-    await expect(page.getByText(/could not copy|复制失败|无法复制/i)).toBeVisible()
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: /could not copy|复制失败|无法复制/i }).first()).toBeVisible()
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__writeCalls') as number)).toBe(1)
     await page.waitForTimeout(100)
     expect(await page.evaluate(() => Reflect.get(window, '__writeCalls') as number)).toBe(1)
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
     await buttons.nth(1).click()
-    await expect(page.getByText(/could not copy|复制失败/i)).toBeVisible()
+    // The first toast may still be on screen, so check the newest one rather than `getByText`
+    // (which would resolve to both toasts and fail Playwright's strict mode).
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: /could not copy|复制失败/i }).last()).toBeVisible()
     const tokenValue = dialog.locator('[data-testid="enrollment-token"]')
     await tokenValue.focus()
     expect(await tokenValue.evaluate(node => {
@@ -181,11 +185,19 @@ test.describe('runner enrollment result overflow', () => {
 
   test('short viewport can scroll to Done; dismissal preserves results and Done resets on reopen', async ({ page }) => {
     const { dialog } = await prepare(page, 'en', { width: 844, height: 390 })
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
+    // Tab through the result controls until Done takes focus: the result branch replaces the submit
+    // button that had focus, so where the first Tab lands is the focus scope's choice, not a fixed count.
     const done = dialog.getByRole('button', { name: /done/i })
-    expect(await done.evaluate(node => document.activeElement === node)).toBe(true)
+    let doneFocused = false
+    for (let step = 0; step < 8 && !doneFocused; step += 1) {
+      await page.keyboard.press('Tab')
+      doneFocused = await done.evaluate(node => document.activeElement === node)
+    }
+    expect(doneFocused).toBe(true)
+    await expect.poll(async () => {
+      const box = await done.boundingBox()
+      return box !== null && box.y >= -0.5 && box.y + box.height <= 390.5
+    }).toBe(true)
     const doneBox = await done.boundingBox()
     if (!doneBox) throw new Error('Done button must have measurable bounds')
     expect(doneBox.y).toBeGreaterThanOrEqual(0)

@@ -12,7 +12,10 @@
     >
       <Inbox class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
       <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-status-review" aria-hidden="true" />
-      <span class="tabular-nums">{{ t('fleet.approvals.badge.waiting', { count: badgeText(count) }) }}</span>
+      <!-- Below `sm` the label does not fit beside the other header controls (390 px: the action
+           group needs ~400 px with it and would overflow the page); the icon, dot, aria-label and
+           title still say one approval is waiting. -->
+      <span class="hidden tabular-nums sm:inline">{{ t('fleet.approvals.badge.waiting', { count: badgeText(count) }) }}</span>
     </NuxtLink>
   </div>
 </template>
