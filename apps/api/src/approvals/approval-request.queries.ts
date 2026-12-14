@@ -8,6 +8,9 @@ import { ApprovalRequestNotFoundError } from './domain/approval.errors';
 import { matchesDecidePattern } from './approval-eligibility';
 import { ApprovalCommandRegistry } from './approval-command.registry';
 import { PrismaApprovalRequestRepository } from './prisma-approval-request.repository';
+import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { ticketSnapshotPlan } from './approval-ticket-snapshot';
 
 export interface ApprovalRequestFilter {
   status?: ApprovalRequestStatus;
@@ -28,7 +31,12 @@ export interface ApprovalRequestDetail { request: ApprovalRequestRecord; decisio
 export class ApprovalRequestQueries {
   private readonly logger = new Logger(ApprovalRequestQueries.name);
 
-  constructor(private readonly requests: PrismaApprovalRequestRepository, private readonly permissions: PermissionService, private readonly registry: ApprovalCommandRegistry) {}
+  constructor(
+    private readonly requests: PrismaApprovalRequestRepository,
+    private readonly permissions: PermissionService,
+    private readonly registry: ApprovalCommandRegistry,
+    private readonly projectAccess: ProjectAccessService,
+  ) {}
 
   async list(principal: PrincipalRef, filter: ApprovalRequestFilter, page: IPageOption): Promise<IPageResult<ApprovalRequestRecord>> {
     const scopes = await this.permissions.approvalDecideScopes(principal);
@@ -50,16 +58,37 @@ export class ApprovalRequestQueries {
     return { request, decisions: await this.requests.findDecisions(id) };
   }
 
-  /** Visibility completes before any command-owned enrichment is attempted. */
-  async getDetail(principal: PrincipalRef, id: string): Promise<ApprovalRequestDetail> {
+  /** Visibility completes before any command-owned or historical enrichment is attempted. */
+  async getDetail(principal: PrincipalRef, id: string, viewer?: KodaPrincipal): Promise<ApprovalRequestDetail> {
     const detail = await this.get(principal, id);
     const command = this.registry.get(detail.request.permissionKey, detail.request.variant);
+    let details: Record<string, unknown> | null;
     try {
-      return { ...detail, details: await command?.details?.(detail.request) ?? null };
+      details = await command?.details?.(detail.request) ?? null;
     } catch {
       // Do not log command errors: they may contain frozen input or credentials.
       this.logger.warn(`Approval request details unavailable: ${id}`);
-      return { ...detail, details: null };
+      details = null;
+    }
+
+    const projectId = detail.request.projectId;
+    const plan = ticketSnapshotPlan(detail.request);
+    if (viewer === undefined || projectId === null || plan === null) {
+      return { ...detail, details };
+    }
+    try {
+      await this.projectAccess.assertProjectMembership(projectId, viewer);
+      const permission = await this.permissions.can(viewer, 'ticket.read', { projectId });
+      if (!permission.allowed) return { ...detail, details };
+
+      const snapshot = await this.requests.readTicketBefore(id, projectId);
+      if (snapshot === null || snapshot.projectId !== projectId || !isSnapshotBefore(snapshot.before, plan.fields)) {
+        return { ...detail, details };
+      }
+      return { ...detail, details: { ...(details ?? {}), ticketBefore: snapshot.before } };
+    } catch {
+      // Historical evidence is optional; access and persistence failures never hide readable request detail.
+      return { ...detail, details };
     }
   }
 
@@ -72,6 +101,14 @@ export class ApprovalRequestQueries {
   findById(id: string): Promise<ApprovalRequestRecord | null> {
     return this.requests.findById(id);
   }
+}
+
+function isSnapshotBefore(value: unknown, fields: readonly string[]): value is Record<string, string | null> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return fields.length > 0
+    && fields.every((field) => Object.hasOwn(record, field) && (typeof record[field] === 'string' || record[field] === null))
+    && Object.keys(record).every((field) => fields.includes(field));
 }
 
 function matches(patterns: DecidePatterns, key: string): boolean {

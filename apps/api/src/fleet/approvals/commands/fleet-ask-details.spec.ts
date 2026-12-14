@@ -56,7 +56,7 @@ function queries() {
   const permissions = { approvalDecideScopes: vi.fn().mockResolvedValue({ everywhere: true }) };
   const details = vi.fn().mockResolvedValue({ kind: 'test' });
   const registry = { get: vi.fn().mockReturnValue({ details }) };
-  return { query: new ApprovalRequestQueries(requests as never, permissions as never, registry as never), requests, registry, details };
+  return { query: new ApprovalRequestQueries(requests as never, permissions as never, registry as never, {} as never), requests, registry, details };
 }
 describe('detail enrichment visibility and isolation', () => {
   const principal = { type: 'USER', id: 'u' } as const;

@@ -66,6 +66,13 @@ export class PrismaApprovalRequestRepository extends AbstractPrismaRepository<Ap
     };
   }
 
+  /** Read an approval snapshot only when both its request and project scope match. */
+  async readTicketBefore(requestId: string, projectId: string): Promise<{ projectId: string; before: unknown } | null> {
+    return this.prisma.client.approvalTicketSnapshot.findFirst({
+      where: { requestId, projectId }, select: { projectId: true, before: true },
+    });
+  }
+
   /** Called only inside the execution transaction. A rename/reuse fails closed. */
   async lockProjectSlug(projectId: string, slug: string): Promise<void> {
     const rows = await this.prisma.client.$queryRaw<Array<{ slug: string }>>`
