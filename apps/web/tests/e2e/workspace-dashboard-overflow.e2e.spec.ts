@@ -73,9 +73,17 @@ test.describe('workspace dashboard viewport fit', () => {
   })
 
   test('sidebar collapse, mobile drawer and desktop return preserve content geometry', async ({ page }) => {
-    await webLogin(page)
+    const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password)
+    const user = {
+      email: `dashboard-empty-${Date.now()}@koda-e2e.test`,
+      name: 'Empty Dashboard',
+      password: 'Passw0rd!e2e',
+    }
+    await createUser(token, user)
+    await webLogin(page, user.email, user.password)
     await page.goto('/')
     await ready(page)
+    await expect(page.getByText('Create your first project to get started')).toBeVisible()
     const toggle = page.locator('#sidebar-toggle')
     await page.setViewportSize({ width: 1280, height: 900 })
     const original = await geometry(page, '#main')
