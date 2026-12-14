@@ -81,13 +81,6 @@ export async function resolveTestDatabase(
   const explicitUrl = env['KODA_TEST_DATABASE_URL'];
   if (explicitUrl) {
     assertSafeTestDatabaseUrl(explicitUrl);
-    if (!(await deps.probe(explicitUrl))) {
-      throw new Error(
-        'KODA_TEST_DATABASE_URL is unreachable. Check the host test URL or run `bun run test:db:up` in apps/api ' +
-        'on the host. In nax, retry through the named apps/api RunCommand testScoped. ' +
-        'If still unavailable, report an infrastructure failure.',
-      );
-    }
     return { databaseUrl: explicitUrl, source: 'explicit', stop: noStop };
   }
   const useCompose = env['KODA_TEST_DB_CONTAINER'] !== '1';

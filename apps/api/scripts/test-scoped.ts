@@ -21,7 +21,6 @@
  * Usage: bun --no-env-file scripts/test-scoped.ts <file|dir|pattern>...
  */
 
-import { parse } from 'dotenv';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -75,20 +74,10 @@ export function buildScopedRun(
   };
 }
 
-// The named nax host command shares Compose across worktrees. Keep ordinary
-// developer runs free to fall back to Testcontainers.
-export function naxDatabaseEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  const url = env.KODA_TEST_DATABASE_URL || parse(fs.readFileSync(path.join(__dirname, '../.env.test'))).DATABASE_URL;
-  if (!url) throw new Error('Set KODA_TEST_DATABASE_URL on the nax host or restore apps/api/.env.test');
-  return { KODA_TEST_DATABASE_URL: url, KODA_DB_RUN_LOCK: 'on' };
-}
-
 function main(): void {
-  const nax = process.argv[2] === '--nax';
-  const targets = process.argv.slice(nax ? 3 : 2);
+  const targets = process.argv.slice(2);
   const run = buildScopedRun(targets, expandTargets(targets), hasUnresolvedTarget(targets));
   if (run.env.KODA_DB_TESTS) {
-    if (nax) Object.assign(run.env, naxDatabaseEnv(process.env));
     process.stderr.write('test-scoped: DB-gated or unresolved targets, running with KODA_DB_TESTS=1\n');
   }
   const result = spawnSync('bunx', run.args, {

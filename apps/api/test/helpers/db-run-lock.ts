@@ -24,7 +24,10 @@ import { createHash } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { pgAdapterConfig } from '../../src/prisma/pg-adapter';
+import { testDatabaseIdentity } from './test-database-url';
 
+const CONNECTION_HELP = 'Check KODA_TEST_DATABASE_URL and host credentials, or run `bun run test:db:up` in apps/api '
+  + 'on the host. In nax, retry via the named apps/api RunCommand testScoped.';
 const DEFAULT_WAIT_MS = 15 * 60_000;
 /** How often a waiting run retries the advisory lock. */
 const POLL_MS = 500;
@@ -51,17 +54,8 @@ export interface AcquireDbRunLockOptions {
   openSession?: (databaseUrl: string) => Promise<DbLockSession>;
 }
 
-/** A 63-bit advisory-lock key for one database (host + schema, never the credentials). */
 export function dbRunLockKey(databaseUrl: string): bigint {
-  let key = databaseUrl;
-  try {
-    const url = new URL(databaseUrl);
-    // Compose uses localhost while explicit URLs often use its loopback address.
-    if (url.hostname === '127.0.0.1' || url.hostname === '[::1]') url.hostname = 'localhost';
-    key = `${url.host}${url.pathname}`;
-  } catch {
-    // Not a URL: key on the whole string rather than share one lock with every other malformed value.
-  }
+  const key = testDatabaseIdentity(new URL(databaseUrl));
   return BigInt(`0x${createHash('sha1').update(key, 'utf8').digest('hex').slice(0, 15)}`);
 }
 
@@ -132,7 +126,7 @@ export async function acquireDbRunLock(
     // force-resets it.
     throw new Error(
       `koda: could not open the test-database lock session (${String(error)}); aborting instead of resetting a test `
-      + 'database this run cannot lock. Check host PostgreSQL availability and test credentials.',
+      + 'database this run cannot lock. ' + CONNECTION_HELP,
     );
   }
 
@@ -157,7 +151,7 @@ export async function acquireDbRunLock(
     ? `koda: another DB-mode run has held this test database for ${waitedMs}s and did not release it; aborting instead `
       + 'of force-resetting the database it is using. Let that run finish before retrying.'
     : `koda: the test-database lock failed (${String(lockError)}); aborting instead of resetting a test database this `
-      + 'run cannot lock. Check host PostgreSQL availability and test credentials.');
+      + 'run cannot lock. ' + CONNECTION_HELP);
 }
 
 /** The held-lock handle: one release per lock, and teardown never fails on it. */
@@ -207,10 +201,11 @@ export function acquireProcessDbRunLock(
   options: AcquireDbRunLockOptions = {},
 ): Promise<DbRunLock> {
   const state = slot();
-  const existing = state.locks.get(databaseUrl);
+  const key = testDatabaseIdentity(new URL(databaseUrl));
+  const existing = state.locks.get(key);
   if (existing !== undefined) return existing;
   const created = acquireDbRunLock(databaseUrl, options);
-  state.locks.set(databaseUrl, created);
+  state.locks.set(key, created);
   return created;
 }
 

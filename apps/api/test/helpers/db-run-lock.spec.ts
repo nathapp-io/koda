@@ -64,6 +64,7 @@ describe('acquireDbRunLock', () => {
     });
 
     await expect(attempt).rejects.toThrow(/the test-database lock failed .*administrator command/);
+    await expect(attempt).rejects.toThrow(/KODA_TEST_DATABASE_URL.*test:db:up.*testScoped/);
     expect(db.calls).toEqual(['tryLock:1000', 'close']);
   });
 
@@ -118,7 +119,7 @@ describe('acquireProcessDbRunLock (the per-process entry point Vitest needs)', (
 
     const [first, second] = await Promise.all([
       acquireProcessDbRunLock(url, { openSession: open }),
-      acquireProcessDbRunLock(url, { openSession: open }),
+      acquireProcessDbRunLock('postgres://127.0.0.1:5433/koda_process%5Ftest', { openSession: open }),
     ]);
 
     expect(open).toHaveBeenCalledTimes(1);
@@ -162,5 +163,8 @@ it('serializes local Compose and explicit loopback aliases on the same lock', ()
   const key = dbRunLockKey('postgresql://localhost:5433/koda_test');
   expect(dbRunLockKey('postgres://user@127.0.0.1:5433/koda_test')).toBe(key);
   expect(dbRunLockKey('postgres://[::1]:5433/koda_test')).toBe(key);
+  expect(dbRunLockKey('postgres://localhost:5433/koda%5Ftest')).toBe(key);
+  expect(dbRunLockKey('postgres://localhost/koda_test')).toBe(dbRunLockKey('postgres://localhost:5432/koda_test'));
+  expect(dbRunLockKey('postgres://localhost/koda_test')).not.toBe(key);
   expect(dbRunLockKey('postgres://localhost:5433/other_test')).not.toBe(key);
 });

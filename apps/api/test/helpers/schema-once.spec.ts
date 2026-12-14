@@ -18,12 +18,14 @@ describe('prepareSchemaOnce', () => {
       prepareSchemaOnce('postgresql://koda:koda@localhost:5433/koda_test', prepare),
       prepareSchemaOnce('postgresql://koda:koda@localhost:5433/koda_test', prepare),
     ]);
-    await prepareSchemaOnce('postgresql://koda:koda@localhost:5433/koda_test', prepare);
+    await prepareSchemaOnce('postgres://127.0.0.1:5433/koda%5Ftest?schema=public', prepare);
 
     expect(prepare).toHaveBeenCalledTimes(1);
+    await prepareSchemaOnce('postgres://localhost:5433/koda_test?schema=private', prepare);
+    expect(prepare).toHaveBeenCalledTimes(2);
     // The other database is prepared on its own.
     await prepareSchemaOnce('postgresql://koda:koda@localhost:5433/koda_other', prepare);
-    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(prepare).toHaveBeenCalledTimes(3);
   });
 
   it('waits for a preparation already in flight before answering', async () => {
