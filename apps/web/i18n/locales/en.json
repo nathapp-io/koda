@@ -1818,6 +1818,7 @@
       },
       "picker": {
         "title": "Agent & model",
+        "configured": "Configured",
         "auto": "Auto",
         "native": "Native · Models configured on eligible runners",
         "acp": "ACP · Models offered by this agent",

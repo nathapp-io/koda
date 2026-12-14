@@ -54,6 +54,8 @@ export interface AgentChoice {
   probe?: AgentProbeState
   /** One catalog per ready ACP runner. Never mix one runner's models with another's efforts. */
   offers?: Pick<ThreadAcpOffer, 'models' | 'efforts'>[]
+  /** Native models already configured on at least one eligible runner. */
+  configured?: string[]
   models: string[]
   efforts: string[]
 }
@@ -135,11 +137,13 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
 
   return AGENT_CHOICE_KEYS.map((agent) => {
     if (agent === 'native') {
-      const models = sortedUnion(eligible.map(runner => runner.threadBackends?.native ?? []))
+      const configured = sortedUnion(eligible.map(runner => runner.threadBackends?.native ?? []))
+      const models = sortedUnion(eligible.map(runner => runner.threadBackends?.nativeCatalog ?? runner.threadBackends?.native ?? []))
       return {
         agent,
         available: models.length > 0,
         reason: models.length > 0 ? null : 'notInstalled',
+        configured,
         models,
         efforts: [...NATIVE_EFFORT_VALUES].filter(effort => effort !== ''),
       }

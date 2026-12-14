@@ -5,7 +5,9 @@ import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { offeredModels, pickBackend } from '../helpers/thread-picker'
 import { enLocale } from '../helpers/fleet-harness'
 import zhLocale from '../../i18n/locales/zh.json'
-import type { AgentChoice } from '~/lib/thread-create';
+import { eligibleAgents } from '~/lib/thread-create'
+import type { AgentChoice } from '~/lib/thread-create'
+import type { FleetRunnerSummary } from '~/lib/fleet-types';
 
 const file = webFile('components', 'fleet', 'threads', 'BackendPicker.vue')
 
@@ -59,11 +61,101 @@ const native = choice('native', { models: ['vendor/foo', 'other/bar'] })
 const claude = choice('claude', { models: ['claude-sonnet-4-5', 'claude-opus-4'], efforts: ['low', 'high'] })
 const props = { agents: [native, claude], agent: 'native', model: 'vendor/foo', effort: 'xhigh' }
 
+const nativeChoice = (models: string[], configured?: string[]): AgentChoice => {
+  const runner: FleetRunnerSummary = {
+    id: 'catalog-runner', name: 'mac-1', os: 'linux', arch: 'x64', labels: [], enabled: true, online: true,
+    profiles: [], threadBackends: { native: configured ?? [], nativeCatalog: models, acp: [] },
+  }
+  const produced = eligibleAgents([runner], 'REPO').find(option => option.agent === 'native')
+  if (!produced) throw new Error('eligibleAgents did not produce the native choice')
+  return produced
+}
+
+const groupHeadings = (app: Mounted): string[] => app.find('h3').map(node => app.textOf(node))
+
 function efforts(app: Mounted) {
   return app.find('option', find(app, '[data-testid="thread-new-effort"]')).map(option => option.props.value)
 }
 
 describe('BackendPicker', () => {
+  test('AC-6: Auto is first, followed by configured heading and configured model', () => {
+    const produced = nativeChoice(['anthropic/c', 'openai/a', 'zai/b'], ['openai/a'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    expect(offeredModels(app)).toEqual(['', 'openai/a', 'anthropic/c', 'zai/b'])
+    expect(groupHeadings(app)).toEqual(['Configured', 'anthropic', 'zai'])
+    app.unmount()
+  })
+
+  test('AC-7: native provider groups follow configured in sorted provider order', () => {
+    const produced = nativeChoice(['anthropic/c', 'openai/a', 'zai/b'], ['openai/a'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    expect(groupHeadings(app)).toEqual(['Configured', 'anthropic', 'zai'])
+    app.unmount()
+  })
+
+  test('AC-8: configured model is rendered once and omitted from provider groups', () => {
+    const produced = nativeChoice(['anthropic/c', 'openai/a', 'zai/b'], ['openai/a'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    const configuredModel = app.find('[data-model="openai/a"]')
+    expect(configuredModel).toHaveLength(1)
+    expect(configuredModel[0]?.parent && app.textOf(configuredModel[0].parent)).toContain('Configured')
+    expect(groupHeadings(app)).toEqual(['Configured', 'anthropic', 'zai'])
+    expect(groupHeadings(app)).not.toContain('openai')
+    app.unmount()
+  })
+
+  test('AC-9: search only shows matching provider group and omits nonmatching configured group', async () => {
+    const produced = nativeChoice(['anthropic/c', 'openai/a', 'zai/b'], ['openai/a'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    const input = find(app, '[data-testid="thread-new-search"]').props.onInput as (e: unknown) => void
+    input({ target: { value: 'zai' } })
+    await Vue.nextTick()
+    expect(groupHeadings(app)).toEqual(['zai'])
+    expect(offeredModels(app)).toEqual(['', 'zai/b'])
+    app.unmount()
+  })
+
+  test('AC-10: choices without configured models render only provider groups', () => {
+    const produced = nativeChoice(['openai/a', 'zai/b'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    expect(groupHeadings(app)).toEqual(['openai', 'zai'])
+    expect(app.text()).not.toContain('Configured')
+    app.unmount()
+  })
+
+  test('AC-11: selecting a grouped model and applying emits the selected model', async () => {
+    const produced = nativeChoice(['openai/a', 'zai/b'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    await click(app, 'picker')
+    ;(find(app, '[data-model="zai/b"]').props.onClick as () => void)()
+    await Vue.nextTick()
+    await click(app, 'apply')
+    expect(app.emitted('update:model')).toEqual([['zai/b']])
+    app.unmount()
+  })
+
+  test('AC-12: ACP models remain a flat list without headings', () => {
+    const acp = choice('claude', { models: ['opus', 'sonnet'] })
+    const app = mountPicker({ agents: [acp], agent: 'claude', model: '', effort: '' })
+    expect(offeredModels(app)).toEqual(['', 'opus', 'sonnet'])
+    expect(groupHeadings(app)).toEqual([])
+    app.unmount()
+  })
+
+  test('AC-13: offeredModels preserves Auto then configured then catalog ordering', () => {
+    const produced = nativeChoice(['anthropic/c', 'openai/a', 'zai/b'], ['openai/a'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    expect(offeredModels(app)).toEqual(['', 'openai/a', 'anthropic/c', 'zai/b'])
+    app.unmount()
+  })
+
+  test('AC-14: slashless catalog ids group by themselves and remain in offeredModels order', () => {
+    const produced = nativeChoice(['m1', 'm2'])
+    const app = mountPicker({ agents: [produced], agent: 'native', model: '', effort: '' })
+    expect(groupHeadings(app)).toEqual(['m1', 'm2'])
+    expect(offeredModels(app)).toEqual(['', 'm1', 'm2'])
+    app.unmount()
+  })
   test('renders available agents and explains disabled choices in both locales', () => {
     const agents = [
       native, claude,
@@ -87,7 +179,7 @@ describe('BackendPicker', () => {
 
   test('native offers Auto and all real IDs, with the fixed effort choices', async () => {
     const app = mountPicker(props)
-    expect(offeredModels(app)).toEqual(['', 'vendor/foo', 'other/bar'])
+    expect(offeredModels(app)).toEqual(['', 'other/bar', 'vendor/foo'])
     expect(efforts(app)).toEqual(['', 'low', 'medium', 'high', 'xhigh'])
     await pickBackend(app, { model: '', effort: '' })
     expect(app.emitted('update:agent')).toEqual([['native']])
@@ -109,7 +201,7 @@ describe('BackendPicker', () => {
     await Vue.nextTick()
     expect(app.text()).toContain('No matching models')
     await click(app, 'cancel')
-    expect(offeredModels(app)).toEqual(['', 'vendor/foo', 'other/bar'])
+    expect(offeredModels(app)).toEqual(['', 'other/bar', 'vendor/foo'])
     expect(app.emitted('update:model')).toHaveLength(0)
     app.unmount()
   })
@@ -124,7 +216,7 @@ describe('BackendPicker', () => {
     expect(find(app, '[data-model=""]').props['aria-pressed']).toBe(true)
     await click(app, 'cancel')
     expect(app.emitted('update:agent')).toHaveLength(0)
-    expect(offeredModels(app)).toEqual(['', ...native.models])
+    expect(offeredModels(app)).toEqual(['', 'other/bar', 'vendor/foo'])
     await pickBackend(app, { agent: 'claude', model: 'claude-opus-4', effort: 'high' })
     expect(app.emitted('update:agent')).toEqual([['claude']])
     expect(app.emitted('update:model')).toEqual([['claude-opus-4']])
