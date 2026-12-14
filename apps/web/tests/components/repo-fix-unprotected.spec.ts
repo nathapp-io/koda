@@ -17,14 +17,14 @@ const repo = (over: Partial<FleetRepo> = {}): FleetRepo => ({
   fixTrustDetectedChecks: false, fixAllowUnprotected: false, createdAt: '', ...over,
 })
 
-function mounted(options: { permitted?: boolean; outcome?: 'saved' | 'pending'; fail?: unknown; current?: FleetRepo } = {}) {
+function mounted(options: { commit?: (repo: FleetRepo) => void; permitted?: boolean; outcome?: 'saved' | 'pending'; fail?: unknown; current?: FleetRepo } = {}) {
   const saved = { ...repo(), fixAllowUnprotected: true }
   const patch = jest.fn(async () => {
     if (options.fail) throw options.fail
     return options.outcome === 'saved' ? { kind: 'saved', repo: saved } : { kind: 'pending', request: { id: 'ap1' } }
   })
   const app = mountSfc(webFile('components', 'fleet', 'RepoFixUnprotected.vue'), {
-    components: uiStubs, props: { repo: options.current ?? repo() },
+    components: uiStubs, props: { commit: options.commit, repo: options.current ?? repo() },
     globals: {
       ref, computed: Vue.computed, useI18n: () => ({ t: (key: string) => key }),
       useGlobalPermissions: () => ({ permissions: { value: { has: () => options.permitted ?? true } } }),
@@ -61,6 +61,15 @@ describe('FleetRepoFixUnprotected', () => {
     expect(saved.patch).toHaveBeenCalledWith('r1', { allowUnprotected: true })
     expect(saved.app.emitted('saved')).toEqual([[saved.saved]])
     saved.app.unmount()
+  })
+
+  test('the project receives a completed save even after the panel is collapsed', async () => {
+    const commit = jest.fn()
+    const { app, saved } = mounted({ outcome: 'saved', commit })
+    const saving = (app.one('[data-stub="switch"]')?.props['onUpdate:checked'] as (v: boolean) => Promise<void>)(true)
+    app.unmount()
+    await saving
+    expect(commit).toHaveBeenCalledWith(saved)
   })
 
   test('pending toggle shows notice without emitting; failures render alert text', async () => {

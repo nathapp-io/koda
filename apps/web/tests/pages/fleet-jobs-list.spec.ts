@@ -28,13 +28,13 @@ const listFixture = (over: Partial<FleetJobDto> = {}): FleetJobDto => ({
   configEdit: null, workflow: null, ...over,
 })
 
-function mountJobs(jobs: FleetJobDto[], memberName: (id: string) => string | null = () => null) {
+function mountJobs(jobs: FleetJobDto[], memberName: (id: string) => string | null = () => null, load = async () => true) {
   const noop = async (): Promise<void> => undefined
   return mountSfc(webFile('pages', '[project]', 'fleet', 'index.vue'), {
     globals: {
       useRoute: () => ({ params: { project: 'demo' } }),
       useI18n: () => enI18n(), useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
-      useFleetJobs: () => ({ jobs: ref(jobs), total: ref(jobs.length), hasNext: ref(false), load: async () => true }),
+      useFleetJobs: () => ({ jobs: ref(jobs), total: ref(jobs.length), hasNext: ref(false), load }),
       useFleetDispatchOptions: () => ({ repos: ref([]), runners: ref([]), repoName: () => 'repo', runnerName: () => null, load: noop }),
       useProjectMemberNames: () => ({ members: ref([]), nameOf: memberName, load: noop }),
       useProjectPermissions: () => ({ permissions: ref({ has: () => true }) }),
@@ -45,6 +45,27 @@ function mountJobs(jobs: FleetJobDto[], memberName: (id: string) => string | nul
 }
 
 describe('fleet jobs list', () => {
+  test('a second failure cannot restore rows from the old filter', async () => {
+    let first = true
+    const app = mountJobs([listFixture()], undefined, async () => {
+      if (!first) throw new Error('offline')
+      first = false
+      return true
+    })
+    const settle = () => new Promise(resolve => setImmediate(resolve))
+    try {
+      await settle()
+      ;(app.one('[data-testid="fleet-filter-chip-FAILED"]')?.props.onClick as () => void)()
+      await settle()
+      ;(app.one('[data-stub="error-state"]')?.props.onRetry as () => void)()
+      await settle()
+      expect(app.one('[data-testid="fleet-job-row-j1"]')).toBeUndefined()
+      expect(app.one('[data-stub="error-state"]')).toBeDefined()
+    } finally {
+      app.unmount()
+    }
+  })
+
   test('AC-1: a THREAD row shows its title and API requester instead of identifiers', async () => {
     const mounted = mountJobs([listFixture({ command: 'THREAD', feature: 'thread-cm1', threadTitle: 'Fix login flow', requesterName: 'codex-bot' })])
     try {

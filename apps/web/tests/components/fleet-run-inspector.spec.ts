@@ -7,8 +7,10 @@ async function inspect(overrides: Record<string, unknown>, keys: string[] = []) 
   const detail = { id: 'job', command: 'RUN', state: 'RUNNING', requestedById: 'other', repoId: 'r1', ...overrides }
   const toast = toastRecorder()
   const cancel = jest.fn(async () => ({ permissionKey: 'fleet.job.cancel', status: 'pending', id: 'ask-1' }))
+  const approval = { id: 'ask-1', status: 'pending' }
   const requeue = jest.fn(async () => ({}))
   const app = mountSfc(webFile('components', 'fleet', 'FleetRunInspector.vue'), {
+    alias: { '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: async () => approval }) } },
     components: uiStubs,
     props: { slug: 'web', summary: detail },
     globals: {
@@ -25,7 +27,7 @@ async function inspect(overrides: Record<string, unknown>, keys: string[] = []) 
     await new Promise(resolve => setImmediate(resolve))
   }
   await new Promise(resolve => setImmediate(resolve))
-  return { app, cancel, requeue, toast, click, find }
+  return { app, approval, detail, cancel, requeue, toast, click, find }
 }
 
 describe('run history inspector', () => {
@@ -40,6 +42,11 @@ describe('run history inspector', () => {
     expect(owner.cancel).toHaveBeenCalledWith('job')
     expect(owner.app.text()).toContain('ask-1')
     expect(owner.find('run-cancel')).toBeUndefined()
+    owner.approval.status = 'rejected'
+    owner.app.setProps({ summary: { ...owner.detail } })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(owner.find('run-cancel')).toBeDefined()
+    expect(owner.app.text()).not.toContain('ask-1')
     owner.app.unmount()
   })
 

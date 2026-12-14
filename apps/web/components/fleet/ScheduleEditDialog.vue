@@ -54,7 +54,8 @@
               </div>
               <p class="text-xs text-muted-foreground" data-testid="fleet-schedule-cron-description">{{ cronDescription }}</p>
               <FormMessage />
-              <p v-if="previewError" class="text-sm text-status-rejected" data-testid="fleet-schedule-preview-error">{{ previewError }}</p>
+              <p v-if="!canPreview" class="text-sm text-muted-foreground">{{ t('fleet.schedules.form.previewUnavailable') }}</p>
+              <p v-else-if="previewError" class="text-sm text-status-rejected" data-testid="fleet-schedule-preview-error">{{ previewError }}</p>
             </FormItem>
           </FormField>
           <FormField v-slot="{ componentField }" name="timezone">
@@ -206,11 +207,12 @@ const props = withDefaults(defineProps<{
   schedule: ScheduleDto | null
   repoOptions?: Array<{ value: string; label: string }>
   runnerOptions?: Array<{ value: string; label: string }>
+  canPreview?: boolean
   seed?: ScheduleSeed
   profileDescriptions?: Record<string, string>
   profileSuggestions?: string[]
   labelSuggestions?: string[]
-}>(), { repoOptions: () => [], runnerOptions: () => [], profileSuggestions: () => [], labelSuggestions: () => [] })
+}>(), { canPreview: true, repoOptions: () => [], runnerOptions: () => [], profileSuggestions: () => [], labelSuggestions: () => [] })
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
@@ -275,7 +277,7 @@ function formatPreviewFire(iso: string): string {
  * The pair the preview follows. Read as one computed so a reset that changes both fields still asks
  * for a single preview, and so `onMounted` / the reopen watcher can reuse it.
  */
-const previewInputs = computed(() => [formValues.cron, formValues.timezone] as const)
+const previewInputs = computed(() => [formValues.cron, formValues.timezone, props.canPreview] as const)
 
 /** Debounced (400 ms) preview of the current cron and zone; a blank field clears the list and asks nothing. */
 function requestPreview(cron: unknown, timezone: unknown): void {
@@ -284,7 +286,7 @@ function requestPreview(cron: unknown, timezone: unknown): void {
   previewPending.value = false
   previewFires.value = []
   previewError.value = ''
-  if (typeof cron !== 'string' || cron.trim() === '' || typeof timezone !== 'string' || timezone.trim() === '') return
+  if (!props.canPreview || typeof cron !== 'string' || cron.trim() === '' || typeof timezone !== 'string' || timezone.trim() === '') return
 
   previewTimer = setTimeout(async () => {
     previewPending.value = true

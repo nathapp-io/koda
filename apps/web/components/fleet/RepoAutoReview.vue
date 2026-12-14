@@ -48,8 +48,9 @@ import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo, FleetReviewSettings } from '~/lib/fleet-types'
-const props = defineProps<{ repo: FleetRepo; projectView?: boolean; reviewSettings: FleetReviewSettings | null }>()
+const props = defineProps<{ commit?: (repo: FleetRepo) => void; repo: FleetRepo; projectView?: boolean; reviewSettings: FleetReviewSettings | null }>()
 const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
+const commit = props.commit ?? ((repo: FleetRepo) => emit('saved', repo))
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()
 const allowed = computed(() => permissions.value.has('fleet.repo.review.configure'))
@@ -96,7 +97,7 @@ function openDialog(edit: boolean) {
 async function toggle(value: boolean) {
   if (value) { openDialog(false); return }
   saving.value = true; notice.value = ''
-  try { const result = await setAutoReview(props.repo.id, { enabled: false }); if (result.kind === 'pending') notice.value = t('fleet.repos.autoReview.pending'); else emit('saved', result.repo) }
+  try { const result = await setAutoReview(props.repo.id, { enabled: false }); if (result.kind === 'pending') notice.value = t('fleet.repos.autoReview.pending'); else commit(result.repo) }
   catch (err: unknown) { error.value = extractApiError(err) } finally { saving.value = false }
 }
 async function createSecret() {
@@ -132,7 +133,7 @@ const save = handleSubmit(async (values) => {
     const body = { enabled: true as const, profiles: values.profiles.split(',').map((p) => p.trim()).filter(Boolean), maxCostUsd: Number(values.maxCost), ...(timingChanged.value ? timingChoice.value === 'default' ? { trigger: null, intervalMinutes: null } : timingChoice.value === 'instant' ? { trigger: 'instant' as const, intervalMinutes: null } : { trigger: 'interval' as const, intervalMinutes: Number(minutesDraft.value) } : {}) }
     const result = await setAutoReview(props.repo.id, body)
     if (result.kind === 'pending') notice.value = t('fleet.repos.autoReview.pending')
-    else { emit('saved', result.repo); closeDialog() }
+    else { commit(result.repo); closeDialog() }
   } catch (err: unknown) { error.value = extractApiError(err) } finally { saving.value = false }
 })
 </script>

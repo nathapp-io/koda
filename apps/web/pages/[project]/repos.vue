@@ -58,6 +58,7 @@ function append(repo: FleetRepo) {
   storeRepo(repo)
 }
 
+// The panel may unmount during a save. Keep the completion callback on the page.
 function updateRepo(updated: FleetRepo) {
   if (repos.value.some(repo => repo.id === updated.id)) storeRepo(updated)
 }
@@ -267,12 +268,12 @@ function dispatchHref(repo: FleetRepo): string {
         <div v-if="expanded === repo.id && connected(repo) && (canReview || canFix)" class="grid gap-4 border-t pt-4 md:grid-cols-2">
           <template v-if="canReview">
             <p v-if="loadingDefaults" role="status">{{ t('common.loading') }}</p>
-            <FleetRepoAutoReview v-else project-view :repo="repo" :review-settings="defaults" @saved="updateRepo" />
+            <FleetRepoAutoReview v-else project-view :repo="repo" :review-settings="defaults" :commit="updateRepo" />
             <p v-if="defaultsFailed" role="alert">{{ t('fleet.repos.project.defaultsFailed') }}</p>
-            <FleetRepoFixChecks :repo="repo" @saved="updateRepo" />
-            <FleetRepoCommentCommands :repo="repo" @saved="updateRepo" />
+            <FleetRepoFixChecks :repo="repo" :commit="updateRepo" />
+            <FleetRepoCommentCommands :repo="repo" :commit="updateRepo" />
           </template>
-          <FleetRepoFixUnprotected v-if="canFix" :repo="repo" @saved="updateRepo" />
+          <FleetRepoFixUnprotected v-if="canFix" :repo="repo" :commit="updateRepo" />
         </div>
       </article>
     </section>

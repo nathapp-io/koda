@@ -2803,6 +2803,7 @@
         "timezoneHint": "解读 cron 所用的 IANA 时区，例如 Asia/Singapore。",
         "previewHeading": "接下来三次触发（本地时间）",
         "previewLoading": "正在计算预览...",
+        "previewUnavailable": "你可以创建此定时计划。预览运行时间需要定时计划读取权限。",
         "previewError": "无法加载定时计划预览。请检查网络连接后重试。",
         "ref": "Git 引用",
         "refHintCreate": "留空则使用仓库默认分支。",

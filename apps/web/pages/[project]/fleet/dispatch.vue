@@ -484,6 +484,7 @@ async function confirmPrConflict(): Promise<void> {
       <FleetScheduleEditDialog
         v-if="scheduleOpen && canDispatch && canSchedule && !values.ticketRefs?.length"
         v-model:open="scheduleOpen" :slug="slug" :schedule="null" :seed="scheduleSeed"
+        :can-preview="permissions.has('fleet.schedule.read')"
         :repo-options="repoOptions" :runner-options="pinOptions"
         :profile-suggestions="options.profileOptions.value" :profile-descriptions="options.profileDescriptions.value"
         :label-suggestions="options.labelOptions.value"

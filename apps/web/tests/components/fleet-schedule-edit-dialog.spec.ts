@@ -213,6 +213,22 @@ describe('FleetScheduleEditDialog schedule preview (US-009)', () => {
     await Vue.nextTick()
   }
 
+  test('create-only users can edit the cron without a forbidden preview request', async () => {
+    jest.useFakeTimers()
+    const { api, toasts } = harness()
+    const app = mountDialog({ open: true, schedule: null, canPreview: false }, api, toasts)
+    try {
+      await changeField(app, 'fleet-schedule-cron', '0 9 * * *')
+      jest.advanceTimersByTime(500)
+      await drainPromises()
+      expect(api.post).not.toHaveBeenCalled()
+      expect(app.text()).toContain('Previewing run times')
+    } finally {
+      app.unmount()
+      jest.useRealTimers()
+    }
+  })
+
   test('B3: opening an existing schedule previews its stored cron and zone without touching a field', async () => {
     jest.useFakeTimers()
     const post = jest.fn(async (path: string) => path.endsWith('/preview')
