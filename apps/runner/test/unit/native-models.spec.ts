@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_PROTOCOL_NAMES, type Catalog } from '@nathapp/nax-ai';
+import type { NativeCatalogOverrides } from '@nathapp/nax-agent';
 import { nativeModelsForProviders, readNativeModelConfig, tierProvidersFor, type NativeModelConfig } from '../../src/thread/native-models';
 
 const root = join(import.meta.dir, `.native-models-${crypto.randomUUID()}`);
@@ -12,7 +13,7 @@ async function configFile(value: unknown): Promise<void> { await writeFile(join(
 function catalog(entries: Record<string, Array<{ id: string; supportsTools: boolean; protocol?: string }>>): Catalog {
   return { listModels: (provider: string) => entries[provider] ?? [] } as unknown as Catalog;
 }
-const cfg = (tiers: NativeModelConfig['tiers'] = [], overrides: string[] = [], catalogOverrides: readonly unknown[] = []): NativeModelConfig => ({
+const cfg = (tiers: NativeModelConfig['tiers'] = [], overrides: string[] = [], catalogOverrides: NativeCatalogOverrides = []): NativeModelConfig => ({
   tiers, providers: [], overrides, catalogOverrides,
 });
 const tier = (key: string, model: string) => ({ key, model, provider: model.split('/')[0] ?? '' });

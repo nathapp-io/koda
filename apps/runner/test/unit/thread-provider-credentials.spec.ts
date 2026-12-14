@@ -461,28 +461,36 @@ function localReport(vault: boolean): RunnerCapabilities {
 describe('thread model eligibility with the provider vault (F2)', () => {
   test('F2: a vault-enabled runner offers a configured model whose provider only koda can serve', async () => {
     const home = await tierHome();
-    const models = await threadNativeModels(home, () => localReport(true))();
+    const models = await threadNativeModels(home, () => localReport(true), async () => { throw new Error('catalog disabled in fixture'); })();
     expect(models.models, `offered: ${models.models.join(', ')}`).toEqual(['openrouter/qwen3', 'zai/glm-5']);
     expect(models.defaultModel).toBe('openrouter/qwen3');
   });
 
+  test('US-005 AC-9: rejecting catalog loader still opens a configured tier model', async () => {
+    const home = await tierHome();
+    const h = factorySetup({ nativeModels: threadNativeModels(home, () => localReport(true), async () => { throw new Error('offline'); }) });
+    const result = await h.open({ backend: { kind: 'native', model: 'openrouter/qwen3' } });
+    expect(result.ok).toBe(true);
+    expect(h.calls.native[0]?.model).toBe('openrouter/qwen3');
+  });
+
   test('F2: without the vault the selector keeps today\'s rule and offers nothing for an unusable provider', async () => {
     const home = await tierHome();
-    const models = await threadNativeModels(home, () => localReport(false))();
+    const models = await threadNativeModels(home, () => localReport(false), async () => { throw new Error('catalog disabled in fixture'); })();
     expect(models.models).toEqual([]);
     expect(models.defaultModel).toBeNull();
   });
 
   test('F2: the vault never offers a model no configured tier names', async () => {
     const home = await tierHome();
-    const models = await threadNativeModels(home, () => localReport(true))();
+    const models = await threadNativeModels(home, () => localReport(true), async () => { throw new Error('catalog disabled in fixture'); })();
     expect(models.models).not.toContain('openrouter/unknown-model');
     expect(models.models).toHaveLength(2);
   });
 
   test('F2: open with the production selector asks the broker for the model\'s provider when the machine has no key', async () => {
     const home = await tierHome();
-    const h = factorySetup({ providerKeys: 'granted', nativeModels: threadNativeModels(home, () => localReport(true)) });
+    const h = factorySetup({ providerKeys: 'granted', nativeModels: threadNativeModels(home, () => localReport(true), async () => { throw new Error('catalog disabled in fixture'); }) });
     const result = await h.open({ backend: { kind: 'native', model: 'openrouter/qwen3' } });
     expect(result.ok).toBe(true);
     expect(h.calls.granted).toEqual(['openrouter']);

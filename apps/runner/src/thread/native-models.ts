@@ -2,12 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_PROTOCOL_NAMES, type Catalog } from '@nathapp/nax-ai';
 import { THREAD_LIMITS, THREAD_MODEL_ID_RE } from '@nathapp/fleet-protocol';
+import type { NativeCatalogOverrides } from '@nathapp/nax-agent';
 
 export interface NativeModelSet {
   models: string[];
   defaultModel: string | null;
   configured?: string[];
-  catalogOverrides?: readonly unknown[];
+  catalogOverrides?: NativeCatalogOverrides;
 }
 
 interface NativeTier { key: string; model: string; provider: string }
@@ -16,7 +17,7 @@ export interface NativeModelConfig {
   readonly tiers: readonly NativeTier[];
   readonly providers: readonly string[];
   readonly overrides: readonly string[];
-  readonly catalogOverrides: readonly unknown[];
+  readonly catalogOverrides: NativeCatalogOverrides;
 }
 
 const emptyConfig = (): NativeModelConfig => ({ tiers: [], providers: [], overrides: [], catalogOverrides: [] });
@@ -39,11 +40,11 @@ export async function readNativeModelConfig(naxHome: string): Promise<NativeMode
     ? (agent as Record<string, unknown>).native : undefined;
   const overridesRaw = typeof nativeAgent === 'object' && nativeAgent !== null && !Array.isArray(nativeAgent)
     ? (nativeAgent as Record<string, unknown>).catalogOverrides : undefined;
-  const catalogOverrides: readonly unknown[] = Array.isArray(overridesRaw) ? overridesRaw : [];
+  const catalogOverrides: NativeCatalogOverrides = Array.isArray(overridesRaw) ? overridesRaw as NativeCatalogOverrides : [];
   const overrides: string[] = [];
   for (const entry of catalogOverrides) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
-    const item = entry as Record<string, unknown>;
+    const item = entry as unknown as Record<string, unknown>;
     if (typeof item.provider !== 'string' || !Array.isArray(item.models)) continue;
     for (const model of item.models) {
       if (typeof model !== 'object' || model === null || Array.isArray(model)) continue;
