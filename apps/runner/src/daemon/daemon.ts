@@ -6,6 +6,7 @@ import { configureCredentials as defaultConfigureCredentials, type CredentialsCo
 import { uploadWithRetry } from '../bundle/upload-bundle';
 import { ApprovalRelay } from '../approvals/approval-relay';
 import type { AcpAgentProbe } from '../capabilities/acp-agent-probe';
+import type { AcpModelVariantStore } from '../capabilities/acp-model-variant-store';
 import { CapabilityReporter } from '../capabilities/capability-probe';
 import { createCapabilityProbe } from '../capabilities/create-probe';
 import { NaxJobCheck, StaticJobCheck, type JobCheck } from '../capabilities/job-check';
@@ -37,7 +38,7 @@ import type { BundleUploader } from '../supervisor/job-run';
 import { ServerClient, type FetchFn } from '../sync/http';
 import { SyncLoop, type StopReason } from '../sync/sync-loop';
 import { naxCredentialsConfig } from '../thread/nax-credentials';
-import { ThreadSessionFactory } from '../thread/session-factory';
+import { ThreadSessionFactory, type ThreadSessionFactoryOptions } from '../thread/session-factory';
 import { ThreadWorktreeOwners } from '../thread/thread-worktree-owners';
 import { threadNativeModels } from '../thread/thread-host';
 import type { ThreadRunSetup } from '../thread/thread-job-run';
@@ -85,6 +86,30 @@ export interface DaemonOptions {
    * `commands/run.ts` never set it, so a real runner clones over https only.
    */
   readonly allowLocalCloneUrls?: boolean;
+  /**
+   * cursor-reasoning-efforts US-006: the run's one ACP model variant store. The capability report advertises the table
+   * the ACP probe writes into it, and a Cursor session open resolves its exact id against it. Unset on a caller that
+   * does not probe ACP agents, whose report carries no `threadAcpModelEfforts`.
+   */
+  readonly acpModelVariants?: AcpModelVariantStore;
+}
+
+/**
+ * cursor-reasoning-efforts US-006: the thread session factory's options, built here so a spec can assert what the
+ * daemon hands the factory without starting one. Everything a factory needs is passed through unchanged; the variant
+ * store is the only conditional key, so a daemon without one builds exactly the options it built before.
+ */
+export type ThreadSessionFactoryOptionInput =
+  Pick<ThreadSessionFactoryOptions, 'homeDir' | 'naxHome' | 'nativeModels' | 'selfCommand' | 'processes' | 'acpModelVariants'>;
+
+export function threadSessionFactoryOptions(input: ThreadSessionFactoryOptionInput): ThreadSessionFactoryOptions {
+  const { homeDir, naxHome, nativeModels, selfCommand, processes, acpModelVariants } = input;
+  return {
+    homeDir, naxHome, nativeModels,
+    ...(selfCommand === undefined ? {} : { selfCommand }),
+    ...(processes === undefined ? {} : { processes }),
+    ...(acpModelVariants === undefined ? {} : { acpModelVariants }),
+  };
 }
 
 export interface DaemonHandle {
@@ -296,7 +321,9 @@ async function startOwnedDaemon(
   // probe compares `<naxHome>/config.json` against. Nothing here edits that file.
   const self = options.selfCommand ?? selfCommand();
   const reporter = new CapabilityReporter(
-    createCapabilityProbe(config, now, nax, options.acpProbe, () => vaultHelperEnabled(config.naxHome, self)), journal, log,
+    createCapabilityProbe(
+      config, now, nax, options.acpProbe, () => vaultHelperEnabled(config.naxHome, self), options.acpModelVariants,
+    ), journal, log,
   );
   // US-001: no cleanup of its own — a probe or trust failure is retired with everything else by the entry point.
   await reporter.refresh();   // D97, D102: nax missing or older than 0.83.1 stops the start
@@ -392,12 +419,13 @@ async function startOwnedDaemon(
   opened.push(() => shipper.close());
   // Fleet S5a §3: the thread host. `threadSessions` is the session factory (or a test's fake); the native
   // models a session may name come from the nax home, filtered by the last capability report.
-  const sessions = naxMode ? (options.threadSessions ?? new ThreadSessionFactory({
+  const sessions = naxMode ? (options.threadSessions ?? new ThreadSessionFactory(threadSessionFactoryOptions({
     homeDir: home.dir, naxHome: config.naxHome,
     nativeModels: threadNativeModels(config.naxHome, () => reporter.latest()),
     selfCommand: self,
     processes: ownedProcesses,
-  })) : undefined;
+    acpModelVariants: options.acpModelVariants,
+  }))) : undefined;
   const threads: ThreadRunSetup | undefined = sessions ? {
     host: {
       sessions, worktrees,

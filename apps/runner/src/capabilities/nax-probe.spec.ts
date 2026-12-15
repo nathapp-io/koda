@@ -1,12 +1,18 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { normaliseCatalog, type Catalog } from '@nathapp/nax-ai';
-import type { RunnerCapabilities } from '@nathapp/fleet-protocol';
+import type { RunnerCapabilities, ThreadAcpOffer } from '@nathapp/fleet-protocol';
+import type { OpenedBackend, SessionBackend } from '@nathapp/nax-agent';
+import type { AcpBackendOptions, LaunchCandidateKind } from '@nathapp/nax-agent-acp/client';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NaxUnavailableError } from '../nax/nax-cli';
 import { FakeNaxCli, TIMED_OUT, naxError, type FakeRequirements } from '../../test/helpers/fake-nax-cli';
 import { makeTempDirs } from '../../test/helpers/tmp';
-import type { AcpAgentProbe } from './acp-agent-probe';
+import { probeAcpAgents, type AcpAgentProbe, type AcpProbeDeps } from './acp-agent-probe';
+import { createAcpOfferMemory } from './acp-offer-memory';
+import { cursorModelVariants } from './acp-model-variants';
+import { createAcpModelVariantStore, type AcpModelVariantStore } from './acp-model-variant-store';
 import { boundReport, MAX_REPORT_BYTES, NaxCapabilityProbe, listProfileNames } from './nax-probe';
 
 const tmp = makeTempDirs();
@@ -136,13 +142,14 @@ async function naxHome(profiles: readonly string[]): Promise<string> {
   return home;
 }
 
-function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>) {
+function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>, acpModelVariants?: AcpModelVariantStore) {
   const removed: string[] = [];
   const empty = join(home, 'empty');
   const prober = new NaxCapabilityProbe({
     nax, naxHome: home, now: clock, toolWorks: async (command) => have.includes(command),
     ...(acpProbe === undefined ? {} : { acpProbe }),
     ...(vaultHelper === undefined ? {} : { vaultHelper }),
+    ...(acpModelVariants === undefined ? {} : { acpModelVariants }),
     loadCatalog: loadCatalog ?? (async () => normaliseCatalog([])),
     makeEmptyDir: async () => {
       await mkdir(empty, { recursive: true });
@@ -752,5 +759,165 @@ describe('NaxCapabilityProbe thread models with the provider vault (US-011 F2)',
     const { capabilities } = await probeWith(home, nax).run();
     expect('providerVault' in capabilities).toBe(false);
     expect(capabilities.threadBackends?.native).toEqual([]);
+  });
+});
+
+describe('NaxCapabilityProbe threadAcpModelEfforts (cursor-reasoning-efforts US-006)', () => {
+  const T1 = '2026-11-22T02:00:00.000Z';
+  /** The three gpt-5.5 reasoning ids the story quotes. */
+  const REASONING_IDS = [
+    'gpt-5.5[context=272k,reasoning=low]',
+    'gpt-5.5[context=272k,reasoning=medium]',
+    'gpt-5.5[context=272k,reasoning=high]',
+  ];
+  const CURSOR_EFFORTS = { cursor: { 'gpt-5.5': ['low', 'medium', 'high'] } };
+  const CONFIRMED_CURSOR: ThreadAcpOffer = { agent: 'cursor', launchable: true, loggedIn: true, models: ['gpt-5.5'], efforts: [], checkedAt: T1 };
+
+  /** A store holding the Cursor table the probe builds from `ids`. */
+  function storeWithCursor(ids: readonly string[] = REASONING_IDS): AcpModelVariantStore {
+    const store = createAcpModelVariantStore();
+    store.set('cursor', cursorModelVariants(ids));
+    return store;
+  }
+
+  /** A fake Cursor probe session: `capabilities` is what the probe reads, and the session closes at once. */
+  function openedCursor(capabilities: Record<string, unknown>): OpenedBackend {
+    const handle = { id: 'probe-session', agentName: 'cursor' };
+    return {
+      info: { kind: 'acp:cursor', capabilities },
+      adapter: {
+        openSession: async () => handle,
+        sendTurn: async () => { throw new Error('the probe never sends a turn'); },
+        closeSession: async () => undefined,
+      },
+      handle,
+      turnOpts: () => ({ interactionHandler: { onInteraction: async () => null } }),
+      close: async () => undefined,
+    };
+  }
+
+  /**
+   * The real ACP probe over a fake Cursor session: only Cursor is launchable, so the offer list is Cursor's alone, and
+   * a store is wired exactly as `runCommand` wires it. No installed agent is touched.
+   */
+  function cursorProbe(store: AcpModelVariantStore, open: () => Promise<OpenedBackend>): AcpAgentProbe {
+    const deps: AcpProbeDeps = {
+      launchCandidate: (agent): LaunchCandidateKind | undefined => (agent === 'cursor' ? 'local' : undefined),
+      backend: (options: AcpBackendOptions): SessionBackend => ({
+        kind: `acp:${typeof options.agent === 'string' ? options.agent : options.agent.name}`,
+        open,
+      }),
+      makeWorkdir: async () => ({ dir: tmpdir(), remove: async () => undefined }),
+      now: () => new Date(T1),
+      variants: store,
+    };
+    return () => probeAcpAgents(deps);
+  }
+
+  test('AC-1: a confirmed Cursor offer reports the store\'s Cursor table as threadAcpModelEfforts', async () => {
+    const home = await naxHome([]);
+    const store = storeWithCursor();
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [CONFIRMED_CURSOR], undefined, undefined, store).run();
+    expect(capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+  });
+
+  test('AC-2: a Cursor offer that is not confirmed (loggedIn null) reports no threadAcpModelEfforts key', async () => {
+    const home = await naxHome([]);
+    // The control: this store and probe do report the table while the offer is confirmed, so the absence below is
+    // the unconfirmed offer's doing and not a report that never carries the key.
+    const confirmed = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [CONFIRMED_CURSOR], undefined, undefined, storeWithCursor()).run();
+    expect(confirmed.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+
+    const offer: ThreadAcpOffer = { ...CONFIRMED_CURSOR, loggedIn: null };
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [offer], undefined, undefined, storeWithCursor()).run();
+    expect(capabilities.threadBackends?.acp).toEqual([]);
+    expect('threadAcpModelEfforts' in capabilities).toBe(false);
+  });
+
+  test('AC-3: a probe with no store reports no threadAcpModelEfforts key, however confirmed the offer is', async () => {
+    const home = await naxHome([]);
+    // The control: the same confirmed offer with a store reports the table.
+    const withStore = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [CONFIRMED_CURSOR], undefined, undefined, storeWithCursor()).run();
+    expect(withStore.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [CONFIRMED_CURSOR]).run();
+    expect(capabilities.threadBackends?.acp).toEqual(['cursor']);
+    expect('threadAcpModelEfforts' in capabilities).toBe(false);
+  });
+
+  test('AC-11: a confirmed Cursor probe whose table has no multi-variant bare name reports no key', async () => {
+    const home = await naxHome([]);
+    // The control: the same fake Cursor session over the three reasoning ids does report a key.
+    const multi = createAcpModelVariantStore();
+    const multiProbe = cursorProbe(multi, async () => openedCursor({ offeredModels: REASONING_IDS, offeredEfforts: [] }));
+    const control = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], multiProbe, undefined, undefined, multi).run();
+    expect(control.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+
+    const store = createAcpModelVariantStore();
+    const acpProbe = cursorProbe(store, async () => openedCursor({ offeredModels: ['composer-1[]'], offeredEfforts: [] }));
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], acpProbe, undefined, undefined, store).run();
+    // The probe confirmed Cursor and its table reached the store: the key is absent because that table keys no model.
+    expect(capabilities.threadBackends?.acp).toEqual(['cursor']);
+    expect(store.efforts()).toEqual({});
+    expect('threadAcpModelEfforts' in capabilities).toBe(false);
+  });
+
+  test('AC-14: a Cursor probe that reports not launchable or not logged in leaves no cursor entry', async () => {
+    const home = await naxHome([]);
+    // The control: the same store reports the table while the offer is confirmed.
+    const control = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [CONFIRMED_CURSOR], undefined, undefined, storeWithCursor()).run();
+    expect(control.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+
+    for (const offer of [
+      { ...CONFIRMED_CURSOR, launchable: false },
+      { ...CONFIRMED_CURSOR, loggedIn: false },
+    ] satisfies ThreadAcpOffer[]) {
+      const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], async () => [offer], undefined, undefined, storeWithCursor()).run();
+      expect('threadAcpModelEfforts' in capabilities).toBe(false);
+    }
+  });
+
+  /**
+   * A Cursor probe that succeeds once and then fails, over one store and inside the real offer memory: the store keeps
+   * its table through the failure (US-005) and the memory keeps the confirmed offer for its 30-minute lifetime (US-004).
+   * `at` is the memory's clock, advanced by the test to land either side of that lifetime.
+   */
+  function confirmedThenFailing(store: AcpModelVariantStore, at: () => Date): AcpAgentProbe {
+    let opens = 0;
+    const probe = cursorProbe(store, async () => {
+      opens += 1;
+      if (opens === 1) return openedCursor({ offeredModels: REASONING_IDS, offeredEfforts: [] });
+      throw new Error('the cursor agent stopped answering');
+    });
+    return createAcpOfferMemory(probe, { now: at });
+  }
+
+  test('AC-12: a Cursor probe that errors after a successful one keeps the store\'s cursor map while the memory confirms the offer', async () => {
+    const store = createAcpModelVariantStore();
+    let at = Date.parse(T1);
+    const acpProbe = confirmedThenFailing(store, () => new Date(at));
+    const home = await naxHome([]);
+    const first = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], acpProbe, undefined, undefined, store).run();
+    expect(first.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+
+    at = Date.parse(T1) + 5 * 60_000;   // well inside the memory's 30 minutes
+    const second = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], acpProbe, undefined, undefined, store).run();
+    expect(store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect(second.capabilities.threadBackends?.acp).toEqual(['cursor']);
+    expect(second.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+  });
+
+  test('AC-13: past the memory\'s 30 minutes the report omits threadAcpModelEfforts though the store still holds the table', async () => {
+    const store = createAcpModelVariantStore();
+    let at = Date.parse(T1);
+    const acpProbe = confirmedThenFailing(store, () => new Date(at));
+    const home = await naxHome([]);
+    const first = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], acpProbe, undefined, undefined, store).run();
+    expect(first.capabilities.threadAcpModelEfforts).toEqual(CURSOR_EFFORTS);
+
+    at = Date.parse(T1) + 1_800_001;   // one millisecond past ACP_LAST_GOOD_MAX_AGE_MS
+    const second = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], acpProbe, undefined, undefined, store).run();
+    expect(store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect('threadAcpModelEfforts' in second.capabilities).toBe(false);
   });
 });

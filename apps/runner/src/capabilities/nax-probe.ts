@@ -3,7 +3,9 @@ import type { Catalog } from '@nathapp/nax-ai';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { InteractionCheck, NaxProtocol, ProfileNeeds, RunnerCapabilities, RunnerCredential, ThreadAcpOffer } from '@nathapp/fleet-protocol';
+import type {
+  InteractionCheck, NaxProtocol, ProfileNeeds, RunnerCapabilities, RunnerCredential, ThreadAcpModelEfforts, ThreadAcpOffer, ThreadAgent,
+} from '@nathapp/fleet-protocol';
 import { withoutCredentialVars } from '../credentials/credential-env';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { errorMessage } from '../errors';
@@ -11,6 +13,7 @@ import { PROFILE_NAME, RESERVED_PREFIX } from '../executor/nax-process';
 import { parseNaxJson, readNaxVersion, relaySupported, type NaxCli } from '../nax/nax-cli';
 import type { Now } from '../time';
 import type { AcpAgentProbe } from './acp-agent-probe';
+import type { AcpModelVariantStore } from './acp-model-variant-store';
 import type { CapabilityProbe, ProbeResult } from './capability-probe';
 import { mapLimit } from './map-limit';
 import { readProfileDescription } from './profile-description';
@@ -50,6 +53,23 @@ function acpWarning(offer: ThreadAcpOffer): string[] {
   return [`ACP agent ${offer.agent} is not ready: probe ${error.code}`];
 }
 
+/**
+ * cursor-reasoning-efforts US-006: the per-agent model/effort map the report carries, restricted to the agents this
+ * report itself confirms (launchable and logged in). A table the store still holds for an agent the probe just missed
+ * is not reported: the API may place a keyed pair only against a confirmed offer, and the age-out of a confirmed offer
+ * is `createAcpOfferMemory`'s, so an agent's entry lives exactly as long as its offer.
+ */
+function reportedModelEfforts(confirmed: readonly ThreadAgent[], store: AcpModelVariantStore | undefined): ThreadAcpModelEfforts | undefined {
+  if (store === undefined) return undefined;
+  const efforts = store.efforts();
+  const reported: ThreadAcpModelEfforts = {};
+  for (const agent of confirmed) {
+    const models = efforts[agent];
+    if (models !== undefined && Object.keys(models).length > 0) reported[agent] = models;
+  }
+  return Object.keys(reported).length === 0 ? undefined : reported;
+}
+
 export interface EmptyDir {
   readonly dir: string;
   remove(): Promise<void>;
@@ -73,6 +93,12 @@ export interface NaxProbeDeps {
    * caller that does not check (every test but the vault ones), which reports no `providerVault`.
    */
   readonly vaultHelper?: () => Promise<boolean>;
+  /**
+   * cursor-reasoning-efforts US-006: the table the ACP probe records (US-005) and a session open resolves a Cursor
+   * pair against. Read only after `acpProbe()` resolves, because the probe writes it inside the same `Promise.all`;
+   * absent on a caller that does not probe ACP agents, which reports no `threadAcpModelEfforts`.
+   */
+  readonly acpModelVariants?: AcpModelVariantStore;
   /** US-004: normalized native model catalog; defaults to nax-ai's bundled catalog. */
   readonly loadCatalog?: () => Promise<Catalog>;
 }
@@ -228,18 +254,24 @@ export class NaxCapabilityProbe implements CapabilityProbe {
       // when this machine has no credential for it; the flag is exactly what tells the API this runner's keys can come
       // from koda. Without a vault the advertised list stays what this machine can actually use.
       const threadModels = nativeModelsForProviders(nativeConfig, tierProvidersFor(nativeConfig, availableProviders, vault.enabled), catalog);
+      // thread-agents-modes US-002: only an agent that is both launchable and logged in may host a thread; every
+      // offer (a logged-out or absent agent included) rides along so the web can say why it is unusable.
+      const confirmedAcpAgents = acp.offers.filter((offer) => offer.launchable && offer.loggedIn === true).map((offer) => offer.agent);
+      const acpModelEfforts = reportedModelEfforts(confirmedAcpAgents, this.deps.acpModelVariants);
       const bounded = boundReport({
         nax: { version, protocols },
         sandbox: { ...sandbox, probedAt: this.deps.now().toISOString() },
         profiles: scan.profiles,
         credentials: credentials.list,
-        // thread-agents-modes US-002: only an agent that is both launchable and logged in may host a thread; every
-        // offer (a logged-out or absent agent included) rides along so the web can say why it is unusable.
         threadBackends: {
           native: threadModels.configured ?? threadModels.models,
-          acp: acp.offers.filter((offer) => offer.launchable && offer.loggedIn === true).map((offer) => offer.agent),
+          acp: confirmedAcpAgents,
           ...(acp.offers.length === 0 ? {} : { acpOffers: acp.offers }),
         },
+        // cursor-reasoning-efforts US-006: `acpModelEfforts` was read after `acpAgents()` resolved inside the same
+        // `Promise.all`, because that probe is what wrote the Cursor table. It counts in `boundReport`'s byte budget
+        // like every other field; only a confirmed agent's entry is reported, and no entry at all omits the key.
+        ...(acpModelEfforts === undefined ? {} : { threadAcpModelEfforts: acpModelEfforts }),
         ...(threadModels.models.length === (threadModels.configured ?? threadModels.models).length ? {} : { threadNativeCatalog: threadModels.models }),
         tools,
         executors: ['host'],
