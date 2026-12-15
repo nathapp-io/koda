@@ -3,7 +3,7 @@
   "feature": "queue-and-listing-hardening",
   "branchName": "feat/queue-and-listing-hardening",
   "createdAt": "2026-12-15T02:54:15.871Z",
-  "updatedAt": "2026-12-15T04:28:01.705Z",
+  "updatedAt": "2026-12-15T04:37:06.110Z",
   "userStories": [
     {
       "id": "US-001",
@@ -463,14 +463,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two-page integration uses existing composable and controls, but changes ownership-aware permission affordances for session interruption."
+        "reasoning": "Two-page integration uses existing composable and controls, but changes ownership-aware permission affordances for session interruption.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/[project]/threads/[id].vue",
@@ -483,7 +486,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "7166fa36b62f6eb45143a5ef97502ce9b560dbaf"
     },
     {
       "id": "US-009",
