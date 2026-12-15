@@ -45,6 +45,42 @@ describe('WorkspaceThreadsController gated stop', () => {
     expect(service.requireOwnedThread).toHaveBeenCalledWith('a1', 't1');
     expect(routeGate.run).toHaveBeenCalledWith({ key: 'thread.stop', variant: 'rest:workspace-threads.stop', projectId: 'p1', input: { id: 't1' } });
   });
+
+  it('AC-8: refuses a confirmed stop that names an expected job without an expected turn', async () => {
+    const service = { requireOwnedThread: vi.fn(), stop: vi.fn() };
+    const routeGate = { run: vi.fn() };
+    const controller = new WorkspaceThreadsController(service as unknown as WorkspaceThreadsService, routeGate as unknown as ApprovalRouteGate);
+
+    await expect(controller.stop('t1', { actorType: 'user', id: 'u1' } as never, 'j1', undefined))
+      .rejects.toMatchObject({ prefix: 'threads.input', httpStatus: 400 });
+    expect(routeGate.run).not.toHaveBeenCalled();
+  });
+
+  it('AC-9: refuses an expected id longer than 200 characters', async () => {
+    const service = { requireOwnedThread: vi.fn(), stop: vi.fn() };
+    const routeGate = { run: vi.fn() };
+    const controller = new WorkspaceThreadsController(service as unknown as WorkspaceThreadsService, routeGate as unknown as ApprovalRouteGate);
+
+    await expect(controller.stop('t1', { actorType: 'user', id: 'u1' } as never, 'j'.repeat(201), 'turn1'))
+      .rejects.toMatchObject({ prefix: 'threads.input', httpStatus: 400 });
+    await expect(controller.stop('t1', { actorType: 'user', id: 'u1' } as never, 'j1', 't'.repeat(201)))
+      .rejects.toMatchObject({ prefix: 'threads.input', httpStatus: 400 });
+    expect(routeGate.run).not.toHaveBeenCalled();
+  });
+
+  it('AC-10: a confirmed stop passes the expected ids to the route gate', async () => {
+    const thread = { id: 't1', projectId: 'p1' };
+    const service = { requireOwnedThread: vi.fn().mockResolvedValue(thread), stop: vi.fn() };
+    const routeGate = { run: vi.fn().mockResolvedValue({ status: 'executed', result: {} }) };
+    const controller = new WorkspaceThreadsController(service as unknown as WorkspaceThreadsService, routeGate as unknown as ApprovalRouteGate);
+
+    await controller.stop('t1', { actorType: 'user', id: 'u1' } as never, 'j1', 'turn1');
+
+    expect(routeGate.run).toHaveBeenCalledWith({
+      key: 'thread.stop', variant: 'rest:workspace-threads.stop', projectId: 'p1',
+      input: { id: 't1', expectedJobId: 'j1', expectedTurnId: 'turn1' },
+    });
+  });
 });
 describe('WorkspaceThreadsController gated message send', () => {
   it('AC-6: preserves the 200 duplicate response and omits the deduplicated flag', async () => {

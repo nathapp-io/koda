@@ -56,13 +56,18 @@ describe('ThreadsService.stop (#428)', () => {
     expect(threads.command).not.toHaveBeenCalled();
   });
 
-  it('restricts confirmed interruptions to managers and never cancels a replacement queued turn', async () => {
+  it('AC-1: delegates a confirmed interruption whatever canOperate is and never cancels a replacement queued turn', async () => {
     const { service, threads, cancelBeforeRunner } = setup(turn);
-    await expect(service.stop('p1', 't1', 'u1', false, 'j1')).rejects.toThrow();
-    await service.stop('p1', 't1', 'u1', true, 'j1', 'turn1');
+    await service.stop('p1', 't1', 'u1', false, 'j1', 'turn1');
+    await service.stop('p1', 't1', 'u2', true, 'j2', 'turn2');
     expect(cancelBeforeRunner).not.toHaveBeenCalled();
-    expect(threads.command).toHaveBeenCalledExactlyOnceWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1',
-      FleetCommandType.THREAD_STOP_TURN, { expectedTurnId: 'turn1' }, true, 'j1');
+    expect(threads.unstartedTurnJob).not.toHaveBeenCalled();
+    // The repository refuses a caller who is neither the creator nor `canOperate`: the service does not pre-judge.
+    expect(threads.command).toHaveBeenNthCalledWith(1, { kind: 'project', projectId: 'p1' }, 't1', 'u1',
+      FleetCommandType.THREAD_STOP_TURN, { expectedTurnId: 'turn1' }, false, 'j1');
+    expect(threads.command).toHaveBeenNthCalledWith(2, { kind: 'project', projectId: 'p1' }, 't1', 'u2',
+      FleetCommandType.THREAD_STOP_TURN, { expectedTurnId: 'turn2' }, true, 'j2');
+    expect(threads.command).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the stop command path when no turn is unstarted', async () => {

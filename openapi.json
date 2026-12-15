@@ -14841,6 +14841,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedJobId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedTurnId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

@@ -290,6 +290,31 @@ describe('workspace read, cap and command scope', () => {
     expect(repository.command).toHaveBeenNthCalledWith(2, { kind: 'workspace', userId: 'u' }, 't1', 'u', FleetCommandType.THREAD_CLOSE, {});
   });
 
+  it('AC-5: a confirmed workspace stop delegates to the repository with the expected job and turn', async () => {
+    await service.stop(principal, 't1', 'j1', 'turn1');
+
+    expect(repository.command).toHaveBeenCalledExactlyOnceWith({ kind: 'workspace', userId: 'u' }, 't1', 'u',
+      FleetCommandType.THREAD_STOP_TURN, { expectedTurnId: 'turn1' }, false, 'j1');
+  });
+
+  it('AC-6: a confirmed workspace stop never cancels an unstarted replacement turn', async () => {
+    repository.unstartedTurnJob.mockResolvedValue({ jobId: 'j9', projectId: 'p1' });
+
+    await service.stop(principal, 't1', 'j1', 'turn1');
+
+    expect(repository.unstartedTurnJob).not.toHaveBeenCalled();
+  });
+
+  it('AC-7: a plain workspace stop still asks for an unstarted turn to cancel', async () => {
+    repository.unstartedTurnJob.mockResolvedValue(null);
+
+    await service.stop(principal, 't1');
+
+    expect(repository.unstartedTurnJob).toHaveBeenCalledExactlyOnceWith({ kind: 'workspace', userId: 'u' }, 't1', 'u');
+    expect(repository.command).toHaveBeenCalledExactlyOnceWith({ kind: 'workspace', userId: 'u' }, 't1', 'u',
+      FleetCommandType.THREAD_STOP_TURN, {});
+  });
+
   it('propagates the repository session refusal of a command', async () => {
     repository.command.mockRejectedValue(new ConflictAppException({}, 'threads.noSession'));
     await expect(service.endSession(principal, 't1')).rejects.toMatchObject({ prefix: 'threads.noSession', httpStatus: 409 });

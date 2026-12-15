@@ -182,11 +182,16 @@ export class WorkspaceThreadsService {
     return { ...updated, homeProject: thread.homeProject };
   }
 
-  async stop(principal: UserPrincipal | AgentPrincipal, threadId: string): Promise<void> {
+  async stop(principal: UserPrincipal | AgentPrincipal, threadId: string, expectedJobId?: string, expectedTurnId?: string): Promise<void> {
     const thread = await this.requireOwnedThread(principal.id, threadId);
     await this.assertThreadKey(principal, 'thread.stop', thread);
-    // #428: a turn no runner has started is cancelled server-side; any other turn gets the runner's stop command.
     const scope = { kind: 'workspace' as const, userId: principal.id };
+    // #655: a confirmed interruption targets the running session the caller saw, never a replacement queued
+    // turn, so no unstarted turn is cancelled here. The repository checks the job and its streaming turn.
+    if (expectedJobId) {
+      return this.threads.command(scope, threadId, principal.id, FleetCommandType.THREAD_STOP_TURN, { expectedTurnId }, false, expectedJobId);
+    }
+    // #428: a turn no runner has started is cancelled server-side; any other turn gets the runner's stop command.
     const unstarted = await this.threads.unstartedTurnJob(scope, threadId, principal.id);
     if (unstarted && await cancelUnstartedTurn(this.fleetJobs, principal.id, unstarted, { id: threadId, workspace: true })) return;
     return this.threads.command(scope, threadId, principal.id, FleetCommandType.THREAD_STOP_TURN, {});
