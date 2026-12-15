@@ -236,25 +236,35 @@ export class GitHubAppClient {
 
     const available: AvailableInstallation[] = [];
     for (const installation of installations) {
-      const token = await this.mintListingToken(installation.id);
-      const repos: AvailableInstallation['repos'] = [];
-      for (let page = 1; page <= MAX_REPO_PAGES_PER_INSTALLATION; page += 1) {
-        const response = await this.http.request(
-          'GET', `${this.api}/installation/repositories?per_page=${AVAILABLE_PAGE_SIZE}&page=${page}`, this.headers(token),
-        );
-        const entries = obj(response.body).repositories;
-        if (response.status !== 200 || !Array.isArray(entries)) throw new RepoCheckException('provider_error');
-        for (const raw of entries) {
-          const item = obj(raw);
-          const owner = obj(item.owner).login;
-          if (typeof owner !== 'string' || typeof item.name !== 'string' || typeof item.private !== 'boolean'
-            || typeof item.default_branch !== 'string') throw new RepoCheckException('provider_error');
-          repos.push({ owner, name: item.name, private: item.private, defaultBranch: item.default_branch });
+      let error: AvailableInstallation['error'] = null;
+      let repos: AvailableInstallation['repos'] = [];
+      try {
+        const token = await this.mintListingToken(installation.id);
+        const listedRepos: AvailableInstallation['repos'] = [];
+        let installationTruncated = false;
+        for (let page = 1; page <= MAX_REPO_PAGES_PER_INSTALLATION; page += 1) {
+          const response = await this.http.request(
+            'GET', `${this.api}/installation/repositories?per_page=${AVAILABLE_PAGE_SIZE}&page=${page}`, this.headers(token),
+          );
+          const entries = obj(response.body).repositories;
+          if (response.status !== 200 || !Array.isArray(entries)) throw new RepoCheckException('provider_error');
+          for (const raw of entries) {
+            const item = obj(raw);
+            const owner = obj(item.owner).login;
+            if (typeof owner !== 'string' || typeof item.name !== 'string' || typeof item.private !== 'boolean'
+              || typeof item.default_branch !== 'string') throw new RepoCheckException('provider_error');
+            listedRepos.push({ owner, name: item.name, private: item.private, defaultBranch: item.default_branch });
+          }
+          if (entries.length < AVAILABLE_PAGE_SIZE) break;
+          if (page === MAX_REPO_PAGES_PER_INSTALLATION) installationTruncated = true;
         }
-        if (entries.length < AVAILABLE_PAGE_SIZE) break;
-        if (page === MAX_REPO_PAGES_PER_INSTALLATION) truncated = true;
+        repos = listedRepos;
+        truncated ||= installationTruncated;
+      } catch (cause) {
+        error = cause instanceof RepoCheckException ? cause.reason : 'provider_error';
+        repos = [];
       }
-      available.push({ installationId: installation.id, account: installation.account, accountType: installation.accountType, repos });
+      available.push({ installationId: installation.id, account: installation.account, accountType: installation.accountType, repos, error });
     }
     return { installations: available, truncated };
   }

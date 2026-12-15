@@ -1,7 +1,6 @@
 import { GitHubAppClient } from './github-app-client';
 import { FleetHttpClient } from './fleet-http-client';
 import { GitTokenBroker } from './git-token.broker';
-import { RepoCheckException } from './repo-check.exception';
 import { MAX_INSTALLATION_PAGES, MAX_REPO_PAGES_PER_INSTALLATION } from './github-available-repos';
 
 const installation = { id: 7, account: { login: 'acme', type: 'Organization' }, suspended_at: null };
@@ -40,7 +39,39 @@ describe('GitHubAppClient.listAvailableRepos', () => {
   });
   it('AC-4: maps installation and repository fields', async () => {
     const { client } = setup();
-    await expect(client.listAvailableRepos()).resolves.toEqual({ truncated: false, installations: [{ installationId: 7n, account: 'acme', accountType: 'Organization', repos: [{ owner: 'acme', name: 'app', private: true, defaultBranch: 'main' }] }] });
+    await expect(client.listAvailableRepos()).resolves.toEqual({ truncated: false, installations: [{ installationId: 7n, account: 'acme', accountType: 'Organization', repos: [{ owner: 'acme', name: 'app', private: true, defaultBranch: 'main' }], error: null }] });
+  });
+  it('AC-2: keeps healthy installations when another installation token mint fails', async () => {
+    const healthy = { id: 8, account: { login: 'good', type: 'User' }, suspended_at: null };
+    const { client, request } = setup();
+    request.mockImplementation(async (_method: string, url: string) => {
+      if (url.includes('/app/installations?')) return { status: 200, body: [installation, healthy] };
+      if (url.includes('/app/installations/7/access_tokens')) return { status: 404, body: {} };
+      if (url.includes('/app/installations/8/access_tokens')) return { status: 201, body: { token: 'repo-token' } };
+      return { status: 200, body: repoPage() };
+    });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [
+      { account: 'acme', repos: [], error: 'app_not_installed' },
+      { account: 'good', repos: [{ owner: 'acme', name: 'app', private: true, defaultBranch: 'main' }], error: null },
+    ] });
+  });
+  it('AC-5: discards first-page repos when the second page fails', async () => {
+    const { client, request } = setup();
+    const first = Array.from({ length: 100 }, (_, i) => ({ ...repo, name: `repo-${i}` }));
+    request.mockImplementation(async (_method: string, url: string) => url.includes('/app/installations/7/access_tokens')
+      ? { status: 201, body: { token: 'repo-token' } }
+      : url.includes('/app/installations?') ? { status: 200, body: [installation] }
+        : url.endsWith('page=1') ? { status: 200, body: repoPage(first) } : { status: 500, body: {} });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
+  });
+  it('AC-7: maps repository-page transport exceptions to provider_error', async () => {
+    const { client, request } = setup();
+    request.mockImplementation(async (_method: string, url: string) => {
+      if (url.includes('/app/installations?')) return { status: 200, body: [installation] };
+      if (url.includes('/access_tokens')) return { status: 201, body: { token: 'repo-token' } };
+      throw new Error('network failed');
+    });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
   });
   it('AC-5: continues after exactly 100 repos and combines both pages', async () => {
     const { client, request } = setup();
@@ -62,7 +93,9 @@ describe('GitHubAppClient.listAvailableRepos', () => {
       request.mockImplementation(async (_method: string, url: string) => url.includes('/app/installations/7/access_tokens')
         ? { status: 201, body: { token: 'repo-token' } } : url.includes('/app/installations?')
           ? { status: 200, body: [installation] } : { status: 200, body });
-      await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason: 'provider_error' });
+      await expect(client.listAvailableRepos()).resolves.toMatchObject({
+        installations: [{ repos: [], error: 'provider_error' }],
+      });
     }
   });
   it('AC-7: omits suspended installations without minting a token', async () => {
@@ -99,19 +132,20 @@ describe('GitHubAppClient.listAvailableRepos', () => {
   it('AC-11: maps listing-token 404 to app_not_installed', async () => {
     const { client, request } = setup();
     request.mockImplementation(async (_method: string, url: string) => url.includes('/app/installations?') ? { status: 200, body: [installation] } : { status: 404, body: {} });
-    await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason: 'app_not_installed' });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'app_not_installed' }] });
   });
-  it('AC-12: rejects non-200 repository pages', async () => {
+  it('AC-12: maps non-200 repository pages to provider_error', async () => {
     const { client, request } = setup();
     request.mockImplementation(async (_method: string, url: string) => url.includes('/app/installations/7/access_tokens') ? { status: 201, body: { token: 'repo-token' } } : url.includes('/app/installations?') ? { status: 200, body: [installation] } : { status: 403, body: {} });
-    await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason: 'provider_error' });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
   });
-  it('AC-13: rejects each repository with a missing or wrongly typed required field', async () => {
+  it('AC-13: maps each malformed repository entry to provider_error with a missing or wrongly typed required field', async () => {
     for (const invalid of [{ owner: {}, name: 'app', private: true, default_branch: 'main' }, { owner: { login: 'acme' }, name: 1, private: true, default_branch: 'main' }, { owner: { login: 'acme' }, name: 'app', private: true, default_branch: 1 }, { owner: { login: 'acme' }, name: 'app', private: 1, default_branch: 'main' }]) {
       const { client, request } = setup();
       request.mockImplementation(async (_method: string, url: string) => url.includes('/app/installations/7/access_tokens') ? { status: 201, body: { token: 'repo-token' } } : url.includes('/app/installations?') ? { status: 200, body: [installation] } : { status: 200, body: repoPage([invalid]) });
-      await expect(client.listAvailableRepos()).rejects.toBeInstanceOf(RepoCheckException);
-      await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason: 'provider_error' });
+      await expect(client.listAvailableRepos()).resolves.toMatchObject({
+        installations: [{ repos: [], error: 'provider_error' }],
+      });
     }
   });
   it('AC-14: rejects before HTTP when the App is not configured', async () => {
@@ -122,6 +156,6 @@ describe('GitHubAppClient.listAvailableRepos', () => {
   it.each([[403, 'app_permissions_insufficient'], [422, 'app_permissions_insufficient'], [500, 'provider_error']] as const)('AC-15: maps listing-token mint status %s', async (status, reason) => {
     const { client, request } = setup();
     request.mockImplementation(async (_method: string, url: string) => url.includes('/app/installations?') ? { status: 200, body: [installation] } : { status, body: {} });
-    await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: reason }] });
   });
 });
