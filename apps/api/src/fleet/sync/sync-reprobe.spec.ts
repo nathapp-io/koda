@@ -5,7 +5,8 @@ import type { RunnerNotifier } from '../jobs/runner-notifier';
 import type { SyncResponse } from '../common/protocol';
 import { SyncService } from './sync.service';
 
-const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [] };
+// A current runner reports its idle thread sessions; the release tests need one to release.
+const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [], idleThreadSessions: 1 };
 
 /**
  * US-005: the long-poll readiness predicate and the atomic consumption of a re-probe request. The
@@ -26,7 +27,10 @@ function harness(pressure?: number) {
     createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
-  return { repository, notifier, sync: (runnerId = 'runner-1') => service.sync(runnerId, { ...base }) as Promise<SyncResponse> };
+  return {
+    repository, notifier,
+    sync: (runnerId = 'runner-1', signal?: AbortSignal) => service.sync(runnerId, { ...base }, signal) as Promise<SyncResponse>,
+  };
 }
 
 describe('SyncService re-probe delivery', () => {
@@ -93,5 +97,34 @@ describe('SyncService re-probe delivery', () => {
     const response = await h.sync();
     expect(h.repository.takeReprobeRequest).toHaveBeenCalledWith('runner-1');
     expect(Object.prototype.hasOwnProperty.call(response, 'reprobe')).toBe(false);
+  });
+
+  it('M2: a runner that went away during the wait does not take its re-probe or have commands marked delivered', async () => {
+    const h = harness();
+    const abort = new AbortController();
+    h.repository.takeReprobeRequest.mockResolvedValue(true);
+    h.notifier.wait.mockImplementation(async () => { abort.abort(); });
+    await h.sync('runner-1', abort.signal);
+
+    expect(h.repository.takeReprobeRequest).not.toHaveBeenCalled();
+    // Only the pre-wait delivery ran; the post-wait one belongs to the runner's next, live request.
+    expect(h.repository.findPendingCommands).toHaveBeenCalledOnce();
+  });
+
+  it('M2: the wait is handed the request signal', async () => {
+    const h = harness();
+    const abort = new AbortController();
+    await h.sync('runner-1', abort.signal);
+    expect(h.notifier.wait.mock.calls[0]?.[3]).toBe(abort.signal);
+  });
+
+  it('review F2: a request the runner already closed takes no idle-release claim', async () => {
+    const h = harness(2);
+    const abort = new AbortController();
+    abort.abort();
+    const closed = await h.sync('runner-1', abort.signal);
+    expect(closed.threadCapacityPressure).toBeUndefined();
+    // The claim was not spent on the dead request, so the runner's next, live request still gets the hint.
+    expect((await h.sync()).threadCapacityPressure).toBe(2);
   });
 });

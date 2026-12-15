@@ -58,6 +58,9 @@ interface ProviderGrantOutcome {
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
   // Like RunnerNotifier, this coordinates long polls on the single API instance.
+  // Review L2, accepted by design: the claim is per queued job, not per runner. When two runners see the same job
+  // under pressure, the second waits out the claim; if the first runner then skips its release (a close already in
+  // flight), the second cannot help for up to IDLE_RELEASE_WINDOW_MS. Bounded and self-healing on one instance.
   private readonly releaseRequests = new Map<string, number>();
 
   private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<{ capacity: number } | { retryInMs: number } | undefined> {
@@ -100,11 +103,22 @@ export class SyncService {
     private readonly mcpOAuth: ProjectMcpOAuthTokens,
   ) {}
 
-  async sync(runnerId: string, raw: unknown): Promise<SyncResponse> {
+  /**
+   * `signal` aborts when the runner closed the request (it woke its own loop, or went away). The long poll then ends
+   * at once, and once the abort is seen the dead response is handed nothing further: no idle-release claim, no
+   * commands marked delivered after the wait, and not the one-shot re-probe request, which would otherwise be cleared
+   * into a response nobody reads (review M2). Work done before the abort (acks, reports, placement) stands.
+   */
+  async sync(runnerId: string, raw: unknown, signal?: AbortSignal): Promise<SyncResponse> {
     const version = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).protocolVersion : undefined;
     if (!isSupportedProtocolVersion(version)) throw new ProtocolVersionException(version);
     const req = parseSyncRequest(raw);
-    const capabilities = req.capabilities === undefined ? undefined : parseCapabilities(req.capabilities);
+    // Review M3: a malformed catalog or effort entry is dropped on its own; say which, so a runner bug is visible.
+    const dropped: string[] = [];
+    const capabilities = req.capabilities === undefined ? undefined : parseCapabilities(req.capabilities, (what) => dropped.push(what));
+    if (dropped.length > 0) {
+      this.logger.warn(`Runner ${runnerId} capabilities: dropped ${dropped.length} malformed entr${dropped.length === 1 ? 'y' : 'ies'}: ${dropped.slice(0, 5).map((what) => JSON.stringify(what.slice(0, 80))).join(', ')}`);
+    }
     const now = new Date();
     const seen = await bookkeeping('runner.heartbeat', () => this.repo.recordRunnerSync(runnerId, {
       now, bootId: req.bootId, daemonVersion: req.daemonVersion, protocolVersion: req.protocolVersion, capabilities,
@@ -145,7 +159,7 @@ export class SyncService {
     let pressure: ThreadPressure | undefined;
     if (req.protocolVersion >= 4) {
       try {
-        pressure = await this.placement.fillRunnerThreads(runnerId, now);
+        pressure = await this.placement.fillRunnerThreads(runnerId, now, req.idleThreadSessions);
       } catch (error) {
         this.logger.error(`Sync: placement for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       }
@@ -156,7 +170,10 @@ export class SyncService {
     const provider = await this.grantProviderKeys(runnerId, req.providerRequests ?? [], now, seen.enabled);
     let commands = await this.deliver(runnerId, now);
     let reservation: { capacity: number } | { retryInMs: number } | undefined;
-    if (pressure !== undefined && (req.idleThreadSessions === undefined || req.idleThreadSessions > 0)) {
+    // Review L1: only a runner that reports an idle session gets the release hint. An older runner sends no count and
+    // ignores the hint, so reserving for it would only shorten its poll.
+    // Review F2: a request the runner already closed must not spend the per-job claim on a hint nobody reads.
+    if (pressure !== undefined && (req.idleThreadSessions ?? 0) > 0 && !signal?.aborted) {
       try {
         reservation = await this.reserveIdleRelease(pressure, runnerId);
       } catch {
@@ -177,14 +194,14 @@ export class SyncService {
         ? Math.min(this.fleetConfig.syncWaitMs, reservation.retryInMs)
         : this.fleetConfig.syncWaitMs;
       await this.notifier.wait(runnerId, waitMs, async () =>
-        (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)));
-      commands = await this.deliver(runnerId, new Date());
+        (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)), signal);
+      if (!signal?.aborted) commands = await this.deliver(runnerId, new Date());
     }
     // US-005: a re-probe request is a command handed to the runner, so taking it is bookkeeping. It is taken last,
     // after a wait that could have ended for another reason, so the request travels in the very response this sync
     // returns rather than in a response the runner would have to poll again for. A lost response loses that request
     // (the operator presses Re-check again) — the column is already cleared and that is deliberate.
-    const reprobe = await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
+    const reprobe = signal?.aborted ? false : await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     return {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,

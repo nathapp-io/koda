@@ -234,8 +234,16 @@ export class PlacementService {
     return assigned;
   }
 
-  /** Return the runner's slot limit only when a queued turn needs an idle session to yield. */
-  async fillRunnerThreads(runnerId: string, now = new Date()): Promise<ThreadPressure | undefined> {
+  /**
+   * Return the runner's slot limit only when a queued turn needs an idle session to yield.
+   *
+   * `idleThreadSessions` is the count the runner reported. With no free slot, the scan only looks for pressure, and
+   * that is worth a read only when the runner has an idle session to release: none (or an older runner that does not
+   * report a count, and ignores the hint) means no scan at all. Even then the scan reads one page, because the first
+   * compatible turn names the pressure and a page of per-job misfits must not be walked on every poll (review M1, L1).
+   */
+  async fillRunnerThreads(runnerId: string, now = new Date(), idleThreadSessions?: number): Promise<ThreadPressure | undefined> {
+    const canRelease = (idleThreadSessions ?? 0) > 0;
     const { live, assigned, pressure } = await this.txManager.run(async () => {
       const locked = await this.repo.lockRunners([runnerId]);
       const [runner] = await this.repo.findPlacementRunners(locked);
@@ -249,7 +257,9 @@ export class PlacementService {
       const events: LiveFleetJobEvent[] = [];
       let count = 0;
       // US-004: the thread scan pages the same way, filtered to THREAD jobs this runner may host.
-      await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, () => pressure !== undefined || (count > 0 && slots <= 0), async (id) => {
+      const pressureOnly = slots <= 0;
+      const done = (): boolean => pressure !== undefined || (slots <= 0 && (count > 0 || !canRelease));
+      await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, done, async (id) => {
         const job = await this.repo.lockById(id, { skipLocked: true });
         if (!job || job.state !== FleetJobState.QUEUED || !isThreadKind(job.command)) return;
         if (job.pinnedRunnerId && job.pinnedRunnerId !== runner.id) return;
@@ -273,7 +283,7 @@ export class PlacementService {
         // Carry the assigned job into the load the next candidate is judged on, so a later turn of
         // another project's thread (or another slot) sees it (US-004).
         load = addJobToLoad(load, { runnerId: runner.id, repoId: job.repoId, command: job.command, projectId: job.projectId, bashMode: job.bashMode });
-      });
+      }, pressureOnly ? 1 : MAX_QUEUED_SCAN_PAGES);
       return { live: events, assigned: count, pressure };
     });
     this.live.publish(live);
@@ -288,9 +298,11 @@ export class PlacementService {
    * misfit), so a full page of drops pages on instead of starving every newer job. Running out of pages with slots
    * still free means the queue is starving this runner: `.nax/rules/api-data.md` wants that surfaced at warn level.
    */
-  private async scanQueuedCandidates(filter: QueuedScanFilter, noSlotsLeft: () => boolean, visit: (id: string) => Promise<void>): Promise<void> {
+  private async scanQueuedCandidates(
+    filter: QueuedScanFilter, noSlotsLeft: () => boolean, visit: (id: string) => Promise<void>, maxPages = MAX_QUEUED_SCAN_PAGES,
+  ): Promise<void> {
     let after: QueuedCursor | null = null;
-    for (let page = 0; page < MAX_QUEUED_SCAN_PAGES; page += 1) {
+    for (let page = 0; page < maxPages; page += 1) {
       if (noSlotsLeft()) return;
       const rows = await this.repo.findQueuedPage(filter, QUEUED_SCAN_LIMIT, after);
       for (const row of rows) {
@@ -300,7 +312,8 @@ export class PlacementService {
       }
       if (rows.length < QUEUED_SCAN_LIMIT) return;
     }
-    if (!noSlotsLeft()) {
+    // A pressure-only look (maxPages below the cap) ending early is by design, not a starving queue.
+    if (!noSlotsLeft() && maxPages === MAX_QUEUED_SCAN_PAGES) {
       this.logger.warn(`queued scan for runner ${filter.runnerId} stopped at ${MAX_QUEUED_SCAN_PAGES} pages of ${QUEUED_SCAN_LIMIT}: later candidates wait for the next sync`);
     }
   }

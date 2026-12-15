@@ -89,37 +89,64 @@ const isAcpProbeTime = (value: unknown): value is string =>
   typeof value === 'string' && ACP_PROBE_TIME_RE.test(value) && !Number.isNaN(Date.parse(value));
 const THREAD_BACKENDS_KEYS = new Set(['native', 'acp', 'acpOffers']);
 
-/** Returns a clean catalog only when the entire optional field is non-empty and valid. */
-export function parseNativeCatalog(value: unknown): string[] | null {
+/** Called with the path of each entry a parser drops, so the caller can say what a runner sent wrong. */
+export type CapabilityDropReporter = (what: string) => void;
+
+/**
+ * The runner's native model catalog. A malformed or repeated id is dropped on its own (review M3): the rest of the
+ * catalog still describes what the runner can serve, and a dropped id only narrows what placement admits. A list
+ * that is not an array, is empty, over the cap, or keeps no id at all is dropped whole.
+ */
+export function parseNativeCatalog(value: unknown, onDrop?: CapabilityDropReporter): string[] | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > THREAD_LIMITS.maxNativeCatalogModels) return null;
   const catalog: string[] = [];
   const seen = new Set<string>();
-  for (const id of value as unknown[]) {
-    if (typeof id !== 'string' || !MODEL_ID_RE.test(id) || seen.has(id)) return null;
+  (value as unknown[]).forEach((id, index) => {
+    if (typeof id !== 'string' || !MODEL_ID_RE.test(id) || seen.has(id)) {
+      onDrop?.(`threadNativeCatalog[${index}]`);
+      return;
+    }
     seen.add(id);
     catalog.push(id);
-  }
-  return catalog;
+  });
+  return catalog.length === 0 ? null : catalog;
 }
 
-/** Returns the entire optional per-model effort map only when every agent, model and effort is valid. */
-export function parseAcpModelEfforts(value: unknown): ThreadAcpModelEfforts | null {
+/** One model's effort list, or null when it is empty, over the cap, repeats an effort, or names a malformed one. */
+function parseEffortList(rawEfforts: unknown): string[] | null {
+  if (!Array.isArray(rawEfforts) || rawEfforts.length === 0 || rawEfforts.length > ACP_OFFER_LIMITS.maxEfforts) return null;
+  const efforts = rawEfforts as unknown[];
+  if (!efforts.every((effort) => typeof effort === 'string' && ACP_EFFORT_RE.test(effort)) || new Set(efforts).size !== efforts.length) return null;
+  return [...(efforts as string[])];
+}
+
+/**
+ * The per-agent, per-model effort map. A bad agent or model entry is dropped on its own and reported (review M3), so
+ * one malformed id no longer removes every agent's efforts, and with them the 409 for a keyed model sent without an
+ * effort. An agent over the model cap, an empty map, or a map that keeps nothing is dropped whole.
+ */
+export function parseAcpModelEfforts(value: unknown, onDrop?: CapabilityDropReporter): ThreadAcpModelEfforts | null {
   if (!isObj(value) || Object.keys(value).length === 0) return null;
   const result: ThreadAcpModelEfforts = {};
   for (const [agent, rawModels] of Object.entries(value)) {
-    if (!THREAD_AGENTS.includes(agent as ThreadAgent) || !isObj(rawModels)) return null;
+    if (!THREAD_AGENTS.includes(agent as ThreadAgent) || !isObj(rawModels)) {
+      onDrop?.(`threadAcpModelEfforts.${agent}`);
+      continue;
+    }
     const modelEntries = Object.entries(rawModels);
-    if (modelEntries.length === 0 || modelEntries.length > THREAD_LIMITS.maxNativeModels) return null;
+    if (modelEntries.length === 0 || modelEntries.length > THREAD_LIMITS.maxNativeModels) {
+      onDrop?.(`threadAcpModelEfforts.${agent}`);
+      continue;
+    }
     const models: Record<string, string[]> = {};
     for (const [model, rawEfforts] of modelEntries) {
-      if (!ACP_MODEL_ID_RE.test(model) || !Array.isArray(rawEfforts) || rawEfforts.length === 0 || rawEfforts.length > ACP_OFFER_LIMITS.maxEfforts) return null;
-      const efforts = rawEfforts as unknown[];
-      if (!efforts.every((effort) => typeof effort === 'string' && ACP_EFFORT_RE.test(effort)) || new Set(efforts).size !== efforts.length) return null;
-      models[model] = [...(efforts as string[])];
+      const efforts = ACP_MODEL_ID_RE.test(model) ? parseEffortList(rawEfforts) : null;
+      if (efforts === null) onDrop?.(`threadAcpModelEfforts.${agent}.${model}`);
+      else models[model] = efforts;
     }
-    result[agent as ThreadAgent] = models;
+    if (Object.keys(models).length > 0) result[agent as ThreadAgent] = models;
   }
-  return result;
+  return Object.keys(result).length === 0 ? null : result;
 }
 
 /** One offer, or null when any field is malformed (the caller drops the whole list). */
@@ -229,7 +256,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 }
 
 /** Validates a runner's self-reported capabilities (untrusted input, spec §2.1) and returns a clean copy. */
-export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
+export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropReporter): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
   const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadSteer, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
@@ -283,8 +310,11 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (agentsRun !== undefined && agentsRun !== true) fail('agentsRun');
 
   const parsedCredentials = credentials.map(parseCredential);
-  const threadNativeCatalog = parseNativeCatalog(raw.threadNativeCatalog);
-  const threadAcpModelEfforts = parseAcpModelEfforts(raw.threadAcpModelEfforts);
+  const threadNativeCatalog = parseNativeCatalog(raw.threadNativeCatalog, onDrop);
+  const threadAcpModelEfforts = parseAcpModelEfforts(raw.threadAcpModelEfforts, onDrop);
+  // A field the runner sent that is dropped whole (not an array, empty, over its cap, nothing valid) is reported too.
+  if (raw.threadNativeCatalog !== undefined && threadNativeCatalog === null) onDrop?.('threadNativeCatalog');
+  if (raw.threadAcpModelEfforts !== undefined && threadAcpModelEfforts === null) onDrop?.('threadAcpModelEfforts');
 
   return {
     nax: { version: nax.version as string, protocols: [...(nax.protocols as NaxProtocol[])] },

@@ -119,19 +119,28 @@ export class FleetAvailableReposService {
     return toDto(entry, identities, this.fleetConfig.githubAppSlug);
   }
 
-  /** The cached listing while it is fresh, else one shared forge listing. Rejections store nothing. */
+  /**
+   * The cached listing while it is fresh, else one shared forge listing. Rejections store nothing.
+   *
+   * Review L5: the age runs from when the listing finished, so a slow listing still lives its whole TTL. A listing
+   * in which an installation failed transiently (`provider_error`) is partial: it is reused only for the minimum refresh interval, and a forced
+   * refresh retries it at once (one forge listing at a time still bounds the calls).
+   */
   private listing(opts: { refresh: boolean }): Promise<CachedListing> {
-    const now = Date.now();
     const cached = this.cache;
     if (this.inFlight !== null) return this.inFlight;
     if (cached !== null) {
-      const age = now - cached.fetchedAt;
-      if (!opts.refresh && age < AVAILABLE_REPOS_CACHE_TTL_MS) return Promise.resolve(cached);
-      if (opts.refresh && age < AVAILABLE_REPOS_MIN_REFRESH_MS) return Promise.resolve(cached);
+      const age = Date.now() - cached.fetchedAt;
+      // Only a transient failure makes a listing partial: app_not_installed and app_permissions_insufficient last until
+      // someone changes the App, and retrying them would only spend forge calls.
+      const partial = cached.listing.installations.some((installation) => installation.error === 'provider_error');
+      const ttl = partial ? AVAILABLE_REPOS_MIN_REFRESH_MS : AVAILABLE_REPOS_CACHE_TTL_MS;
+      if (!opts.refresh && age < ttl) return Promise.resolve(cached);
+      if (opts.refresh && !partial && age < AVAILABLE_REPOS_MIN_REFRESH_MS) return Promise.resolve(cached);
     }
 
     const pending = this.github.listAvailableRepos().then((listing) => {
-      const entry = { listing, fetchedAt: now };
+      const entry = { listing, fetchedAt: Date.now() };
       this.cache = entry;
       return entry;
     });

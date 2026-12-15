@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { WebExposure, WebExposureRestore, WebRead } from '@nathapp/nax-agent/web';
+import { WEB_READ_CAP, type WebExposure, type WebExposureRestore, type WebRead } from '@nathapp/nax-agent/web';
 import { errorMessage } from '../../errors';
 import { threadTranscriptDir } from '../thread-paths';
 
@@ -50,6 +50,8 @@ function parseRead(value: unknown, readCount: number): WebRead | undefined {
 /**
  * The trust half of a stored snapshot: `null` when the file predates it (no trust key at all), `undefined`
  * when it is present but cannot be trusted. Present means complete, because nax-agent always writes all four.
+ * The file sits beside the worktree, outside a sandboxed session's write roots. An `ask` or `full` session may run
+ * unsandboxed commands and could write it, but such a session can already run anything, so the file grants it nothing new.
  * A grant that vouches past the reads the session counted is refused rather than clamped: it would mark reads
  * nobody was shown as vouched for.
  */
@@ -59,9 +61,11 @@ function parseTrust(record: Record<string, unknown>): TrustHalf | null | undefin
   if (!isCount(readCount)) return undefined;
   if (trustedThrough !== null && (!isCount(trustedThrough) || trustedThrough > readCount)) return undefined;
   if (typeof sandboxEscapeAllowed !== 'boolean') return undefined;
-  if (!Array.isArray(reads)) return undefined;
+  // nax keeps at most WEB_READ_CAP reads, oldest first; one read event's results share a seq, so seqs never go back.
+  if (!Array.isArray(reads) || reads.length > WEB_READ_CAP) return undefined;
   const parsed = reads.map((read) => parseRead(read, readCount));
   if (!parsed.every((read): read is WebRead => read !== undefined)) return undefined;
+  if (parsed.some((read, index) => index > 0 && read.seq < (parsed[index - 1] as WebRead).seq)) return undefined;
   return { reads: parsed, readCount, trustedThrough, sandboxEscapeAllowed };
 }
 

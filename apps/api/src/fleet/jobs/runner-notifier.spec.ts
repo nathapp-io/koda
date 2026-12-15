@@ -33,4 +33,27 @@ describe('RunnerNotifier', () => {
     await new RunnerNotifier().wait('r1', 0, ready);
     expect(ready).not.toHaveBeenCalled();
   });
+
+  it('M2: ends the wait when the caller aborts, and drops its waiter', async () => {
+    const n = new RunnerNotifier();
+    const abort = new AbortController();
+    const started = Date.now();
+    const waiting = n.wait('r1', 5_000, async () => false, abort.signal);
+    await Promise.resolve();
+    expect(n.waiterCount('r1')).toBe(1);
+    abort.abort();
+    await waiting;
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(n.waiterCount('r1')).toBe(0);
+  });
+
+  it('M2: an already aborted caller does not wait or ask ready()', async () => {
+    const ready = vi.fn();
+    const abort = new AbortController();
+    abort.abort();
+    const n = new RunnerNotifier();
+    await n.wait('r1', 5_000, ready, abort.signal);
+    expect(ready).not.toHaveBeenCalled();
+    expect(n.waiterCount('r1')).toBe(0);
+  });
 });

@@ -118,7 +118,7 @@ describe('US-005: fillRunnerThreads (a runner sync) carries the thread kind into
     })));
     await service.placeJob('j1', NOW);
     expect(notify).toHaveBeenCalledTimes(kind === 'REPO' ? 1 : 0);
-    expect(await service.fillRunnerThreads('r1', NOW)).toEqual(kind === 'REPO' ? { jobId: 'j1', capacity: 2 } : undefined);
+    expect(await service.fillRunnerThreads('r1', NOW, 1)).toEqual(kind === 'REPO' ? { jobId: 'j1', capacity: 2 } : undefined);
     expect(repo.casAssign).not.toHaveBeenCalled();
   });
 
