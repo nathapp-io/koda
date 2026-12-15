@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { useStartNow } from '~/composables/useStartNow'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
@@ -65,11 +66,12 @@ const mayActOnThread = (key: string) => isCreator.value ? permissions.value.hasO
 const canSend = computed(() => mayActOnThread('thread.message.send'))
 const canStop = computed(() => mayActOnThread('thread.stop'))
 /**
- * US-007: the queued notice takes a per-holder `canStop` predicate (it no longer decides from a project slug alone).
- * This is the answer the notice already gave on this page — an any-row `thread.stop` holder — carried over as a
- * bridge so the page behaves as it did; the creator-aware predicate and the shared `useStartNow` flow are US-008's.
+ * US-008: a holder is stoppable for a viewer with any-row authority, or with own-row authority when that holder
+ * was created by the signed-in viewer. The API re-checks the confirmed stop.
  */
-const canStopQueuedHolder = (): boolean => permissions.value.has('thread.stop')
+const canStopQueuedHolder = (holder: ThreadSlotHolder): boolean =>
+  permissions.value.has('thread.stop')
+  || (permissions.value.hasOwn('thread.stop') && holder.createdById === auth.user.value?.id)
 /**
  * pr-commands US-017: the move action shows while the API says the thread's runner can no longer host it
  * (`thread.movable`) AND the viewer holds the key the move route takes — the same own-row-or-any-row question End
@@ -146,33 +148,9 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
   if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
   return result
 }
-const freeingSlot = ref(false)
-async function startNow(holder: ThreadSlotHolder) {
-  const queuedId = controller.thread.value?.queuedTurn?.jobId
-  if (!queuedId || !holder.turnId || freeingSlot.value || !permissions.value.has('thread.stop')) return
-  freeingSlot.value = true
-  try {
-    if (!(await confirm({
-      title: t('fleet.threads.queued.startNow'),
-      body: t('fleet.threads.queued.stopConfirm', { title: holder.title }),
-      confirmLabel: t('fleet.threads.queued.confirmStop'),
-    }))) return
-    await controller.reloadThread()
-    const queue = controller.thread.value?.queuedTurn
-    if (queue?.jobId !== queuedId || !queue.reasons.some(row => row.holders?.some(h => h.jobId === holder.jobId && h.turnId === holder.turnId))) return
-    const result = await controller.stopHolder(holder.id, holder.jobId, holder.turnId)
-    if (result.pendingApproval) toast.success(t('fleet.threads.queued.stopPending', { id: result.pendingApproval }))
-    else if (result.error) toast.error(extractApiError(result.error))
-    else if (result.ok) toast.success(t('fleet.threads.queued.stopRequested'))
-    await controller.reloadThread()
-  }
-  catch (error) {
-    toast.error(extractApiError(error))
-  }
-  finally {
-    freeingSlot.value = false
-  }
-}
+const { startNow, freeingSlot } = useStartNow(controller, holder =>
+  permissions.value.has('thread.stop')
+  || (permissions.value.hasOwn('thread.stop') && holder.createdById === auth.user.value?.id))
 const onStop = (): Promise<void> => runAction(() => controller.stopTurn())
 const onEndSession = (): Promise<void> => runAction(() => controller.endSession())
 /**

@@ -234,6 +234,7 @@ interface PageMount {
   posts: PostCall[]
   toasts: ToastRecorder
   useWorkspaceThread: jest.Mock
+  stopHolder: jest.Mock
   head: () => CapturedHead
   /** Resolves the pending `GET /threads/t1` (only meaningful with `threadGet: 'pending'`). */
   resolveThread: () => void
@@ -328,7 +329,12 @@ function mountPage(over: {
   g.useApi = () => ({ $api: { get, post, patch } })
   g.useAuth = () => ({ refresh: jest.fn(async () => true), refreshSession: jest.fn(async () => 'ok'), user: ref({ id: 'u1', email: 'owner@k.t' }) })
 
-  const useWorkspaceThread = jest.fn((id: string) => createWorkspaceThread(id))
+  const stopHolder = jest.fn(async () => ({ ok: true as const }))
+  const useWorkspaceThread = jest.fn((id: string) => {
+    const controller = createWorkspaceThread(id)
+    controller.stopHolder = stopHolder
+    return controller
+  })
   const useProjectRunnerSummaries = jest.fn(() => createProjectRunnerSummaries())
   // thread-agents-modes US-012: the page reads the home project's permission keys through this one, so it runs for real
   // against the stubbed `$api` (its own `useApi()` resolves to the global set below).
@@ -383,6 +389,7 @@ function mountPage(over: {
     posts,
     toasts,
     useWorkspaceThread,
+    stopHolder,
     head: () => head,
     resolveThread: () => resolvePending?.(thread),
     settle,
@@ -443,6 +450,37 @@ afterEach(() => {
   delete g.EventSource
   delete g.useApi
   delete g.useAuth
+})
+
+describe('US-008 workspace Start now permission and interaction', () => {
+  const queued = () => workspaceThread({
+    queuedTurn: { jobId: 'queued-job', queuedAt: '', verdict: 'no_fit', reasons: [{ runnerName: 'wk', reason: 'busy', runnerId: 'r1', holders: [{ id: 'holder-thread', title: 'Holder', jobId: 'holder-job', turnId: 'holder-turn', createdById: 'u1' }] }] },
+  })
+
+  test('AC-4: a home-project own-row stop grant exposes Start now for a holder with a turn', async () => {
+    const m = mountPage({ real: true, thread: queued(), permissionKeys: ['thread.stop.own'] })
+    await m.settle()
+    expect(m.app.find('button').some(button => m.app.textOf(button).includes('fleet.threads.queued.startNow'))).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-5: no home-project own-row stop grant hides Start now', async () => {
+    const m = mountPage({ real: true, thread: queued(), permissionKeys: [] })
+    await m.settle()
+    expect(m.app.text()).not.toContain('fleet.threads.queued.startNow')
+    m.app.unmount()
+  })
+
+  test('AC-6: Start now confirms then stops the holder by id, job and turn', async () => {
+    const m = mountPage({ real: true, thread: queued(), permissionKeys: ['thread.stop.own'] })
+    await m.settle()
+    const button = m.app.find('button').find(node => m.app.textOf(node).includes('fleet.threads.queued.startNow'))
+    expect(button).toBeDefined()
+    if (button !== undefined) click(button)
+    await m.settle()
+    expect(m.stopHolder).toHaveBeenCalledWith('holder-thread', 'holder-job', 'holder-turn')
+    m.app.unmount()
+  })
 })
 
 describe('US-004 queued-turn notice and refresh', () => {
