@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { createMock } from '@golevelup/ts-vitest';
 import type { IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
+import type { JobReportProcessor } from './job-report.processor';
 import type { RunnerNotifier } from '../jobs/runner-notifier';
 import type { SyncResponse } from '../common/protocol';
 import { SyncService } from './sync.service';
@@ -15,9 +16,11 @@ function harness(options: { pressure?: number; idleThreadSessions?: number; sync
   repository.takeReprobeRequest.mockResolvedValue(false);
   repository.findById.mockResolvedValue({ state: 'QUEUED', pinnedRunnerId: null } as never);
   const notifier = createMock<RunnerNotifier>();
+  const reports = createMock<JobReportProcessor>();
+  reports.process.mockImplementation(async (_runnerId, report) => ({ ack: { jobId: report.jobId, ackedSeq: 0 }, unknown: false, live: [] }));
   const logger = vi.spyOn(Logger.prototype, 'warn');
   const service = new SyncService(
-    repository, createMock(), createMock({ process: async () => ({ live: [] }) }),
+    repository, reports, createMock({ process: async () => ({ live: [] }) }),
     createMock({ fillRunnerThreads: async () => options.pressure ? { jobId: 'j1', capacity: options.pressure } : undefined }),
     createMock(), notifier, { syncWaitMs: options.syncWaitMs ?? 25_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
@@ -109,12 +112,11 @@ describe('SyncService release-before-wait pipeline', () => {
     expect(h.repository.findById).not.toHaveBeenCalled();
   });
 
-  it('AC-12: returns thread capacity for a non-idle sync without waiting', async () => {
+  it('AC-12: returns thread capacity for a job-ack sync without waiting', async () => {
     const h = harness({ pressure: 2, idleThreadSessions: 1 });
-    h.repository.findPendingCommands.mockResolvedValue([{ id: 'c1' }] as never);
-    const response = await h.sync({ commandAcks: [{ commandId: 'c1', leaseEpoch: 0, result: 'ok' }] });
+    const response = await h.sync({ jobs: [{ jobId: 'job-ack', leaseEpoch: 1, events: [] }] });
+    expect(response.jobAcks).toEqual([{ jobId: 'job-ack', ackedSeq: 0 }]);
     expect(response.threadCapacityPressure).toBe(2);
-    expect(response.commands).toHaveLength(1);
     expect(h.notifier.wait).not.toHaveBeenCalled();
   });
 });
