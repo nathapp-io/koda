@@ -3,7 +3,7 @@
   "feature": "queue-and-listing-hardening",
   "branchName": "feat/queue-and-listing-hardening",
   "createdAt": "2026-12-15T02:54:15.871Z",
-  "updatedAt": "2026-12-15T03:41:01.345Z",
+  "updatedAt": "2026-12-15T03:54:33.506Z",
   "userStories": [
     {
       "id": "US-001",
@@ -207,14 +207,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two small adapter functions reuse existing supervisor subscriptions, SyncLoop.wake and daemon teardown patterns; real-daemon tests fit the existing harness, while session wiring retains strict TDD."
+        "reasoning": "Two small adapter functions reuse existing supervisor subscriptions, SyncLoop.wake and daemon teardown patterns; real-daemon tests fit the existing harness, while session wiring retains strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/daemon/daemon.ts",
@@ -230,7 +233,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "1bd0b5131ab310c7a6a7b7639e980cc2dd83c5e5"
     },
     {
       "id": "US-005",
