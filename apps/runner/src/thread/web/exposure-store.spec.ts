@@ -93,37 +93,20 @@ test('AC-6: a truncated file loads as an exposed snapshot', async () => {
   await mkdir(threadTranscriptDir(home, 't1'), { recursive: true });
   await writeFile(exposurePath('t1'), '{"exposedAt":');
 
-  expect(await store().load('t1')).toEqual({ exposedAt: AT.toISOString(), seenUrls: [], searches: 0, reads: [], readCount: 0, trustedThrough: null, sandboxEscapeAllowed: false });
+  expect(await store().load('t1')).toEqual({ exposedAt: AT.toISOString(), seenUrls: [], searches: 0 });
 });
 
 test('AC-7: valid JSON of the wrong shape loads as an exposed snapshot', async () => {
   await mkdir(threadTranscriptDir(home, 't1'), { recursive: true });
   await writeFile(exposurePath('t1'), JSON.stringify({ exposedAt: null, seenUrls: 'x', searches: 0 }));
 
-  expect(await store().load('t1')).toEqual({ exposedAt: AT.toISOString(), seenUrls: [], searches: 0, reads: [], readCount: 0, trustedThrough: null, sandboxEscapeAllowed: false });
-});
-
-test('legacy snapshots load with safe defaults and current trust fields are preserved', async () => {
-  await mkdir(threadTranscriptDir(home, 't1'), { recursive: true });
-  await writeFile(exposurePath('t1'), JSON.stringify({ exposedAt: AT.toISOString(), seenUrls: ['https://example.com'], searches: 2 }));
-  expect(await store().load('t1')).toEqual({
-    exposedAt: AT.toISOString(), seenUrls: ['https://example.com'], searches: 2,
-    reads: [], readCount: 0, trustedThrough: null, sandboxEscapeAllowed: false,
-  });
-
-  const current = {
-    exposedAt: AT.toISOString(), seenUrls: [], searches: 1,
-    reads: [{ seq: 1, tool: 'web__fetch' as const, title: 'Example', url: 'https://example.com', at: AT.toISOString() }],
-    readCount: 1, trustedThrough: 1, sandboxEscapeAllowed: true,
-  };
-  await writeFile(exposurePath('t1'), JSON.stringify(current));
-  expect(await store().load('t1')).toEqual(current);
+  expect(await store().load('t1')).toEqual({ exposedAt: AT.toISOString(), seenUrls: [], searches: 0 });
 });
 
 test('AC-8: a web-exposure.json that is a directory loads as an exposed snapshot', async () => {
   await mkdir(exposurePath('t1'), { recursive: true });
 
-  expect(await store().load('t1')).toEqual({ exposedAt: AT.toISOString(), seenUrls: [], searches: 0, reads: [], readCount: 0, trustedThrough: null, sandboxEscapeAllowed: false });
+  expect(await store().load('t1')).toEqual({ exposedAt: AT.toISOString(), seenUrls: [], searches: 0 });
 });
 
 test('AC-9: the file persist writes has mode 0o600', async () => {

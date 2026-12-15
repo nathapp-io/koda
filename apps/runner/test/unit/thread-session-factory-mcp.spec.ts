@@ -33,7 +33,6 @@ const session: AgentSession = {
 };
 const snapshot: NonNullable<ThreadWebInput['snapshot']> = {
   exposedAt: '2026-12-01T00:00:00.000Z', seenUrls: [], searches: 0,
-  reads: [], readCount: 0, trustedThrough: null, sandboxEscapeAllowed: false,
 };
 
 /** The built status a session reports; distinctive so a test cannot pass on a default value. */

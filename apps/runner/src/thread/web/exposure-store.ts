@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { WebExposure, WebExposureSnapshot, WebRead } from '@nathapp/nax-agent/web';
+import type { WebExposure, WebExposureSnapshot } from '@nathapp/nax-agent/web';
 import { errorMessage } from '../../errors';
 import { threadTranscriptDir } from '../thread-paths';
 
@@ -42,32 +42,11 @@ function parseSnapshot(text: string): WebExposureSnapshot | undefined {
     return undefined;
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const { exposedAt, seenUrls, searches, reads, readCount, trustedThrough, sandboxEscapeAllowed } = value as Record<string, unknown>;
+  const { exposedAt, seenUrls, searches } = value as Record<string, unknown>;
   if (exposedAt !== null && typeof exposedAt !== 'string') return undefined;
   if (!Array.isArray(seenUrls) || !seenUrls.every((url) => typeof url === 'string')) return undefined;
   if (typeof searches !== 'number' || !Number.isFinite(searches)) return undefined;
-  let restoredReads: WebRead[] = [];
-  if (reads !== undefined) {
-    if (!Array.isArray(reads)) return undefined;
-    restoredReads = reads.filter((read): read is WebRead => {
-      if (typeof read !== 'object' || read === null || Array.isArray(read)) return false;
-      const item = read as Record<string, unknown>;
-      return typeof item['seq'] === 'number' && Number.isInteger(item['seq'])
-        && (item['tool'] === 'web__search' || item['tool'] === 'web__fetch')
-        && typeof item['title'] === 'string' && typeof item['url'] === 'string' && typeof item['at'] === 'string';
-    });
-    if (restoredReads.length !== reads.length) return undefined;
-  }
-  if (readCount !== undefined && (typeof readCount !== 'number' || !Number.isFinite(readCount))) return undefined;
-  if (trustedThrough !== undefined && trustedThrough !== null && (typeof trustedThrough !== 'number' || !Number.isFinite(trustedThrough))) return undefined;
-  if (sandboxEscapeAllowed !== undefined && typeof sandboxEscapeAllowed !== 'boolean') return undefined;
-  return {
-    exposedAt, seenUrls: [...(seenUrls as string[])], searches,
-    reads: restoredReads,
-    readCount: typeof readCount === 'number' ? readCount : 0,
-    trustedThrough: typeof trustedThrough === 'number' || trustedThrough === null ? trustedThrough : null,
-    sandboxEscapeAllowed: typeof sandboxEscapeAllowed === 'boolean' ? sandboxEscapeAllowed : false,
-  };
+  return { exposedAt, seenUrls: [...(seenUrls as string[])], searches };
 }
 
 /**
@@ -77,7 +56,7 @@ function parseSnapshot(text: string): WebExposureSnapshot | undefined {
  * remembered costs a question, while one wrongly forgotten would let a fresh session fetch silently.
  */
 function exposedNow(now: () => Date): WebExposureSnapshot {
-  return { exposedAt: now().toISOString(), seenUrls: [], searches: 0, reads: [], readCount: 0, trustedThrough: null, sandboxEscapeAllowed: false };
+  return { exposedAt: now().toISOString(), seenUrls: [], searches: 0 };
 }
 
 /**
