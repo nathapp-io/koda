@@ -276,6 +276,8 @@ export interface SyncRequest {
   /** Sent on the first sync after boot and whenever it changes. */
   capabilities?: RunnerCapabilities;
   freeSlots: number;
+  /** Number of idle, non-closing thread sessions; absent on older runners. */
+  idleThreadSessions?: number;
   jobs: JobReport[];
   commandAcks: CommandAck[];
   tokenRequests: TokenRequest[];

@@ -39,6 +39,9 @@ import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/do
 /** US-006: the hand-out lease a provider key grant carries. */
 export const PROVIDER_KEY_LEASE_MS = 10 * 60_000;
 
+/** Maximum time a runner's idle-release claim suppresses duplicate release requests. */
+export const IDLE_RELEASE_WINDOW_MS = 5_000;
+
 /** US-006: what one sync's provider requests produced, merged into the sync response. */
 interface ProviderGrantOutcome {
   providerKeys: ProviderKeyGrant[];
@@ -55,18 +58,26 @@ interface ProviderGrantOutcome {
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
   // Like RunnerNotifier, this coordinates long polls on the single API instance.
-  private readonly releaseRequests = new Set<string>();
+  private readonly releaseRequests = new Map<string, number>();
 
-  private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<number | undefined> {
-    if (this.releaseRequests.has(pressure.jobId)) return;
+  private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<{ capacity: number } | { retryInMs: number } | undefined> {
+    const now = Date.now();
+    const existingExpiry = this.releaseRequests.get(pressure.jobId);
+    if (existingExpiry !== undefined && existingExpiry > now) return { retryInMs: existingExpiry - now };
+
     const job = await this.repo.findById(pressure.jobId);
     if (job?.state !== 'QUEUED' || (job.pinnedRunnerId && job.pinnedRunnerId !== runnerId)) return;
-    // Concurrent polls can finish the read together. Claim synchronously and allow retry if the
-    // chosen runner was busy, disconnected or lost the response.
-    if (this.releaseRequests.has(pressure.jobId)) return;
-    this.releaseRequests.add(pressure.jobId);
-    setTimeout(() => this.releaseRequests.delete(pressure.jobId), 5_000).unref();
-    return pressure.capacity;
+    // Concurrent polls can finish the read together. Recheck and report the outstanding claim.
+    const claimNow = Date.now();
+    const currentExpiry = this.releaseRequests.get(pressure.jobId);
+    if (currentExpiry !== undefined && currentExpiry > claimNow) return { retryInMs: currentExpiry - claimNow };
+
+    const expiresAtMs = claimNow + IDLE_RELEASE_WINDOW_MS;
+    this.releaseRequests.set(pressure.jobId, expiresAtMs);
+    setTimeout(() => {
+      if (this.releaseRequests.get(pressure.jobId) === expiresAtMs) this.releaseRequests.delete(pressure.jobId);
+    }, IDLE_RELEASE_WINDOW_MS).unref();
+    return { capacity: pressure.capacity };
   }
 
   constructor(
@@ -163,7 +174,8 @@ export class SyncService {
     let threadCapacityPressure: number | undefined;
     if (pressure) {
       try {
-        threadCapacityPressure = await this.reserveIdleRelease(pressure, runnerId);
+        const reservation = await this.reserveIdleRelease(pressure, runnerId);
+        if (reservation && 'capacity' in reservation) threadCapacityPressure = reservation.capacity;
       } catch {
         this.logger.warn('Could not recheck queued turn for idle release');
       }
