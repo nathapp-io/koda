@@ -15,3 +15,23 @@ export function findSharedDbSpecs(root: string): string[] {
       .filter((file) => !MODULE_MOCKING.test(readFileSync(join(root, file), 'utf8'))),
   );
 }
+
+/** Where unit specs live; DB specs (integration, e2e) and repo tooling specs are selected elsewhere. */
+const UNIT_DIRS = ['src', 'test'];
+const NOT_UNIT = /^test\/(integration|e2e|unit\/tooling)\//;
+
+/**
+ * Unit spec files (repo-relative) that replace modules: they need a fresh module graph per file, so they run in
+ * the isolated unit project. Every other unit spec shares one module cache per worker, which skips re-importing
+ * Nest and the generated Prisma client for each of ~1000 files.
+ */
+export function findModuleMockingUnitSpecs(root: string): string[] {
+  return UNIT_DIRS.flatMap((dir) =>
+    (readdirSync(join(root, dir), { recursive: true }) as string[])
+      .filter((file) => file.endsWith('.spec.ts'))
+      .map((file) => `${dir}/${file.replace(/\\/g, '/')}`)
+      .filter((file) => !NOT_UNIT.test(file))
+      .filter((file) => MODULE_MOCKING.test(readFileSync(join(root, file), 'utf8'))),
+  );
+}
+
