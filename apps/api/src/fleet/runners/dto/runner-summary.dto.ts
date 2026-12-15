@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { isRunnerOnline } from '../../common/runner-online';
-import { MAX_PROFILE_DESCRIPTION, parseAcpOffers, parseNativeCatalog } from '../../common/capabilities-core';
-import { THREAD_AGENTS, type ThreadAgent, type ThreadBackends } from '../../common/thread-jobs';
+import { MAX_PROFILE_DESCRIPTION, parseAcpModelEfforts, parseAcpOffers, parseNativeCatalog } from '../../common/capabilities-core';
+import { THREAD_AGENTS, type ThreadAcpModelEfforts, type ThreadAgent, type ThreadBackends } from '../../common/thread-jobs';
 import type { RunnerRecord } from '../domain/runner.domain';
 import type { RunnerView } from './runner.dto';
 import { THREAD_MIN_PROTOCOL_VERSION } from '../../threads/thread-send-rules';
@@ -37,7 +37,7 @@ function isWellFormed(value: string): boolean {
   return true;
 }
 
-export type RunnerSummaryThreadBackends = ThreadBackends & { nativeCatalog?: string[] };
+export type RunnerSummaryThreadBackends = ThreadBackends & { nativeCatalog?: string[]; acpModelEfforts?: ThreadAcpModelEfforts };
 
 export function threadBackends(capabilities: unknown, protocolVersion: number): RunnerSummaryThreadBackends {
   const empty = { native: [], acp: [] };
@@ -52,7 +52,14 @@ export function threadBackends(capabilities: unknown, protocolVersion: number): 
   // agents themselves were checked against `ThreadAgent` when the report was parsed, so the cast is a restatement.
   const acpOffers = parseAcpOffers(backends['acpOffers']);
   const nativeCatalog = parseNativeCatalog(capabilities['threadNativeCatalog']);
-  return { native, acp: acp as ThreadAgent[], ...(acpOffers ? { acpOffers } : {}), ...(nativeCatalog ? { nativeCatalog } : {}) };
+  const acpModelEfforts = parseAcpModelEfforts(capabilities['threadAcpModelEfforts']);
+  return {
+    native,
+    acp: acp as ThreadAgent[],
+    ...(acpOffers ? { acpOffers } : {}),
+    ...(nativeCatalog ? { nativeCatalog } : {}),
+    ...(acpModelEfforts ? { acpModelEfforts } : {}),
+  };
 }
 
 /** Fleet S5b §2: true only when the runner is at the thread protocol floor and its stored report advertises projectThreads. */
@@ -91,6 +98,14 @@ export class RunnerSummaryDto {
         type: 'array',
         description: 'Validated native model catalog; absent when the runner reports none',
         items: { type: 'string' },
+      },
+      acpModelEfforts: {
+        type: 'object',
+        description: 'Validated ACP effort levels keyed by agent, then model; absent when the runner reports none',
+        additionalProperties: {
+          type: 'object',
+          additionalProperties: { type: 'array', items: { type: 'string' } },
+        },
       },
       acpOffers: {
         type: 'array',

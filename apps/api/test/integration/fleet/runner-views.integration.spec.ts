@@ -73,6 +73,28 @@ describeIntegration('fleet runner views (PG)', () => {
     }
   });
 
+  it('US-003 AC-5: includes validated per-model efforts in runner list summaries', async () => {
+    const original = await prisma.runner.findUniqueOrThrow({ where: { id: runner.runnerId }, select: { capabilities: true, protocolVersion: true } });
+    try {
+      await prisma.runner.update({
+        where: { id: runner.runnerId },
+        data: {
+          protocolVersion: 4,
+          capabilities: {
+            threadBackends: { native: [], acp: ['cursor'] },
+            threadAcpModelEfforts: { cursor: { 'gpt-5.5': ['low', 'high'] } },
+          },
+        },
+      });
+      const page = data<{ records: Array<{ threadBackends: { acpModelEfforts?: unknown } }> }>(
+        await request(server).get('/api/fleet/runners').set(auth(world.tokens.root)).expect(200),
+      );
+      expect(page.records[0]?.threadBackends.acpModelEfforts).toEqual({ cursor: { 'gpt-5.5': ['low', 'high'] } });
+    } finally {
+      await prisma.runner.update({ where: { id: runner.runnerId }, data: original });
+    }
+  });
+
   it('moves bootedAt on a new boot id only', async () => {
     const before = (await adminGet(runner.runnerId)).bootedAt;
     await sync('boot-1');
