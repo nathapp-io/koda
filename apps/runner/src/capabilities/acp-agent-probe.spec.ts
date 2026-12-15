@@ -7,7 +7,7 @@ import type { ThreadAcpOffer, ThreadAgent } from '@nathapp/fleet-protocol';
 import { waitFor } from '../../test/helpers/wait';
 import { ACP_AGENTS, probeAcpAgents, type AcpProbeDeps, type AcpProbeTimers } from './acp-agent-probe';
 import { cursorModelVariants } from './acp-model-variants';
-import { createAcpModelVariantStore } from './acp-model-variant-store';
+import { createAcpModelVariantStore, type AcpModelVariantStore } from './acp-model-variant-store';
 
 /** The probe's workdir only has to exist: every backend in this file is injected and writes nothing. */
 const WORKDIR = tmpdir();
@@ -460,45 +460,70 @@ describe('probeAcpAgents: Cursor variant store lifecycle (US-005)', () => {
   ];
   const CURSOR_EFFORTS = { cursor: { 'gpt-5.5': ['low', 'medium', 'high'] } };
 
-  /** A store as an earlier logged-in Cursor probe would have left it. */
+  /**
+   * A real store behind a write log. The log is what makes AC-12 and AC-13 say "the probe left the store alone" and
+   * not merely "the table happens to look the same": a clear that a later set undoes would still show up here.
+   */
+  function spyStore() {
+    const inner = createAcpModelVariantStore();
+    const calls: string[] = [];
+    const store: AcpModelVariantStore = {
+      set: (agent, table) => {
+        calls.push(`set:${agent}`);
+        inner.set(agent, table);
+      },
+      clear: (agent) => {
+        calls.push(`clear:${agent}`);
+        inner.clear(agent);
+      },
+      efforts: () => inner.efforts(),
+      resolve: (agent, model, effort) => inner.resolve(agent, model, effort),
+    };
+    return { store, calls, inner };
+  }
+
+  /** The spy as an earlier logged-in Cursor probe would have left it (seeded directly, so the log starts empty). */
   function storeWithCursor() {
-    const store = createAcpModelVariantStore();
-    store.set('cursor', cursorModelVariants(REASONING_IDS));
-    return store;
+    const spy = spyStore();
+    spy.inner.set('cursor', cursorModelVariants(REASONING_IDS));
+    return spy;
   }
 
   test('AC-9: a logged-in Cursor session writes its variant table into the injected store', async () => {
-    const store = createAcpModelVariantStore();
+    const spy = spyStore();
     const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: REASONING_IDS, offeredEfforts: [] }) });
-    await probeAcpAgents({ ...h.deps, variants: store });
-    expect(store.efforts()).toEqual(CURSOR_EFFORTS);
+    await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(spy.calls).toEqual(['set:cursor']);
+    expect(spy.store.efforts()).toEqual(CURSOR_EFFORTS);
   });
 
   test('AC-10: a Cursor open that fails with auth required clears the earlier table', async () => {
-    const store = storeWithCursor();
+    const spy = storeWithCursor();
     const h = harness({
       launchable: ['cursor'],
       open: async () => {
         throw new AgentSessionError('cursor needs a login', 'AGENT_SESSION_AUTH_REQUIRED');
       },
     });
-    const offers = await probeAcpAgents({ ...h.deps, variants: store });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
     expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: true, loggedIn: false });
-    expect(store.efforts()).toEqual({});
-    expect(store.efforts().cursor).toBeUndefined();
+    expect(spy.calls).toEqual(['clear:cursor']);
+    expect(spy.store.efforts()).toEqual({});
+    expect(spy.store.efforts().cursor).toBeUndefined();
   });
 
   test('AC-11: a launch check reporting Cursor not launchable clears the earlier table', async () => {
-    const store = storeWithCursor();
+    const spy = storeWithCursor();
     const h = harness({ launchable: ['claude', 'codex'] });
-    const offers = await probeAcpAgents({ ...h.deps, variants: store });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
     expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: false, loggedIn: null });
-    expect(store.efforts()).toEqual({});
-    expect(store.efforts().cursor).toBeUndefined();
+    expect(spy.calls).toEqual(['clear:cursor']);
+    expect(spy.store.efforts()).toEqual({});
+    expect(spy.store.efforts().cursor).toBeUndefined();
   });
 
   test('AC-12: a timed-out Cursor probe keeps the earlier table', async () => {
-    const store = storeWithCursor();
+    const spy = storeWithCursor();
     const clock = fakeTimers();
     const started = deferred<void>();
     const h = harness({
@@ -509,42 +534,54 @@ describe('probeAcpAgents: Cursor variant store lifecycle (US-005)', () => {
         return await never();
       },
     });
-    const running = probeAcpAgents({ ...h.deps, variants: store });
+    const running = probeAcpAgents({ ...h.deps, variants: spy.store });
     await started.promise;
     await waitFor(() => clock.waiting === 1);
     clock.fire();
     const offers = await running;
     expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: true, loggedIn: null, lastError: { code: 'timeout', at: '2026-11-22T02:00:00.000Z' } });
-    expect(store.efforts()).toEqual(CURSOR_EFFORTS);
+    // A timeout is a probe miss, not a verdict: the store is not written at all.
+    expect(spy.calls).toEqual([]);
+    expect(spy.store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect(spy.store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'exact', id: 'gpt-5.5[context=272k,reasoning=high]' });
   });
 
   test('AC-13: a Cursor probe that errors keeps the earlier table', async () => {
-    const store = storeWithCursor();
+    const spy = storeWithCursor();
     const h = harness({ launchable: ['cursor'], open: async () => { throw new Error('boom'); } });
-    const offers = await probeAcpAgents({ ...h.deps, variants: store });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
     expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: true, loggedIn: null, lastError: { code: 'error', at: '2026-11-22T02:00:00.000Z' } });
-    expect(store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect(spy.calls).toEqual([]);
+    expect(spy.store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect(spy.store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'exact', id: 'gpt-5.5[context=272k,reasoning=high]' });
   });
 
   test('AC-14: a caller that omits the store still gets the Cursor offer unchanged', async () => {
-    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: ['composer-1[]'], offeredEfforts: [] }) });
-    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')).toEqual({
+    const capabilities = () => ({ offeredModels: ['composer-1[]'], offeredEfforts: [] });
+    const withoutStore = offerFor(await probeAcpAgents(harness({ launchable: ['cursor'], capabilities }).deps), 'cursor');
+    expect(withoutStore).toEqual({
       agent: 'cursor', launchable: true, loggedIn: true, models: ['composer-1'], efforts: [], checkedAt: '2026-11-22T02:00:00.000Z',
     });
+    // The injected store is the only difference: the offer is the same, and the store took the table.
+    const spy = spyStore();
+    const withStore = offerFor(await probeAcpAgents({ ...harness({ launchable: ['cursor'], capabilities }).deps, variants: spy.store }), 'cursor');
+    expect(withStore).toEqual(withoutStore);
+    expect(spy.calls).toEqual(['set:cursor']);
   });
 
   test('a successful singleton-only Cursor probe replaces an earlier multi-variant table', async () => {
-    const store = storeWithCursor();
+    const spy = storeWithCursor();
     const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: ['composer-1[]'], offeredEfforts: [] }) });
-    await probeAcpAgents({ ...h.deps, variants: store });
-    expect(store.efforts()).toEqual({});
-    expect(store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'unlisted' });
+    await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(spy.calls).toEqual(['set:cursor']);
+    expect(spy.store.efforts()).toEqual({});
+    expect(spy.store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'unlisted' });
   });
 
   test('the Cursor offer keeps the efforts nax reports, never a union of the variant keys', async () => {
-    const store = createAcpModelVariantStore();
+    const spy = spyStore();
     const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: REASONING_IDS, offeredEfforts: [] }) });
-    const offers = await probeAcpAgents({ ...h.deps, variants: store });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
     expect(offerFor(offers, 'cursor')?.efforts).toEqual([]);
     expect(offerFor(offers, 'cursor')?.models).toEqual(['gpt-5.5']);
   });
