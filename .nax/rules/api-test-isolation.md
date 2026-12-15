@@ -25,6 +25,9 @@ on that for unit specs.
 - So module-level state outlives the file in `unit-shared` too: restore spies and timers you change, close every
   Nest app or `TestingModule` you create, and do not mutate exported singletons or config objects.
   `test-setup.ts` puts every file back on real timers, but call `vi.useRealTimers()` yourself after fake ones
+- A stub shared from a helper (`GlobalStubsModule` and the like) gives its default through the `vi.fn` implementation
+  (`vi.fn(async () => [])`), never `vi.fn().mockResolvedValue([])`: an earlier file's `vi.resetAllMocks()` keeps
+  the first and wipes the second, and the next spec then reads `undefined`
 - Repo tooling specs (`test/unit/tooling/**`: deploy, backup, rollback and release scripts, CI config) are the
   `tooling` project. `bun run test` does not run them; `bun run test:tooling` and the CI `tooling` job do
 
