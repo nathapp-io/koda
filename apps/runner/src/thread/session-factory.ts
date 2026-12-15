@@ -17,6 +17,7 @@ import { buildThreadWeb, selectSearchBackend, type SearchBackendFactory, type Th
 import { buildThreadMcp, type BuiltThreadMcp, type CollectedMcpCatalog, type ThreadMcpAccess, type ThreadMcpInput, type ThreadMcpStatus } from './mcp/session-mcp';
 import type { ThreadAssign, ThreadBackend, ThreadFailReason } from '@nathapp/fleet-protocol';
 import type { ToolProvider } from '@nathapp/nax-agent';
+import type { AcpModelVariantStore } from '../capabilities/acp-model-variant-store';
 import type { ProcessRecorder } from '../daemon/owned-processes';
 import type { ProviderOAuthKeyAnswer } from '../credentials/provider-key-cache';
 import { errorMessage } from '../errors';
@@ -41,7 +42,7 @@ interface AgentSessionFactory {
   buildThreadMcp?: typeof buildThreadMcp;
 }
 
-interface ThreadSessionFactoryOptions {
+export interface ThreadSessionFactoryOptions {
   homeDir: string;
   naxHome: string;
   nativeModels: () => Promise<NativeModelSet>;
@@ -56,6 +57,11 @@ interface ThreadSessionFactoryOptions {
    * process reaches the ledger through the backend's `onProcess` hooks. Absent: the ACP options carry no hooks.
    */
   processes?: ProcessRecorder;
+  /**
+   * cursor-reasoning-efforts US-006: the (bare name, effort) to exact-id table the last Cursor probe recorded. Absent
+   * (a runner that never probes ACP agents): every pair is forwarded unchanged, exactly as before.
+   */
+  acpModelVariants?: AcpModelVariantStore;
 }
 
 /**
@@ -164,15 +170,18 @@ function approvalTimeoutMsFor(approvalTimeoutSec: number): number {
 
 /**
  * thread-agents-modes US-003: the ACP backend's own options, exactly as `nax chat` opens an agent — unsandboxed on the
- * runner host, with the runner's environment — plus the thread's model and effort when it pinned them.
+ * runner host, with the runner's environment — plus the model and effort the caller resolved for this open.
+ *
+ * cursor-reasoning-efforts US-006: `resolved` is the pair the variant store answered with, not the thread's own. An
+ * exact id already names its reasoning level, so it carries no `effort`; an unlisted pair forwards both as before.
  */
-function acpBackendOptions(backend: AcpThreadBackend, processes: ProcessRecorder | undefined): AcpBackendOptions {
+function acpBackendOptions(backend: AcpThreadBackend, processes: ProcessRecorder | undefined, resolved: { model?: string; effort?: string }): AcpBackendOptions {
   return {
     agent: backend.agent,
     allowUnsandboxed: true,
     inheritEnv: true,
-    ...(backend.model === undefined ? {} : { model: backend.model }),
-    ...(backend.effort === undefined ? {} : { effort: backend.effort }),
+    ...(resolved.model === undefined ? {} : { model: resolved.model }),
+    ...(resolved.effort === undefined ? {} : { effort: resolved.effort }),
     // #518: the ACP client launches every agent process (a reconnect's too) detached, so each leads its own group.
     ...(processes === undefined ? {} : {
       onProcess: {
@@ -218,7 +227,20 @@ export class ThreadSessionFactory {
       // agent's own configuration (thread-mcp US-014), so no pool is built for it either.
       if (thread.backend.kind === 'acp') {
         if (!SESSION_ID_RE.test(thread.threadId)) return { ok: false, reason: 'session_error' };
-        return await this.start(input, this.acp(acpBackendOptions(thread.backend, this.options.processes)));
+        // cursor-reasoning-efforts US-006: a Cursor id carries its settings, so a bare name that matches several ids
+        // cannot be opened by nax-agent-acp. The probe's table answers which exact id this pair is; a keyed model with
+        // no resolvable effort is refused here rather than guessed, and anything else (another agent, a singleton
+        // name, a runner with no table yet) is forwarded unchanged, leaving nax-agent-acp's own refusal in place.
+        const variants = this.options.acpModelVariants;
+        const resolution = variants?.resolve(thread.backend.agent, thread.backend.model, thread.backend.effort);
+        if (resolution?.kind === 'refused') return { ok: false, reason: 'model_unknown' };
+        const resolved = resolution?.kind === 'exact'
+          ? { model: resolution.id }
+          : {
+            ...(thread.backend.model === undefined ? {} : { model: thread.backend.model }),
+            ...(thread.backend.effort === undefined ? {} : { effort: thread.backend.effort }),
+          };
+        return await this.start(input, this.acp(acpBackendOptions(thread.backend, this.options.processes, resolved)));
       }
 
       const models = await this.options.nativeModels();

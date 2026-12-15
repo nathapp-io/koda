@@ -396,6 +396,8 @@ export interface RunnerThreadBackends {
   acp: ThreadAgent[]
   /** Absent when the runner reports no offers (or its offer list was malformed). */
   acpOffers?: ThreadAcpOffer[]
+  /** Per-agent model reasoning levels; absent on older runner summaries. */
+  acpModelEfforts?: Partial<Record<ThreadAgent, Record<string, string[]>>>
 }
 
 export type SessionLabel = 'starting' | 'closing' | 'live' | 'failed' | 'closed' | 'none'

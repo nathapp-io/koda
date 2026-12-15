@@ -1,9 +1,11 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import { createFileTranscriptStore, createMemoryTranscriptStore, nativeBackend, type AgentSession, type CreateAgentSessionOptions, type NativeBackendOptions, type SessionBackend } from '@nathapp/nax-agent';
 import type { AcpBackendOptions } from '@nathapp/nax-agent-acp/client';
 import type { ProcessRecorder } from '../../src/daemon/owned-processes';
+import { cursorModelVariants } from '../../src/capabilities/acp-model-variants';
+import { createAcpModelVariantStore, type AcpModelVariantStore } from '../../src/capabilities/acp-model-variant-store';
 
 const factoryModule = await import('../../src/thread/session-factory').catch(() => undefined);
 
@@ -42,6 +44,7 @@ function setup(overrides: {
   tools?: CreateAgentSessionOptions['tools'];
   createStore?: typeof createFileTranscriptStore;
   processes?: ProcessRecorder;
+  acpModelVariants?: AcpModelVariantStore;
 } = {}) {
   const calls: {
     create: Array<{ options: CreateAgentSessionOptions }>;
@@ -94,6 +97,7 @@ function setup(overrides: {
     },
     agent,
     ...(overrides.processes ? { processes: overrides.processes } : {}),
+    ...(overrides.acpModelVariants === undefined ? {} : { acpModelVariants: overrides.acpModelVariants }),
   });
   // `resume` and `backend` seed the thread handed to open(), so a test can vary the assign either
   // here or, for a single call, through open()'s second argument.
@@ -434,4 +438,88 @@ test('US-006 AC-15: reports an unauthenticated agent session', async () => {
   const h = setup({ createError: new AgentSessionError('login required', 'AGENT_SESSION_AUTH_REQUIRED') });
   const result = await h.open();
   expect(result).toEqual({ ok: false, reason: 'agent_not_logged_in' });
+});
+
+// cursor-reasoning-efforts US-006: nax-agent-acp's `resolveModelValue` refuses a bare name that matches several ids,
+// so a Cursor session is opened with the exact id the last probe discovered, and a keyed pair it cannot resolve is
+// refused instead of guessed.
+describe('ThreadSessionFactory, exact ACP model variants (US-006)', () => {
+  /** The three gpt-5.5 reasoning ids the story quotes, as a Cursor table. */
+  const REASONING_IDS = [
+    'gpt-5.5[context=272k,reasoning=low]',
+    'gpt-5.5[context=272k,reasoning=medium]',
+    'gpt-5.5[context=272k,reasoning=high]',
+  ];
+  function cursorStore(ids: readonly string[] = REASONING_IDS): AcpModelVariantStore {
+    const store = createAcpModelVariantStore();
+    store.set('cursor', cursorModelVariants(ids));
+    return store;
+  }
+  const acpThread = (backend: Extract<ThreadAssign['backend'], { kind: 'acp' }>) => thread({ backend });
+
+  test('AC-4: a keyed Cursor pair opens the exact variant id and carries no effort', async () => {
+    const h = setup({ acpModelVariants: cursorStore() });
+    const result = await h.open('job-1', acpThread({ kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' }));
+    expect(h.calls.acp).toHaveLength(1);
+    expect(h.calls.acp[0]).toEqual({
+      agent: 'cursor', allowUnsandboxed: true, inheritEnv: true, model: 'gpt-5.5[context=272k,reasoning=high]',
+    });
+    expect(h.calls.acp[0]).not.toHaveProperty('effort');
+    expect(result.ok).toBe(true);
+  });
+
+  test('AC-5: a keyed Cursor model with no effort is refused before any backend is built', async () => {
+    // The case an older API leaves behind: it ignored threadAcpModelEfforts and placed the bare name with no effort.
+    const h = setup({ acpModelVariants: cursorStore() });
+    const result = await h.open('job-1', acpThread({ kind: 'acp', agent: 'cursor', model: 'gpt-5.5' }));
+    expect(result).toEqual({ ok: false, reason: 'model_unknown' });
+    expect(h.calls.acp).toHaveLength(0);
+    expect(h.calls.create).toHaveLength(0);
+  });
+
+  test('AC-6: an agent with no table in the store forwards its bare model and effort unchanged', async () => {
+    const h = setup({ acpModelVariants: cursorStore() });
+    const result = await h.open('job-1', acpThread({ kind: 'acp', agent: 'codex', model: 'gpt-6.3-astra', effort: 'high' }));
+    expect(h.calls.acp[0]).toEqual({
+      agent: 'codex', allowUnsandboxed: true, inheritEnv: true, model: 'gpt-6.3-astra', effort: 'high',
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  test('AC-7: with no store at all a Cursor bare model and effort are forwarded unchanged', async () => {
+    const h = setup();
+    const result = await h.open('job-1', acpThread({ kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' }));
+    expect(h.calls.acp[0]).toEqual({
+      agent: 'cursor', allowUnsandboxed: true, inheritEnv: true, model: 'gpt-5.5', effort: 'high',
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  test('AC-15: an empty store falls back to the bare model, and the agent\'s ambiguous-model refusal is a session_error', async () => {
+    const { AgentSessionError } = await import('@nathapp/nax-agent');
+    const backend = { kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' } as const;
+    // Restart before the first probe: the store exists but holds no Cursor table.
+    const pending = setup({ acpModelVariants: createAcpModelVariantStore() });
+    await pending.open('job-1', acpThread(backend));
+    expect(pending.calls.acp[0]).toEqual({
+      agent: 'cursor', allowUnsandboxed: true, inheritEnv: true, model: 'gpt-5.5', effort: 'high',
+    });
+    // The fallback is exactly today's options: nax-agent-acp's own resolveModelValue sees the bare name.
+    const withoutStore = setup();
+    await withoutStore.open('job-1', acpThread(backend));
+    expect(pending.calls.acp[0]).toEqual(withoutStore.calls.acp[0]);
+
+    const refused = setup({
+      acpModelVariants: createAcpModelVariantStore(),
+      createError: new AgentSessionError('"gpt-5.5" matches several offered models', 'AGENT_SESSION_CAPABILITY_UNSUPPORTED'),
+    });
+    expect(await refused.open('job-1', acpThread({ kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' }))).toEqual({ ok: false, reason: 'session_error' });
+  });
+
+  test('the thread id is validated before the pair is resolved, so a bad id is still a session_error', async () => {
+    const h = setup({ acpModelVariants: cursorStore() });
+    const result = await h.open('job-1', thread({ threadId: 'bad id!', backend: { kind: 'acp', agent: 'cursor', model: 'gpt-5.5' } }));
+    expect(result).toEqual({ ok: false, reason: 'session_error' });
+    expect(h.calls.acp).toHaveLength(0);
+  });
 });

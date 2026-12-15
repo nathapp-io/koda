@@ -3,11 +3,13 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FLEET_PROTOCOL_VERSION } from '@nathapp/fleet-protocol';
-import type { AssignPayload, FleetCommandOut, SyncRequest } from '@nathapp/fleet-protocol';
+import type { AssignPayload, FleetCommandOut, SyncRequest, ThreadAcpOffer } from '@nathapp/fleet-protocol';
 import type { FetchFn } from '../../src/sync/http';
 import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
 import type { CredentialBroker } from '../../src/credentials/broker';
-import { startDaemon } from '../../src/daemon/daemon';
+import { startDaemon, threadSessionFactoryOptions } from '../../src/daemon/daemon';
+import { cursorModelVariants } from '../../src/capabilities/acp-model-variants';
+import { createAcpModelVariantStore } from '../../src/capabilities/acp-model-variant-store';
 import { Journal } from '../../src/journal/journal';
 import type { Git } from '../../src/executor/git';
 import { createMemoryLogger } from '../../src/logger';
@@ -591,6 +593,49 @@ describe('startDaemon, capabilities from nax (D95, D97, D102, D103)', () => {
       await daemon.stop();
       server.stop();
     }
+  });
+
+  // cursor-reasoning-efforts US-006: the daemon hands the one store to the capability probe, which reports the Cursor
+  // table for the agents its own probe confirmed, in the very first report the server sees.
+  test('US-006 AC-9: a daemon with a confirmed Cursor probe and a variant store reports threadAcpModelEfforts', async () => {
+    const server = fakeServer();
+    const p = await probed(server, new FakeNaxCli({ version: '0.83.1' }), { socketDir: await shortSocketDir() });
+    const store = createAcpModelVariantStore();
+    store.set('cursor', cursorModelVariants([
+      'gpt-5.5[context=272k,reasoning=low]',
+      'gpt-5.5[context=272k,reasoning=medium]',
+      'gpt-5.5[context=272k,reasoning=high]',
+    ]));
+    const offers: ThreadAcpOffer[] = [
+      { agent: 'cursor', launchable: true, loggedIn: true, models: ['gpt-5.5'], efforts: [], checkedAt: '2026-11-22T02:00:00.000Z' },
+    ];
+    const daemon = await p.start({ acpProbe: async () => offers, acpModelVariants: store });
+    try {
+      await waitFor(() => server.syncs.length >= 1);
+      expect(server.syncs[0].capabilities?.threadAcpModelEfforts).toEqual({ cursor: { 'gpt-5.5': ['low', 'medium', 'high'] } });
+    } finally {
+      await daemon.stop();
+      server.stop();
+    }
+  });
+});
+
+describe('threadSessionFactoryOptions (cursor-reasoning-efforts US-006)', () => {
+  test('AC-10: the helper carries the injected store and every other factory option through unchanged', () => {
+    const store = createAcpModelVariantStore();
+    const nativeModels = async () => ({ models: ['m/x'], defaultModel: 'm/x' });
+    const processes = { spawned: () => undefined, exited: () => undefined };
+    const options = threadSessionFactoryOptions({
+      homeDir: '/home', naxHome: '/nax', nativeModels, selfCommand: ['bun', 'main.ts'], processes, acpModelVariants: store,
+    });
+    expect(options.acpModelVariants).toBe(store);
+    expect(options.homeDir).toBe('/home');
+    expect(options.naxHome).toBe('/nax');
+    expect(options.nativeModels).toBe(nativeModels);
+    expect(options.selfCommand).toEqual(['bun', 'main.ts']);
+    expect(options.processes).toBe(processes);
+    // A daemon with no store keeps the key off, so the factory resolves no variants at all.
+    expect('acpModelVariants' in threadSessionFactoryOptions({ homeDir: '/home', naxHome: '/nax', nativeModels, selfCommand: ['bun'], processes })).toBe(false);
   });
 });
 

@@ -2,6 +2,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, ACP_OFFER_LIMITS, type ThreadAcpOffer, type ThreadAgent } from '@nathapp/fleet-protocol';
+import { cursorModelVariants, MAX_OFFERED_MODELS, type CursorVariantTable } from './acp-model-variants';
+export { MAX_OFFERED_MODELS } from './acp-model-variants';
+import type { AcpModelVariantStore } from './acp-model-variant-store';
 import { createAgentSession, createMemoryTranscriptStore, type AgentSession, type CreateAgentSessionOptions, type SessionBackend } from '@nathapp/nax-agent';
 import { acpBackend, launchCandidateKind, type AcpBackendOptions, type LaunchCandidateKind } from '@nathapp/nax-agent-acp/client';
 import { agentSessionCode } from '../thread/session-factory';
@@ -16,9 +19,6 @@ export const ACP_AGENTS: readonly ThreadAgent[] = ['claude', 'codex', 'cursor'];
 export const ACP_INITIALIZE_TIMEOUT_MS = 20_000;
 /** The probe's own deadline per agent, so one unreachable agent cannot hold the capability report. */
 export const ACP_PROBE_TIMEOUT_MS = 20_000;
-/** The API's `THREAD_LIMITS.maxNativeModels`, which bounds `acpOffers[].models` (apps/api/src/fleet/common). */
-export const MAX_OFFERED_MODELS = 32;
-
 /** One agent's discovery report; `loggedIn` is null when the agent was not probed or the probe failed. */
 export type AcpAgentProbe = () => Promise<ThreadAcpOffer[]>;
 
@@ -50,6 +50,12 @@ export interface AcpProbeDeps {
   readonly timers?: AcpProbeTimers;
   /** Production: the current time; injectable so every offer in a test is deterministic. */
   readonly now?: () => Date;
+  /**
+   * US-005: where a Cursor probe records the (bare name, effort) to exact-id table it parsed. A logged-in probe
+   * writes it, a probe that answers not launchable or not logged in clears it, and a timeout or an error leaves it
+   * as it was — the same keep-on-transient-failure rule `createAcpOfferMemory` follows.
+   */
+  readonly variants?: AcpModelVariantStore;
 }
 
 const SYSTEM_TIMERS: AcpProbeTimers = {
@@ -66,24 +72,19 @@ async function makeTempWorkdir(): Promise<ProbeWorkdir> {
 
 const offeredIds = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
 
-/** Only ids the API's validator keeps reach the report, so one stale agent id cannot cost the whole `acpOffers`. */
-function offeredModels(agent: ThreadAgent, capabilities: Readonly<Record<string, unknown>>): string[] {
+/**
+ * Only ids the API's validator keeps reach the report, so one stale agent id cannot cost the whole `acpOffers`.
+ * US-005: a Cursor offer is the model list of the variant table the probe already parsed, so that table is handed in
+ * rather than parsed a second time.
+ */
+function offeredModels(agent: ThreadAgent, capabilities: Readonly<Record<string, unknown>>, cursorTable?: CursorVariantTable): string[] {
   const ids = [...new Set(offeredIds(capabilities['offeredModels']))];
-  let models: string[];
 
   if (agent === 'cursor') {
-    const bareNames = ids.map((id) => id.replace(/\[[^[\]]*\]$/, ''));
-    const counts = new Map<string, number>();
-    for (const name of bareNames) counts.set(name, (counts.get(name) ?? 0) + 1);
-    models = [];
-    for (const name of bareNames) {
-      if ((counts.get(name) ?? 0) === 1 && name.length > 0 && !name.includes('[') && !name.includes(']')) models.push(name);
-    }
-  } else {
-    models = ids.filter((id) => !id.includes('[') && !id.includes(']'));
+    return (cursorTable ?? cursorModelVariants(ids)).models.slice(0, MAX_OFFERED_MODELS);
   }
 
-  return models.filter((id) => ACP_MODEL_ID_RE.test(id)).slice(0, MAX_OFFERED_MODELS);
+  return ids.filter((id) => !id.includes('[') && !id.includes(']')).filter((id) => ACP_MODEL_ID_RE.test(id)).slice(0, MAX_OFFERED_MODELS);
 }
 
 function offeredEfforts(capabilities: Readonly<Record<string, unknown>>): string[] {
@@ -126,7 +127,15 @@ async function probeAgent(agent: ThreadAgent, deps: AcpProbeDeps): Promise<Threa
     agent, launchable, loggedIn, models: [], efforts: [], checkedAt,
     ...(code === undefined ? {} : { lastError: { code, at: checkedAt } }),
   });
-  if (!isLaunchable(agent, deps.launchCandidate ?? ((a: ThreadAgent) => launchCandidateKind(a)))) return withoutOffers(false, null);
+  // US-005: only a Cursor probe writes the variant store, so only a Cursor answer can clear it.
+  const clearVariants = (): void => {
+    if (agent === 'cursor') deps.variants?.clear('cursor');
+  };
+  if (!isLaunchable(agent, deps.launchCandidate ?? ((a: ThreadAgent) => launchCandidateKind(a)))) {
+    // A Cursor this machine can no longer start is not confirmed: its table goes with its offer.
+    clearVariants();
+    return withoutOffers(false, null);
+  }
 
   let workdir: ProbeWorkdir | undefined;
   try {
@@ -151,12 +160,20 @@ async function probeAgent(agent: ThreadAgent, deps: AcpProbeDeps): Promise<Threa
     }
     if (outcome.kind === 'error') {
       const code = agentSessionCode(outcome.error);
-      if (code === AUTH_REQUIRED) return withoutOffers(true, false);
+      if (code === AUTH_REQUIRED) {
+        // A Cursor that needs a login cannot open a variant, so a table from an earlier probe is no longer true.
+        clearVariants();
+        return withoutOffers(true, false);
+      }
       return withoutOffers(true, null, code === 'AGENT_SESSION_BACKEND_UNAVAILABLE' ? 'unavailable' : 'error');
     }
     const { capabilities } = outcome.session.backend;
     try {
-      return { agent, launchable: true, loggedIn: true, models: offeredModels(agent, capabilities), efforts: offeredEfforts(capabilities), checkedAt };
+      // US-005: the table is parsed once per logged-in Cursor probe: its models are the offer, its exact ids the
+      // values a session later opens against. A singleton-only answer replaces any older multi-variant table.
+      const cursorTable = agent === 'cursor' ? cursorModelVariants(offeredIds(capabilities['offeredModels'])) : undefined;
+      if (cursorTable !== undefined) deps.variants?.set('cursor', cursorTable);
+      return { agent, launchable: true, loggedIn: true, models: offeredModels(agent, capabilities, cursorTable), efforts: offeredEfforts(capabilities), checkedAt };
     } finally {
       await outcome.session.close().catch(() => undefined);
     }

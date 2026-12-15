@@ -279,6 +279,49 @@ describe('eligibleAgents (US-011 AC-1..AC-3)', () => {
   })
 })
 
+describe('Cursor per-model efforts (US-007 AC-1..AC-7)', () => {
+  const cursorRunner = (id: string, efforts?: Record<string, string[]>) => runner({
+    id,
+    threadBackends: {
+      native: [],
+      acp: ['cursor'],
+      acpOffers: [offer('cursor', { models: ['gpt-5.5'], efforts: [] })],
+      ...(efforts ? { acpModelEfforts: { cursor: efforts } } : {}),
+    },
+  })
+
+  test('AC-1: one confirmed runner contributes its keyed model efforts', () => {
+    const cursor = agentOf(eligibleAgents([cursorRunner('r1', { 'gpt-5.5': ['low', 'high'] })], 'REPO'), 'cursor')
+    expect(cursor.modelEfforts).toEqual({ 'gpt-5.5': ['low', 'high'] })
+  })
+
+  test('AC-2: confirmed runners union per-model efforts in contribution order', () => {
+    const cursor = agentOf(eligibleAgents([
+      cursorRunner('r1', { 'gpt-5.5': ['low'] }),
+      cursorRunner('r2', { 'gpt-5.5': ['low', 'high'] }),
+    ], 'REPO'), 'cursor')
+    expect(cursor.modelEfforts?.['gpt-5.5']).toEqual(['low', 'high'])
+  })
+
+  test('AC-3: a legacy runner omits modelEfforts', () => {
+    const cursor = agentOf(eligibleAgents([cursorRunner('r1')], 'REPO'), 'cursor')
+    expect(cursor).not.toHaveProperty('modelEfforts')
+  })
+
+  test('AC-4..AC-6: keyed models require a listed non-empty effort', () => {
+    const cursor = { ...agentOf(eligibleAgents([cursorRunner('r1')], 'REPO'), 'cursor'), modelEfforts: { 'gpt-5.5': ['low', 'high'] } }
+    expect(backendSelectionAvailable(cursor, 'gpt-5.5', 'high')).toBe(true)
+    expect(backendSelectionAvailable(cursor, 'gpt-5.5', '')).toBe(false)
+    expect(backendSelectionAvailable(cursor, 'gpt-5.5', 'medium')).toBe(false)
+  })
+
+  test('AC-7: unkeyed models retain the offer default-effort rule', () => {
+    const cursor = agentOf(eligibleAgents([cursorRunner('r1')], 'REPO'), 'cursor')
+    expect(backendSelectionAvailable(cursor, 'gpt-5.5', '')).toBe(true)
+    expect(backendSelectionAvailable({ ...cursor, modelEfforts: { 'gpt-5.5': ['high'] } }, 'constructor', '')).toBe(false)
+  })
+})
+
 describe('US-006 native model catalog', () => {
   test('AC-1: native models union configured and catalog for one runner', () => {
     const native = agentOf(eligibleAgents([runner({ threadBackends: { native: ['openai/a'], nativeCatalog: ['openai/a', 'zai/b'], acp: [] } })], 'REPO'), 'native')

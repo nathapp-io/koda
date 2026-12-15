@@ -2,6 +2,7 @@ import type { RunnerConfig } from '../config/runner-config';
 import { createNaxCli, type NaxCli } from '../nax/nax-cli';
 import type { Now } from '../time';
 import type { AcpAgentProbe } from './acp-agent-probe';
+import type { AcpModelVariantStore } from './acp-model-variant-store';
 import { StaticCapabilityProbe, type CapabilityProbe } from './capability-probe';
 import { NaxCapabilityProbe, toolWorks } from './nax-probe';
 
@@ -11,15 +12,18 @@ import { NaxCapabilityProbe, toolWorks } from './nax-probe';
  * from runner.json does not probe ACP agents (that block cannot carry `threadBackends` anyway).
  * C10 US-010: `vaultHelper` is how the daemon checks its nax home; an override block cannot carry `providerVault`
  * either, so the static probe never reports it.
+ * cursor-reasoning-efforts US-006: `acpModelVariants` is the daemon's one variant store, which the ACP probe writes and
+ * the report reads. An override block cannot carry `threadAcpModelEfforts` either, so the static probe never reports it.
  */
 export function createCapabilityProbe(
   config: Pick<RunnerConfig, 'capabilities' | 'naxCommand' | 'naxHome'>, now: Now, nax?: NaxCli, acpProbe?: AcpAgentProbe,
-  vaultHelper?: () => Promise<boolean>,
+  vaultHelper?: () => Promise<boolean>, acpModelVariants?: AcpModelVariantStore,
 ): CapabilityProbe {
   if (config.capabilities) return new StaticCapabilityProbe(config.capabilities, now);
   return new NaxCapabilityProbe({
     nax: nax ?? createNaxCli(config.naxCommand, config.naxHome), naxHome: config.naxHome, now, toolWorks,
     ...(acpProbe === undefined ? {} : { acpProbe }),
     ...(vaultHelper === undefined ? {} : { vaultHelper }),
+    ...(acpModelVariants === undefined ? {} : { acpModelVariants }),
   });
 }

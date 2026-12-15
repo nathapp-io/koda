@@ -6,6 +6,8 @@ import type { AcpBackendOptions, LaunchCandidateKind } from '@nathapp/nax-agent-
 import type { ThreadAcpOffer, ThreadAgent } from '@nathapp/fleet-protocol';
 import { waitFor } from '../../test/helpers/wait';
 import { ACP_AGENTS, probeAcpAgents, type AcpProbeDeps, type AcpProbeTimers } from './acp-agent-probe';
+import { cursorModelVariants } from './acp-model-variants';
+import { createAcpModelVariantStore, type AcpModelVariantStore } from './acp-model-variant-store';
 
 /** The probe's workdir only has to exist: every backend in this file is injected and writes nothing. */
 const WORKDIR = tmpdir();
@@ -420,5 +422,167 @@ describe('probeAcpAgents: agent-specific bare model ids (US-003)', () => {
       capabilities: () => ({ offeredModels: ['gpt-6.1-terra', 'gpt-6.1-terra[low]'], offeredEfforts: ['low', 'high'] }),
     });
     expect(offerFor(await probeAcpAgents(h.deps), 'codex')).toMatchObject({ models: ['gpt-6.1-terra'], efforts: ['low', 'high'] });
+  });
+
+  test('US-004 AC-12: Cursor offers a model with distinct reasoning variants', async () => {
+    const h = harness({
+      launchable: ['cursor'],
+      capabilities: () => ({ offeredModels: [
+        'gpt-5.5[context=272k,reasoning=low]',
+        'gpt-5.5[context=272k,reasoning=medium]',
+        'gpt-5.5[context=272k,reasoning=high]',
+      ] }),
+    });
+    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')?.models).toContain('gpt-5.5');
+  });
+
+  test('US-004 AC-13: preserves the fast-mode pair with no reasoning key', async () => {
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: [
+      'default[]', 'grok-4.7[context=256k,fast=true]', 'composer-2.5[fast=true]', 'composer-2.5[fast=false]', 'gemini-3.1-pro',
+    ] }) });
+    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')?.models).toEqual(['default', 'grok-4.7', 'gemini-3.1-pro']);
+  });
+
+  test('US-004 AC-14: reasoning_effort settings do not count as reasoning variants', async () => {
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: [
+      'gemini-3.1-pro', 'gemini-3.1-pro[reasoning_effort=high]', 'gpt-5.5[a=1]',
+    ] }) });
+    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')?.models).toEqual(['gpt-5.5']);
+  });
+});
+
+describe('probeAcpAgents: Cursor variant store lifecycle (US-005)', () => {
+  /** The three gpt-5.5 reasoning ids the story quotes. */
+  const REASONING_IDS = [
+    'gpt-5.5[context=272k,reasoning=low]',
+    'gpt-5.5[context=272k,reasoning=medium]',
+    'gpt-5.5[context=272k,reasoning=high]',
+  ];
+  const CURSOR_EFFORTS = { cursor: { 'gpt-5.5': ['low', 'medium', 'high'] } };
+
+  /**
+   * A real store behind a write log. The log is what makes AC-12 and AC-13 say "the probe left the store alone" and
+   * not merely "the table happens to look the same": a clear that a later set undoes would still show up here.
+   */
+  function spyStore() {
+    const inner = createAcpModelVariantStore();
+    const calls: string[] = [];
+    const store: AcpModelVariantStore = {
+      set: (agent, table) => {
+        calls.push(`set:${agent}`);
+        inner.set(agent, table);
+      },
+      clear: (agent) => {
+        calls.push(`clear:${agent}`);
+        inner.clear(agent);
+      },
+      efforts: () => inner.efforts(),
+      resolve: (agent, model, effort) => inner.resolve(agent, model, effort),
+    };
+    return { store, calls, inner };
+  }
+
+  /** The spy as an earlier logged-in Cursor probe would have left it (seeded directly, so the log starts empty). */
+  function storeWithCursor() {
+    const spy = spyStore();
+    spy.inner.set('cursor', cursorModelVariants(REASONING_IDS));
+    return spy;
+  }
+
+  test('AC-9: a logged-in Cursor session writes its variant table into the injected store', async () => {
+    const spy = spyStore();
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: REASONING_IDS, offeredEfforts: [] }) });
+    await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(spy.calls).toEqual(['set:cursor']);
+    expect(spy.store.efforts()).toEqual(CURSOR_EFFORTS);
+  });
+
+  test('AC-10: a Cursor open that fails with auth required clears the earlier table', async () => {
+    const spy = storeWithCursor();
+    const h = harness({
+      launchable: ['cursor'],
+      open: async () => {
+        throw new AgentSessionError('cursor needs a login', 'AGENT_SESSION_AUTH_REQUIRED');
+      },
+    });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: true, loggedIn: false });
+    expect(spy.calls).toEqual(['clear:cursor']);
+    expect(spy.store.efforts()).toEqual({});
+    expect(spy.store.efforts().cursor).toBeUndefined();
+  });
+
+  test('AC-11: a launch check reporting Cursor not launchable clears the earlier table', async () => {
+    const spy = storeWithCursor();
+    const h = harness({ launchable: ['claude', 'codex'] });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: false, loggedIn: null });
+    expect(spy.calls).toEqual(['clear:cursor']);
+    expect(spy.store.efforts()).toEqual({});
+    expect(spy.store.efforts().cursor).toBeUndefined();
+  });
+
+  test('AC-12: a timed-out Cursor probe keeps the earlier table', async () => {
+    const spy = storeWithCursor();
+    const clock = fakeTimers();
+    const started = deferred<void>();
+    const h = harness({
+      launchable: ['cursor'],
+      timers: clock.timers,
+      open: async () => {
+        started.resolve();
+        return await never();
+      },
+    });
+    const running = probeAcpAgents({ ...h.deps, variants: spy.store });
+    await started.promise;
+    await waitFor(() => clock.waiting === 1);
+    clock.fire();
+    const offers = await running;
+    expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: true, loggedIn: null, lastError: { code: 'timeout', at: '2026-11-22T02:00:00.000Z' } });
+    // A timeout is a probe miss, not a verdict: the store is not written at all.
+    expect(spy.calls).toEqual([]);
+    expect(spy.store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect(spy.store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'exact', id: 'gpt-5.5[context=272k,reasoning=high]' });
+  });
+
+  test('AC-13: a Cursor probe that errors keeps the earlier table', async () => {
+    const spy = storeWithCursor();
+    const h = harness({ launchable: ['cursor'], open: async () => { throw new Error('boom'); } });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(offerFor(offers, 'cursor')).toMatchObject({ launchable: true, loggedIn: null, lastError: { code: 'error', at: '2026-11-22T02:00:00.000Z' } });
+    expect(spy.calls).toEqual([]);
+    expect(spy.store.efforts()).toEqual(CURSOR_EFFORTS);
+    expect(spy.store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'exact', id: 'gpt-5.5[context=272k,reasoning=high]' });
+  });
+
+  test('AC-14: a caller that omits the store still gets the Cursor offer unchanged', async () => {
+    const capabilities = () => ({ offeredModels: ['composer-1[]'], offeredEfforts: [] });
+    const withoutStore = offerFor(await probeAcpAgents(harness({ launchable: ['cursor'], capabilities }).deps), 'cursor');
+    expect(withoutStore).toEqual({
+      agent: 'cursor', launchable: true, loggedIn: true, models: ['composer-1'], efforts: [], checkedAt: '2026-11-22T02:00:00.000Z',
+    });
+    // The injected store is the only difference: the offer is the same, and the store took the table.
+    const spy = spyStore();
+    const withStore = offerFor(await probeAcpAgents({ ...harness({ launchable: ['cursor'], capabilities }).deps, variants: spy.store }), 'cursor');
+    expect(withStore).toEqual(withoutStore);
+    expect(spy.calls).toEqual(['set:cursor']);
+  });
+
+  test('a successful singleton-only Cursor probe replaces an earlier multi-variant table', async () => {
+    const spy = storeWithCursor();
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: ['composer-1[]'], offeredEfforts: [] }) });
+    await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(spy.calls).toEqual(['set:cursor']);
+    expect(spy.store.efforts()).toEqual({});
+    expect(spy.store.resolve('cursor', 'gpt-5.5', 'high')).toEqual({ kind: 'unlisted' });
+  });
+
+  test('the Cursor offer keeps the efforts nax reports, never a union of the variant keys', async () => {
+    const spy = spyStore();
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: REASONING_IDS, offeredEfforts: [] }) });
+    const offers = await probeAcpAgents({ ...h.deps, variants: spy.store });
+    expect(offerFor(offers, 'cursor')?.efforts).toEqual([]);
+    expect(offerFor(offers, 'cursor')?.models).toEqual(['gpt-5.5']);
   });
 });

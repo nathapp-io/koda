@@ -16,6 +16,9 @@ export type ThreadMode = 'read' | 'ask' | 'full';
 /** The ACP backends a runner can host a thread on (thread-agents-modes). nax-agent-acp knows more; the API admits these three. */
 export type ThreadAgent = 'claude' | 'codex' | 'cursor';
 
+/** Per-agent, per-model ACP effort choices reported when a model requires a specific effort. */
+export type ThreadAcpModelEfforts = Partial<Record<ThreadAgent, Record<string, string[]>>>;
+
 /**
  * Fleet S5b §2: where a thread runs. `REPO` owns a repo checkout; `PROJECT` belongs to the project with no checkout;
  * `WORKSPACE` (fleet S5b 1d) is a personal thread with no checkout and no project repositories.

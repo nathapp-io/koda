@@ -60,6 +60,52 @@ describe('RunnerSummaryDto.from', () => {
     expect(dto.threadBackends).toEqual({ native: [], acp: [] });
   });
 
+  it('US-003 AC-1: exposes validated per-model ACP efforts for a protocol v4 runner', () => {
+    const dto = RunnerSummaryDto.from(record({
+      threadBackends: { native: [], acp: ['cursor'] },
+      threadAcpModelEfforts: { cursor: { 'gpt-5.5': ['low', 'high'] } },
+    }, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends.acpModelEfforts).toEqual({ cursor: { 'gpt-5.5': ['low', 'high'] } });
+  });
+
+  it('US-003: documents agent-to-model effort arrays in Swagger metadata', () => {
+    const metadata = Reflect.getMetadata('swagger/apiModelPropertiesArray', RunnerSummaryDto.prototype) as string[];
+    const propertyKey = metadata.find((key) => key === ':threadBackends');
+    const properties = Reflect.getMetadata('swagger/apiModelProperties', RunnerSummaryDto.prototype, propertyKey?.slice(1)) as {
+      properties?: Record<string, { type: string; required?: boolean; additionalProperties?: unknown }>;
+    };
+    expect(properties.properties?.acpModelEfforts).toMatchObject({
+      type: 'object',
+      additionalProperties: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
+    });
+    expect(properties.properties?.acpModelEfforts).not.toHaveProperty('required', true);
+  });
+
+  it('US-003 AC-2: omits per-model ACP efforts when the capability is absent', () => {
+    const dto = RunnerSummaryDto.from(record({ threadBackends: { native: [], acp: ['cursor'] } }, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends).not.toHaveProperty('acpModelEfforts');
+  });
+
+  it('US-003 AC-3: drops an invalid empty effort list without dropping offers', () => {
+    const acpOffers = [{ agent: 'cursor', launchable: true, loggedIn: true, models: ['gpt-5.5'], efforts: ['low'] }];
+    const dto = RunnerSummaryDto.from(record({
+      threadBackends: { native: [], acp: ['cursor'], acpOffers },
+      threadAcpModelEfforts: { cursor: { 'gpt-5.5': [] } },
+    }, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends).not.toHaveProperty('acpModelEfforts');
+    expect(dto.threadBackends.acpOffers).toEqual(acpOffers);
+  });
+
+  it('US-003 AC-4: drops malformed efforts while preserving stored ACP offers', () => {
+    const acpOffers = [{ agent: 'cursor', launchable: true, loggedIn: true, models: ['gpt-5.5'], efforts: ['low'] }];
+    const dto = RunnerSummaryDto.from(record({
+      threadBackends: { native: [], acp: ['cursor'], acpOffers },
+      threadAcpModelEfforts: { gemini: { 'gpt-5.5': ['low'] } },
+    }, { protocolVersion: 4 }), { now, offlineSec: 90 });
+    expect(dto.threadBackends.acpOffers).toEqual(acpOffers);
+    expect(dto.threadBackends).not.toHaveProperty('acpModelEfforts');
+  });
+
   it('US-002 AC-5: declares optional nativeCatalog as an array of strings in Swagger metadata', () => {
     const metadata = Reflect.getMetadata('swagger/apiModelPropertiesArray', RunnerSummaryDto.prototype) as string[];
     const propertyKey = metadata.find((key) => key === ':threadBackends');

@@ -170,4 +170,26 @@ describe('runCommand', () => {
     h.signals.get('SIGTERM')?.();
     expect(await finished).toBe(0);
   });
+  // cursor-reasoning-efforts US-006: one store per run, handed to the ACP probe (which records the Cursor table) and
+  // to the daemon (whose report and session factory read it). The probe and the daemon must never hold two stores.
+  test('US-006 AC-8: runCommand hands the same variant store to the ACP probe and to the started daemon', async () => {
+    const home = await enrolledHome();
+    const h = harness(() => undefined);
+    const probed: Array<Parameters<typeof probeAcpAgents>[0]> = [];
+    const probeSpy: typeof probeAcpAgents = async (deps) => {
+      probed.push(deps);
+      return [];
+    };
+    const finished = runCommand(home.dir, { ...h.deps, probeAcpAgents: probeSpy });
+    await Promise.race([h.ready, finished]);
+    // The daemon probes, not runCommand: nothing has been probed when it starts.
+    expect(probed).toEqual([]);
+    const started = h.started[0];
+    expect(started?.acpModelVariants).toBeDefined();
+    await started?.acpProbe?.();
+    expect(probed).toHaveLength(1);
+    expect(probed[0]?.variants).toBe(started?.acpModelVariants);
+    h.signals.get('SIGTERM')?.();
+    expect(await finished).toBe(0);
+  });
 });

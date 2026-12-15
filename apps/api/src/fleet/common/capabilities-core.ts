@@ -1,5 +1,5 @@
 import type { InteractionCheck, NaxProtocol, ProfileNeeds, RunnerCapabilities, RunnerCredential } from './protocol';
-import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, ACP_OFFER_LIMITS, ACP_PROBE_ERROR_CODES, ACP_PROBE_TIME_RE, MODEL_ID_RE, THREAD_AGENTS, THREAD_LIMITS, type ThreadAcpOffer, type ThreadAgent, type ThreadBackends } from './thread-jobs';
+import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, ACP_OFFER_LIMITS, ACP_PROBE_ERROR_CODES, ACP_PROBE_TIME_RE, MODEL_ID_RE, THREAD_AGENTS, THREAD_LIMITS, type ThreadAcpModelEfforts, type ThreadAcpOffer, type ThreadAgent, type ThreadBackends } from './thread-jobs';
 
 export const MAX_CAPABILITIES_BYTES = 65_536;
 export const MAX_PROFILE_DESCRIPTION = 200;
@@ -100,6 +100,26 @@ export function parseNativeCatalog(value: unknown): string[] | null {
     catalog.push(id);
   }
   return catalog;
+}
+
+/** Returns the entire optional per-model effort map only when every agent, model and effort is valid. */
+export function parseAcpModelEfforts(value: unknown): ThreadAcpModelEfforts | null {
+  if (!isObj(value) || Object.keys(value).length === 0) return null;
+  const result: ThreadAcpModelEfforts = {};
+  for (const [agent, rawModels] of Object.entries(value)) {
+    if (!THREAD_AGENTS.includes(agent as ThreadAgent) || !isObj(rawModels)) return null;
+    const modelEntries = Object.entries(rawModels);
+    if (modelEntries.length === 0 || modelEntries.length > THREAD_LIMITS.maxNativeModels) return null;
+    const models: Record<string, string[]> = {};
+    for (const [model, rawEfforts] of modelEntries) {
+      if (!ACP_MODEL_ID_RE.test(model) || !Array.isArray(rawEfforts) || rawEfforts.length === 0 || rawEfforts.length > ACP_OFFER_LIMITS.maxEfforts) return null;
+      const efforts = rawEfforts as unknown[];
+      if (!efforts.every((effort) => typeof effort === 'string' && ACP_EFFORT_RE.test(effort)) || new Set(efforts).size !== efforts.length) return null;
+      models[model] = [...(efforts as string[])];
+    }
+    result[agent as ThreadAgent] = models;
+  }
+  return result;
 }
 
 /** One offer, or null when any field is malformed (the caller drops the whole list). */
@@ -264,6 +284,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
 
   const parsedCredentials = credentials.map(parseCredential);
   const threadNativeCatalog = parseNativeCatalog(raw.threadNativeCatalog);
+  const threadAcpModelEfforts = parseAcpModelEfforts(raw.threadAcpModelEfforts);
 
   return {
     nax: { version: nax.version as string, protocols: [...(nax.protocols as NaxProtocol[])] },
@@ -281,6 +302,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
     ...(configJobs === true ? { configJobs: true as const } : {}),
     ...(threadBackends !== undefined ? { threadBackends: parseThreadBackends(threadBackends) } : {}),
     ...(threadNativeCatalog ? { threadNativeCatalog } : {}),
+    ...(threadAcpModelEfforts ? { threadAcpModelEfforts } : {}),
     ...(raw.threadModes === true ? { threadModes: true as const } : {}),
     ...(threadWrite === true ? { threadWrite: true as const } : {}),
     ...(projectThreads === true ? { projectThreads: true as const } : {}),

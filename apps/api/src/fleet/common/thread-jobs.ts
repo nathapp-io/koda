@@ -2,7 +2,7 @@
 import type { ChatThreadKind, ThreadAgent, ThreadCommandType, ThreadWebSearchBackend } from '@nathapp/fleet-protocol';
 
 export type {
-  ThreadMcpCatalogResource, ThreadMcpCatalogPromptArgument, ThreadMcpCatalogPrompt, ThreadMcpCatalogLine,
+  ThreadMcpCatalogResource, ThreadMcpCatalogPromptArgument, ThreadMcpCatalogPrompt, ThreadMcpCatalogLine, ThreadAcpModelEfforts,
   ThreadInputExpandedMention, ThreadInputExpandedLine,
   AcpProbeError, AcpProbeErrorCode, ChatThreadKind, ProjectRepoAssign, ProjectRepoUnavailable,
   ThreadAction, ThreadAcpOffer, ThreadAgent, ThreadAnswerPayload, ThreadAssign, ThreadBackend, ThreadBackends, ThreadCommandType,

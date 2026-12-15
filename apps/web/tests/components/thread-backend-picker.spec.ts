@@ -195,6 +195,44 @@ describe('BackendPicker', () => {
     app.unmount()
   })
 
+  test('US-007 AC-8..AC-10: keyed model lists its efforts without Default and defaults to medium', async () => {
+    const cursor = choice('cursor', {
+      models: ['gpt-5.5'], efforts: [],
+      offers: [{ models: ['gpt-5.5'], efforts: [] }],
+      modelEfforts: { 'gpt-5.5': ['low', 'medium', 'high'] },
+    })
+    const app = mountPicker({ agents: [cursor], agent: 'cursor', model: '', effort: '' })
+    await click(app, 'picker')
+    ;(find(app, '[data-model="gpt-5.5"]').props.onClick as () => void)()
+    await Vue.nextTick()
+    const select = find(app, '[data-testid="thread-new-effort"]')
+    expect(efforts(app)).toEqual(['low', 'medium', 'high'])
+    expect(app.text()).not.toContain('Default')
+    expect(select.props.value).toBe('medium')
+    app.unmount()
+  })
+
+  test('US-007 AC-11: keyed model without medium defaults to its first effort', async () => {
+    const cursor = choice('cursor', {
+      models: ['gpt-5.5'], efforts: [],
+      offers: [{ models: ['gpt-5.5'], efforts: [] }],
+      modelEfforts: { 'gpt-5.5': ['low', 'high'] },
+    })
+    const app = mountPicker({ agents: [cursor], agent: 'cursor', model: '', effort: '' })
+    await click(app, 'picker')
+    ;(find(app, '[data-model="gpt-5.5"]').props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(find(app, '[data-testid="thread-new-effort"]').props.value).toBe('low')
+    app.unmount()
+  })
+
+  test('US-007 AC-12: unkeyed Cursor model retains the Default effort option', () => {
+    const cursor = choice('cursor', { models: ['gpt-5.5'], efforts: [], offers: [{ models: ['gpt-5.5'], efforts: [] }] })
+    const app = mountPicker({ agents: [cursor], agent: 'cursor', model: 'gpt-5.5', effort: '' })
+    expect(efforts(app)).toEqual([''])
+    app.unmount()
+  })
+
   test('search filters by provider or model without mutating the agent selection', async () => {
     const app = mountPicker(props)
     await click(app, 'picker')

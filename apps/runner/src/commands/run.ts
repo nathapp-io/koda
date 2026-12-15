@@ -1,5 +1,6 @@
 import { ConfigError, loadRunnerConfig, resolveHome } from '../config/runner-config';
 import { probeAcpAgents, type AcpAgentProbe } from '../capabilities/acp-agent-probe';
+import { createAcpModelVariantStore } from '../capabilities/acp-model-variant-store';
 import { createAcpOfferMemory } from '../capabilities/acp-offer-memory';
 import type { DaemonHandle, DaemonOptions } from '../daemon/daemon';
 import { setDiagnosticLocalPaths } from '../diagnostics';
@@ -18,6 +19,11 @@ export interface RunDeps {
    * injects a fake so it can watch the remembered offer without starting an agent.
    */
   readonly acpProbe?: AcpAgentProbe;
+  /**
+   * cursor-reasoning-efforts US-006: the ACP probe `acpProbe` defaults to, so a spec can watch the variant store the
+   * daemon's probe is handed without starting an agent. Production leaves it unset: the real `probeAcpAgents`.
+   */
+  readonly probeAcpAgents?: typeof probeAcpAgents;
 }
 
 /** Exit codes: 0 clean stop (also a server stop under launchd, which must not be restarted), 1 not enrolled, bad config, nax missing or too old, or workspace untrusted, 2 stopped by the server (426 or 401). */
@@ -36,8 +42,13 @@ export async function runCommand(homeOverride: string | undefined, deps: RunDeps
     // thread-agents-modes US-002: the production runner is the one caller that advertises its ACP agents.
     // US-004: wrapped in the offer memory, so one failed probe reports the last confirmed offer instead of dropping
     // the agent from `threadBackends.acp` for a whole probe interval.
+    // cursor-reasoning-efforts US-006: one variant store per run, so the table the probe records is the one the
+    // capability report advertises and the one a session open resolves a Cursor pair against. Not persisted: the first
+    // probe after a restart runs before the first report, so the store is filled before any thread can open.
+    const acpModelVariants = createAcpModelVariantStore();
+    const acpProbe = deps.acpProbe ?? (() => (deps.probeAcpAgents ?? probeAcpAgents)({ variants: acpModelVariants }));
     daemon = await deps.start({
-      home, config, identity, log: deps.log, acpProbe: createAcpOfferMemory(deps.acpProbe ?? (() => probeAcpAgents())),
+      home, config, identity, log: deps.log, acpProbe: createAcpOfferMemory(acpProbe), acpModelVariants,
     });
   } catch (error) {
     if (error instanceof ConfigError || error instanceof IdentityError || error instanceof StartupError) {

@@ -27235,6 +27235,19 @@
                   "type": "string"
                 }
               },
+              "acpModelEfforts": {
+                "type": "object",
+                "description": "Validated ACP effort levels keyed by agent, then model; absent when the runner reports none",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
               "acpOffers": {
                 "type": "array",
                 "description": "One bounded offer per probeable ACP agent; absent when the runner reports none",
