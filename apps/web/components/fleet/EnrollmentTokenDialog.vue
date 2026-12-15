@@ -1,6 +1,6 @@
 <template>
   <Dialog :open="open" @update:open="onOpenChange">
-    <DialogContent class="sm:max-w-[600px]" @interact-outside="guardClose" @escape-key-down="guardClose">
+    <DialogContent class="min-w-0 w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[600px]" @interact-outside="guardClose" @escape-key-down="guardClose">
       <DialogHeader>
         <DialogTitle>{{ t('fleet.runners.enrollment.title') }}</DialogTitle>
       </DialogHeader>
@@ -22,24 +22,24 @@
         </div>
       </form>
 
-      <div v-else class="space-y-4">
+      <div v-else class="enrollment-results space-y-4">
         <p class="text-sm text-muted-foreground">
           {{ t('fleet.runners.enrollment.tokenOnce', { expiresAt: dates.dateTime(created.expiresAt) }) }}
         </p>
-        <div class="space-y-1">
-          <Label>{{ t('fleet.runners.enrollment.token') }}</Label>
-          <div class="flex gap-2">
-            <Input :value="created.token" readonly class="flex-1 font-mono text-sm" data-testid="enrollment-token" @focus="selectAll" />
-            <Button type="button" variant="outline" @click="copy(created.token, 'token')">{{ copied === 'token' ? t('fleet.common.copied') : t('fleet.common.copy') }}</Button>
+        <div class="enrollment-result-group space-y-1">
+          <div class="flex min-w-0 items-center justify-between gap-2">
+            <Label for="enrollment-token-value">{{ t('fleet.runners.enrollment.token') }}</Label>
+            <Button type="button" variant="outline" :aria-label="`${t('fleet.common.copy')} ${t('fleet.runners.enrollment.token')}`" @click="copy(created.token, 'token')">{{ copied === 'token' ? t('fleet.common.copied') : t('fleet.common.copy') }}</Button>
           </div>
+          <textarea id="enrollment-token-value" :value="created.token" readonly rows="8" class="enrollment-value w-full select-text resize-none break-all rounded-md border border-input bg-background px-3 py-2 font-mono text-sm [overflow-wrap:anywhere]" data-testid="enrollment-token" @focus="selectAll" />
         </div>
-        <div class="space-y-1">
-          <Label>{{ t('fleet.runners.enrollment.command') }}</Label>
-          <div class="flex gap-2">
-            <pre class="flex-1 select-all overflow-x-auto rounded-md border border-border bg-muted p-2 font-mono text-xs">{{ command }}</pre>
-            <Button type="button" variant="outline" @click="copy(command, 'command')">{{ copied === 'command' ? t('fleet.common.copied') : t('fleet.common.copy') }}</Button>
+        <div class="enrollment-result-group space-y-1">
+          <div class="flex min-w-0 items-center justify-between gap-2">
+            <Label>{{ t('fleet.runners.enrollment.command') }}</Label>
+            <Button type="button" variant="outline" :aria-label="`${t('fleet.common.copy')} ${t('fleet.runners.enrollment.command')}`" @click="copy(command, 'command')">{{ copied === 'command' ? t('fleet.common.copied') : t('fleet.common.copy') }}</Button>
           </div>
-          <p class="text-xs text-muted-foreground">{{ t('fleet.runners.enrollment.commandHint') }}</p>
+          <pre class="enrollment-value w-full select-text whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-2 font-mono text-xs">{{ command }}</pre>
+          <p class="enrollment-hint text-xs text-muted-foreground">{{ t('fleet.runners.enrollment.commandHint') }}</p>
         </div>
         <div class="flex justify-end">
           <Button type="button" @click="onOpenChange(false)">{{ t('common.done') }}</Button>
@@ -120,7 +120,7 @@ async function copy(text: string, which: 'token' | 'command'): Promise<void> {
 }
 
 function selectAll(event: FocusEvent): void {
-  (event.target as HTMLInputElement | null)?.select()
+  (event.target as HTMLInputElement | HTMLTextAreaElement | null)?.select()
 }
 
 /**
