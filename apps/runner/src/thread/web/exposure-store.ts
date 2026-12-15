@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { WebExposure, WebExposureSnapshot } from '@nathapp/nax-agent/web';
+import type { WebExposure, WebExposureRestore } from '@nathapp/nax-agent/web';
 import { errorMessage } from '../../errors';
 import { threadTranscriptDir } from '../thread-paths';
 
@@ -18,7 +18,7 @@ export interface ExposurePersistence {
 
 export interface ThreadExposureStore {
   /** The stored exposure, `undefined` when the thread has none yet, or exposed when the file cannot be trusted. */
-  load(threadId: string): Promise<WebExposureSnapshot | undefined>;
+  load(threadId: string): Promise<WebExposureRestore | undefined>;
   /** Persist every later change of `exposure`, in change order. */
   persist(threadId: string, exposure: WebExposure): ExposurePersistence;
 }
@@ -34,7 +34,7 @@ export function webExposurePathFor(homeDir: string, threadId: string): string {
  * only half-shaped would reach nax-agent's exposure state. Anything doubtful is refused, and the caller answers
  * the fail-closed snapshot instead.
  */
-function parseSnapshot(text: string): WebExposureSnapshot | undefined {
+function parseSnapshot(text: string): WebExposureRestore | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -55,7 +55,7 @@ function parseSnapshot(text: string): WebExposureSnapshot | undefined {
  * Failing closed is the safe direction — an exposed session asks before it fetches, and an exposure wrongly
  * remembered costs a question, while one wrongly forgotten would let a fresh session fetch silently.
  */
-function exposedNow(now: () => Date): WebExposureSnapshot {
+function exposedNow(now: () => Date): WebExposureRestore {
   return { exposedAt: now().toISOString(), seenUrls: [], searches: 0 };
 }
 
@@ -66,7 +66,7 @@ function exposedNow(now: () => Date): WebExposureSnapshot {
  */
 async function writeSnapshot(
   path: string,
-  snapshot: WebExposureSnapshot,
+  snapshot: WebExposureRestore,
   onWarn: (message: string) => void,
 ): Promise<void> {
   const directory = dirname(path);
@@ -98,7 +98,7 @@ export function createThreadExposureStore(
   onWarn: (message: string) => void,
 ): ThreadExposureStore {
   return {
-    async load(threadId: string): Promise<WebExposureSnapshot | undefined> {
+    async load(threadId: string): Promise<WebExposureRestore | undefined> {
       let text: string;
       try {
         text = await readFile(webExposurePathFor(homeDir, threadId), 'utf8');

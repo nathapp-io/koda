@@ -1,4 +1,4 @@
-import { createSearchBackend, createSessionWeb, type SearchBackend, type SessionWeb, type SessionWebOptions, type WebExposureSnapshot } from '@nathapp/nax-agent/web';
+import { createSearchBackend, createSessionWeb, type SearchBackend, type SessionWeb, type SessionWebOptions, type WebExposureRestore } from '@nathapp/nax-agent/web';
 import type { ThreadWebAssign } from '@nathapp/fleet-protocol';
 import type { ThreadProviderKeys } from '../session-factory';
 
@@ -21,7 +21,7 @@ export interface ThreadWebPieces extends SessionWeb {
 
 /** Build the package-owned web tools, exposure guard and proxied sandbox for one native thread. */
 export function buildThreadWeb(
-  input: { remoteHosts: readonly string[]; snapshot?: WebExposureSnapshot },
+  input: { remoteHosts: readonly string[]; snapshot?: WebExposureRestore },
   selection: SearchBackendSelection,
   web: ThreadWebAssign | undefined,
   create: typeof createSessionWeb = createSessionWeb,

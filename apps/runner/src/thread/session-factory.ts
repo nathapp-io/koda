@@ -74,7 +74,7 @@ export interface ThreadProviderKeys {
 
 export interface ThreadWebInput {
   remoteHosts: readonly string[];
-  snapshot?: import('@nathapp/nax-agent/web').WebExposureSnapshot;
+  snapshot?: import('@nathapp/nax-agent/web').WebExposureRestore;
 }
 
 /**
