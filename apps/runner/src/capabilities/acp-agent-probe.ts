@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, ACP_OFFER_LIMITS, type ThreadAcpOffer, type ThreadAgent } from '@nathapp/fleet-protocol';
+import { cursorModelVariants, MAX_OFFERED_MODELS } from './acp-model-variants';
+export { MAX_OFFERED_MODELS } from './acp-model-variants';
 import { createAgentSession, createMemoryTranscriptStore, type AgentSession, type CreateAgentSessionOptions, type SessionBackend } from '@nathapp/nax-agent';
 import { acpBackend, launchCandidateKind, type AcpBackendOptions, type LaunchCandidateKind } from '@nathapp/nax-agent-acp/client';
 import { agentSessionCode } from '../thread/session-factory';
@@ -16,9 +18,6 @@ export const ACP_AGENTS: readonly ThreadAgent[] = ['claude', 'codex', 'cursor'];
 export const ACP_INITIALIZE_TIMEOUT_MS = 20_000;
 /** The probe's own deadline per agent, so one unreachable agent cannot hold the capability report. */
 export const ACP_PROBE_TIMEOUT_MS = 20_000;
-/** The API's `THREAD_LIMITS.maxNativeModels`, which bounds `acpOffers[].models` (apps/api/src/fleet/common). */
-export const MAX_OFFERED_MODELS = 32;
-
 /** One agent's discovery report; `loggedIn` is null when the agent was not probed or the probe failed. */
 export type AcpAgentProbe = () => Promise<ThreadAcpOffer[]>;
 
@@ -72,13 +71,7 @@ function offeredModels(agent: ThreadAgent, capabilities: Readonly<Record<string,
   let models: string[];
 
   if (agent === 'cursor') {
-    const bareNames = ids.map((id) => id.replace(/\[[^[\]]*\]$/, ''));
-    const counts = new Map<string, number>();
-    for (const name of bareNames) counts.set(name, (counts.get(name) ?? 0) + 1);
-    models = [];
-    for (const name of bareNames) {
-      if ((counts.get(name) ?? 0) === 1 && name.length > 0 && !name.includes('[') && !name.includes(']')) models.push(name);
-    }
+    return cursorModelVariants(ids).models.slice(0, MAX_OFFERED_MODELS);
   } else {
     models = ids.filter((id) => !id.includes('[') && !id.includes(']'));
   }

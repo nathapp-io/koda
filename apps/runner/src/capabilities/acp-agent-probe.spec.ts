@@ -421,4 +421,30 @@ describe('probeAcpAgents: agent-specific bare model ids (US-003)', () => {
     });
     expect(offerFor(await probeAcpAgents(h.deps), 'codex')).toMatchObject({ models: ['gpt-6.1-terra'], efforts: ['low', 'high'] });
   });
+
+  test('US-004 AC-12: Cursor offers a model with distinct reasoning variants', async () => {
+    const h = harness({
+      launchable: ['cursor'],
+      capabilities: () => ({ offeredModels: [
+        'gpt-5.5[context=272k,reasoning=low]',
+        'gpt-5.5[context=272k,reasoning=medium]',
+        'gpt-5.5[context=272k,reasoning=high]',
+      ] }),
+    });
+    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')?.models).toContain('gpt-5.5');
+  });
+
+  test('US-004 AC-13: preserves the fast-mode pair with no reasoning key', async () => {
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: [
+      'default[]', 'grok-4.7[context=256k,fast=true]', 'composer-2.5[fast=true]', 'composer-2.5[fast=false]', 'gemini-3.1-pro',
+    ] }) });
+    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')?.models).toEqual(['default', 'grok-4.7', 'gemini-3.1-pro']);
+  });
+
+  test('US-004 AC-14: reasoning_effort settings do not count as reasoning variants', async () => {
+    const h = harness({ launchable: ['cursor'], capabilities: () => ({ offeredModels: [
+      'gemini-3.1-pro', 'gemini-3.1-pro[reasoning_effort=high]', 'gpt-5.5[a=1]',
+    ] }) });
+    expect(offerFor(await probeAcpAgents(h.deps), 'cursor')?.models).toEqual(['gpt-5.5']);
+  });
 });
