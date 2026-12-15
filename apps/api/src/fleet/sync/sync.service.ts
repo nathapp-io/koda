@@ -105,8 +105,9 @@ export class SyncService {
 
   /**
    * `signal` aborts when the runner closed the request (it woke its own loop, or went away). The long poll then ends
-   * at once, and nothing is handed to the dead response: neither commands marked delivered after the wait nor the
-   * one-shot re-probe request, which would otherwise be cleared into a response nobody reads (review M2).
+   * at once, and once the abort is seen the dead response is handed nothing further: no idle-release claim, no
+   * commands marked delivered after the wait, and not the one-shot re-probe request, which would otherwise be cleared
+   * into a response nobody reads (review M2). Work done before the abort (acks, reports, placement) stands.
    */
   async sync(runnerId: string, raw: unknown, signal?: AbortSignal): Promise<SyncResponse> {
     const version = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).protocolVersion : undefined;
@@ -171,7 +172,8 @@ export class SyncService {
     let reservation: { capacity: number } | { retryInMs: number } | undefined;
     // Review L1: only a runner that reports an idle session gets the release hint. An older runner sends no count and
     // ignores the hint, so reserving for it would only shorten its poll.
-    if (pressure !== undefined && (req.idleThreadSessions ?? 0) > 0) {
+    // Review F2: a request the runner already closed must not spend the per-job claim on a hint nobody reads.
+    if (pressure !== undefined && (req.idleThreadSessions ?? 0) > 0 && !signal?.aborted) {
       try {
         reservation = await this.reserveIdleRelease(pressure, runnerId);
       } catch {

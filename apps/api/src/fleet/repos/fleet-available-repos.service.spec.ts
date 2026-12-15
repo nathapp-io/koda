@@ -405,4 +405,22 @@ describe('FleetAvailableReposService cache age (review L5)', () => {
 
     expect(listAvailableRepos).toHaveBeenCalledTimes(2);
   });
+
+  it.each(['app_not_installed', 'app_permissions_insufficient'] as const)(
+    'review F1: a lasting %s error is not a partial listing, so it keeps the full TTL and refresh floor',
+    async (error) => {
+      vi.useFakeTimers(); vi.setSystemTime(T0);
+      const { service, listAvailableRepos } = setup({ listing: listing([
+        installation(7n, 'acme', [repo('acme', 'app')]),
+        { ...installation(8n, 'beta', []), error },
+      ]) });
+
+      await service.list({ refresh: false });
+      vi.setSystemTime(T0.getTime() + AVAILABLE_REPOS_MIN_REFRESH_MS + 1_000);
+      await service.list({ refresh: false });
+      vi.setSystemTime(T0.getTime() + AVAILABLE_REPOS_MIN_REFRESH_MS + 2_000);
+      await service.list({ refresh: false });
+      expect(listAvailableRepos).toHaveBeenCalledTimes(1);
+    },
+  );
 });

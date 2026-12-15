@@ -312,6 +312,9 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
   const parsedCredentials = credentials.map(parseCredential);
   const threadNativeCatalog = parseNativeCatalog(raw.threadNativeCatalog, onDrop);
   const threadAcpModelEfforts = parseAcpModelEfforts(raw.threadAcpModelEfforts, onDrop);
+  // A field the runner sent that is dropped whole (not an array, empty, over its cap, nothing valid) is reported too.
+  if (raw.threadNativeCatalog !== undefined && threadNativeCatalog === null) onDrop?.('threadNativeCatalog');
+  if (raw.threadAcpModelEfforts !== undefined && threadAcpModelEfforts === null) onDrop?.('threadAcpModelEfforts');
 
   return {
     nax: { version: nax.version as string, protocols: [...(nax.protocols as NaxProtocol[])] },

@@ -50,7 +50,8 @@ function parseRead(value: unknown, readCount: number): WebRead | undefined {
 /**
  * The trust half of a stored snapshot: `null` when the file predates it (no trust key at all), `undefined`
  * when it is present but cannot be trusted. Present means complete, because nax-agent always writes all four.
- * The file sits beside the worktree, outside a sandboxed session's write roots, so only the runner writes it.
+ * The file sits beside the worktree, outside a sandboxed session's write roots. An `ask` or `full` session may run
+ * unsandboxed commands and could write it, but such a session can already run anything, so the file grants it nothing new.
  * A grant that vouches past the reads the session counted is refused rather than clamped: it would mark reads
  * nobody was shown as vouched for.
  */

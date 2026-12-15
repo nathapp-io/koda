@@ -117,4 +117,14 @@ describe('SyncService re-probe delivery', () => {
     await h.sync('runner-1', abort.signal);
     expect(h.notifier.wait.mock.calls[0]?.[3]).toBe(abort.signal);
   });
+
+  it('review F2: a request the runner already closed takes no idle-release claim', async () => {
+    const h = harness(2);
+    const abort = new AbortController();
+    abort.abort();
+    const closed = await h.sync('runner-1', abort.signal);
+    expect(closed.threadCapacityPressure).toBeUndefined();
+    // The claim was not spent on the dead request, so the runner's next, live request still gets the hint.
+    expect((await h.sync()).threadCapacityPressure).toBe(2);
+  });
 });

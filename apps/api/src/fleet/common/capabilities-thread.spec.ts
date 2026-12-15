@@ -203,10 +203,16 @@ describe('thread native catalog (US-001)', () => {
     expect(dropped).toEqual(['threadNativeCatalog[0]', 'threadNativeCatalog[1]']);
   });
 
+  it('review F-low: a whole field dropped is reported too', () => {
+    const dropped: string[] = [];
+    parseCapabilitiesCore({ ...valid, threadNativeCatalog: 'x', threadAcpModelEfforts: {} }, (what) => dropped.push(what));
+    expect(dropped).toEqual(['threadNativeCatalog', 'threadAcpModelEfforts']);
+  });
+
   it('review M3: parseCapabilitiesCore hands its drop reporter to both maps', () => {
     const dropped: string[] = [];
     parseCapabilitiesCore({ ...valid, threadNativeCatalog: ['ok/m', 'bad id'], threadAcpModelEfforts: { cursor: { 'x y': ['low'] } } }, (what) => dropped.push(what));
-    expect(dropped).toEqual(['threadNativeCatalog[1]', 'threadAcpModelEfforts.cursor.x y']);
+    expect(dropped).toEqual(['threadNativeCatalog[1]', 'threadAcpModelEfforts.cursor.x y', 'threadAcpModelEfforts']);
   });
 
   it('AC-7: rejects an empty catalog', () => {
