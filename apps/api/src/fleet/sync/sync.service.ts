@@ -58,6 +58,9 @@ interface ProviderGrantOutcome {
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
   // Like RunnerNotifier, this coordinates long polls on the single API instance.
+  // Review L2, accepted by design: the claim is per queued job, not per runner. When two runners see the same job
+  // under pressure, the second waits out the claim; if the first runner then skips its release (a close already in
+  // flight), the second cannot help for up to IDLE_RELEASE_WINDOW_MS. Bounded and self-healing on one instance.
   private readonly releaseRequests = new Map<string, number>();
 
   private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<{ capacity: number } | { retryInMs: number } | undefined> {
