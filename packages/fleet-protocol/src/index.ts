@@ -15,7 +15,7 @@ export * from './agent-jobs';
 export * from './thread-doc-paths';
 import type { ConfigJobKind, ConfigJobResult } from './config-jobs';
 import type { AgentAssign, AgentJobResult } from './agent-jobs';
-import type { ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload, ThreadSteerPayload } from './threads';
+import type { ThreadAcpModelEfforts, ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload, ThreadSteerPayload } from './threads';
 
 /** S1.5 §1.6: `gated` and `escalate` relay nax bash asks to the approvals inbox (protocol v2 runners only). */
 export type BashMode = 'raw' | 'gated' | 'escalate';
@@ -81,6 +81,8 @@ export interface RunnerCapabilities {
   threadBackends?: ThreadBackends;
   /** Native catalog models available beyond the configured native models; additive for older APIs. */
   threadNativeCatalog?: string[];
+  /** Per-model ACP effort choices reported by agents such as Cursor. */
+  threadAcpModelEfforts?: ThreadAcpModelEfforts;
   /** Fleet S5a §4: the runner writes thread docs and runs PUBLISH / DISCARD jobs. Absent on older runners. */
   threadWrite?: true;
   /** Can enforce read/ask/full thread profiles. */

@@ -1,5 +1,5 @@
 import { KODA_TOOL_LIMITS } from '@nathapp/fleet-protocol';
-import { CapabilityValidationError, parseAcpOffers, parseCapabilitiesCore, parseNativeCatalog } from './capabilities-core';
+import { CapabilityValidationError, parseAcpModelEfforts, parseAcpOffers, parseCapabilitiesCore, parseNativeCatalog } from './capabilities-core';
 
 const valid = {
   nax: { version: '0.83.0', protocols: ['native', 'acp'] },
@@ -21,6 +21,71 @@ function rejection(raw: unknown): unknown {
 }
 
 const models = (count: number): string[] => Array.from({ length: count }, (_, i) => `model-${i}`);
+
+describe('parseAcpModelEfforts (cursor-reasoning-efforts US-001)', () => {
+  it('AC-1: keeps a valid per-model effort map', () => {
+    expect(parseAcpModelEfforts({ cursor: { 'gpt-5.5': ['low', 'medium', 'high'] } })).toEqual({ cursor: { 'gpt-5.5': ['low', 'medium', 'high'] } });
+  });
+
+  it('AC-2: returns null when absent', () => {
+    expect(parseAcpModelEfforts(undefined)).toBeNull();
+  });
+
+  it('AC-3: rejects an unrecognized agent', () => {
+    expect(parseAcpModelEfforts({ gemini: { 'gpt-5.5': ['low'] } })).toBeNull();
+  });
+
+  it('AC-4: rejects more than 32 models per agent', () => {
+    const modelEfforts = Object.fromEntries(models(33).map((model) => [model, ['low']]));
+    expect(parseAcpModelEfforts({ cursor: modelEfforts })).toBeNull();
+  });
+
+  it('AC-5: rejects an empty effort list', () => {
+    expect(parseAcpModelEfforts({ cursor: { 'gpt-5.5': [] } })).toBeNull();
+  });
+
+  it('AC-6: rejects more than 8 efforts', () => {
+    expect(parseAcpModelEfforts({ cursor: { 'gpt-5.5': Array.from({ length: 9 }, (_, index) => `e${index}`) } })).toBeNull();
+  });
+
+  it('AC-7: rejects duplicate efforts', () => {
+    expect(parseAcpModelEfforts({ cursor: { 'gpt-5.5': ['low', 'low'] } })).toBeNull();
+  });
+
+  it('AC-8: rejects malformed effort names', () => {
+    expect(parseAcpModelEfforts({ cursor: { 'gpt-5.5': ['Low!'] } })).toBeNull();
+  });
+
+  it('AC-9: rejects malformed model ids', () => {
+    expect(parseAcpModelEfforts({ cursor: { ' bad id': ['low'] } })).toBeNull();
+  });
+
+  it('AC-10: rejects an empty map', () => {
+    expect(parseAcpModelEfforts({})).toBeNull();
+  });
+
+  it('AC-11: rejects an agent with no models', () => {
+    expect(parseAcpModelEfforts({ cursor: {} })).toBeNull();
+  });
+
+  it('AC-12/13: drops a malformed map alone while retaining threadBackends', () => {
+    const threadBackends = { native: ['m1'], acp: ['cursor'] };
+    const parsed = parseCapabilitiesCore({ ...valid, threadBackends, threadAcpModelEfforts: { cursor: { 'gpt-5.5': [] } } });
+    expect(parsed).not.toHaveProperty('threadAcpModelEfforts');
+    expect(parsed.threadBackends).toEqual(threadBackends);
+  });
+
+  it('AC-14: retains a valid map in parsed capabilities', () => {
+    const threadAcpModelEfforts = { cursor: { 'gpt-5.5': ['low', 'high'] } };
+    expect(parseCapabilitiesCore({ ...valid, threadAcpModelEfforts }).threadAcpModelEfforts).toEqual(threadAcpModelEfforts);
+  });
+
+  it('omits threadAcpModelEfforts when older reports do not include the field', () => {
+    const parsed = parseCapabilitiesCore({ ...valid, threadBackends: { native: ['m1'], acp: ['cursor'] } });
+    expect(parsed).not.toHaveProperty('threadAcpModelEfforts');
+    expect(parsed.threadBackends).toEqual({ native: ['m1'], acp: ['cursor'] });
+  });
+});
 
 describe('parseCapabilitiesCore threadMcpOAuth (thread-mcp-oauth US-001)', () => {
   it('AC-1: keeps threadMcpOAuth true', () => {
