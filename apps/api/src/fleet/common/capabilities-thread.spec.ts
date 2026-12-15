@@ -35,6 +35,10 @@ describe('parseAcpModelEfforts (cursor-reasoning-efforts US-001)', () => {
     expect(parseAcpModelEfforts({ gemini: { 'gpt-5.5': ['low'] } })).toBeNull();
   });
 
+  it('review M3: drops only an unrecognized agent and keeps the others', () => {
+    expect(parseAcpModelEfforts({ gemini: { 'gpt-5.5': ['low'] }, cursor: { 'gpt-5.5': ['low'] } })).toEqual({ cursor: { 'gpt-5.5': ['low'] } });
+  });
+
   it('AC-4: rejects more than 32 models per agent', () => {
     const modelEfforts = Object.fromEntries(models(33).map((model) => [model, ['low']]));
     expect(parseAcpModelEfforts({ cursor: modelEfforts })).toBeNull();
@@ -50,6 +54,17 @@ describe('parseAcpModelEfforts (cursor-reasoning-efforts US-001)', () => {
 
   it('AC-7: rejects duplicate efforts', () => {
     expect(parseAcpModelEfforts({ cursor: { 'gpt-5.5': ['low', 'low'] } })).toBeNull();
+  });
+
+  it('review M3: drops only the malformed model and keeps its valid siblings', () => {
+    const value = { cursor: { 'gpt-5.5': ['low', 'high'], ' bad id': ['low'], 'gpt-6': ['Low!'], 'gpt-7': [] } };
+    expect(parseAcpModelEfforts(value)).toEqual({ cursor: { 'gpt-5.5': ['low', 'high'] } });
+  });
+
+  it('review M3: reports each dropped entry by name', () => {
+    const dropped: string[] = [];
+    parseAcpModelEfforts({ gemini: {}, cursor: { 'gpt-5.5': ['low'], 'gpt-6': ['low', 'low'] } }, (what) => dropped.push(what));
+    expect(dropped).toEqual(['threadAcpModelEfforts.gemini', 'threadAcpModelEfforts.cursor.gpt-6']);
   });
 
   it('AC-8: rejects malformed effort names', () => {
@@ -174,12 +189,24 @@ describe('thread native catalog (US-001)', () => {
     expect(parseNativeCatalog(ids)).toBeNull();
   });
 
-  it('AC-5: rejects invalid model ids', () => {
-    expect(parseNativeCatalog(['openai/gpt-5', 'bad id'])).toBeNull();
+  it('AC-5 (review M3): drops an invalid model id and keeps the rest', () => {
+    expect(parseNativeCatalog(['openai/gpt-5', 'bad id'])).toEqual(['openai/gpt-5']);
   });
 
-  it('AC-6: rejects duplicate ids', () => {
-    expect(parseNativeCatalog(['openai/gpt-5', 'openai/gpt-5'])).toBeNull();
+  it('AC-6 (review M3): keeps the first of duplicate ids', () => {
+    expect(parseNativeCatalog(['openai/gpt-5', 'openai/gpt-5'])).toEqual(['openai/gpt-5']);
+  });
+
+  it('review M3: a catalog with no valid id is dropped, and the drops are reported', () => {
+    const dropped: string[] = [];
+    expect(parseNativeCatalog(['bad id', 7], (what) => dropped.push(what))).toBeNull();
+    expect(dropped).toEqual(['threadNativeCatalog[0]', 'threadNativeCatalog[1]']);
+  });
+
+  it('review M3: parseCapabilitiesCore hands its drop reporter to both maps', () => {
+    const dropped: string[] = [];
+    parseCapabilitiesCore({ ...valid, threadNativeCatalog: ['ok/m', 'bad id'], threadAcpModelEfforts: { cursor: { 'x y': ['low'] } } }, (what) => dropped.push(what));
+    expect(dropped).toEqual(['threadNativeCatalog[1]', 'threadAcpModelEfforts.cursor.x y']);
   });
 
   it('AC-7: rejects an empty catalog', () => {

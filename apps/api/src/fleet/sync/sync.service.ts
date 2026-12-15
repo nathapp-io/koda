@@ -109,7 +109,12 @@ export class SyncService {
     const version = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).protocolVersion : undefined;
     if (!isSupportedProtocolVersion(version)) throw new ProtocolVersionException(version);
     const req = parseSyncRequest(raw);
-    const capabilities = req.capabilities === undefined ? undefined : parseCapabilities(req.capabilities);
+    // Review M3: a malformed catalog or effort entry is dropped on its own; say which, so a runner bug is visible.
+    const dropped: string[] = [];
+    const capabilities = req.capabilities === undefined ? undefined : parseCapabilities(req.capabilities, (what) => dropped.push(what));
+    if (dropped.length > 0) {
+      this.logger.warn(`Runner ${runnerId} capabilities: dropped ${dropped.length} malformed entr${dropped.length === 1 ? 'y' : 'ies'}: ${dropped.slice(0, 5).map((what) => JSON.stringify(what.slice(0, 80))).join(', ')}`);
+    }
     const now = new Date();
     const seen = await bookkeeping('runner.heartbeat', () => this.repo.recordRunnerSync(runnerId, {
       now, bootId: req.bootId, daemonVersion: req.daemonVersion, protocolVersion: req.protocolVersion, capabilities,

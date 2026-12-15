@@ -48,10 +48,10 @@ describe('RunnerSummaryDto.from', () => {
     expect(dto.threadBackends).not.toHaveProperty('nativeCatalog');
   });
 
-  it('US-002 AC-3: drops a malformed stored catalog without changing native models', () => {
+  it('US-002 AC-3 (review M3): drops a malformed stored catalog entry alone without changing native models', () => {
     const capabilities = { threadBackends: { native: ['m1'], acp: [] }, threadNativeCatalog: ['openai/gpt-5', 7] };
     const dto = RunnerSummaryDto.from(record(capabilities, { protocolVersion: 4 }), { now, offlineSec: 90 });
-    expect(dto.threadBackends).toEqual({ native: ['m1'], acp: [] });
+    expect(dto.threadBackends).toEqual({ native: ['m1'], acp: [], nativeCatalog: ['openai/gpt-5'] });
     expect(capabilities.threadNativeCatalog).toEqual(['openai/gpt-5', 7]);
   });
 
