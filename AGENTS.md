@@ -17,7 +17,7 @@ These instructions apply to all AI coding agents in this project.
 
 **Key dependencies:** @typescript-eslint/eslint-plugin, @typescript-eslint/parser, typescript
 
-**Commands:** test: `npx turbo test` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
+**Commands:** test: `npx turbo test test:tooling` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
 
 ---
 # Koda — Dev Ticket Tracker

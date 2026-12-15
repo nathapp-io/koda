@@ -11,6 +11,12 @@ config({ path: resolve(__dirname, '.env.test'), quiet: true });
 // Hermetic by construction: no proxy variables, loopback exempt.
 disableEnvProxy();
 
+// Unit specs share a module cache per worker (vitest.config.ts `unit-shared`), so a file that turned on fake
+// timers and never turned them off would leave the next file's timers frozen. Every file starts on real timers.
+beforeAll(() => {
+  vi.useRealTimers();
+});
+
 // Mock NestJS Logger to no-ops to reduce test noise
 vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
 vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});

@@ -18,6 +18,22 @@ test may run in any order. A spec must pass alone, alongside every other file, a
 DB-backed runs (`KODA_DB_TESTS=1`) stay serial because they share one Postgres schema; do not rely
 on that for unit specs.
 
+## Unit specs share a module cache
+- `bun run test` runs two Vitest projects. `unit-shared` (`isolate: false`) loads modules once per worker and
+  runs many files on them; `unit-isolated` gives a fresh module graph per file to every spec that calls
+  `vi.mock`, `vi.doMock`, `vi.unmock` or `vi.resetModules` (detected in `test/vitest-db-projects.ts`)
+- So module-level state outlives the file in `unit-shared` too: restore spies and timers you change, close every
+  Nest app or `TestingModule` you create, and do not mutate exported singletons or config objects.
+  `test-setup.ts` puts every file back on real timers, but call `vi.useRealTimers()` yourself after fake ones
+- A spec that needs a fresh module graph for a reason no `vi.mock` call shows (it patches a module's export before
+  the code under test caches it) says so on a line of its own: `// @vitest-isolate: <reason>`. The detector moves it
+  to `unit-isolated`
+- A stub shared from a helper (`GlobalStubsModule` and the like) gives its default through the `vi.fn` implementation
+  (`vi.fn(async () => [])`), never `vi.fn().mockResolvedValue([])`: an earlier file's `vi.resetAllMocks()` keeps
+  the first and wipes the second, and the next spec then reads `undefined`
+- Repo tooling specs (`test/unit/tooling/**`: deploy, backup, rollback and release scripts, CI config) are the
+  `tooling` project. `bun run test` does not run them; `bun run test:tooling` and the CI `tooling` job do
+
 ## Filesystem
 - Never write to a fixed path (`./lancedb`, `./tmp`, `os.tmpdir() + '/name'`, a dir under `src/` or `test/`).
   Two files writing the same path collide and leave artifacts in the repo

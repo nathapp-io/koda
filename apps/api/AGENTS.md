@@ -17,7 +17,7 @@ These instructions apply to all AI coding agents in this project.
 
 **Key dependencies:** @fastify/helmet, @fastify/static, @nathapp/nestjs-notify-prisma, @nathapp/nestjs-prisma, @nestjs/cache-manager, @nestjs/common, @nestjs/config, @nestjs/core, @nestjs/event-emitter, @nestjs/platform-fastify
 
-**Commands:** test: `npx turbo test` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
+**Commands:** test: `npx turbo test test:tooling` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
 
 ---
 # Koda API Context
@@ -221,7 +221,8 @@ Rationale: `bun run test` runs without a database, so DI/module-registration bre
 - Never copy the file into `src/` or `test/`, never edit it, and never override `--testRegex`/`--testPathIgnorePatterns` to run it.
 
 Useful scripts (run from `apps/api`):
-- `bun run test`
+- `bun run test` (unit specs: `unit-shared` with one module cache per worker, `unit-isolated` for specs that mock modules)
+- `bun run test:tooling` (repo tooling specs under `test/unit/tooling/`: deploy, backup, release scripts, CI config)
 - `bun run test:scoped <files>` (vitest on the given files; DB mode when any is an integration/e2e spec)
 - `bun run test:db:up` (start the compose test Postgres on 5433; `test:db:down` stops it; optional when Docker is available)
 - `bun run test:integration`

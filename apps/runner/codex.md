@@ -15,7 +15,7 @@ DO NOT EDIT MANUALLY — run `nax generate` to regenerate.
 
 **Key dependencies:** @nathapp/typescript-config, @types/bun, typescript
 
-**Commands:** test: `npx turbo test` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
+**Commands:** test: `npx turbo test test:tooling` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
 
 ---
 # Koda Runner Context

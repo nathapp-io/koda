@@ -1,3 +1,4 @@
+// @vitest-isolate: patches ts-morph's Project export, which CodeGraphService caches in a module variable on first use
 import { CodeGraphService } from './code-graph.service';
 
 describe('CodeGraphService.extractBatch()', () => {

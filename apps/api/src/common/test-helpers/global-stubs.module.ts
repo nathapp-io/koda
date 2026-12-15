@@ -32,18 +32,20 @@ import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config
 import { testFleetConfig } from './fleet-config';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 
+// Defaults are the vi.fn implementation, never mockResolvedValue: unit specs share a module cache, and
+// vi.resetAllMocks() in an earlier file keeps a vi.fn(impl) default but wipes a mockResolvedValue one.
 export const mockPrismaService = {
   client: {
     project: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn(async () => []),
     },
     projectMember: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn(async () => null),
     },
     // AssistantModule's graph reaches VcsModule (TicketsModule → VcsModule); its `onModuleInit` polls
     // the active connections, so the module spec's `init()` needs the delegate to answer.
     vcsConnection: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn(async () => []),
     },
   },
 } as unknown as PrismaService;

@@ -1,6 +1,6 @@
 import swc from 'unplugin-swc';
 import { defineConfig, type TestProjectConfiguration } from 'vitest/config';
-import { findSharedDbSpecs } from './test/vitest-db-projects';
+import { findModuleMockingUnitSpecs, findSharedDbSpecs } from './test/vitest-db-projects';
 import { canRunDbTests } from './test/helpers/test-environment';
 import { disableEnvProxy } from './test/helpers/no-env-proxy';
 
@@ -55,6 +55,26 @@ const dbProjects = (): TestProjectConfiguration[] => {
   ];
 };
 
+/** Repo tooling specs (deploy, backup, release scripts, CI config): run by `test:tooling` and their own CI job. */
+const TOOLING = 'test/unit/tooling/**/*.spec.ts';
+
+/**
+ * Unit mode: specs that do not mock modules share one module cache per worker (`isolate: false`), the way the
+ * `db-shared-*` projects do; specs that call `vi.mock` & co keep a fresh graph per file. The tooling specs run
+ * real shell scripts and are most of the unit run's test time, so they are a project of their own that
+ * `bun run test` does not select.
+ */
+const unitProjects = (): TestProjectConfiguration[] => {
+  const mocking = findModuleMockingUnitSpecs(__dirname);
+  // DB specs are excluded here, not by the scripts' --exclude flags: a project's own exclude wins over the CLI's.
+  const notUnit = [...EXCLUDE, 'test/integration/**', 'test/e2e/**'];
+  return [
+    { extends: true, test: { name: 'unit-shared', include: SPEC_GLOBS, exclude: [...notUnit, TOOLING, ...mocking], isolate: false } },
+    { extends: true, test: { name: 'unit-isolated', include: mocking, exclude: notUnit, isolate: true } },
+    { extends: true, test: { name: 'tooling', include: [TOOLING], exclude: EXCLUDE, isolate: true } },
+  ];
+};
+
 export default defineConfig({
   plugins: [swcPlugin],
   test: {
@@ -62,7 +82,7 @@ export default defineConfig({
     environment: 'node',
     // In DB mode each project sets its own include/exclude: `extends: true` concatenates
     // arrays, so root globs would leak into db-shared.
-    ...(!DB_MODE && { include: SPEC_GLOBS, exclude: EXCLUDE }),
+    ...(!DB_MODE && { projects: unitProjects() }),
     setupFiles: ['./test-setup.ts'],
     globalSetup: ['./test/vitest-global-setup.ts'],
     // Several pure specs pay a one-off cost far above their own assertions: bcrypt at the register cost
