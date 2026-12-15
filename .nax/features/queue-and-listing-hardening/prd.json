@@ -1,0 +1,701 @@
+{
+  "project": "koda",
+  "feature": "queue-and-listing-hardening",
+  "branchName": "feat/queue-and-listing-hardening",
+  "createdAt": "2026-12-15T02:54:15.871Z",
+  "updatedAt": "2026-12-15T04:58:36.387Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Report the remaining idle-release claim time",
+      "description": "**Goal** — Extend the sync envelope with optional idle-session reporting and replace idle-release deduplication with expiring claims that report retry time.\n\n**Motivation** — #654 is the one to fix before the next production deploy: a single queued thread turns a busy runner's 25-second long poll into a one-second loop, and each loop takes the runner lock and pages the thread queue.\n\n**Approach** — Verbatim design for this story:\n- `SyncRequest` (`packages/fleet-protocol/src/index.ts:272`).\n  Target: adds `idleThreadSessions?: number`, the count of the runner's thread sessions that are idle and not closing. Older runners omit it. This type-only edit is the one change outside `apps/api` that US-001 makes; the package has no per-package config.\n- `parseSyncRequest` (`apps/api/src/fleet/sync/sync-request.parser.ts`).\n  Target: accepts an absent `idleThreadSessions`, or an integer from 0 to 64. Any other value fails with the parser's existing validation failure, naming `idleThreadSessions`. The value is carried on `ParsedSync`.\n- `SyncService.reserveIdleRelease` (`apps/api/src/fleet/sync/sync.service.ts:60`).\n  Baseline: `Promise<number | undefined>`, a process-local `Set` of job ids, each removed by an unref'd 5 s timer.\n  Target: `Promise<{ capacity: number } | { retryInMs: number } | undefined>`, backed by a process-local `Map<jobId, expiresAtMs>` with the same window (`IDLE_RELEASE_WINDOW_MS = 5_000`, exported).\n  - An entry is unexpired while `expiresAtMs > now`. An unexpired entry answers `{ retryInMs: expiresAtMs - now }` without reading the job.\n  - Otherwise the job is read. It answers `undefined` when the job is not `QUEUED` or is pinned to another runner. Else it claims synchronously after the read (re-checking for an unexpired entry first, so concurrent polls cannot both claim) and answers `{ capacity }`.\n  - Each claim starts an unref'd timer for the window. The timer deletes the entry only if it still holds the `expiresAtMs` that claim set, so a stale timer never deletes a newer claim.\n\n**Scope** — In: protocol type, API parsing and reservation algorithm; parser tests and new claim tests. Out: sync wait reordering belongs to US-002; runner reporting belongs to US-003. Persisting the idle-release reservation (a lease column or a `THREAD_RELEASE_IDLE` command). The API runs as a single instance; the reservation stays process-local.\n\n**Interface** — `idleThreadSessions?: number`; `Promise<{ capacity: number } | { retryInMs: number } | undefined>`; `IDLE_RELEASE_WINDOW_MS = 5_000`.\n\n**Implementation and tests** — Extend sync-request.parser.spec.ts and create sync-idle-release.spec.ts. Use fake timers, deferred job reads and clock advancement without running timers to prove claim ownership and concurrent rechecks. Preserve parser validation exceptions and type-only API protocol imports.",
+      "acceptanceCriteria": [
+        "[unit] parseSyncRequest given a valid body without idleThreadSessions returns a result whose idleThreadSessions is undefined.",
+        "[unit] parseSyncRequest given idleThreadSessions: 3 returns a result whose idleThreadSessions is 3.",
+        "[unit] parseSyncRequest throws its validation failure naming idleThreadSessions for each of -1, 65, 1.5 and the string \"2\".",
+        "[unit] reserveIdleRelease for an unclaimed QUEUED job with pressure capacity 2 returns { capacity: 2 }.",
+        "[unit] A second reserveIdleRelease for the same job 2 000 ms after the claim (fake timers) returns { retryInMs: 3000 }.",
+        "[unit] That second reserveIdleRelease answers without calling repository.findById again (one call across both).",
+        "[unit] reserveIdleRelease for a job that repository.findById reports as ASSIGNED returns undefined.",
+        "[unit] reserveIdleRelease for a QUEUED job pinned to another runner returns undefined.",
+        "[unit] After fake timers advance by IDLE_RELEASE_WINDOW_MS from a claim, reserveIdleRelease for the same job returns { capacity } again.",
+        "[unit] When the clock passes a claim's expiry without its timer running and the job is claimed again, running the first claim's timer afterwards leaves the new claim in place: a further call within the new window returns { retryInMs }.",
+        "[unit] Two concurrent reserveIdleRelease calls from different runners for the same unpinned QUEUED job yield exactly one { capacity } answer."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "api",
+        "protocol",
+        "thread-sessions",
+        "concurrency"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Three existing files gain an optional field and a bounded Map/timer algorithm; fake-clock concurrency tests are required, and session-release behavior retains the strict TDD override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/src/fleet/sync/sync-request.parser.ts",
+        "packages/fleet-protocol/src/index.ts",
+        "apps/api/src/fleet/sync/sync-reprobe.spec.ts",
+        "apps/api/src/fleet/sync/sync-request.parser.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/sync/sync-idle-release.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "6244e4b1c3ca2339d7f8dc1f13eac3c848cb2245"
+    },
+    {
+      "id": "US-002",
+      "title": "Choose sync waits from the release reservation outcome",
+      "description": "**Goal** — Reserve an idle release before waiting so successful releases return immediately and other syncs wait for claim expiry or the ordinary long poll.\n\n**Motivation** — #654 is the one to fix before the next production deploy: a single queued thread turns a busy runner's 25-second long poll into a one-second loop, and each loop takes the runner lock and pages the thread queue.\n\n**Approach** — Verbatim design for this story:\n- `SyncService.sync` (same file).\n  Baseline: placement fill, then the idle wait (capped at 1000 ms whenever placement reported pressure), then the reservation.\n  Target: the reservation runs before the idle wait, for every sync (idle or not), when placement reported pressure **and** `idleThreadSessions` is absent or greater than 0. The idle wait is then chosen by an ordered pipeline:\n  1. No pressure, or `idleThreadSessions === 0`: no reservation; the idle wait is `syncWaitMs`.\n  2. The reservation returned `{ capacity }`: the response carries `threadCapacityPressure: capacity`, and the idle wait is skipped (no `notifier.wait` call).\n  3. The reservation returned `{ retryInMs }`: the idle wait is `min(syncWaitMs, retryInMs)`.\n  4. The reservation returned `undefined` or threw (logged with `logger.warn` as today): the idle wait is `syncWaitMs`.\n  A non-idle sync (acks, commands, tokens or keys to return) never waits, as today, and still carries `threadCapacityPressure` when it claimed.\n\n**Scope** — In: SyncService.sync's release-before-wait pipeline, new wait tests and the existing pressure regression. Out: reservation implementation is US-001; runner count/wake wiring is US-003/004. Changing the placement scan's stop condition in `fillRunnerThreads` (`pressure !== undefined || (count > 0 && slots <= 0)`).\n\n**Interface** — `SyncService.sync`; `threadCapacityPressure: capacity`; reservation consumes `Promise<{ capacity: number } | { retryInMs: number } | undefined>` from US-001.\n\n**Implementation and tests** — Create sync-wait-pipeline.spec.ts using the existing sync-reprobe.spec.ts harness pattern. The test \"delivers thread pressure promptly with a bounded wait\" currently asserts notifier.wait was called with 1000 ms. Replace that invariant: a sync whose reservation succeeds returns threadCapacityPressure without calling notifier.wait. The file's concurrent-claim and assigned-job tests still pass unchanged. Preserve idle classification, command/reprobe readiness checks, no-transaction waiting, post-wait delivery and non-idle response handling.",
+      "acceptanceCriteria": [
+        "[unit] An idle SyncService.sync with placement pressure (capacity 2), idleThreadSessions: 1 and a QUEUED job returns threadCapacityPressure 2.",
+        "[unit] That same sync does not call notifier.wait.",
+        "[unit] An idle SyncService.sync with placement pressure and idleThreadSessions: 0 never calls repository.findById.",
+        "[unit] An idle SyncService.sync with placement pressure and idleThreadSessions: 0 calls notifier.wait with syncWaitMs.",
+        "[unit] An idle SyncService.sync with placement pressure and no idleThreadSessions returns threadCapacityPressure.",
+        "[unit] An idle SyncService.sync (syncWaitMs 25 000) made 2 000 ms after another sync claimed the same queued job (fake timers) calls notifier.wait with 3 000.",
+        "[unit] An idle SyncService.sync with syncWaitMs 1 000, made 2 000 ms after a claim on the same job, calls notifier.wait with 1 000.",
+        "[unit] An idle SyncService.sync with placement pressure for a job repository.findById reports as ASSIGNED calls notifier.wait with syncWaitMs.",
+        "[unit] An idle SyncService.sync whose reservation lookup (repository.findById) rejects calls logger.warn.",
+        "[unit] An idle SyncService.sync whose reservation lookup rejects calls notifier.wait with syncWaitMs.",
+        "[unit] An idle SyncService.sync with no placement pressure calls notifier.wait with syncWaitMs.",
+        "[unit] A non-idle SyncService.sync (one carrying a job ack) with placement pressure and idleThreadSessions: 1 returns threadCapacityPressure."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "api",
+        "long-poll",
+        "thread-sessions"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The bounded change reorders existing sync orchestration, but controls delivery of session-release instructions and requires the session security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/src/fleet/sync/sync-reprobe.spec.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/sync/sync-idle-release.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/sync/sync-wait-pipeline.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A non-idle SyncService.sync carrying a job ack never calls notifier.wait, including when its release reservation returns retryInMs."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/sync/sync-reprobe.spec.ts",
+          "reason": "the test \"delivers thread pressure promptly with a bounded wait\" asserts `notifier.wait` was called with 1000 ms. The invariant that replaces it: a sync whose reservation succeeds returns `threadCapacityPressure` without calling `notifier.wait`. The file's concurrent-claim and assigned-job tests still pass unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c765eb450cf3e18795b7a1a1a654e4ec836adfd0"
+    },
+    {
+      "id": "US-003",
+      "title": "Track and report idle thread sessions on the runner",
+      "description": "**Goal** — Publish idle-session events from ThreadJobRun, count eligible sessions in Supervisor, and report that count in each sync.\n\n**Motivation** — #654 is the one to fix before the next production deploy: a single queued thread turns a busy runner's 25-second long poll into a one-second loop, and each loop takes the runner lock and pages the thread queue.\n\n**Approach** — Verbatim design for this story:\n- `ThreadRunDeps` (`apps/runner/src/thread/thread-job-run.ts:184`) gains optional `onIdle?: () => void`. `ThreadJobRun` calls it at the end of `armIdle()`, after `idleSince` is set, only when `armIdle` actually arms (never on its early return). So a listener that reads `idleThreadSessions()` already counts the run.\n- `Supervisor` (`apps/runner/src/supervisor/supervisor.ts`):\n  - `idleThreadSessions(): number`: the number of `ThreadJobRun`s with `idleSince !== null` and `isClosing === false`.\n  - `onThreadIdle(listener: () => void): () => void`: registers a listener and returns its unsubscribe. `threadDeps` passes an `onIdle` that calls each listener from a copy of the listener set, each inside a `try`/`catch` that logs with `log.warn` and continues, so one failing listener never reaches `runTurn` or skips the others.\n- `buildSyncRequest` (`apps/runner/src/sync/batch.ts:66`) and `SyncLoopDeps` (`apps/runner/src/sync/sync-loop.ts`).\n  Target: `BuildInput` gains `idleThreadSessions?: number`, written to the request clamped to 0..64 when present, and the key is omitted when absent. `SyncLoopDeps` gains optional `idleThreadSessions?: () => number`, read once per `syncOnce`.\n\nVerbatim integration notes:\n- `ThreadJobRun` (`apps/runner/src/thread/thread-job-run.ts`): `idleSince: number | null`, `isClosing`, and the private `armIdle()`. It has three callers: the end of `runTurn` (line 1389), a session that starts with nothing to run (line 1214), and `ThreadLivePublish.execute`'s `finally` (`thread-live-publish.ts:84`, wired at `thread-job-run.ts:603`). `armIdle` returns early without arming when the run no longer accepts input or is closing.\n- `Supervisor.releaseIdleThread(capacity)` (`apps/runner/src/supervisor/supervisor.ts:154`) releases the run with the oldest `idleSince`, and does nothing while any thread run is closing. The API may therefore spend a claim on a runner that is mid-close; the claim expires and the next sync claims again. This is accepted.\n\n**Scope** — In: thread idle callback, supervisor count/listener lifecycle and optional batch/loop reporting. Out: daemon wake subscription and helpers belong to US-004; API validation/reservations belong to US-001. Making `Supervisor.releaseIdleThread` release while another thread run is closing.\n\n**Interface** — `onIdle?: () => void`; `idleThreadSessions(): number`; `onThreadIdle(listener: () => void): () => void`; `idleThreadSessions?: number`; `idleThreadSessions?: () => number`.\n\n**Implementation and tests** — Extend test/unit/thread-job-run-turns.spec.ts, test/unit/supervisor-thread-jobs.spec.ts, src/sync/batch.spec.ts and src/sync/sync-loop.spec.ts. Prove callback timing using real run state, independent listener failures with a warn assertion outside swallowed callbacks, and one dependency read per sync. Keep optional behavior compatible with existing injected callers and include the new field in the serialized batch head before event budgeting.",
+      "acceptanceCriteria": [
+        "[unit] A ThreadJobRun whose turn completes calls its onIdle dependency exactly once.",
+        "[unit] Inside that onIdle call, the run's idleSince is not null.",
+        "[unit] A ThreadJobRun that is closing when its turn ends does not call onIdle.",
+        "[unit] A ThreadJobRun without an onIdle dependency has a non-null idleSince after a completed turn.",
+        "[unit] Supervisor.idleThreadSessions() returns 2 when it holds three thread runs, two with a non-null idleSince and not closing, and one with a null idleSince.",
+        "[unit] Supervisor.idleThreadSessions() returns 0 for a supervisor whose only thread run has idleSince set and isClosing true.",
+        "[unit] Supervisor.idleThreadSessions() returns 0 when it holds no thread runs.",
+        "[unit] A listener registered with Supervisor.onThreadIdle is called when a thread run the supervisor started becomes idle.",
+        "[unit] A listener removed with the unsubscribe that Supervisor.onThreadIdle returned is not called when a thread run becomes idle.",
+        "[unit] When the first of two onThreadIdle listeners throws, the second is still called for the same idle event.",
+        "[unit] A throwing onThreadIdle listener is reported through the supervisor's log.warn.",
+        "[unit] buildSyncRequest given idleThreadSessions: 2 returns a request whose idleThreadSessions is 2.",
+        "[unit] buildSyncRequest given idleThreadSessions: 90 returns a request whose idleThreadSessions is 64.",
+        "[unit] buildSyncRequest given no idleThreadSessions returns a request without the idleThreadSessions key.",
+        "[unit] A SyncLoop whose idleThreadSessions dependency returns 1 sends, on syncOnce, a request whose idleThreadSessions is 1."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "runner",
+        "protocol",
+        "thread-sessions"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Connects live session lifecycle, isolated supervisor listeners and protocol batching across modules; session handling triggers strict TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/supervisor/supervisor.ts",
+        "apps/runner/src/sync/batch.ts",
+        "apps/runner/src/sync/sync-loop.ts",
+        "apps/runner/test/unit/supervisor-thread-jobs.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "buildSyncRequest given idleThreadSessions: -2 returns a request whose idleThreadSessions is 0.",
+        "SyncLoop.syncOnce calls its idleThreadSessions dependency exactly once for the request it sends."
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "395dc9f2bed77141df573fc266ef0de5070a60b9"
+    },
+    {
+      "id": "US-004",
+      "title": "Wake the daemon long poll when a thread becomes idle",
+      "description": "**Goal** — Wire Supervisor's idle count and idle events into the real daemon SyncLoop with complete cleanup.\n\n**Motivation** — #654 is the one to fix before the next production deploy: a single queued thread turns a busy runner's 25-second long poll into a one-second loop, and each loop takes the runner lock and pages the thread queue.\n\n**Approach** — Verbatim design for this story:\n- New `apps/runner/src/daemon/thread-sync-hooks.ts`:\n  - `threadSyncDeps(supervisor: Pick<Supervisor, 'idleThreadSessions' | 'releaseIdleThread'>): { idleThreadSessions: () => number; onThreadCapacityPressure: (capacity: number) => void }`.\n  - `wireThreadIdleWake(supervisor: Pick<Supervisor, 'onThreadIdle'>, loop: Pick<SyncLoop, 'wake'>): () => void`: subscribes `loop.wake` to `onThreadIdle` and returns the unsubscribe.\n- `daemon.ts`: spreads `threadSyncDeps(supervisor)` into the `SyncLoop` dependencies in place of the inline `onThreadCapacityPressure`, calls `wireThreadIdleWake(supervisor, loop)` beside `stopNeedListener`, and calls its unsubscribe next to `stopNeedListener()` in all three cleanup sites (the `opened` closer, `stop()` and `crash()`).\n\nVerbatim integration notes:\n- `SyncLoop` (`apps/runner/src/sync/sync-loop.ts`) aborts an idle long poll on `wake()`, which runs on every journal write (line 98). A thread turn's output goes to its event file and the log shipper (`thread-event-writer.ts`), not the journal, and `armIdle` writes nothing to the journal. So, today, a session that becomes idle does **not** wake the poll. US-003 and US-004 add that wake.\n- `daemon.ts` builds the sync loop (lines 449-478) and cleans up its loop-bound listeners (`stopNeedListener`, `stopProviderKeyNeedListener`) in three places: the startup-failure closer pushed to `opened` (lines 483-488), `stop()` (lines 522-528) and `crash()` (lines 554-560).\n\n**Scope** — In: thread-sync-hooks.ts, real daemon dependency spread/subscription/cleanup, helper and daemon wiring tests. Out: idle tracking/reporting implementation is US-003, API wait selection is US-002. Making `Supervisor.releaseIdleThread` release while another thread run is closing.\n\n**Interface** — `threadSyncDeps(supervisor: Pick<Supervisor, 'idleThreadSessions' | 'releaseIdleThread'>): { idleThreadSessions: () => number; onThreadCapacityPressure: (capacity: number) => void }`; `wireThreadIdleWake(supervisor: Pick<Supervisor, 'onThreadIdle'>, loop: Pick<SyncLoop, 'wake'>): () => void`.\n\n**Implementation and tests** — Create src/daemon/thread-sync-hooks.spec.ts and extend test/unit/daemon-thread-wiring.spec.ts. The daemon-level assertions must use startDaemon, a thread host and real SyncLoop with injected fetch to observe the idle count and abort signal. Prove stop/crash leave no poll activity after idle events; inspect the startup-failure closer as well. Do not add network calls to Supervisor or thread runs, or change SyncLoop's non-idle abort protection.",
+      "acceptanceCriteria": [
+        "[unit] The idleThreadSessions returned by threadSyncDeps(supervisor) returns the supervisor's idleThreadSessions() value.",
+        "[unit] The onThreadCapacityPressure returned by threadSyncDeps(supervisor), called with 3, calls supervisor.releaseIdleThread(3).",
+        "[unit] wireThreadIdleWake(supervisor, loop) makes one idle event from supervisor.onThreadIdle call loop.wake() once.",
+        "[unit] After the unsubscribe returned by wireThreadIdleWake is called, an idle event does not call loop.wake().",
+        "[unit] A daemon started with startDaemon and a thread host, whose thread session completes a turn, sends a /sync request whose idleThreadSessions is 1.",
+        "[unit] In that daemon, the idle long-poll /sync request in flight when the session becomes idle has its fetch signal aborted.",
+        "[unit] After daemon.stop(), a thread session becoming idle starts no further /sync request.",
+        "[unit] After the daemon's crash(), a thread session becoming idle starts no further /sync request."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "runner",
+        "daemon",
+        "thread-sessions",
+        "long-poll"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two small adapter functions reuse existing supervisor subscriptions, SyncLoop.wake and daemon teardown patterns; real-daemon tests fit the existing harness, while session wiring retains strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/sync/sync-loop.ts",
+        "apps/runner/src/supervisor/supervisor.ts",
+        "apps/runner/test/unit/daemon-thread-wiring.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/daemon/thread-sync-hooks.ts",
+        "apps/runner/src/daemon/thread-sync-hooks.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "1bd0b5131ab310c7a6a7b7639e980cc2dd83c5e5"
+    },
+    {
+      "id": "US-005",
+      "title": "Allow creators and workspace threads to use confirmed stops",
+      "description": "**Goal** — Admit creator-authorized confirmed project stops and carry expected job/turn IDs through workspace stop routing, approval replay and service execution.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- `ThreadsService.stop` (`apps/api/src/fleet/threads/threads.service.ts:201`).\n  Baseline: with `expectedJobId`, throws `ForbiddenAppException` `permissions` when `!canOperate`.\n  Target: with `expectedJobId`, calls `threads.command(scope, threadId, userId, THREAD_STOP_TURN, { expectedTurnId }, canOperate, expectedJobId)` whatever `canOperate` is. `command` admits the creator, refuses anyone else without `canOperate`, and keeps the job and turn checks.\n- `WorkspaceThreadsService.stop(principal, threadId)` (`apps/api/src/fleet/threads/workspace-threads.service.ts:185`).\n  Target: `stop(principal, threadId, expectedJobId?: string, expectedTurnId?: string)`. With `expectedJobId`, after the existing `requireOwnedThread` and `assertThreadKey(principal, 'thread.stop', thread)` checks, it calls `threads.command({ kind: 'workspace', userId: principal.id }, threadId, principal.id, THREAD_STOP_TURN, { expectedTurnId }, false, expectedJobId)` and skips the unstarted-turn cancel. Without it, the method makes exactly the calls it makes today.\n- `WorkspaceThreadsController.stop(id, principal)` (`workspace-threads.controller.ts:211-228`).\n  Target: `stop(id, principal, expectedJobId?, expectedTurnId?)`, the two `@Query` parameters appended after `principal`, validated as the project route does (`threads.controller.ts:213-219`: both or neither, non-empty, at most 200 characters, `ValidationAppException` `threads.input`). The approval route input carries them only when present, spread conditionally, so a plain stop's input stays `{ id }`.\n- The workspace `thread.stop` route command (`workspace-thread-route.commands.ts:54-59`).\n  Target: `parse` accepts `['id', 'expectedJobId', 'expectedTurnId']` when the input has `expectedJobId`, otherwise `['id']`, as the project command does (`thread-route.commands.ts:161-164`). `run` passes both values to `WorkspaceThreadsService.stop`.\n\nVerbatim security integration:\n- `ChatThreadRepository.command(scope, threadId, userId, type, payload, canOperate, expectedJobId)` (`apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:570`) refuses a caller who is neither the creator nor `canOperate` with `ForbiddenAppException` `permissions`, before and after the thread lock. Under the lock it checks `expectedJobId` and the streaming turn, and answers `ConflictAppException` `threads.noSession` when the session is gone.\n- `RequiresGuard` (`apps/api/src/permissions/requires.guard.ts`) lets a caller holding only the own-row grant (`thread.stop.own`) through a `@Requires('thread.stop')` route; the service checks the row.\n\n**Scope** — In: project confirmed-stop delegation, workspace expected-ID validation/service/approval command propagation, root OpenAPI/generated CLI regeneration and stop tests. Out: holder enrichment is US-006; UI confirmation/controller wiring is US-007/008. Any change to thread ownership rules other than the confirmed stop. Moving the approval ticket snapshot capture out of the opening transaction. Failing closed is intended (approval-previews spec).\n\n**Interface** — `stop(principal, threadId, expectedJobId?: string, expectedTurnId?: string)`; `stop(id, principal, expectedJobId?, expectedTurnId?)`; `threads.command(scope, threadId, userId, THREAD_STOP_TURN, { expectedTurnId }, canOperate, expectedJobId)`.\n\n**Implementation and tests** — Extend thread-stop.spec.ts, workspace-threads.service.spec.ts, workspace-threads.controller.spec.ts and workspace-thread-route.commands.spec.ts. Replace the managers-only test with false-canOperate delegation and count both command calls; never cancel a replacement queued turn. Add route authorization/ended-session cases to test/e2e/api-endpoint/endpoint.e2e.spec.ts, not a new endpoint spec; use baseline/role bindings and the host DB testScoped command. Regenerate root openapi.json and CLI with bun run generate; do not manually edit generated code. The creator could already stop the same turn without confirmation; only the #652 confirmed-stop restriction is intentionally relaxed.",
+      "acceptanceCriteria": [
+        "[unit] ThreadsService.stop('p1', 't1', 'u1', false, 'j1', 'turn1') calls threads.command with THREAD_STOP_TURN, payload { expectedTurnId: 'turn1' }, canOperate false and expectedJobId 'j1'.",
+        "[integration] A confirmed project stop (POST /projects/:slug/threads/:id/stop?expectedJobId=…&expectedTurnId=…) by the thread's creator, who holds only thread.stop.own, against a running session with a streaming turn, enqueues one THREAD_STOP_TURN command for that job.",
+        "[integration] The same confirmed project stop by a project member who is not the creator and holds only thread.stop.own answers 403 with the permissions error prefix.",
+        "[integration] That refused stop enqueues no THREAD_STOP_TURN command.",
+        "[unit] WorkspaceThreadsService.stop(principal, 't1', 'j1', 'turn1') for the principal's own thread calls threads.command with the workspace scope, THREAD_STOP_TURN, payload { expectedTurnId: 'turn1' }, canOperate false and expectedJobId 'j1'.",
+        "[unit] WorkspaceThreadsService.stop(principal, 't1', 'j1', 'turn1') does not call unstartedTurnJob.",
+        "[unit] WorkspaceThreadsService.stop(principal, 't1') without expectedJobId calls unstartedTurnJob.",
+        "[unit] WorkspaceThreadsController.stop('t1', principal, 'j1', undefined) throws ValidationAppException with the threads.input prefix.",
+        "[unit] WorkspaceThreadsController.stop given an expectedJobId longer than 200 characters throws ValidationAppException with the threads.input prefix.",
+        "[unit] WorkspaceThreadsController.stop('t1', principal, 'j1', 'turn1') passes the route gate the input { id: 't1', expectedJobId: 'j1', expectedTurnId: 'turn1' }.",
+        "[unit] The workspace thread.stop route command's parse returns the supplied id, expectedJobId and expectedTurnId when given { id, expectedJobId, expectedTurnId }.",
+        "[unit] The workspace thread.stop route command's run calls WorkspaceThreadsService.stop with the parsed expectedJobId and expectedTurnId.",
+        "[integration] A confirmed workspace stop (POST /threads/:id/stop?expectedJobId=…&expectedTurnId=…) by the thread's owner against a session that has ended answers 409 with the threads.noSession error."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "api",
+        "security",
+        "permissions",
+        "approvals",
+        "thread-sessions"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Changes access-controlled session interruption across REST validation, approval replay and repository row fences; strict security TDD is mandatory.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/workspace-threads.service.ts",
+        "apps/api/src/fleet/threads/workspace-threads.controller.ts",
+        "apps/api/src/fleet/threads/workspace-thread-route.commands.ts",
+        "apps/api/src/fleet/threads/threads.controller.ts"
+      ],
+      "suggestedCriteria": [
+        "WorkspaceThreadsController.stop without expected IDs passes the approval route gate exactly { id: 't1' }.",
+        "WorkspaceThreadsController.stop throws ValidationAppException with the threads.input prefix when expectedTurnId exceeds 200 characters.",
+        "A confirmed stop with a stale expectedTurnId enqueues no THREAD_STOP_TURN command for a replacement streaming turn."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/thread-stop.spec.ts",
+          "reason": "the test \"restricts confirmed interruptions to managers and never cancels a replacement queued turn\" expects `service.stop('p1', 't1', 'u1', false, 'j1')` to reject, then asserts `threads.command` was called exactly once. The invariant that replaces it: with `canOperate` false and an `expectedJobId`, `stop` delegates to `threads.command` with `canOperate` false and that `expectedJobId` (the repository refuses non-creators); it never cancels a replacement queued turn; and the call-count assertion counts both calls."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the workspace stop query parameters."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "gains the confirmed-stop cases for the project route (creator holding only `thread.stop.own`, and a non-creator) and the workspace route (ended session)."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e3d5f6fa5b943005228d99a316706cff3cb6c629"
+    },
+    {
+      "id": "US-006",
+      "title": "Include holder creators and count hidden slot occupants",
+      "description": "**Goal** — Enrich visible slot holders with their creator and expose aggregate hidden session counts without disclosing cross-scope identities.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- `ChatThreadRepository.slotHolders` (interface `domain/chat-thread.domain.ts:335`; Prisma implementation `prisma-chat-thread.repository.ts:307`).\n  Target: each row also carries `createdById: string`, selected from the thread.\n- New `ChatThreadRepository.slotSessionCounts(runnerIds: string[]): Promise<Map<string, number>>` (interface and Prisma implementation): for each runner, the number of `SESSION` turns whose job is `RUNNING` on it, across all scopes. Runners with none are absent from the map. (Prisma cannot group by a relation field, so a `fleetJob.groupBy` on `runnerId` filtered to jobs with a `SESSION` thread turn is one way.)\n- `withSlotHolders` (`apps/api/src/fleet/threads/queued-holders.ts`).\n  Baseline: holders are built with an explicit pick `({ id, title, jobId, turnId })`.\n  Target: the pick also copies `createdById`, and each reason with a `runnerId` gets `hiddenHolders: number = max(0, count - holders.length)`, where `count` is that runner's entry from `slotSessionCounts` (0 when absent).\n- Types: the holder entry of `QueuedVerdict.reasons` (`apps/api/src/fleet/jobs/placement.service.ts:50`) gains `createdById: string` and the reason gains `hiddenHolders?: number`. DTOs (`apps/api/src/fleet/threads/dto/thread.dto.ts`): `ThreadSlotHolderDto.createdById: string`; `QueuedTurnReasonDto.hiddenHolders?: number`.\n\n**Scope** — In: scoped holder creator selection, all-scope aggregate counting, queue enrichment, verdict/DTO contract, root OpenAPI/generated CLI regeneration and tests. Out: stop authorization is US-005; web types/display/gates are US-007/008. Raising or removing the `16 * runnerIds.length` row limit in `slotHolders`. Showing hidden holders' titles, ids, projects or creators. Only their count is shown.\n\n**Interface** — `slotSessionCounts(runnerIds: string[]): Promise<Map<string, number>>`; `createdById: string`; `hiddenHolders?: number`; `ThreadSlotHolderDto.createdById: string`; `QueuedTurnReasonDto.hiddenHolders?: number`.\n\n**Implementation and tests** — Extend prisma-chat-thread.repository.spec.ts for mapping and the scope-free count query, create queued-holders.spec.ts for arithmetic/missing-count cases, and extend threads.service.spec.ts for get's final shape. Both project and workspace get already use withSlotHolders; keep internal runnerId stripped, preserve scoped visibility and unchanged row limits, and update affected mocks for the new repository method. Regenerate openapi.json via the root generation flow, including CLI generation when affected; never hand-edit generated clients.",
+      "acceptanceCriteria": [
+        "[unit] PrismaChatThreadRepository.slotHolders maps a turn row whose thread has createdById: 'u2' to a holder with createdById 'u2'.",
+        "[unit] PrismaChatThreadRepository.slotSessionCounts(['r1', 'r2']) returns a map holding each runner's count of SESSION turns whose job is RUNNING on it.",
+        "[unit] The query slotSessionCounts issues carries no thread-scope filter.",
+        "[unit] withSlotHolders returns each holder with the createdById its slotHolders row carried.",
+        "[unit] withSlotHolders given a reason on runner r1 with one visible holder and a session count of 3 returns that reason with hiddenHolders 2.",
+        "[unit] withSlotHolders given a reason whose visible holders outnumber the session count returns hiddenHolders 0.",
+        "[unit] withSlotHolders given a reason whose runner is absent from the session counts returns hiddenHolders 0.",
+        "[unit] ThreadsService.get for a thread with a queued turn returns holders that carry createdById.",
+        "[unit] ThreadsService.get for a thread with a queued turn returns hiddenHolders on each runner-bound reason.",
+        "[unit] withSlotHolders does not return runnerId on enriched queued reasons, preserving its existing internal-runner identifier boundary."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "api",
+        "security",
+        "privacy",
+        "thread-sessions"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Five existing source files receive standard query, mapping and type extensions without a new architectural abstraction; cross-scope privacy and session data require strict TDD despite the bounded scope.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/queued-holders.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/queued-holders.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "withSlotHolders returns null without calling slotHolders or slotSessionCounts when queued is null."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for `ThreadSlotHolderDto.createdById` and `QueuedTurnReasonDto.hiddenHolders`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "8442007de0e9374c44e44919fc28373bfb36d520"
+    },
+    {
+      "id": "US-007",
+      "title": "Share Start now confirmation and support workspace holder stops",
+      "description": "**Goal** — Make queued notices holder-authorized, extract the confirmation flow and enable workspace stopHolder requests with expected session/turn fencing.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- Web types (`apps/web/lib/thread-types.ts`): `ThreadSlotHolder.createdById: string`; the queued reason's `hiddenHolders?: number`.\n- `ThreadQueuedNotice.vue` (`apps/web/components/fleet/threads/`).\n  Baseline props: `{ thread, project?, canStopAny?, busy? }`; the button shows only with `project && canStopAny && holder.turnId`.\n  Target props: `{ thread, project?, canStop: (holder: ThreadSlotHolder) => boolean, busy? }`. `project` keeps choosing link targets. The button shows when `holder.turnId && canStop(holder)`. A reason with `hiddenHolders > 0` shows `t('fleet.threads.queued.hiddenHolders', { count })`.\n- New composable `apps/web/composables/useStartNow.ts`: the confirm, recheck and stop flow now inline in `pages/[project]/threads/[id].vue` (`startNow`, lines 143-169). Signature: `useStartNow(controller: Pick<ThreadController, 'thread' | 'reloadThread' | 'stopHolder'>, canStop: (holder: ThreadSlotHolder) => boolean): { startNow(holder: ThreadSlotHolder): Promise<void>; freeingSlot: Ref<boolean> }`. It uses `useConfirm`, `useI18n` and `useAppToast`. Pages import it explicitly (`import { useStartNow } from '~/composables/useStartNow'`), so `tests/helpers/mount-sfc.ts` needs no change.\n- `thread-controller.ts` `stopHolder(id, jobId, turnId)` (`apps/web/lib/thread-controller.ts:500`).\n  Baseline: returns `{ ok: false }` without a project slug.\n  Target: without `deps.slug` but with `deps.threadPath` (a workspace thread), it reads and stops `apiPath\\`/threads/${id}\\`` with the same active-job check and query string.\n- Locale key `fleet.threads.queued.hiddenHolders` with a `{count}` parameter, in en and zh.\n\n**Scope** — In: notice props/display, shared useStartNow implementation, workspace controller path selection, thread wire types, locales and their tests. Out: both pages' composable adoption and permission predicates belong to US-008; API command/DTO work is US-005/006. Showing hidden holders' titles, ids, projects or creators. Only their count is shown.\n\n**Interface**\n```typescript\nuseStartNow(controller: Pick<ThreadController, 'thread' | 'reloadThread' | 'stopHolder'>, canStop: (holder: ThreadSlotHolder) => boolean): { startNow(holder: ThreadSlotHolder): Promise<void>; freeingSlot: Ref<boolean> }\n```\nTarget workspace path is the tagged template `apiPath\\`/threads/${id}\\``; keep the project path when deps.slug is present.\n\n**Implementation and tests** — Preserve the existing inline flow's queued-job snapshot, holder job/turn recheck after reload, busy guard/reset, useConfirm dialog copy, pending-approval/success/error toasts, extractApiError and final reload. Refuse before stopping if canStop returns false. Add tests/composables/useStartNow.spec.ts, extend tests/lib/thread-controller.spec.ts, and replace notice tests that use canStopAny with the predicate invariant: show exactly for a holder with turnId whose canStop returns true, including no project slug. Confirm workspace calls GET /threads/:id then POST /threads/:id/stop?expectedJobId=…&expectedTurnId=…. Keep runtime rendering safe and keep the mount helper unchanged. The required prop contract is consumed by US-008; do not retain the old project-only gate as a fallback.",
+      "acceptanceCriteria": [
+        "[unit] ThreadQueuedNotice renders a Start now button for a holder with a turnId when canStop returns true for that holder.",
+        "[unit] ThreadQueuedNotice renders no Start now button for a holder whose canStop returns false.",
+        "[unit] ThreadQueuedNotice renders no Start now button for a holder without a turnId, even when canStop returns true.",
+        "[unit] ThreadQueuedNotice given a reason with hiddenHolders: 2 translates fleet.threads.queued.hiddenHolders with { count: 2 }.",
+        "[unit] ThreadQueuedNotice given a reason with hiddenHolders: 0 renders no hidden-holders text.",
+        "[unit] useStartNow's startNow(holder), when the confirm dialog resolves true and the reloaded queue still lists that holder with the same turnId, calls controller.stopHolder(holder.id, holder.jobId, holder.turnId).",
+        "[unit] useStartNow's startNow(holder) does not call stopHolder when the confirm dialog resolves false.",
+        "[unit] useStartNow's startNow(holder) does not call stopHolder when the reloaded queue no longer lists that holder.",
+        "[unit] useStartNow's startNow(holder) does not call stopHolder when canStop(holder) returns false.",
+        "[unit] The workspace thread controller's stopHolder('t2', 'j1', 'turn1') posts to /threads/t2/stop?expectedJobId=j1&expectedTurnId=turn1 when its read of /threads/t2 shows job j1 RUNNING.",
+        "[unit] The workspace thread controller's stopHolder('t2', 'j1', 'turn1') returns { ok: false } without posting when /threads/t2 shows a different active job.",
+        "[unit] The fleet.threads.queued.hiddenHolders key resolves in both the en and zh locale files."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "web",
+        "security",
+        "thread-sessions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New reusable confirmation abstraction joins holder authorization, stale-session rechecks and scope-aware stop requests; access-control/session override applies.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadQueuedNotice.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/thread-controller.ts",
+        "apps/web/lib/thread-types.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useStartNow.ts",
+        "apps/web/tests/composables/useStartNow.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "useStartNow.startNow does not call stopHolder when the holder's turnId changes during confirmation.",
+        "useStartNow resets freeingSlot to false when reloadThread rejects.",
+        "useStartNow shows an error toast when a workspace holder stop is refused by the API."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/thread-queued-notice.spec.ts",
+          "reason": "the tests mount the notice with `canStopAny` and expect a button only when `project` and `canStopAny` are set. The invariant that replaces it: the button shows exactly for holders with a `turnId` for which the `canStop` prop returns true."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7d15776753f0aa6651865e38ceb581c44e556754"
+    },
+    {
+      "id": "US-008",
+      "title": "Offer Start now to authorized viewers on both thread pages",
+      "description": "**Goal** — Adopt useStartNow and pass the correct holder-specific permission predicate from the project and workspace thread pages.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- Gates the pages pass as `canStop`, and both pages bind the notice's `startNow` event to `useStartNow`'s `startNow`:\n  - Project thread page: `permissions.has('thread.stop') || (permissions.hasOwn('thread.stop') && holder.createdById === auth.user.value?.id)`.\n  - Workspace thread page (`pages/threads/[id].vue`, notice at line 189): `homePermissions.permissions.value.hasOwn('thread.stop')`. Holders are always the viewer's own workspace threads; one whose home project withholds `thread.stop` is refused by the API, and the refusal is shown as a toast.\n\nVerbatim integration notes:\n- Web: `usePermissions` exposes `has(key)` (any-row) and `hasOwn(key)` (own-row or any-row). `useAuth()` exposes the signed-in user (`user.value?.id`). `common.retry` exists in both locales. The workspace thread page already reads `homePermissions` (`useProjectPermissionsFor` on the thread's home project) and gates its own Stop button on `hasOwn('thread.stop')` (line 221). The page specs' `mount-sfc` helper passes the spec's globals into every `~/` module it loads, and already supplies `useI18n`, `useAppToast`, `useConfirm` and `useAuth`.\n\n**Scope** — In: both pages' canStop(holder) predicates, explicit composable imports, Start now and busy bindings, removal of the duplicated inline project flow, and page-level interaction tests. Out: composable/notice/controller internals belong to US-007; API enforcement belongs to US-005. Reading each workspace holder's own home-project permissions in the web gate. The workspace page gates on the viewed thread's home project, and the API refuses the rest.\n\n**Interface** — `import { useStartNow } from '~/composables/useStartNow'`; `useStartNow(controller: Pick<ThreadController, 'thread' | 'reloadThread' | 'stopHolder'>, canStop: (holder: ThreadSlotHolder) => boolean): { startNow(holder: ThreadSlotHolder): Promise<void>; freeingSlot: Ref<boolean> }`. Use the permission Ref's value in the project page implementation while preserving the predicate above.\n\n**Implementation and tests** — Extend tests/pages/threads-detail-page.spec.ts and tests/pages/workspace-thread-detail-page.spec.ts. Mount and click the real ThreadQueuedNotice with confirmation accepted and unchanged reloaded queue, asserting controller.stopHolder receives holder id/job/turn. Prove creator-only authority is based on the holder's createdById, not the viewed queued thread. Keep ordinary Stop, move, composer, home-permission loading and route links unchanged. Existing useConfirm remains available for unrelated page actions; no mount-sfc.ts source change is needed.",
+      "acceptanceCriteria": [
+        "[unit] On the project thread page, a viewer whose permissions answer hasOwn('thread.stop') true and has('thread.stop') false sees Start now on a holder whose createdById equals the signed-in user's id.",
+        "[unit] On the project thread page, that viewer sees no Start now on a holder created by another user.",
+        "[unit] On the project thread page, clicking Start now on a holder (confirm resolves true, the reloaded queue unchanged) calls controller.stopHolder(holder.id, holder.jobId, holder.turnId).",
+        "[unit] On the workspace thread page, a holder with a turnId shows Start now when the home project's permissions answer hasOwn('thread.stop') true.",
+        "[unit] On the workspace thread page, no Start now shows when the home project's permissions answer hasOwn('thread.stop') false.",
+        "[unit] On the workspace thread page, clicking Start now on a holder (confirm resolves true, the reloaded queue unchanged) calls the controller's stopHolder(holder.id, holder.jobId, holder.turnId).",
+        "[unit] On the project thread page, a viewer holding the any-row thread.stop grant sees Start now for another creator's holder with a turnId, preserving the existing manager affordance."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "web",
+        "security",
+        "permissions",
+        "thread-sessions"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two-page integration uses existing composable and controls, but changes ownership-aware permission affordances for session interruption.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/pages/threads/[id].vue",
+        "apps/web/composables/useStartNow.ts",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/tests/pages/threads-detail-page.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7166fa36b62f6eb45143a5ef97502ce9b560dbaf"
+    },
+    {
+      "id": "US-009",
+      "title": "Isolate available-repository failures to one installation",
+      "description": "**Goal** — Return installation-local listing errors without discarding healthy installations, while retaining whole-list failure for invalid installation discovery.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- `AvailableInstallation` (`apps/api/src/fleet/git-broker/github-available-repos.ts`) gains `error: RepoCheckReason | null`.\n- `GitHubAppClient.listAvailableRepos` (`apps/api/src/fleet/git-broker/github-app-client.ts:209`).\n  Target: a failure inside one installation no longer rejects the listing. That installation is returned with `repos: []` (repos already read from earlier pages are discarded) and `error` set as follows:\n  - Listing-token mint (`mintListingToken`): 404 → `app_not_installed`; 403 or 422 → `app_permissions_insufficient`; any other failure → `provider_error`.\n  - A non-200 repository page, a page whose envelope has no `repositories` array, a malformed repository entry, or a transport exception from `http.request` → `provider_error`.\n  - Successful installations carry `error: null`.\n  - The installations call failing, or a malformed installation entry or installations body, still rejects the listing as today.\n\n**Scope** — In: installation error type and local GitHub listing failure isolation, including earlier-page discard and existing test expectation updates. Out: in-flight sharing, refresh throttling and public DTO mapping belong to US-010; picker display belongs to US-011. Retrying a failed installation separately from the whole listing, or caching per installation.\n\n**Interface** — `error: RepoCheckReason | null`; `GitHubAppClient.listAvailableRepos`; `RepoCheckException.reason: RepoCheckReason`.\n\n**Implementation and tests** — Extend github-app-client.available-repos.spec.ts. Its AC-4 full equality must expect error:null. In AC-6 change only repository-envelope cases to resolve with repos:[]/provider_error; malformed installations body still rejects. AC-11/12/13/15 formerly reject installation mint/page/entry failures and now resolve the failed installation with app_not_installed, provider_error, provider_error and status-mapped mint reason respectively. AC-10 installations-call failure still rejects. Preserve bounded serial pagination, suspended-installation exclusion, successful repository mapping, metadata-only listing-token mint permissions and HTTP transport protections. Only return public reason strings; do not expose or cache token values. Update required-error fixture shapes affected immediately by this type addition without implementing US-010's cache changes.",
+      "acceptanceCriteria": [
+        "[unit] listAvailableRepos, for an installation whose token mint answers 404, resolves with that installation's repos [] and error 'app_not_installed'.",
+        "[unit] In that listing, a second installation whose mint and pages succeed is returned with its repos and error null.",
+        "[unit] listAvailableRepos, for an installation whose token mint answers 403, resolves with that installation's error 'app_permissions_insufficient'.",
+        "[unit] listAvailableRepos, for an installation whose first repository page answers 403, resolves with that installation's repos [] and error 'provider_error'.",
+        "[unit] listAvailableRepos, for an installation whose second repository page answers 500 after a full first page, resolves with that installation's repos [].",
+        "[unit] listAvailableRepos, for an installation whose repository page has no repositories array, resolves with that installation's error 'provider_error'.",
+        "[unit] listAvailableRepos, for an installation whose repository-page http.request throws, resolves with that installation's error 'provider_error'.",
+        "[unit] listAvailableRepos rejects with reason provider_error when the installations page answers 500."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "api",
+        "github",
+        "credentials",
+        "repo-discovery"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Local failure boundary in existing listing flow is bounded, but token minting and credential-related error classification require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/git-broker/github-available-repos.ts",
+        "apps/api/src/fleet/git-broker/repo-check.exception.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.available-repos.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "listAvailableRepos resolves with app_permissions_insufficient for an installation whose listing-token mint answers 422.",
+        "listAvailableRepos returns repos [] and error provider_error when a later repository page contains a malformed repository entry, discarding repositories read before the malformed entry.",
+        "listAvailableRepos still rejects with provider_error when an installation entry has a malformed account."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/git-broker/github-app-client.available-repos.spec.ts",
+          "reason": "AC-4 compares installations with `toEqual` and has no `error` field; the replacement expects `error: null` on each. In AC-6, only the repository-envelope loop changes: a malformed repository envelope now resolves with that installation's `repos: []` and `error: 'provider_error'`, while the malformed installations body (`{}`) still rejects. AC-11, AC-12, AC-13 and AC-15 expect `listAvailableRepos()` to reject when one installation's token mint, repository page or repository entry fails; the replacement expects the listing to resolve with that installation's `repos: []` and `error` set (`app_not_installed`, `provider_error`, `provider_error`, and the status-mapped mint reason respectively). AC-10 (the installations call fails) still rejects."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "120e237fe42e2bf0604766250c4a02b33a30ba9c"
+    },
+    {
+      "id": "US-010",
+      "title": "Share repository listings and bound forced refreshes",
+      "description": "**Goal** — Coalesce listing requests, rate-limit forced refreshes and publish installation errors with a nullable, configuration-honest install URL.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- `FleetAvailableReposService.listing` (`apps/api/src/fleet/repos/fleet-available-repos.service.ts`).\n  Target:\n  - Concurrent calls share one in-flight `listAvailableRepos()` promise, for `refresh` true or false. The promise is cleared when it settles.\n  - `refresh: true` returns the cached entry without calling the client when `now - cached.fetchedAt < AVAILABLE_REPOS_MIN_REFRESH_MS` (exported, `10_000`; strict `<`).\n  - A rejected listing stores nothing and rejects every caller that shared it.\n- `toDto` and the DTOs (`apps/api/src/fleet/repos/dto/available-repos.dto.ts`).\n  Target: `AvailableInstallationDto.error: string | null`, mapped from the installation's `error` (`null` when it is null or missing). `AvailableReposDto.installUrl: string | null` is `null` when `githubAppSlug` is undefined or empty.\n\nFailure handling from the spec: One installation fails to list → 200; that installation has repos:[] and error set; the others are listed. The installations call fails → 422 fleet.repoCheck with the reason, as today; the cache is unchanged. A shared in-flight listing rejects → Every caller sharing it gets the rejection; the next call starts a new listing.\n\n**Scope** — In: service-wide in-flight promise, minimum forced-refresh interval, error/URL DTO mapping, root OpenAPI/generated CLI regeneration, service tests. Out: installation-local HTTP parsing/mint failures are US-009; web types/picker presentation are US-011. Retrying a failed installation separately from the whole listing, or caching per installation. Showing an install link when no GitHub App slug is configured.\n\n**Interface** — `AVAILABLE_REPOS_MIN_REFRESH_MS` (exported, `10_000`; strict `<`); `AvailableInstallationDto.error: string | null`; `AvailableReposDto.installUrl: string | null`.\n\n**Implementation and tests** — Preserve the existing 60-second ordinary cache TTL, fetchedAt semantics, sorted mapping and per-request registered-repo identity read; share the forge listing, not registration marks. Rejection must leave a previous cache entry intact and clear in-flight state so the next eligible call can retry. In fleet-available-repos.service.spec.ts replace \"AC-10: refresh=true lists the forge again inside the TTL\": a refresh at 1000ms uses cache and a refresh after AVAILABLE_REPOS_MIN_REFRESH_MS, still within TTL, lists again. Add error:null to the installation helper as needed. Use deferred promises and fake clocks to prove concurrent callers share success/failure; retain the test at exactly 10000ms as a strict-boundary anchor. Regenerate openapi.json and generated CLI with root bun run generate, without hand-editing generated clients.",
+      "acceptanceCriteria": [
+        "[unit] Two concurrent FleetAvailableReposService.list calls on an empty cache call listAvailableRepos once.",
+        "[unit] Both of those calls resolve with the same fetchedAt.",
+        "[unit] list({ refresh: true }) called concurrently with list({ refresh: false }) on an empty cache calls listAvailableRepos once.",
+        "[unit] list({ refresh: true }) made 5 000 ms after a completed listing (fake timers) does not call listAvailableRepos.",
+        "[unit] list({ refresh: true }) made 11 000 ms after a completed listing calls listAvailableRepos again.",
+        "[unit] When the shared listing rejects, both concurrent callers reject with the same reason.",
+        "[unit] After a shared listing rejects, the next list call starts a new listAvailableRepos call.",
+        "[unit] list maps an installation with error: 'app_not_installed' to an AvailableInstallationDto whose error is 'app_not_installed'.",
+        "[unit] list maps an installation without an error field to an AvailableInstallationDto whose error is null.",
+        "[unit] list returns installUrl null when githubAppSlug is undefined.",
+        "[unit] list returns installUrl null when githubAppSlug is the empty string.",
+        "`FleetAvailableReposService.list` rejects with the same `RepoCheckException` reason when `listAvailableRepos` rejects because the installations call failed.",
+        "When the installations call fails during a refresh, FleetAvailableReposService leaves its prior cached listing unchanged.",
+        "`FleetAvailableReposService.list` resolves with the failed installation carrying `repos: []` and its `error`, and the healthy installations listed, when `listAvailableRepos` returns one installation with an error."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "api",
+        "repo-discovery",
+        "cache",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "The existing service and DTOs need standard shared-promise cleanup, fake-clock cache boundaries and nullable mapping; injected client tests cover concurrency without changing token or permission enforcement.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repos/fleet-available-repos.service.ts",
+        "apps/api/src/fleet/repos/dto/available-repos.dto.ts",
+        "apps/api/src/fleet/git-broker/github-available-repos.ts",
+        "apps/api/src/fleet/repos/fleet-available-repos.service.spec.ts",
+        "apps/api/src/fleet/repos/fleet-available-repos.controller.ts"
+      ],
+      "suggestedCriteria": [
+        "list({ refresh: true }) made exactly AVAILABLE_REPOS_MIN_REFRESH_MS after a completed listing calls listAvailableRepos again.",
+        "Two requests sharing one forge listing each reflect the registered-repository identities read for that request."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repos/fleet-available-repos.service.spec.ts",
+          "reason": "the test \"AC-10: refresh=true lists the forge again inside the TTL\" refreshes 1 000 ms after a listing and expects a second client call. The replacement: a refresh inside `AVAILABLE_REPOS_MIN_REFRESH_MS` returns the cached listing, and a refresh after it, still inside the 60 s TTL, lists again. The file's `installation()` helper may add `error: null`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for `AvailableInstallationDto.error` and the nullable `installUrl`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "2d4cfcec27a3f2de0bedf413a41f0925975724b9"
+    },
+    {
+      "id": "US-011",
+      "title": "Show unavailable installations and retry workspace runner loading",
+      "description": "**Goal** — Display installation-local repository errors and truthful install links, and let workspace thread authors retry failed runner loads without accepting stale responses.\n\n**Motivation** — The other three are correctness and UX gaps in features merged since v0.5.10 (#652, #618, #641).\n\n**Approach** — Verbatim design for this story:\n- Web types (`apps/web/lib/fleet-types.ts`): `FleetAvailableInstallation.error: string | null`; `FleetAvailableRepos.installUrl: string | null`.\n- `RepoPicker.vue`: for each account whose `error` is a non-empty string, a note `t('fleet.repos.picker.installationUnavailable', { account })`, rendered outside the per-account repo groups (an account with no repos has no group). The install link renders only when `installUrl` is not null. Locale key in en and zh.\n- `WorkspaceThreadForm.vue`: the runner-load watcher's body becomes `loadRunners(slug)`, which keeps the watcher's stale-response guard: a result applies only while `slug` is still the selected host. The watcher and a new Retry button (`common.retry`) beside the runner error both call it.\n\n**Scope** — In: hand-written web discovery types, RepoPicker installation notes/null URL rendering, reusable guarded runner loader/Retry, locale key and component/page tests. Out: backend listing/coalescing/failure mapping belongs to US-009/010; queued-thread Start now belongs to US-007/008. Retrying a failed installation separately from the whole listing, or caching per installation. Showing an install link when no GitHub App slug is configured.\n\n**Interface** — `FleetAvailableInstallation.error: string | null`; `FleetAvailableRepos.installUrl: string | null`; `loadRunners(slug)`; `t('fleet.repos.picker.installationUnavailable', { account })`.\n\n**Implementation and tests** — Keep failure notes independent of filtered repo groups; missing/null/empty errors render no note. Reuse existing common.retry in both locales; do not add a separate installation retry or confuse runner Retry with the existing first-message retry action. The Retry button must be type=button, call runnerSummaries.load with the currently selected host, clear the runner error on successful retry, and remain usable after another failure. Preserve stale-response protection for success and failure after a host change and existing agent readiness/form eligibility behavior. The existing useProjectRunnerSummaries already guards its runners data with latestRequest; reuse that protection while guarding this form's loadedRunnerSlug and runnerError against the still-selected host, rather than creating another data-loading composable. Extend tests/components/add-repo-dialog-picker.spec.ts and tests/pages/workspace-threads-new-page.spec.ts with real component interactions and deferred loads. Existing listing fixtures in add-repo-dialog-picker.spec.ts gain error:null so they match the new type; their prior assertions remain unchanged. Add fleet.repos.picker.installationUnavailable to en.json and zh.json.",
+      "acceptanceCriteria": [
+        "[unit] RepoPicker given an account acme with error: 'app_not_installed' translates fleet.repos.picker.installationUnavailable with { account: 'acme' }.",
+        "[unit] RepoPicker given an account with error null renders no installation-unavailable text.",
+        "[unit] RepoPicker given an account without an error field renders no installation-unavailable text.",
+        "[unit] RepoPicker given installUrl null and no repos renders no install link.",
+        "[unit] RepoPicker given an installUrl and no repos renders the install link with that href.",
+        "[unit] WorkspaceThreadForm whose runner load rejects renders a Retry button labelled with common.retry.",
+        "[unit] Clicking Retry calls runnerSummaries.load again with the current host slug.",
+        "[unit] A Retry whose load resolves hides the runner error.",
+        "[unit] A Retry whose load rejects again keeps the runner error and the Retry button.",
+        "[unit] A Retry whose load resolves after the host changed to another slug leaves the new slug's runner state unchanged.",
+        "[unit] The fleet.repos.picker.installationUnavailable key resolves in both the en and zh locale files."
+      ],
+      "tags": [
+        "queue-and-listing-hardening",
+        "web",
+        "repo-discovery",
+        "retry",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Bounded UI/type/locale changes use existing rendering and asynchronous watcher patterns without modifying credentials, sessions or access enforcement.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/RepoPicker.vue",
+        "apps/web/lib/fleet-types.ts",
+        "apps/web/components/fleet/threads/WorkspaceThreadForm.vue",
+        "apps/web/tests/pages/workspace-threads-new-page.spec.ts",
+        "apps/web/tests/components/add-repo-dialog-picker.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "RepoPicker renders no installation-unavailable note for an empty-string account error.",
+        "A Retry whose runner load rejects after the host changes does not replace the new host's runner error or readiness state."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/add-repo-dialog-picker.spec.ts",
+          "reason": "its listing fixtures build accounts without `error`; they gain `error: null` so the fixtures match the new `FleetAvailableInstallation` type. No assertion changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5bee1698d325a5f32060c82967d1cd795f0b566b"
+    }
+  ],
+  "analysis": "Goal and delivery: close #654, #655, #656 and #657 in the owner's single bundled run. The urgent production issue is repeated one-second syncs when a queued thread encounters runners whose sessions are all busy. Done means runner-reported idle capacity drives release reservations and wakeups, confirmed stops admit creators without bypassing ownership or live-turn fences, scoped queue notices disclose only aggregate hidden occupancy, repository discovery tolerates installation-local failures and coalesces requests, and workspace runner loading can be retried safely. Preserve exactly US-001..US-011 and their declared workdirs/dependencies. This is enhancement of existing code, not greenfield. No application code is changed by this planning operation.\n\nArchitecture and discovery: codebase-memory MCP is unavailable in this session; direct reads, Glob and Grep were used instead. The supplied source-root classifier incorrectly labels web as Next.js: the real app is Nuxt 4/Vue SSR, documented in .nax/mono/apps/web/context.md:17 and visible in apps/web/pages/threads/[id].vue:1. The API is NestJS over Fastify, with Prisma and Nathapp exceptions/approval routing; the runner is Bun-only with SQLite journal and injected network/process seams. All three app context sources were read. API remains the system of record for ownership, permissions and session fencing; web gates are affordances, not authority. Runner network traffic continues through SyncLoop/ServerClient; do not add direct HTTP to thread or supervisor code. Before Nest implementation, consult .nax/rules/nathapp-packages.md and the package documentation MCP if available. API imports fleet-protocol with import type only; the protocol package's optional field is the single intentional US-001 edit outside apps/api, despite its binding workdir.\n\nUS-001/002 sync baseline and impact: packages/fleet-protocol/src/index.ts:272 defines SyncRequest without idleThreadSessions. apps/api/src/fleet/sync/sync-request.parser.ts:11 derives ParsedSync from SyncRequest, and :85 validates the envelope with fail(reason) throwing ValidationAppException under fleet.sync (:18); adding the optional integer requires both validation and conditional propagation. apps/api/src/fleet/sync/sync.service.ts:58 currently uses a process-local Set; reserveIdleRelease at :60 reads the job, rechecks the Set after the await and installs an unref'd five-second deletion timer. Replace with Map<jobId, expiresAtMs>, exported IDLE_RELEASE_WINDOW_MS=5000, and a capacity/retry/undefined result. An unexpired entry must avoid another repository read; check expiration both before and after awaiting findById so concurrent runners cannot both claim. A stale timer must compare its captured expiry before deleting. Sync's fillRunnerThreads call is at :142; after tokens/keys/commands are prepared, its idle predicate at :154 accounts for job acks, unknown IDs, commands and token/key outcomes. The current :160 pressure wait is min(syncWaitMs,1000), followed by reservation at :173. Move reservation before waiting, including non-idle responses, and only skip it for no pressure or an explicit zero idle count. A successful reservation skips notifier.wait entirely; an existing claim bounds the ordinary wait by its remaining time; undefined/errors use the full normal wait, with existing warn behavior. Preserve command re-delivery after a wait, pending-reprobe readiness and final takeReprobeRequest semantics. Do not hold transactions across waits. apps/api/src/fleet/jobs/placement.service.ts:41 defines ThreadPressure; placement scan/locking rules are not part of this fix. Existing apps/api/src/fleet/sync/sync-reprobe.spec.ts:15 supplies a direct-construction harness, :31 checks concurrent claims, :38 checks an already-ASSIGNED job, and :45 asserts the obsolete 1000ms wait. Replace only that invariant with no wait on successful release. New sync-idle-release.spec.ts and sync-wait-pipeline.spec.ts exercise fake-clock boundaries, deferred concurrent reads and the ordered wait pipeline; extend the existing parser spec.\n\nUS-003/004 runner baseline and wiring: apps/runner/src/thread/thread-job-run.ts:184 defines ThreadRunDeps. :1503 exposes isClosing, :1507 computes idleSince only for an accepting non-running session with an armed idle timer, and :1516 armIdle stops the old timer then returns early if closing/not accepting. The callback belongs after the arm is established, so a subscriber immediately counting idle sessions sees the run. armIdle is also called for initially empty sessions (:1214) and through ThreadLivePublish (:603), not just completed turns (:1389); hook the shared method rather than one caller. apps/runner/src/supervisor/supervisor.ts:40 stores real JobRun|ThreadJobRun instances; :50 registers a run before starting it; :62 constructs thread deps. Add isolated listener fan-out there and count only actual thread runs with idleSince !== null and !isClosing. releaseIdleThread at :154 already chooses the oldest idle run and refuses while any thread is closing; retain that behavior. apps/runner/src/sync/batch.ts:31 defines BuildInput; :66 builds the wire head and budgets its serialized size before appending journal events. Put the optional clamped count in that head so it is included in the body budget. apps/runner/src/sync/sync-loop.ts:46 defines SyncLoopDeps; :98 subscribes to journal writes; :105 wake aborts only idle in-flight polls and marks non-idle requests dirty; :169 syncOnce builds one request. Read the optional count callback once per syncOnce. Thread output and idle arming do not write the journal, so explicitly subscribing idle events is essential. apps/runner/src/daemon/daemon.ts:449 constructs the real loop and :464 has the inline release callback to replace with threadSyncDeps. Add wireThreadIdleWake beside :481 token/key-need subscriptions and unsubscribe in the opened startup closer (:483), stop (:522) and crash (:554). New helper tests plus test/unit/daemon-thread-wiring.spec.ts must reach the actual startDaemon and SyncLoop, capturing request bodies and AbortSignals, rather than proving only mocks connect. Existing daemon test harness uses ServerClient with injected FetchFn, temp directories, real journal, FakeNaxCli and a thread host (apps/runner/test/unit/daemon-thread-wiring.spec.ts:1). No new network path, persistence or protocol version bump is required.\n\nUS-005 confirmed stop security and approval seam: apps/api/src/fleet/threads/threads.service.ts:201 currently refuses expectedJobId when canOperate=false before delegating. Remove only this redundant managers-only restriction. The repository command at apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:570 checks creator-or-canOperate both before and after locking, locks job before thread, checks current RUNNING job/runner (:598), then expectedJobId and streaming expectedTurnId (:601), and queues a command only after those checks. Preserve these race and ownership defenses; never cancel a newly queued replacement through a confirmed stop. apps/api/src/permissions/requires.guard.ts:57 deliberately passes the not-owner permission decision so .own holders reach the service's row check. apps/api/src/fleet/threads/thread-route.commands.ts:159 already parses optional expected IDs and recomputes any-row permission at execution; use this as the workspace approval-command pattern. apps/api/src/fleet/threads/workspace-threads.service.ts:185 currently requireOwnedThread/assertThreadKey before the ordinary unstarted-turn cancellation path. Add the optional confirmed branch after those checks, delegating with workspace scope and explicit false canOperate, while leaving plain stop call shapes unchanged. apps/api/src/fleet/threads/workspace-threads.controller.ts:211 declares the service-enforced, approval-gated stop and currently passes only {id}; mirror project query validation at threads.controller.ts:213, append query parameters after principal, and conditionally include them in the approval input. workspace-thread-route.commands.ts:54 must retain them through deferred execution/replay. Existing thread-stop.spec.ts:58 expects the old rejection and exactly one command; change it to delegation with false and account for both calls, while preserving no replacement cancellation. Extend workspace service/controller/route-command specs; real HTTP authorization and ended-session cases belong in the existing apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts per .nax/rules/api-testing.md:17. Use role-binding fixtures (grantRole/grantBaseline), not legacy membership/admin mutations. The behavior is an intentional relaxation of #652 for confirmed stops only, not a change in general ownership rules.\n\nUS-006 scoped holder enrichment: apps/api/src/fleet/threads/domain/chat-thread.domain.ts:334 exposes slotHolders; prisma-chat-thread.repository.ts:307 selects SESSION turns with RUNNING jobs, scopes the thread, orders by last activity and caps rows at 16 * runnerIds.length. Select and map the visible thread's createdById without relaxing that query or cap. Add slotSessionCounts(runnerIds): Promise<Map<string, number>> across all scopes, filtered to RUNNING jobs whose turn is SESSION; fleetJob.groupBy on runnerId avoids Prisma grouping a relation. apps/api/src/fleet/threads/queued-holders.ts:5 currently returns early without runner IDs and otherwise explicitly picks holder fields and strips internal runnerId. Retain that stripping and scoped holder details while adding createdById and max(0,total-visibleCount) per runner-bound reason, defaulting totals to zero. The hidden count can include rows excluded by scope or the existing visible-row bound; never attach hidden holder identities. Both ThreadsService.get (:127) and WorkspaceThreadsService.get (workspace-threads.service.ts:163) consume this shared helper. Update the QueuedVerdict shape in placement.service.ts:46 and Swagger DTOs in dto/thread.dto.ts:156/:163. Extend prisma-chat-thread.repository.spec.ts and threads.service.spec.ts, create queued-holders.spec.ts, and update mocks/fixtures that now need slotSessionCounts or required holder creator data. Existing thread-queued-turn-openapi.contract.spec.ts pins contract output. Privacy is a key risk: only the count crosses scopes; runnerId remains internal.\n\nUS-007/008 web stop integration: apps/web/lib/thread-types.ts:254 defines ThreadSlotHolder without creator and :261 defines queued reasons without hidden count. ThreadQueuedNotice.vue:4 takes canStopAny; :20 currently requires project && canStopAny && turnId, preventing workspace actions and creator-only grants. Replace with a required canStop(holder) predicate, keep project solely for link selection, and render positive hidden counts through en/zh i18n. The project page at apps/web/pages/[project]/threads/[id].vue:143 contains the full confirm/reload/recheck/stop/toast/finally flow. Extract it into useStartNow, retaining the queued job identity and same holder job/turn recheck, busy guard/reset, approval-pending toast, error extraction and final reload. Pass a holder-based permission predicate rather than checking the viewed thread's creator. The page already has auth and permissions (:43/:47); its ordinary Stop canStop at :64 is a different gate and must remain separate. apps/web/lib/thread-controller.ts:500 rejects stopHolder without slug; choose the encoded top-level /threads/${id} path only when threadPath identifies workspace support, retaining the target holder read, active RUNNING job match, encoded expected IDs and approval result handling. apps/web/pages/threads/[id].vue:56 resolves home permissions and :189 mounts a notice with no action binding; add the shared composable with the viewed thread's home hasOwn('thread.stop') gate, not per-holder permission fetches. The API remains authoritative if another workspace holder's home project refuses. Both pages explicitly import useStartNow; tests/helpers/mount-sfc.ts:7 and :139 already inject globals into helper loading and include needed composables, so no harness source change is needed. Test real notices on both pages, not placeholder emits. Update thread-queued-notice.spec.ts's old canStopAny expectations, thread-controller.spec.ts, and page specs; create tests/composables/useStartNow.spec.ts. ThreadQueuedNotice's new required prop lands in US-007 before page wiring US-008, so intermediate page callers may be temporarily incompatible until its direct dependent lands; do not retain a conflicting legacy canStopAny contract. Do not use native confirm or v-html for holder text.\n\nUS-009/010 discovery API: apps/api/src/fleet/git-broker/github-available-repos.ts:5 declares installations without error; append required RepoCheckReason|null. GitHubAppClient.listAvailableRepos at github-app-client.ts:209 serially validates installation pages, skips suspended installations and enforces fixed page bounds. The per-installation loop at :238 currently lets mint/page/entry errors reject everything. Add the failure boundary inside that loop, discard every repo collected for a failing installation, preserve mint status mapping (mintListingToken at :262: 404 app_not_installed; 403/422 app_permissions_insufficient; other errors provider_error) and map all repository-page/entry/transport failures to provider_error. Never expose listing tokens in error fields, caches, logs or DTOs. Installation-list failures and malformed installation bodies/entries remain whole-list failures. RepoCheckException at repo-check.exception.ts:28 carries public reason and HTTP422/fleet.repoCheck. Existing github-app-client.available-repos.spec.ts:13 injects HTTP and stubs createAppJwt, with strict full listing comparisons at :42 and obsolete repository-envelope rejection at :57. Update its AC-4/6/11/12/13/15 expectations exactly as specified; retain installations-call rejection, auth headers, metadata-only mint permissions, serial pagination, suspension and truncation checks.\n\nFleetAvailableReposService in apps/api/src/fleet/repos/fleet-available-repos.service.ts:20 exports a 60s TTL, :45 maps and sorts DTOs, and :120 currently starts a new forge listing whenever forced refresh bypasses cache. Add one service-wide in-flight promise shared by both refresh values and clear it on success or failure. Apply a separate exported 10s strict-less-than refresh minimum without changing normal TTL. Preserve per-request listGithubComIdentities at :115, case-insensitive registration matching, oldest identity choice, sorted account/repo output and existing fetchedAt convention; only forge listing acquisition is shared. A failure must reject all joined callers without changing the prior cache, permitting a subsequent actual listing. Account errors map to string|null with missing treated as null; installUrl becomes string|null and no malformed empty-slug link is produced (:83 baseline interpolation). Update dto/available-repos.dto.ts:38/:56 and Swagger nullability explicitly. Existing fleet-available-repos.service.spec.ts:142 expects a second listing after 1000ms and must be replaced; its failure-preserves-old-cache test at :167 uses exactly 10000ms, a useful strict-boundary regression anchor. Add deferred-promise concurrency tests rather than only sequential calls. US-009 changes a required type consumed by US-010 fixtures; update immediate fixtures when needed without taking over US-010 caching logic.\n\nUS-011 web discovery and retry: apps/web/lib/fleet-types.ts:282/:295 mirrors the API by hand and needs required error:string|null and nullable installUrl. RepoPicker.vue:32 filters out empty account groups, :43 counts repos, and :71 renders the empty-list install link unconditionally. Installation failure notes must iterate listing.accounts outside filtered repo groups so empty failed accounts remain visible and filtering cannot hide the error. Only non-empty string errors render a note; missing error remains tolerated at runtime. Add en/zh fleet.repos.picker.installationUnavailable and null-check the install link. AddRepoDialog.vue and useAvailableRepos.ts consume the same listing and should continue their current refresh/manual-selection behavior; typed fixtures in tests/components/add-repo-dialog-picker.spec.ts need error:null, including big/nested listings. apps/web/components/fleet/threads/WorkspaceThreadForm.vue:125 has the current asynchronous watcher with onCleanup-based stale-response protection and :228 renders runnerError without Retry. Extract loadRunners(slug), clear/apply runner state only for the still-selected host, invoke from the watcher and a type=button Retry beside the error using existing common.retry. Preserve shared composable creation during setup (:38), agent readiness semantics and successful-host readiness. An old retry success or rejection must not overwrite a new host's state. Test deferred loads and repeated failures in tests/pages/workspace-threads-new-page.spec.ts; this is distinct from the form's existing first-message retry path.\n\nMigration, compatibility and rollout: no database schema or migration is needed. Reservations and in-flight listings remain per-process because the deployment is a single API instance. Do not rewrite the already-applied vcs_connection_repo_binding migration. Optional idleThreadSessions preserves old runner behavior through absent-as-legacy semantics; explicit zero is meaningful. Release the API/parser/protocol change before the runner reporter and wake hook, then deploy the runner for the full busy-session polling fix. New DTO fields are additive except installUrl becoming nullable and the internal required holder/account fields; update web types and fixture shapes in the owning stories. Regenerate root openapi.json and generated CLI via root bun run generate after US-005, US-006 and US-010; never hand-edit generated clients, and avoid overwriting another contract story's generated changes. These root/generated outputs are explicit exceptions to API-local workdir. No web generated client is introduced. API/web auth changes should deploy compatibly, with the API still rejecting all unauthorized stops throughout.\n\nVerification and risk management: API tests use Vitest vi.*, fake timers and direct construction where no Nest lifecycle is required; repository unit tests can assert the query contract without provisioning a DB. Runner uses bun:test with real in-memory/temp SQLite and injected thread hosts/HTTP, and web uses Jest/Vue SFC mounts. Extend source-local/unit files named in each description rather than creating story-numbered test folders. API endpoint DB cases must use named host RunCommand testScoped in apps/api; sandbox Bash/raw commands skip DB tests and are not evidence of passing endpoint coverage. Never start PGlite, unset NAX_SANDBOXED or disable DB locks. Report host database failure as infrastructure. Genuine host/socket runner tests need the host verification prescribed by app context; injected and pure filesystem tests must not be skipped wholesale. No tests or generation commands were executed while drafting this PRD. Security/session, ownership, privacy and listing-token stories use three-session-tdd; the bounded caching-only changes and display/retry story use tdd-simple. Complexity is medium for US-001, US-002, US-004, US-006, US-008, US-009, US-010 and US-011, and complex only for the wider session-lifecycle/reporting, approval/authorization and shared confirmation integrations in US-003, US-005 and US-007. Failure-table coverage is included in the owning stories: parser invalid values US-001; reserve lookup warn/full wait US-002; listener isolation/warn US-003; unauthorized and ended confirmed stops US-005; partial installation results US-009 plus HTTP200 propagation US-010; HTTP422/cache preservation and shared rejection/recovery US-010; repeat Retry failure US-011. Keep timing tests deterministic, with separate control of wall-clock jumps versus callback execution for stale reservation timers. Avoid unrelated layout/navigation, native catalog, approval snapshot or placement algorithm changes.\n\nSecond-pass adversarial audit: re-read the current reservation implementation (sync.service.ts:58), real daemon loop/listeners (daemon.ts:449-488), holder enrichment (queued-holders.ts:5), workspace stop controller/approval command, controller stopHolder (thread-controller.ts:500), GitHub installation loop/token status mapping (github-app-client.ts:238-275), listing service/controller and workspace runner watcher. These confirm the proposed symbols and call chains are real. Additional finding: apps/web/composables/useProjectRunnerSummaries.ts:17-24 already uses a latestRequest generation to prevent stale API responses from replacing runners. US-011 should reuse it and keep the form's own host/readiness/error guard; it needs no new runner data composable. The existing workspace form page harness imports that real composable (tests/pages/workspace-threads-new-page.spec.ts:13) and can defer HTTP results through readRunners (:85-104). The listing route is fleet-available-repos.controller.ts:24-37, guarded by fleet.repo.create and wrapping the service in JsonResponse.Ok; US-010 changes its data/error propagation, not its authorization.\n\nSpec-AC inventory and preservation: all 116 numbered spec assertions remain in their original story and original order. The following enumerates each assertion by original story-local number; each maps one-to-one to the same acceptanceCriteria position in the revised PRD. US-001: 1 absent idle count yields undefined; 2 count 3 propagates; 3 each -1/65/1.5/string 2 fails naming the field; 4 unclaimed QUEUED capacity 2; 5 second call after 2000ms returns retry 3000; 6 second call does not re-read, one call across both; 7 ASSIGNED returns undefined; 8 other-runner pin returns undefined; 9 retry after IDLE_RELEASE_WINDOW_MS; 10 delayed stale timer cannot delete newer claim after a clock-only expiry; 11 concurrent runners produce exactly one capacity answer. US-002: 1 idle pressure/count 1 returns 2; 2 same sync never waits; 3 zero count avoids findById; 4 zero count waits syncWaitMs; 5 absent count still delivers pressure; 6 25000ms sync wait after 2000ms claim age becomes 3000ms; 7 1000ms wait stays capped at 1000ms; 8 ASSIGNED lookup uses normal wait; 9 lookup rejection warns; 10 lookup rejection uses normal wait; 11 no pressure uses normal wait; 12 non-idle job-ack response still carries claimed pressure. US-003: 1 turn completion calls onIdle once; 2 idleSince already non-null in callback; 3 closing turn does not notify; 4 omitted callback still arms idle; 5 two eligible idle runs among three count 2; 6 closing idle run counts 0; 7 empty supervisor counts 0; 8 started run triggers listener; 9 unsubscribed listener is not triggered; 10 throwing first listener does not skip second for same event; 11 throw reaches log.warn; 12 batch count 2 propagates; 13 batch count 90 clamps to 64; 14 absent count omits key; 15 syncOnce sends callback count 1. US-004: 1 dependency adapter reads supervisor count; 2 pressure 3 calls releaseIdleThread(3); 3 idle event wakes loop once; 4 unsubscribe prevents wake; 5 real startDaemon sends idle count 1 after completed turn; 6 in-flight idle fetch signal is aborted on idle; 7 stop prevents subsequent idle-triggered sync; 8 crash prevents subsequent idle-triggered sync. US-005: 1 false-canOperate project stop delegates expected job/turn; 2 creator with only own-row grant enqueues one command for running streaming session; 3 noncreator with only own-row grant receives 403 permissions; 4 refusal enqueues no command; 5 own workspace stop delegates scope/type/payload/false/job; 6 confirmed workspace stop skips unstartedTurnJob; 7 plain workspace stop still calls unstartedTurnJob; 8 missing expected turn gives threads.input validation exception; 9 overlong expected job gives same exception; 10 route gate receives all three supplied IDs; 11 route parse accepts and now explicitly returns all supplied fields; 12 route execution passes both parsed expected IDs; 13 owner's ended workspace session receives 409 threads.noSession. US-006: 1 repository maps creator u2; 2 aggregate map counts RUNNING SESSION jobs on r1/r2; 3 aggregate query has no thread scope; 4 enrichment preserves holder creator; 5 total 3 minus visible 1 yields hidden 2; 6 over-counted visible rows clamp hidden to 0; 7 absent total yields hidden 0; 8 service get returns holder creators; 9 service get returns hidden counts on each runner-bound reason. US-007: 1 eligible holder with turnId gets button; 2 false predicate hides button; 3 absent turnId hides button even with true predicate; 4 hidden 2 translates with count 2; 5 hidden 0 renders no note; 6 confirmed unchanged holder/turn invokes exact stopHolder IDs; 7 declined confirmation does not stop; 8 removed holder does not stop; 9 false authorization does not stop; 10 workspace matching RUNNING job uses exact top-level confirmed-stop URL; 11 different active job returns ok:false without posting; 12 en/zh hidden-holder key resolves. US-008: 1 own-only viewer sees own holder button; 2 same viewer cannot see another creator's button; 3 actual project notice click invokes stopHolder after true confirm and unchanged reload; 4 home own-row grant shows workspace holder button; 5 absent home grant hides it; 6 actual workspace notice click invokes stopHolder after true confirm and unchanged reload. US-009: 1 mint 404 produces empty repos/app_not_installed; 2 healthy second installation still returns repos/null error in that listing; 3 mint 403 maps insufficient permissions; 4 repository page 403 maps empty/provider_error; 5 second page 500 discards full first page; 6 absent repositories array maps provider_error; 7 page transport throw maps provider_error; 8 installations page 500 still rejects provider_error. US-010: 1 empty-cache concurrent lists mint one listing request; 2 both share fetchedAt; 3 mixed refresh flags share one request; 4 refresh at 5000ms reuses cache; 5 refresh at 11000ms lists again; 6 shared rejection reaches both callers with same reason; 7 next call after rejection starts another request; 8 installation error maps to DTO; 9 missing error maps null; 10 undefined slug yields null URL; 11 empty slug yields null URL. US-011: 1 failed acme installation translates account note; 2 null error has no note; 3 missing error has no note; 4 null URL/empty repos has no link; 5 configured URL/empty repos keeps correct href; 6 runner rejection displays common.retry; 7 Retry re-loads current host; 8 retry success hides error; 9 retry rejection retains error and Retry; 10 old-host retry success leaves new-host runner state unchanged; 11 en/zh installation-note key resolves.\n\nPreservation details: qualifiers such as fake timers, one call across both, same idle event, only own-row permission, no replacement queued-turn cancellation, closing when the turn ends, without posting, after a full first page, each runner-bound reason and the reloaded queue unchanged are retained with their assertions. No deprecated file/grep/verbatim AC tags were present. The parse AC was made observable as returned field values rather than the vague word accepts. No original assertion was removed or moved. Existing failure-table-derived US-010 ACs 12-14 remain: HTTP422/fleet.repoCheck with original reason, unchanged previous cache and HTTP200 partial listing. The refine request adds two explicit regression assertions from former suggestions: US-006 AC10 keeps internal runnerId out of enriched output, and US-008 AC7 preserves any-row manager Start now authority. Revised total is 121 acceptance criteria; other optional edges remain suggestedCriteria.\n\nNegative-path coverage, checked story by story: US-001 AC3/7/8 validation or ineligible jobs; US-002 AC9/10 lookup error; US-003 AC10/11 failing listener; US-004 AC4/7/8 unsubscribe/teardown prevents activity; US-005 AC3/4/8/9/13 authorization, input and ended-session refusals; US-006 AC6/7 inconsistent or absent counts; US-007 AC2/3/7/8/9/11 permission, missing turn, declined/stale confirmation or different job; US-008 AC2/5 denied viewer affordances; US-009 AC1/3-8 provider failures; US-010 AC6/7/12/13 rejected listing and recovery; US-011 AC6/9 failed load and failed retry. Regression anchors include legacy-absent sync field (US-001/002), optional callbacks/omitted wire keys (US-003), pressure forwarding and teardown (US-004), ordinary unstarted-turn cancellation (US-005), internal identity stripping (US-006), unchanged confirmation and job/turn rechecks (US-007), retained any-row gate (US-008), whole-installations failure rejection (US-009), missing-error/default mapping and failed-refresh cache preservation (US-010), and missing-error tolerance/configured link/stale host protection (US-011).\n\nContext/dependency/scope audit: all spec-recommended context files are present within the five-file cap for each story. Expected outputs do not appear as same-story context; US-008's useStartNow and US-002's claim test are upstream-created context and allowed. Every dependency names a declared story and exactly matches the binding table; none were added, removed or reordered. All 11 workdirs match the table, including the explicit US-001 protocol exception. Routing was lightened for bounded changes in US-001/004/006/010; security overrides remain untouched. Scope sections for US-005/006/010 now explicitly include generated CLI/OpenAPI outputs and US-010's response-contract verification, matching their implementation notes. There is no description/AC conflict: the old managers-only stop, project-only notice and 1000ms pressure wait appear solely as labeled baselines to replace. New helper paths are only the spec's thread-sync-hooks/useStartNow and their specified tests; no invented runtime helper is required.\n\nFeature exclusion inventory, all 13 preserved verbatim in outOfScope and relevant nearby Scope-Out boundaries: 1 process-local reservation/no persistence; 2 unchanged fillRunnerThreads scan stop; 3 no release while another run closes; 4 no rewrite of applied vcs_connection_repo_binding migration; 5 no credential-gated native catalog advertising; 6 no moving approval snapshot capture; 7 unchanged 16-times-runner visible row cap; 8 no hidden holder identity disclosure; 9 no per-holder workspace-home web permission reads; 10 no installation-specific retry/cache; 11 no install link without App slug; 12 no other ownership changes; 13 no implementation edits under .nax. Only this requested planning artifact is updated under .nax; that exclusion governs feature implementation, not writing the requested PRD. No story-local exclusion was hoisted into the global array.",
+  "outOfScope": [
+    "Persisting the idle-release reservation (a lease column or a `THREAD_RELEASE_IDLE` command). The API runs as a single instance; the reservation stays process-local.",
+    "Changing the placement scan's stop condition in `fillRunnerThreads` (`pressure !== undefined || (count > 0 && slots <= 0)`).",
+    "Making `Supervisor.releaseIdleThread` release while another thread run is closing.",
+    "Rewriting the shipped `vcs_connection_repo_binding` migration. It ran in v0.5.11, and editing an applied migration breaks its checksum.",
+    "Advertising native catalog-override models only for providers with a credential. Listing them whatever the credential state is intended (thread-native-catalog spec, matching nax chat).",
+    "Moving the approval ticket snapshot capture out of the opening transaction. Failing closed is intended (approval-previews spec).",
+    "Raising or removing the `16 * runnerIds.length` row limit in `slotHolders`.",
+    "Showing hidden holders' titles, ids, projects or creators. Only their count is shown.",
+    "Reading each workspace holder's own home-project permissions in the web gate. The workspace page gates on the viewed thread's home project, and the API refuses the rest.",
+    "Retrying a failed installation separately from the whole listing, or caching per installation.",
+    "Showing an install link when no GitHub App slug is configured.",
+    "Any change to thread ownership rules other than the confirmed stop.",
+    "Editing anything under `.nax/`."
+  ],
+  "routingProfile": "native-codex-ds"
+}

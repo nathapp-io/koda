@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { useStartNow } from '~/composables/useStartNow'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { moveConfirmCopy } from '~/lib/thread-move'
 import type { ThreadApprovalDecision } from '~/lib/thread-types'
@@ -62,6 +63,12 @@ const canDecideApprovals = computed(() => isCreator.value && homePermissions.per
  */
 const canMove = computed(() =>
   controller.thread.value?.movable === true && homePermissions.permissions.value.hasOwn('thread.end-session'))
+/**
+ * US-008: workspace holders are the viewer's own, so the home project's own-or-any-row stop grant is the UI gate.
+ * The API remains authoritative and refusals are surfaced by the shared `useStartNow` flow.
+ */
+const canStopQueuedHolder = (): boolean => homePermissions.permissions.value.hasOwn('thread.stop')
+const { startNow, freeingSlot } = useStartNow(controller, canStopQueuedHolder)
 
 /**
  * thread-images US-014: a WORKSPACE thread's images upload to the top-level `/thread-images` route, which declares the
@@ -186,7 +193,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         >{{ t('fleet.threads.controls.move') }}</Button>
       </div>
       <FleetThreadsThreadKodaToolsNotice :thread="controller.thread.value" />
-      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" />
+      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" :busy="freeingSlot" :can-stop="canStopQueuedHolder" @start-now="startNow" />
       <!-- R3-58: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
         v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"

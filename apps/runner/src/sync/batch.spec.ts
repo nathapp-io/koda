@@ -164,3 +164,31 @@ describe('provider requests (US-008)', () => {
     expect(byteLength(request)).toBeLessThanOrEqual(MAX_BODY_BYTES);
   });
 });
+
+describe('idle thread sessions (US-003)', () => {
+  test('US-003 AC-12: carries the idle session count the caller reports', () => {
+    expect(build({ idleThreadSessions: 2 }).idleThreadSessions).toBe(2);
+  });
+
+  test('US-003 AC-13: clamps the count to the 64 the server accepts', () => {
+    expect(build({ idleThreadSessions: 90 }).idleThreadSessions).toBe(64);
+  });
+
+  test('US-003 AC-14: omits the key when the caller reports no count', () => {
+    expect(build()).not.toHaveProperty('idleThreadSessions');
+  });
+
+  test('an explicit 0 is reported, not dropped: the server reads it as "no idle session to release"', () => {
+    const request = build({ idleThreadSessions: 0 });
+    expect(request).toHaveProperty('idleThreadSessions');
+    expect(request.idleThreadSessions).toBe(0);
+  });
+
+  test('is priced in the head before the events, like every other head field', () => {
+    add('a');
+    for (let i = 0; i < 60; i += 1) j.appendEvent('a', 1, 'log', { stream: 'run', text: 'y'.repeat(16_000) });
+    const request = build({ idleThreadSessions: 64 });
+    expect(request.idleThreadSessions).toBe(64);
+    expect(byteLength(request)).toBeLessThanOrEqual(MAX_BODY_BYTES);
+  });
+});

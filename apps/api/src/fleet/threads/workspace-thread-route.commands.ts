@@ -51,10 +51,13 @@ export class WorkspaceThreadRouteCommands implements OnModuleInit {
       skipKeyRecheck: true,
     }, this.loader));
 
-    this.commands.register(routeCommand<{ id: string }, Record<string, never>>({
+    this.commands.register(routeCommand<{ id: string; expectedJobId?: string; expectedTurnId?: string }, Record<string, never>>({
       key: 'thread.stop', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.stop,
-      parse: (input) => parseRouteInput(input, ['id']),
-      run: async (principal, input) => { await this.workspace.stop(principal, input.id); return {}; },
+      // #655: a confirmed stop carries the job and streaming turn the caller saw, and both are required.
+      parse: (input) => typeof input === 'object' && input !== null && Object.hasOwn(input, 'expectedJobId')
+        ? parseRouteInput(input, ['id', 'expectedJobId', 'expectedTurnId'])
+        : parseRouteInput(input, ['id']),
+      run: async (principal, input) => { await this.workspace.stop(principal, input.id, input.expectedJobId, input.expectedTurnId); return {}; },
       toResult: (result) => result,
       skipKeyRecheck: true,
     }, this.loader));

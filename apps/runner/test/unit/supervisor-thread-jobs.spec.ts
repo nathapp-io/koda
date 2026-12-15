@@ -8,6 +8,7 @@ import { createMemoryLogger } from '../../src/logger';
 import { CommandHandler } from '../../src/supervisor/command-handler';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
 import { Supervisor } from '../../src/supervisor/supervisor';
+import { ThreadJobRun } from '../../src/thread/thread-job-run';
 import { assignFor } from '../helpers/assign';
 import { FakeExecutor } from '../helpers/fake-executor';
 import { NO_LOG_SHIPPING } from '../helpers/fake-log-shipping';
@@ -16,10 +17,10 @@ import { within } from '../helpers/deadline';
 import { waitFor } from '../helpers/wait';
 
 /** RUNNING precedes asynchronous stream creation. Probe readiness without consuming a command or starting a turn. */
-async function ready(b: ReturnType<typeof setup>): Promise<void> {
+async function ready(b: ReturnType<typeof setup>, jobId = 'j1'): Promise<void> {
   await waitFor(async () => {
-    if (b.journal.getJob('j1', 1)?.state !== 'RUNNING') return false;
-    const probe = await b.supervisor.threadCommand(cmd('THREAD_INPUT', 'readiness-probe'));
+    if (b.journal.getJob(jobId, 1)?.state !== 'RUNNING') return false;
+    const probe = await b.supervisor.threadCommand(cmd('THREAD_INPUT', 'readiness-probe', jobId));
     return probe.detail === 'invalid payload';
   }, { timeoutMs: 1_500, intervalMs: 5, message: 'thread fixture never became command-ready (RUNNING with an open stream)' });
 }
@@ -65,8 +66,9 @@ function setup(options: { withThreads?: boolean; liveSession?: AgentSession; ses
     prepareWorktree: async () => ({ ok: true as const, worktree: join(root, 'worktree'), tipSha: 'a'.repeat(40) }),
     ensureSkills: async () => ({ ok: true as const }), skillOrigin: 'file:///fixture',
   };
+  const log = createMemoryLogger();
   const deps = {
-    journal, executor: ex, mutex, log: createMemoryLogger(), now, sleep: time.sleep,
+    journal, executor: ex, mutex, log, now, sleep: time.sleep,
     uploader: { upload: async () => ({ kind: 'ok' as const }) },
     tuning: { statusPollMs: 2_000, killGraceMs: 30_000, ackPollMs: 250, uploadAckWaitMs: 0, logDrainTimeoutMs: 1_000 },
     readoptHeartbeatMs: 120_000, logs: NO_LOG_SHIPPING,
@@ -83,7 +85,7 @@ function setup(options: { withThreads?: boolean; liveSession?: AgentSession; ses
     assign: assignFor('THREAD', { jobId, feature: `thread-${jobId}`, thread: { ...thread, initialMessage: options.initialMessage ?? thread.initialMessage } }),
     leaseEpoch: epoch, repoKey: 'acme/app', jobDir: join(workspaceRoot, '.jobs', jobId),
   }).row;
-  return { time, root, workspaceRoot, journal, ex, mutex, credentials, host, supervisor, handler, addThread, get opened() { return opened; } };
+  return { time, root, workspaceRoot, journal, ex, mutex, credentials, host, log, supervisor, handler, addThread, get opened() { return opened; } };
 }
 
 const assignCommand = (commandId = 'assign-1', jobId = 'j1'): FleetCommandOut => ({
@@ -329,5 +331,129 @@ describe('US-006 Supervisor and CommandHandler THREAD routing', () => {
     await b.handler.handle([cmd('READOPT', 'readopt-no-reap')]);
     expect(b.ex.calls).toEqual([]);
     expect(b.ex.killed).toEqual([]);
+  });
+});
+
+const turnEnd = { type: 'turn_end', sessionId: 'thread-1', turnId: 'turn-1', at: new Date(0).toISOString(), status: 'completed' };
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+/**
+ * A run placed in the supervisor's own map. US-003 AC-6 needs one run that reports an armed `idleSince` and
+ * `isClosing` at the same time, and a real `ThreadJobRun` never does: its `idleSince` getter answers null the moment
+ * it closes. The state is set on an instance of the real prototype, because the supervisor keeps only the runs its
+ * `instanceof ThreadJobRun` filter recognises.
+ */
+function runReporting(state: { idleSince: number | null; isClosing: boolean }): ThreadJobRun {
+  const run = Object.create(ThreadJobRun.prototype) as ThreadJobRun;
+  Object.defineProperties(run, {
+    idleSince: { value: state.idleSince, configurable: true },
+    isClosing: { value: state.isClosing, configurable: true },
+    halt: { value: () => undefined, configurable: true },
+    abandon: { value: async () => undefined, configurable: true },
+  });
+  return run;
+}
+
+const runsOf = (supervisor: Supervisor): Map<string, ThreadJobRun> =>
+  (supervisor as unknown as { runs: Map<string, ThreadJobRun> }).runs;
+
+describe('US-003 idle thread session count and idle listeners', () => {
+  test('US-003 AC-5: idleThreadSessions counts the thread runs that are idle and not closing', async () => {
+    const gate = deferred();
+    let turnEntered = false;
+    let opened = 0;
+    const b = setup({ sessionFactory: () => {
+      opened += 1;
+      // The third session holds its turn open, so that run's idle timer is not armed: it is the one with a null
+      // `idleSince`. The other two arm their idle timer as they open (no initial message).
+      return opened < 3 ? session() : session({ async *send() { turnEntered = true; await gate.promise; yield turnEnd as never; } });
+    } });
+    try {
+      for (const jobId of ['j1', 'j2', 'j3']) {
+        await b.handler.handle([assignCommand(`assign-${jobId}`, jobId)]);
+        await ready(b, jobId);
+      }
+      const idles = (jobId: string): number | null => {
+        const run = runsOf(b.supervisor).get(`${jobId}:1`);
+        return run?.idleSince ?? null;
+      };
+      expect([idles('j1'), idles('j2')], 'two runs must already be idle before the count means anything')
+        .toEqual([expect.any(Number), expect.any(Number)]);
+      await b.handler.handle([cmd('THREAD_INPUT', 'input-j3', 'j3', { messageId: 'm1', text: 'hold the turn' })]);
+      await waitFor(() => turnEntered, { timeoutMs: 1_500, intervalMs: 5, message: 'the third session never started its turn' });
+      expect(idles('j3'), 'a run with a turn in flight has no idle timer').toBeNull();
+      expect(b.supervisor.idleThreadSessions()).toBe(2);
+    } finally {
+      gate.resolve();
+    }
+  });
+
+  test('US-003 AC-6: a closing run is not counted even when it reports an idleSince', () => {
+    const b = setup();
+    // The same double counts while it is not closing, so the 0 below is the closing condition and not a run the
+    // supervisor failed to recognise.
+    runsOf(b.supervisor).set('j1:1', runReporting({ idleSince: 1_000, isClosing: false }));
+    expect(b.supervisor.idleThreadSessions()).toBe(1);
+    runsOf(b.supervisor).set('j1:1', runReporting({ idleSince: 1_000, isClosing: true }));
+    expect(b.supervisor.idleThreadSessions()).toBe(0);
+  });
+
+  test('US-003 AC-7: idleThreadSessions is 0 for a supervisor holding no thread runs', () => {
+    expect(setup().supervisor.idleThreadSessions()).toBe(0);
+  });
+
+  test('US-003 AC-8: a listener registered with onThreadIdle is called when a started run becomes idle', async () => {
+    const b = setup();
+    let idles = 0;
+    const unsubscribe = b.supervisor.onThreadIdle(() => { idles += 1; });
+    await b.handler.handle([assignCommand()]);
+    await ready(b);
+    await waitFor(() => idles === 1, { timeoutMs: 1_500, intervalMs: 5, message: 'the idle listener never fired' });
+    expect(idles).toBe(1);
+    unsubscribe();
+  });
+
+  test('US-003 AC-9: a listener removed through its unsubscribe is not called when a run becomes idle', async () => {
+    const b = setup();
+    let removed = 0;
+    let kept = 0;
+    const unsubscribe = b.supervisor.onThreadIdle(() => { removed += 1; });
+    b.supervisor.onThreadIdle(() => { kept += 1; });
+    unsubscribe();
+    await b.handler.handle([assignCommand()]);
+    await ready(b);
+    // The kept listener proves the idle event fired; only then does the removed one's silence mean anything.
+    await waitFor(() => kept === 1, { timeoutMs: 1_500, intervalMs: 5, message: 'the kept listener never fired' });
+    await Bun.sleep(25);
+    expect(kept).toBe(1);
+    expect(removed).toBe(0);
+  });
+
+  test('US-003 AC-10: when the first of two listeners throws, the second is still called for the same event', async () => {
+    const b = setup();
+    const called: string[] = [];
+    b.supervisor.onThreadIdle(() => { called.push('first'); throw new Error('listener boom'); });
+    b.supervisor.onThreadIdle(() => { called.push('second'); });
+    await b.handler.handle([assignCommand()]);
+    await ready(b);
+    await waitFor(() => called.includes('second'), { timeoutMs: 1_500, intervalMs: 5, message: 'the second listener never fired' });
+    expect(called).toEqual(['first', 'second']);
+  });
+
+  test('US-003 AC-11: a throwing listener is reported through the supervisor log.warn', async () => {
+    const b = setup();
+    b.supervisor.onThreadIdle(() => { throw new Error('listener boom'); });
+    await b.handler.handle([assignCommand()]);
+    await ready(b);
+    await waitFor(() => b.log.lines.some((line) => line.level === 'warn' && line.message === 'thread idle listener failed'),
+      { timeoutMs: 1_500, intervalMs: 5, message: 'the throwing listener was never reported' });
+    const reported = b.log.lines.filter((line) => line.level === 'warn' && line.message === 'thread idle listener failed');
+    expect(reported).toHaveLength(1);
+    expect(reported[0].fields).toMatchObject({ error: 'listener boom' });
   });
 });

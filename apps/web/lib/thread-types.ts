@@ -253,6 +253,8 @@ export interface ThreadDto {
 
 export interface ThreadSlotHolder {
   turnId?: string
+  /** The holder thread's creator; the confirmed stop admits them as well as the any-row `thread.stop` (US-005). */
+  createdById: string
   id: string
   title: string
   jobId: string
@@ -262,7 +264,12 @@ export interface ThreadQueuedTurn {
   jobId: string
   queuedAt: string
   verdict: string
-  reasons: { runnerName: string; reason: string; holders?: ThreadSlotHolder[] }[]
+  /**
+   * One per runner that could host the queued turn (queued-holders.ts `withSlotHolders`). `hiddenHolders` is how many
+   * running session turns hold that runner beyond the holders listed here — turns the viewer may not see, so only
+   * their count is sent.
+   */
+  reasons: { runnerName: string; reason: string; holders?: ThreadSlotHolder[]; hiddenHolders?: number }[]
 }
 
 export interface ThreadDetailDto extends ThreadDto {

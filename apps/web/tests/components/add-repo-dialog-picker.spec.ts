@@ -70,12 +70,14 @@ const listing = (over: Partial<FleetAvailableRepos> = {}): FleetAvailableRepos =
       installationId: '7',
       account: 'acme',
       accountType: 'Organization',
+      error: null,
       repos: [availableRepo('acme', 'app') as FleetAvailableRepos['accounts'][number]['repos'][number]],
     },
     {
       installationId: '8',
       account: 'beta',
       accountType: 'User',
+      error: null,
       repos: [availableRepo('beta', 'tools', { private: true }) as FleetAvailableRepos['accounts'][number]['repos'][number]],
     },
   ],
@@ -88,6 +90,7 @@ const bigListing = (count = 60): FleetAvailableRepos => listing({
     installationId: '7',
     account: 'acme',
     accountType: 'Organization',
+    error: null,
     repos: Array.from({ length: count }, (_, index) =>
       availableRepo('acme', `repo-${String(index).padStart(2, '0')}`) as FleetAvailableRepos['accounts'][number]['repos'][number]),
   }],
@@ -279,6 +282,7 @@ describe('US-003 AC-2..AC-4: the picker replaces the typed fields', () => {
           installationId: '7',
           account: 'acme',
           accountType: 'Organization',
+          error: null,
           repos: [
             availableRepo('acme', 'app', { registered: { repoId: 'r1', projectSlug: 'koda', projectName: 'Koda', projectDeleted: false } }) as FleetAvailableRepos['accounts'][number]['repos'][number],
             availableRepo('acme', 'free') as FleetAvailableRepos['accounts'][number]['repos'][number],
@@ -305,6 +309,7 @@ describe('US-003 AC-2..AC-4: the picker replaces the typed fields', () => {
           installationId: '7',
           account: 'acme',
           accountType: 'Organization',
+          error: null,
           repos: [availableRepo('acme', 'app', { registered: { repoId: 'r1', projectSlug: 'koda', projectName: 'Koda', projectDeleted: true } }) as FleetAvailableRepos['accounts'][number]['repos'][number]],
         },
       ],
@@ -388,6 +393,46 @@ describe('US-003 AC-5, AC-6: choosing a repo and submitting', () => {
 })
 
 describe('US-003 AC-7..AC-9: the empty, truncated and refresh states', () => {
+  test('US-011 AC-1: an installation failure is noted independently of its empty repo group', async () => {
+    const api = listingApi({ accounts: [{ installationId: '7', account: 'acme', accountType: 'Organization', error: 'app_not_installed', repos: [] }] })
+    const { container, app } = mount(api)
+    await settle()
+
+    expect(container.textContent ?? '').toContain(enText('installationUnavailable', { account: 'acme' }))
+    expect(el(container, 'fleet-repo-picker-group')).toBeNull()
+    app.unmount()
+    container.remove()
+  })
+
+  test.each([['null error', null], ['missing error', undefined]])('US-011 AC-2/3: %s renders no installation failure note', async (_label, error) => {
+    const account = { installationId: '7', account: 'acme', accountType: 'Organization' as const, repos: [] }
+    const accounts = [{ ...account, ...(error === undefined ? {} : { error }) }]
+    const { container, app } = mount(listingApi({ accounts } as unknown as Partial<FleetAvailableRepos>))
+    await settle()
+
+    expect(container.textContent ?? '').not.toContain(enText('installationUnavailable', { account: 'acme' }))
+    app.unmount()
+    container.remove()
+  })
+
+  test('US-011 AC-4: null installUrl renders no link for an empty listing', async () => {
+    const { container, app } = mount(listingApi({ accounts: [], installUrl: null } as unknown as Partial<FleetAvailableRepos>))
+    await settle()
+
+    expect(el(container, 'fleet-repo-picker-install')).toBeNull()
+    app.unmount()
+    container.remove()
+  })
+
+  test('US-011 AC-5: installUrl renders a link for an empty listing', async () => {
+    const { container, app } = mount(listingApi({ accounts: [], installUrl: INSTALL_URL }))
+    await settle()
+
+    expect(el(container, 'fleet-repo-picker-install')?.getAttribute('href')).toBe(INSTALL_URL)
+    app.unmount()
+    container.remove()
+  })
+
   test('AC-7: an empty listing says so and links to the installation page', async () => {
     const api = listingApi({ accounts: [] })
     const { container, app } = mount(api)
@@ -404,7 +449,7 @@ describe('US-003 AC-7..AC-9: the empty, truncated and refresh states', () => {
   })
 
   test('AC-7: an account with no repos at all is the same empty state', async () => {
-    const api = listingApi({ accounts: [{ installationId: '7', account: 'acme', accountType: 'Organization', repos: [] }] })
+    const api = listingApi({ accounts: [{ installationId: '7', account: 'acme', accountType: 'Organization', error: null, repos: [] }] })
     const { container, app } = mount(api)
     await settle()
 
@@ -664,13 +709,14 @@ describe('US-003: an organization-sized listing stays inside the viewport', () =
 })
 
 describe('US-003: the picker copy', () => {
-  test('every picker key is non-empty in en and zh', () => {
-    const keys = ['loading', 'search', 'refresh', 'private', 'registeredIn', 'required', 'empty', 'install', 'truncated', 'unavailable', 'manual']
+  test('US-011 AC-11: installation failure copy resolves in English and Chinese', () => {
+    const keys = ['loading', 'search', 'refresh', 'private', 'registeredIn', 'required', 'empty', 'install', 'truncated', 'unavailable', 'manual', 'installationUnavailable']
     for (const locale of [enLocale, zhLocale]) {
       const copy = pickerOf(locale)
       for (const key of keys) expect(String(copy[key] ?? '').trim()).not.toBe('')
       // registeredIn interpolates the project name, so both locales must keep the placeholder.
       expect(String(copy.registeredIn)).toContain('{project}')
+      expect(String(copy.installationUnavailable)).toContain('{account}')
     }
   })
 })

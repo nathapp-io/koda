@@ -42,10 +42,10 @@ describe('SyncService re-probe delivery', () => {
     expect((await h.sync()).threadCapacityPressure).toBeUndefined();
   });
 
-  it('delivers thread pressure promptly with a bounded wait', async () => {
+  it('delivers thread pressure promptly without waiting after a successful reservation', async () => {
     const h = harness(2);
     expect((await h.sync()).threadCapacityPressure).toBe(2);
-    expect(h.notifier.wait.mock.calls[0]?.[1]).toBe(1_000);
+    expect(h.notifier.wait).not.toHaveBeenCalled();
   });
 
   it('AC-7: an idle sync waits with a ready predicate that is true for a pending re-probe', async () => {

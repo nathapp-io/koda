@@ -46,6 +46,7 @@ import { pruneProjectCode } from '../thread/project-code/mirror-prune';
 import { systemNow, systemSleep, type Now, type Sleep } from '../time';
 import { installProcessRecording, OwnedProcessLedger, readHostBootId, reapPreviousBootProcesses } from './owned-processes';
 import { CapacityTracker, freeSlots } from './capacity';
+import { threadSyncDeps, wireThreadIdleWake } from './thread-sync-hooks';
 import { DAEMON_VERSION } from '../version';
 import { TUNING, type Tuning } from './tuning';
 
@@ -462,7 +463,7 @@ async function startOwnedDaemon(
       providerKeys.apply(requested, granted, errors);
       for (const error of errors) log.warn('provider key refused', { jobId: error.jobId, providerId: error.providerId, reason: error.reason });
     },
-    onThreadCapacityPressure: (capacity) => supervisor.releaseIdleThread(capacity),
+    ...threadSyncDeps(supervisor),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
     onReprobe: () => { void reprobe(); },
     onTokens: (requested, granted, errors) => {
@@ -478,10 +479,12 @@ async function startOwnedDaemon(
   wakeLoop = () => loop.wake();
   deferredAck.sink = (ack) => { loop.queueAck(ack); };
   const stopNeedListener = tokens.onNeed(() => loop.wake());
+  const stopThreadIdleListener = wireThreadIdleWake(supervisor, loop);
   const stopProviderKeyNeedListener = providerKeys.onNeed(() => loop.wake());   // US-008: a new request wakes the poll
   const running = loop.run().then((): StopReason | 'stopped' => stopReason ?? 'stopped');
   opened.push(async () => {
     stopNeedListener();
+    stopThreadIdleListener();
     stopProviderKeyNeedListener();
     loop.stop();
     await running;
@@ -525,6 +528,7 @@ async function startOwnedDaemon(
       stopTimers();
       loop.stop();
       stopNeedListener();
+      stopThreadIdleListener();
       stopProviderKeyNeedListener();
       await running;
       supervisor.shutdown();
@@ -557,6 +561,7 @@ async function startOwnedDaemon(
     stopTimers();
     loop.stop();
     stopNeedListener();
+    stopThreadIdleListener();
     stopProviderKeyNeedListener();
     supervisor.shutdown();   // a real kill ends every run; in one process they must at least stop emitting
     void shipper.close();   // a killed daemon's uploads die with it; the next daemon resumes at the server's size (R3)

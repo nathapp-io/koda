@@ -224,6 +224,7 @@ function mountPage(over: {
   timelineMarker?: boolean
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
+  confirmResult?: boolean
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -241,6 +242,7 @@ function mountPage(over: {
   let head: CapturedHead = {}
   const jobs = ref({ plan: null, run: over.job as never ?? null })
   const reloadThread = jest.fn(async () => undefined)
+  const stopHolder = jest.fn(async () => ({ ok: true as const }))
   const refreshJob = jest.fn(async () => undefined)
   // thread-agents-modes US-012: the page binds the mode control and the approval cards to these two controller actions.
   const changeMode = jest.fn(async () => ({ ok: true }))
@@ -307,6 +309,7 @@ function mountPage(over: {
       useAppToast: () => toasts,
       useRoute: () => ({ params: { project: 'web', id: 'th1' } }),
       useAuth: () => ({ user: ref({ id: over.viewerId ?? 'u1', email: 'owner@k.t', role: 'MEMBER' }) }),
+      useConfirm: () => ({ confirm: async () => over.confirmResult ?? true }),
       useThread: () => ({
         transcriptLoading: ref(over.transcriptLoading ?? false),
         thread,
@@ -319,6 +322,7 @@ function mountPage(over: {
         start: jest.fn(),
         stop: jest.fn(),
         reloadThread,
+        stopHolder,
         changeMode,
         decideApproval,
         discardMessage,
@@ -352,7 +356,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending }
+  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -487,6 +491,40 @@ describe('US-003 project-thread load recovery', () => {
     expect(retry).toHaveBeenCalledTimes(1)
     expect(m.app.text()).toContain('Recovered thread')
     expect(m.app.one('[data-testid="thread-load-error"]')).toBeUndefined()
+    m.app.unmount()
+  })
+})
+
+describe('US-008 project Start now permission and interaction', () => {
+  const queued = (createdById: string) => threadDetail({
+    queuedTurn: { jobId: 'queued-job', queuedAt: '', verdict: 'no_fit', reasons: [{ runnerName: 'wk', reason: 'busy', runnerId: 'r1', holders: [{ id: 'holder-thread', title: 'Holder', jobId: 'holder-job', turnId: 'holder-turn', createdById }] }] },
+  })
+
+  test('AC-1: an own-row stop grant exposes Start now for the viewer-created holder', () => {
+    const m = mountPage({ thread: queued('u1'), permissions: ['thread.stop.own'] })
+    expect(m.app.find('button').some(button => m.app.textOf(button).includes('fleet.threads.queued.startNow'))).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-2: an own-row stop grant does not expose Start now for another creator holder', () => {
+    const m = mountPage({ thread: queued('u2'), permissions: ['thread.stop.own'] })
+    expect(m.app.find('button').some(button => m.app.textOf(button).includes('fleet.threads.queued.startNow'))).toBe(false)
+    m.app.unmount()
+  })
+
+  test('AC-3: Start now confirms then stops the holder by id, job and turn', async () => {
+    const m = mountPage({ thread: queued('u1'), permissions: ['thread.stop.own'], confirmResult: true })
+    const button = m.app.find('button').find(node => m.app.textOf(node).includes('fleet.threads.queued.startNow'))
+    expect(button).toBeDefined()
+    if (button?.props.onClick) (button.props.onClick as () => void)()
+    await m.settle()
+    expect(m.stopHolder).toHaveBeenCalledWith('holder-thread', 'holder-job', 'holder-turn')
+    m.app.unmount()
+  })
+
+  test('AC-7: any-row stop permission preserves the manager affordance for another creator holder', () => {
+    const m = mountPage({ thread: queued('u2'), permissions: ['thread.stop'] })
+    expect(m.app.find('button').some(button => m.app.textOf(button).includes('fleet.threads.queued.startNow'))).toBe(true)
     m.app.unmount()
   })
 })

@@ -36,6 +36,35 @@ describe('WorkspaceThreadRouteCommands', () => {
     expect(command.toResult?.({})).toEqual({});
   });
 
+  const stopCommand = () => {
+    const registry = new ApprovalCommandRegistry();
+    const principal = { id: 'u1', actorType: 'user' };
+    const loader = { forContext: vi.fn().mockResolvedValue(principal) };
+    const service = { stop: vi.fn().mockResolvedValue(undefined) } as unknown as WorkspaceThreadsService;
+    new WorkspaceThreadRouteCommands(registry, service, loader as unknown as ActorPrincipalLoader).onModuleInit();
+    const command = registry.get('thread.stop', WORKSPACE_THREAD_ROUTE_VARIANTS.stop);
+    if (!command) throw new Error('Missing workspace stop command');
+    return { command, service, principal };
+  };
+
+  it('AC-11: parses the expected ids of a confirmed stop, and only the id of a plain one', () => {
+    const { command } = stopCommand();
+
+    expect(command.parse({ id: 't1', expectedJobId: 'j1', expectedTurnId: 'turn1' }))
+      .toEqual({ id: 't1', expectedJobId: 'j1', expectedTurnId: 'turn1' });
+    expect(command.parse({ id: 't1' })).toEqual({ id: 't1' });
+    expect(() => command.parse({ id: 't1', expectedJobId: 'j1' })).toThrow();
+  });
+
+  it('AC-12: a confirmed stop run passes the parsed expected ids to WorkspaceThreadsService.stop', async () => {
+    const { command, service, principal } = stopCommand();
+
+    const result = await command.execute(command.parse({ id: 't1', expectedJobId: 'j1', expectedTurnId: 'turn1' }));
+
+    expect(service.stop).toHaveBeenCalledExactlyOnceWith(principal, 't1', 'j1', 'turn1');
+    expect(result).toEqual({});
+  });
+
   it('AC-5: registers the global workspace message command without prepare', () => {
     const registry = new ApprovalCommandRegistry();
     const service = { sendMessage: vi.fn() } as unknown as WorkspaceThreadsService;

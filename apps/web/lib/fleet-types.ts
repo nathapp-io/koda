@@ -284,6 +284,8 @@ export interface FleetAvailableInstallation {
   installationId: string
   account: string
   accountType: 'User' | 'Organization'
+  /** Failure isolated to this installation; null when its listing succeeded. */
+  error: string | null
   repos: FleetAvailableRepo[]
 }
 
@@ -295,7 +297,7 @@ export interface FleetAvailableInstallation {
 export interface FleetAvailableRepos {
   provider: 'github'
   /** Where the App is installed for an account that is not covered yet. */
-  installUrl: string
+  installUrl: string | null
   /** The forge page bound stopped the listing before it was complete. */
   truncated: boolean
   /** When the forge listing was read (ISO 8601); two answers inside the API cache share it. */

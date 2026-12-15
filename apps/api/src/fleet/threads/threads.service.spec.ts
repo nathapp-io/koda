@@ -152,6 +152,31 @@ describe('ThreadsService.get queued turn', () => {
     expect(placement.queuedVerdict).toHaveBeenCalledWith('j1', expect.any(Date), 60);
     expect(result.queuedTurn).toBe(verdict);
   });
+
+  it('AC-8/9: queued detail includes creator-bearing visible holders and hidden session count', async () => {
+    const verdict = {
+      jobId: 'j1', queuedAt: new Date('2026-10-15T12:00:00.000Z'), verdict: 'no_fit' as const,
+      reasons: [{ runnerId: 'r1', runnerName: 'Runner 1', reason: 'thread_slots' as const }],
+    };
+    const threads = {
+      get: vi.fn().mockResolvedValue({ ...record, activeJob: { id: 'j1', state: 'QUEUED' } }),
+      sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      pendingActions: vi.fn().mockResolvedValue([]), movable: vi.fn().mockResolvedValue(false),
+      publishPrSupported: vi.fn().mockResolvedValue(null),
+      slotHolders: vi.fn().mockResolvedValue([{ runnerId: 'r1', id: 'holder', title: 'Visible', jobId: 'j2', createdById: 'u2' }]),
+      slotSessionCounts: vi.fn().mockResolvedValue(new Map([['r1', 3]])),
+    } as unknown as ChatThreadRepository;
+    const placement = { queuedVerdict: vi.fn().mockResolvedValue(verdict) };
+    const service = new ThreadsService(threads, {} as never, {} as never, { threadsEnabled: true, jobQueuedWarnSec: 60 } as never,
+      {} as never, briefStub(), new AfterCommitService(), permissionStub(), placement as never, ticketsStub());
+
+    const result = await service.get('p1', 't1');
+
+    expect(result.queuedTurn?.reasons[0]).toMatchObject({
+      holders: [{ id: 'holder', title: 'Visible', jobId: 'j2', createdById: 'u2' }], hiddenHolders: 2,
+    });
+    expect(result.queuedTurn?.reasons[0]).not.toHaveProperty('runnerId');
+  });
 });
 
 describe('ThreadsService.get pending actions (S5b US-004)', () => {

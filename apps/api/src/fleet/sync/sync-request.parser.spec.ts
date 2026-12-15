@@ -51,6 +51,23 @@ describe('parseSyncRequest (spec §3.2)', () => {
       .toEqual([{ jobId: 'j', leaseEpoch: 1, providerId: 'mcp-docs' }]);
   });
 
+  it('AC-1: leaves idleThreadSessions undefined when omitted', () => {
+    expect(parseSyncRequest(base).idleThreadSessions).toBeUndefined();
+  });
+
+  it('AC-2: retains a valid idleThreadSessions count', () => {
+    expect(parseSyncRequest({ ...base, idleThreadSessions: 3 }).idleThreadSessions).toBe(3);
+  });
+
+  it.each([-1, 65, 1.5, '2'])('AC-3: rejects invalid idleThreadSessions %s', value => {
+    expect(() => parseSyncRequest({ ...base, idleThreadSessions: value })).toThrow(ValidationAppException);
+    try {
+      parseSyncRequest({ ...base, idleThreadSessions: value });
+    } catch (error) {
+      expect(error).toMatchObject({ args: { reason: 'idleThreadSessions' } });
+    }
+  });
+
   it('AC-1: retains fresh true on token requests', () => {
     const parsed = parseSyncRequest({ ...base, tokenRequests: [{ jobId: 'j1', leaseEpoch: 1, fresh: true }] });
     expect(parsed.tokenRequests).toEqual([{ jobId: 'j1', leaseEpoch: 1, fresh: true }]);

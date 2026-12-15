@@ -39,6 +39,9 @@ import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/do
 /** US-006: the hand-out lease a provider key grant carries. */
 export const PROVIDER_KEY_LEASE_MS = 10 * 60_000;
 
+/** Maximum time a runner's idle-release claim suppresses duplicate release requests. */
+export const IDLE_RELEASE_WINDOW_MS = 5_000;
+
 /** US-006: what one sync's provider requests produced, merged into the sync response. */
 interface ProviderGrantOutcome {
   providerKeys: ProviderKeyGrant[];
@@ -55,18 +58,26 @@ interface ProviderGrantOutcome {
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
   // Like RunnerNotifier, this coordinates long polls on the single API instance.
-  private readonly releaseRequests = new Set<string>();
+  private readonly releaseRequests = new Map<string, number>();
 
-  private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<number | undefined> {
-    if (this.releaseRequests.has(pressure.jobId)) return;
+  private async reserveIdleRelease(pressure: ThreadPressure, runnerId: string): Promise<{ capacity: number } | { retryInMs: number } | undefined> {
+    const now = Date.now();
+    const existingExpiry = this.releaseRequests.get(pressure.jobId);
+    if (existingExpiry !== undefined && existingExpiry > now) return { retryInMs: existingExpiry - now };
+
     const job = await this.repo.findById(pressure.jobId);
     if (job?.state !== 'QUEUED' || (job.pinnedRunnerId && job.pinnedRunnerId !== runnerId)) return;
-    // Concurrent polls can finish the read together. Claim synchronously and allow retry if the
-    // chosen runner was busy, disconnected or lost the response.
-    if (this.releaseRequests.has(pressure.jobId)) return;
-    this.releaseRequests.add(pressure.jobId);
-    setTimeout(() => this.releaseRequests.delete(pressure.jobId), 5_000).unref();
-    return pressure.capacity;
+    // Concurrent polls can finish the read together. Recheck and report the outstanding claim.
+    const claimNow = Date.now();
+    const currentExpiry = this.releaseRequests.get(pressure.jobId);
+    if (currentExpiry !== undefined && currentExpiry > claimNow) return { retryInMs: currentExpiry - claimNow };
+
+    const expiresAtMs = claimNow + IDLE_RELEASE_WINDOW_MS;
+    this.releaseRequests.set(pressure.jobId, expiresAtMs);
+    setTimeout(() => {
+      if (this.releaseRequests.get(pressure.jobId) === expiresAtMs) this.releaseRequests.delete(pressure.jobId);
+    }, IDLE_RELEASE_WINDOW_MS).unref();
+    return { capacity: pressure.capacity };
   }
 
   constructor(
@@ -144,13 +155,27 @@ export class SyncService {
     const tokens = await this.grantTokens(runnerId, req.tokenRequests, now, seen.enabled);
     const provider = await this.grantProviderKeys(runnerId, req.providerRequests ?? [], now, seen.enabled);
     let commands = await this.deliver(runnerId, now);
+    let reservation: { capacity: number } | { retryInMs: number } | undefined;
+    if (pressure !== undefined && (req.idleThreadSessions === undefined || req.idleThreadSessions > 0)) {
+      try {
+        reservation = await this.reserveIdleRelease(pressure, runnerId);
+      } catch {
+        this.logger.warn('Could not recheck queued turn for idle release');
+      }
+    }
     const idle = jobAcks.length === 0 && unknownJobIds.length === 0 && commands.length === 0 &&
+      // US-002/AC-12: a command acknowledgement is not an idle poll. The runner holds such a request open (its own
+      // non-idle rule) so a wake cannot abort it, and a thread turn that finishes during that wait could not wake
+      // the loop to report its idle session — the release would be delayed by the whole poll. Answering at once
+      // lets the runner's next request be the abortable idle poll the completion can wake.
+      req.commandAcks.length === 0 &&
       tokens.gitTokens.length === 0 && tokens.gitTokenErrors.length === 0 && tokens.unknownJobIds.length === 0 &&
       // US-006: a grant or a refusal is an answer, so the runner must not wait out the long poll for it.
       provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0;
-    if (idle) {
-      // Keep polling bounded when every turn is busy, but deliver pressure promptly.
-      const waitMs = pressure === undefined ? this.fleetConfig.syncWaitMs : Math.min(this.fleetConfig.syncWaitMs, 1000);
+    if (idle && !(reservation && 'capacity' in reservation)) {
+      const waitMs = reservation && 'retryInMs' in reservation
+        ? Math.min(this.fleetConfig.syncWaitMs, reservation.retryInMs)
+        : this.fleetConfig.syncWaitMs;
       await this.notifier.wait(runnerId, waitMs, async () =>
         (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)));
       commands = await this.deliver(runnerId, new Date());
@@ -160,14 +185,7 @@ export class SyncService {
     // returns rather than in a response the runner would have to poll again for. A lost response loses that request
     // (the operator presses Re-check again) — the column is already cleared and that is deliberate.
     const reprobe = await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
-    let threadCapacityPressure: number | undefined;
-    if (pressure) {
-      try {
-        threadCapacityPressure = await this.reserveIdleRelease(pressure, runnerId);
-      } catch {
-        this.logger.warn('Could not recheck queued turn for idle release');
-      }
-    }
+    const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     return {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,
       providerKeys: provider.providerKeys, providerKeyErrors: provider.providerKeyErrors,

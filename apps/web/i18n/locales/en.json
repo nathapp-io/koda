@@ -1865,6 +1865,7 @@
         "stopPending": "Stop request awaiting approval ({id})",
         "stopRequested": "Stop requested. Waiting for the runner to free the slot.",
         "reasonOn": "{runner}: {reason}",
+        "hiddenHolders": "{count} more running turns also hold this runner",
         "verdict": {
           "never": "No runner can run this turn",
           "waiting_capacity": "Waiting for runner capacity",
@@ -3254,6 +3255,7 @@
         "required": "Choose a repository",
         "empty": "This GitHub App cannot reach any repository yet.",
         "install": "Install the GitHub App on an account",
+        "installationUnavailable": "Could not list repositories for {account}.",
         "truncated": "The list is incomplete: the GitHub App reaches more repositories than it shows here.",
         "unavailable": "The repository list is unavailable. Enter the owner and the repository name.",
         "manual": "Enter the owner and name instead"

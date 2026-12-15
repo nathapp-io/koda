@@ -41,6 +41,8 @@ export class Supervisor {
   private readonly pending = new Set<Promise<void>>();
   /** US-001: the retirement of one (job, epoch); every caller joins the same one. */
   private readonly retirements = new Map<string, Promise<void>>();
+  /** US-003: who wants to hear that a thread session went idle (the daemon's wake, US-004). */
+  private readonly threadIdleListeners = new Set<() => void>();
 
   constructor(private readonly deps: SupervisorDeps) {}
 
@@ -64,7 +66,42 @@ export class Supervisor {
       journal: this.deps.journal, log: this.deps.log, now: this.deps.now, sleep: this.deps.sleep,
       mutex: this.deps.mutex, logs: this.deps.logs,
       host: threads.host, tuning: threads.tuning,
+      // US-003: a run that arms its idle timer tells the supervisor, which fans the event out.
+      onIdle: () => this.notifyThreadIdle(),
     };
+  }
+
+  /**
+   * US-003: how many thread sessions are idle and not closing — what the sync reports so the server knows a release
+   * can be delivered to this runner. A run with a turn in flight, or one already closing, is not counted and only
+   * thread sessions are: a nax run never holds a thread slot.
+   */
+  idleThreadSessions(): number {
+    let idle = 0;
+    for (const run of this.runs.values()) {
+      if (run instanceof ThreadJobRun && run.idleSince !== null && !run.isClosing) idle += 1;
+    }
+    return idle;
+  }
+
+  /**
+   * US-003: hear that a thread session became idle. The returned function unsubscribes. Each listener runs from a
+   * copy of the set, inside its own `try`, so one that throws neither skips the others nor reaches the run that
+   * reported the idle.
+   */
+  onThreadIdle(listener: () => void): () => void {
+    this.threadIdleListeners.add(listener);
+    return () => { this.threadIdleListeners.delete(listener); };
+  }
+
+  private notifyThreadIdle(): void {
+    for (const listener of [...this.threadIdleListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        this.deps.log.warn('thread idle listener failed', { error: errorMessage(error) });
+      }
+    }
   }
 
   /**

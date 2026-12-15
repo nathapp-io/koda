@@ -163,6 +163,25 @@ describe('abort on write', () => {
     release(empty);
     expect(await second).toEqual({ kind: 'ok' });
   });
+  test('after a command-ack-only request the next poll is idle and a turn completing aborts it (branch fix B3)', async () => {
+    commandAcks = [{ commandId: 'c1', leaseEpoch: 1, result: 'ok' }];
+    let idle = 0;
+    let aborted = false;
+    const poll: Step = (_req, signal) => new Promise((_res, rej) => signal?.addEventListener('abort', () => { aborted = true; rej(signal.reason); }));
+    script.push(ok({ commands: [assignCmd] }), ok({}), poll);
+    const loop = makeLoop({ idleThreadSessions: () => idle });
+    await loop.syncOnce();                  // handles the command, queues its ack
+    commandAcks = [];
+    await loop.syncOnce();                  // carries the ack and nothing else; the server answers it at once
+    expect(calls[1].commandAcks).toHaveLength(1);
+    const third = loop.syncOnce();          // the idle poll that request comes right after
+    expect(calls[2].commandAcks).toEqual([]);
+    expect(calls[2].jobs).toEqual([]);
+    idle = 1;                               // the turn completed and the supervisor reported the idle session
+    loop.wake();
+    expect(await third).toEqual({ kind: 'woken' });
+    expect(aborted).toBe(true);
+  });
   test('the journal listener is wired: appending an event wakes the loop', async () => {
     add('j1');
     const seen: Array<() => void> = [];
@@ -1102,5 +1121,36 @@ describe('requested capability re-probes (US-006)', () => {
     script.push(ok({ reprobe: true, commands: [assignCmd] }));
     await makeLoop().syncOnce();
     expect(handled).toEqual([[assignCmd]]);
+  });
+});
+
+describe('idle thread sessions on the wire (US-003)', () => {
+  test('US-003 AC-15: reports the idle session count its dependency returns, read once per sync', async () => {
+    script.push(ok());
+    let reads = 0;
+    const loop = makeLoop({ idleThreadSessions: () => { reads += 1; return 1; } });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls[0].idleThreadSessions).toBe(1);
+    expect(reads).toBe(1);
+  });
+
+  test('sends no idle session count when no dependency is wired: an older loop keeps its request shape', async () => {
+    script.push(ok());
+    await makeLoop().syncOnce();
+    expect(calls[0]).not.toHaveProperty('idleThreadSessions');
+  });
+
+  test('a count read once is carried by the probes of the same sync', async () => {
+    // The capability isolation sends a second request for the same sync; the count comes from the one read, so the
+    // probe carries the same value instead of reading the supervisor again.
+    add('j1');
+    log('j1', 1);
+    script.push(async () => { throw new ServerError(400, 'bad batch', null); }, ok({}));
+    let reads = 0;
+    const loop = makeLoop({ capabilityReport: () => caps('v1'), idleThreadSessions: () => { reads += 1; return 3; } });
+    expect(await loop.syncOnce()).toEqual({ kind: 'again' });
+    expect(reads).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(calls.map((request) => request.idleThreadSessions)).toEqual([3, 3]);
   });
 });

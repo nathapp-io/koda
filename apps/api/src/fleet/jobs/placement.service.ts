@@ -47,7 +47,7 @@ export interface QueuedVerdict {
   jobId: string;
   queuedAt: Date;
   verdict: Exclude<UnplaceableVerdict, 'fits_not_placed'>;
-  reasons: Array<{ runnerName: string; reason: MisfitReason; runnerId?: string; holders?: Array<{ id: string; title: string; jobId: string; turnId?: string }> }>;
+  reasons: Array<{ runnerName: string; reason: MisfitReason; runnerId?: string; hiddenHolders?: number; holders?: Array<{ id: string; title: string; jobId: string; turnId?: string; createdById: string }> }>;
 }
 
 /** The answer for a scope the vault can serve nothing for; shared, never mutated. */

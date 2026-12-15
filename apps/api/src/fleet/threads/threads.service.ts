@@ -201,8 +201,9 @@ export class ThreadsService {
   async stop(projectId: string, threadId: string, userId: string, canOperate = false, expectedJobId?: string, expectedTurnId?: string): Promise<void> {
     const scope = { kind: 'project' as const, projectId };
     // A confirmed interruption targets a running session, never a replacement queued after confirmation.
+    // The repository admits the thread's creator and refuses anyone else without `canOperate`: the creator
+    // could already stop the same turn without confirmation, so no grant is required here (#655).
     if (expectedJobId) {
-      if (!canOperate) throw new ForbiddenAppException({}, 'permissions');
       return this.threads.command(scope, threadId, userId, FleetCommandType.THREAD_STOP_TURN, { expectedTurnId }, canOperate, expectedJobId);
     }
     const unstarted = await this.threads.unstartedTurnJob(scope, threadId, userId, canOperate);

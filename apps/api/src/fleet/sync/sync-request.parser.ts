@@ -90,6 +90,7 @@ export function parseSyncRequest(raw: unknown): ParsedSync {
   if (!isStr(raw.bootId, 128)) fail('bootId');
   if (!isStr(raw.daemonVersion, 64)) fail('daemonVersion');
   if (!isInt(raw.freeSlots, 0, 64)) fail('freeSlots');
+  if (raw.idleThreadSessions !== undefined && !isInt(raw.idleThreadSessions, 0, 64)) fail('idleThreadSessions');
   const jobs = list(raw.jobs, SYNC_LIMITS.jobs, 'jobs').map(parseJob);
   if (new Set(jobs.map((j) => j.jobId)).size !== jobs.length) fail('duplicate job');
   return {
@@ -98,6 +99,7 @@ export function parseSyncRequest(raw: unknown): ParsedSync {
     daemonVersion: raw.daemonVersion as string,
     ...(raw.capabilities !== undefined ? { capabilities: raw.capabilities } : {}),
     freeSlots: raw.freeSlots as number,
+    ...(raw.idleThreadSessions !== undefined ? { idleThreadSessions: raw.idleThreadSessions as number } : {}),
     jobs,
     commandAcks: list(raw.commandAcks, SYNC_LIMITS.acks, 'commandAcks').map(parseAck),
     tokenRequests: list(raw.tokenRequests, SYNC_LIMITS.tokenRequests, 'tokenRequests').map(parseTokenRequest),

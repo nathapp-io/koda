@@ -121,19 +121,26 @@ function recheckAgent(agent: AgentChoiceKey): void {
   void recheck(agent)
 }
 
-// Only a successful read can distinguish an empty fleet from an unresolved host.
-watch(runnerSlug, async (slug, _previous, onCleanup) => {
-  loadedRunnerSlug.value = ''
-  runnerError.value = ''
-  if (!slug) return
-  let current = true
-  onCleanup(() => { current = false })
+let runnerLoadRequest = 0
+/** Load the selected host's summaries; ignore both success and failure after selection changes. */
+async function loadRunners(slug: string): Promise<void> {
+  const request = ++runnerLoadRequest
   try {
     await runnerSummaries.load(slug)
-    if (current) loadedRunnerSlug.value = slug
+    if (request === runnerLoadRequest && slug === runnerSlug.value) {
+      loadedRunnerSlug.value = slug
+      runnerError.value = ''
+    }
   } catch (error: unknown) {
-    if (current) runnerError.value = extractApiError(error)
+    if (request === runnerLoadRequest && slug === runnerSlug.value) runnerError.value = extractApiError(error)
   }
+}
+
+// Only a successful read can distinguish an empty fleet from an unresolved host.
+watch(runnerSlug, (slug) => {
+  loadedRunnerSlug.value = ''
+  runnerError.value = ''
+  if (slug) void loadRunners(slug)
 }, { immediate: true })
 
 onMounted(async () => {
@@ -225,7 +232,12 @@ async function submit(event: Event) {
         @busy="firstMessageImageBusy = $event"
       >
         <template #notice>
-          <p v-if="runnerError" role="alert" class="text-sm text-status-rejected">{{ runnerError }}</p>
+          <div v-if="runnerError" class="flex items-center gap-2">
+            <p role="alert" class="text-sm text-status-rejected">{{ runnerError }}</p>
+            <Button type="button" variant="outline" data-testid="workspace-runner-retry" @click="loadRunners(runnerSlug)">
+              {{ t('common.retry') }}
+            </Button>
+          </div>
           <p v-else-if="host" class="text-xs text-muted-foreground">{{ t('fleet.threads.start.host', { name: host.name }) }}</p>
           <p v-else-if="!resolvingHome" role="alert" class="text-sm text-status-rejected">{{ hostError || t('fleet.threads.start.noHost') }}</p>
         </template>

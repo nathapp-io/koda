@@ -311,7 +311,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         job: { state: 'RUNNING', runnerId: { in: runnerIds } },
       },
       select: { jobId: true, thread: { select: {
-        id: true, title: true,
+        id: true, title: true, createdById: true,
         messages: { where: { role: 'assistant', status: 'streaming' }, orderBy: { seq: 'desc' },
           take: 1, select: { turnId: true, jobId: true } },
       } }, job: { select: { runnerId: true } } },
@@ -321,8 +321,18 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return rows.flatMap(({ jobId, thread, job }) => {
       const [active] = thread.messages;
       const turnId = active?.jobId === jobId ? active.turnId ?? undefined : undefined;
-      return job.runnerId ? [{ id: thread.id, title: thread.title, jobId, runnerId: job.runnerId, turnId }] : [];
+      return job.runnerId ? [{ id: thread.id, title: thread.title, createdById: thread.createdById, jobId, runnerId: job.runnerId, turnId }] : [];
     });
+  }
+
+  async slotSessionCounts(runnerIds: string[]): Promise<Map<string, number>> {
+    if (runnerIds.length === 0) return new Map();
+    const rows = await this.prisma.client.fleetJob.groupBy({
+      by: ['runnerId'],
+      where: { state: 'RUNNING', runnerId: { in: runnerIds }, threadTurn: { is: { action: 'SESSION' } } },
+      _count: { _all: true },
+    });
+    return new Map(rows.flatMap((row) => row.runnerId ? [[row.runnerId, row._count._all] as const] : []));
   }
 
   async list(scope: ThreadScope | ThreadHistoryScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]> {

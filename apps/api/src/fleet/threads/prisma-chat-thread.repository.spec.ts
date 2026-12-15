@@ -369,6 +369,31 @@ describe('PrismaChatThreadRepository listing filters and creator names (US-001)'
     } }));
   });
 
+  it("AC-1: maps a slot holder's thread creator", async () => {
+    const findMany = vi.fn(async () => [{
+      jobId: 'j1', job: { runnerId: 'r1' },
+      thread: { id: 't1', title: 'Visible', createdById: 'u2', messages: [] },
+    }]);
+    const prisma = { client: { fleetThreadTurn: { findMany } } } as never;
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+
+    await expect(repo.slotHolders({ kind: 'project', projectId: 'P' }, ['r1'])).resolves.toEqual([
+      { id: 't1', title: 'Visible', createdById: 'u2', jobId: 'j1', runnerId: 'r1', turnId: undefined },
+    ]);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ thread: { select: expect.objectContaining({ createdById: true }) } }) }));
+  });
+
+  it('AC-2/3: counts running SESSION jobs by runner without filtering thread scope', async () => {
+    const groupBy = vi.fn(async () => [{ runnerId: 'r1', _count: { _all: 2 } }, { runnerId: 'r2', _count: { _all: 4 } }]);
+    const prisma = { client: { fleetJob: { groupBy } } } as never;
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+
+    await expect(repo.slotSessionCounts(['r1', 'r2'])).resolves.toEqual(new Map([['r1', 2], ['r2', 4]]));
+    const [query] = groupBy.mock.calls[0] ?? [];
+    expect(query).toMatchObject({ by: ['runnerId'], where: { state: 'RUNNING', runnerId: { in: ['r1', 'r2'] }, threadTurn: { is: { action: 'SESSION' } } } });
+    expect(query.where.thread).toBeUndefined();
+  });
+
   it('filters by title/feature literally and creator while preserving scope and status', async () => {
     const findMany = vi.fn(async () => []);
     const prisma = { client: { chatThread: { findMany }, fleetJob: { findMany: vi.fn(async () => []) }, user: { findMany: vi.fn(async () => []) }, agent: { findMany: vi.fn(async () => []) } } } as never;

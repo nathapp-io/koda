@@ -70,6 +70,11 @@ export interface SyncLoopDeps {
   readonly onArchivedThreads?: (ids: readonly string[]) => void;
   /** US-006: the server requested an immediate capability re-probe. */
   readonly onReprobe?: () => void;
+  /**
+   * US-003: the idle, non-closing thread sessions this runner holds (Supervisor.idleThreadSessions). Read once per
+   * sync; absent, the request carries no count.
+   */
+  readonly idleThreadSessions?: () => number;
   readonly onStop: (reason: StopReason) => void;
   readonly log: Logger;
   readonly sleep: Sleep;
@@ -166,11 +171,14 @@ export class SyncLoop {
   async syncOnce(): Promise<SyncOutcome> {
     const report = this.report();
     this.dirty = false; // anything written from here on is either in this request or marks the next one
+    const idleThreadSessions = this.deps.idleThreadSessions?.();
     const request = buildSyncRequest({
       journal: this.deps.journal, bootId: this.deps.bootId, daemonVersion: this.deps.daemonVersion, freeSlots: this.deps.freeSlots(),
       acks: this.acksExcluded ? [] : [...this.pendingAcks.values()], capabilities: report?.capabilities, scale: this.scale,
       tokenRequests: this.deps.tokenRequests(),
       providerRequests: this.deps.providerRequests?.() ?? [],
+      // US-003: read once for the whole sync, so the probes built from this request report the same count.
+      ...(idleThreadSessions === undefined ? {} : { idleThreadSessions }),
     });
     const controller = new AbortController();
     this.inflightIdle = request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0

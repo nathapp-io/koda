@@ -5606,6 +5606,41 @@ describeIntegration('API Integration Tests', () => {
       threadMessage(res, 'permissions.40003');
     });
 
+    it('US-005 AC2: the creator holding only thread.stop.own enqueues one confirmed stop for the streaming turn', async () => {
+      const { thread, runner, job } = await liveSession('stop-confirmed-creator');
+      await db().chatMessage.create({ data: {
+        threadId: thread.id, seq: 1, jobId: job.id, turnId: 'turn1', role: 'assistant', content: 'working', status: 'streaming',
+      } });
+      await request(httpServer)
+        .post(`/api/projects/${projectSlug}/threads/${thread.id}/stop?expectedJobId=${job.id}&expectedTurnId=turn1`)
+        .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(200);
+      await expect(db().fleetCommand.findMany({ where: { jobId: job.id, type: 'THREAD_STOP_TURN' } })).resolves.toEqual([
+        expect.objectContaining({ runnerId: runner.id, leaseEpoch: 7, payload: { expectedTurnId: 'turn1' } }),
+      ]);
+    });
+
+    it('US-005 AC3: a non-creator holding only thread.stop.own is refused the confirmed stop', async () => {
+      const { thread, job } = await liveSession('stop-confirmed-noncreator', { createdById: world.ids.root });
+      await db().chatMessage.create({ data: {
+        threadId: thread.id, seq: 1, jobId: job.id, turnId: 'turn1', role: 'assistant', content: 'working', status: 'streaming',
+      } });
+      const res = await request(httpServer)
+        .post(`/api/projects/${projectSlug}/threads/${thread.id}/stop?expectedJobId=${job.id}&expectedTurnId=turn1`)
+        .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(403);
+      threadMessage(res, 'permissions.40003');
+    });
+
+    it('US-005 AC4: the refused confirmed stop enqueues no stop command', async () => {
+      const { thread, job } = await liveSession('stop-confirmed-refused', { createdById: world.ids.root });
+      await db().chatMessage.create({ data: {
+        threadId: thread.id, seq: 1, jobId: job.id, turnId: 'turn1', role: 'assistant', content: 'working', status: 'streaming',
+      } });
+      await request(httpServer)
+        .post(`/api/projects/${projectSlug}/threads/${thread.id}/stop?expectedJobId=${job.id}&expectedTurnId=turn1`)
+        .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(403);
+      expect(await db().fleetCommand.count({ where: { jobId: job.id, type: 'THREAD_STOP_TURN' } })).toBe(0);
+    });
+
     it('US-007 AC4: end-session queues a close command for the live runner epoch', async () => {
       const { thread, runner, job } = await liveSession('close-live');
       await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/end-session`)
@@ -6407,6 +6442,27 @@ describeIntegration('API Integration Tests', () => {
       it('POST /api/threads/:id/stop answers 409 without a live session and hides the thread from a non-creator', async () => {
         refusal(await request(httpServer).post(`/api/threads/${workspaceId}/stop`).set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(409), 'threads.noSession.409');
         refusal(await request(httpServer).post(`/api/threads/${workspaceId}/stop`).set('Authorization', `Bearer ${world.tokens.root}`).send({}).expect(404), 'threads.notFound.404');
+      });
+
+      it('US-005 AC13: a confirmed workspace stop against an ended session answers 409 threads.noSession', async () => {
+        const id = body<{ id: string }>(await request(httpServer).post('/api/threads')
+          .set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ title: 'Workspace confirmed stop', backend: { kind: 'native' }, homeProject: projectSlug }).expect(201)).id;
+        const job = await db().fleetJob.create({ data: {
+          projectId: world.projectId, repoId: world.repoId, ref: 'trunk', command: 'THREAD', feature: `thread-${id}`,
+          profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: id,
+          state: 'COMPLETED', leaseEpoch: 3, finishedAt: new Date(),
+        } });
+        // The turn that was streaming when the confirmation was asked for, left behind by the ended session.
+        await db().chatMessage.create({ data: {
+          threadId: id, seq: 1, jobId: job.id, turnId: 'turn1', role: 'assistant', content: 'done', status: 'streaming',
+        } });
+
+        refusal(await request(httpServer).post(`/api/threads/${id}/stop?expectedJobId=${job.id}&expectedTurnId=turn1`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(409), 'threads.noSession.409');
+        // The confirmed ids are validated on this route as the project one does: never a plain stop.
+        refusal(await request(httpServer).post(`/api/threads/${id}/stop?expectedJobId=${job.id}`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(400), 'threads.input.400', { reason: 'expectedTurnId' });
       });
 
       it('POST /api/threads/:id/answer validates the body and hides the thread from a non-creator', async () => {

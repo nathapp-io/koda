@@ -216,10 +216,22 @@ export class WorkspaceThreadsController {
   @ApiResponse({ status: 200 })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.stop nor created the thread' })
   @ApprovalGated()
-  async stop(@Param('id') id: string, @Principal() principal: UserPrincipal | AgentPrincipal) {
+  @ApiQuery({ name: 'expectedTurnId', required: false, type: String })
+  @ApiQuery({ name: 'expectedJobId', required: false, type: String })
+  async stop(@Param('id') id: string, @Principal() principal: UserPrincipal | AgentPrincipal,
+    @Query('expectedJobId') expectedJobId?: string, @Query('expectedTurnId') expectedTurnId?: string) {
+    if ((expectedJobId !== undefined || expectedTurnId !== undefined) &&
+      (!expectedJobId || typeof expectedTurnId !== 'string' || !expectedTurnId || expectedTurnId.length > 200)) {
+      throw new ValidationAppException({ reason: 'expectedTurnId' }, 'threads.input');
+    }
+    if (expectedJobId !== undefined && (typeof expectedJobId !== 'string' || !expectedJobId || expectedJobId.length > 200)) {
+      throw new ValidationAppException({ reason: 'expectedJobId' }, 'threads.input');
+    }
     const thread = await this.threads.requireOwnedThread(principal.id, id);
     const outcome = await this.routeGate.run<Record<string, never>>({
-      key: 'thread.stop', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.stop, projectId: thread.projectId, input: { id },
+      key: 'thread.stop', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.stop, projectId: thread.projectId,
+      // #655: a confirmed stop names the job and streaming turn the caller saw; a plain stop keeps `{ id }`.
+      input: { id, ...(expectedJobId ? { expectedJobId, expectedTurnId } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok({});

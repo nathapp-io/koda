@@ -1865,6 +1865,7 @@
         "stopPending": "停止请求正在等待审批（{id}）",
         "stopRequested": "已请求停止，正在等待运行器释放槽位。",
         "reasonOn": "{runner}：{reason}",
+        "hiddenHolders": "还有 {count} 个正在运行的回合占用此运行器",
         "verdict": {
           "never": "没有运行器可以执行此轮",
           "waiting_capacity": "正在等待运行器容量",
@@ -3254,6 +3255,7 @@
         "required": "请选择一个仓库",
         "empty": "此 GitHub App 还无法访问任何仓库。",
         "install": "在账户上安装 GitHub App",
+        "installationUnavailable": "无法列出 {account} 的代码仓库。",
         "truncated": "列表不完整：此 GitHub App 可访问的仓库多于此处显示的数量。",
         "unavailable": "仓库列表不可用。请填写所有者与仓库名称。",
         "manual": "改为手动填写所有者和名称"
