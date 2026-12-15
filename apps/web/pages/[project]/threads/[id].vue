@@ -65,6 +65,12 @@ const mayActOnThread = (key: string) => isCreator.value ? permissions.value.hasO
 const canSend = computed(() => mayActOnThread('thread.message.send'))
 const canStop = computed(() => mayActOnThread('thread.stop'))
 /**
+ * US-007: the queued notice takes a per-holder `canStop` predicate (it no longer decides from a project slug alone).
+ * This is the answer the notice already gave on this page — an any-row `thread.stop` holder — carried over as a
+ * bridge so the page behaves as it did; the creator-aware predicate and the shared `useStartNow` flow are US-008's.
+ */
+const canStopQueuedHolder = (): boolean => permissions.value.has('thread.stop')
+/**
  * pr-commands US-017: the move action shows while the API says the thread's runner can no longer host it
  * (`thread.movable`) AND the viewer holds the key the move route takes — the same own-row-or-any-row question End
  * session asks, because a move ends the session. The API re-checks both; this only decides whether to offer it.
@@ -264,7 +270,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @run="onRun"
       />
       <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" :project="slug" :busy="freeingSlot"
-        :can-stop-any="permissions.has('thread.stop')" @start-now="startNow" />
+        :can-stop="canStopQueuedHolder" @start-now="startNow" />
       <!-- R3-2: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
         v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"

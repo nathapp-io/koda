@@ -712,6 +712,51 @@ describe('US-004 thread-controller: the threadPath option', () => {
 })
 
 /**
+ * US-007 AC-10, AC-11: the confirmed stop of a WORKSPACE holder. The workspace thread has no project slug, so
+ * `stopHolder` reads and stops `/threads/:id` — the holder thread's own path, not the page's — with the same
+ * active-job fence and expected job/turn query the project stop sends.
+ */
+describe('US-007 thread-controller: the workspace holder stop', () => {
+  /** A controller over a workspace thread (`threadPath`, no slug), with a readable API double. */
+  function makeWorkspace() {
+    const get = jest.fn()
+    const post = jest.fn(async () => ({}))
+    const ctl = createThreadController({
+      api: { get, post, patch: jest.fn() },
+      threadId: 't2',
+      threadPath: '/threads/t2',
+      openStream: () => ({ close: () => undefined }),
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+      now: () => 0,
+    })
+    return { ctl, get, post }
+  }
+
+  test('AC-10: stopHolder reads /threads/:id and posts the confirmed stop when that job is RUNNING', async () => {
+    const { ctl, get, post } = makeWorkspace()
+    get.mockReturnValue(thread({ id: 't2', activeJob: { id: 'j1', state: 'RUNNING' } }))
+
+    const result = await ctl.stopHolder('t2', 'j1', 'turn1')
+
+    expect(result).toEqual({ ok: true })
+    expect(get).toHaveBeenCalledWith('/threads/t2')
+    expect(post).toHaveBeenCalledWith('/threads/t2/stop?expectedJobId=j1&expectedTurnId=turn1', {})
+  })
+
+  test('AC-11: a different active job on /threads/:id stops nothing and posts nothing', async () => {
+    const { ctl, get, post } = makeWorkspace()
+    get.mockReturnValue(thread({ id: 't2', activeJob: { id: 'j9', state: 'RUNNING' } }))
+
+    const result = await ctl.stopHolder('t2', 'j1', 'turn1')
+
+    expect(result).toEqual({ ok: false })
+    expect(get).toHaveBeenCalledWith('/threads/t2')
+    expect(post).not.toHaveBeenCalled()
+  })
+})
+
+/**
  * US-002 (finding 11): the delayed-subscription server. The transcript answers from `live` state, and the
  * next messages GET can be held, so a test can settle a newer read or a live delta first and only then
  * the catch-up snapshot whose rows were taken before it.

@@ -497,10 +497,17 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     }
   }
 
+  /**
+   * US-007: the confirmed stop of one queue holder. A project holder is read and stopped under the page's project;
+   * a WORKSPACE holder (`threadPath`, no slug) under its own `/threads/:id`, which is the same route the API's
+   * workspace stop answers. Either way the holder's job must still be the expected one and RUNNING — a stop against a
+   * session that already ended would fence on a turn nobody is running — and the stop carries the expected job and
+   * turn the API fences on. A controller with neither scope has no path to read, so it refuses.
+   */
   const stopHolder = async (id: string, jobId: string, turnId: string): Promise<ThreadActionResult> => {
     try {
-      if (!deps.slug) return { ok: false }
-      const path = apiPath`/projects/${deps.slug}/threads/${id}`
+      if (!deps.slug && deps.threadPath === undefined) return { ok: false }
+      const path = deps.slug ? apiPath`/projects/${deps.slug}/threads/${id}` : apiPath`/threads/${id}`
       const current = await deps.api.get<ThreadDetailDto>(path)
       if (current.activeJob?.id !== jobId || current.activeJob.state !== 'RUNNING') return { ok: false }
       const result = await deps.api.post(`${path}/stop?expectedJobId=${encodeURIComponent(jobId)}&expectedTurnId=${encodeURIComponent(turnId)}`, {})

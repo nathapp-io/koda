@@ -62,6 +62,12 @@ const canDecideApprovals = computed(() => isCreator.value && homePermissions.per
  */
 const canMove = computed(() =>
   controller.thread.value?.movable === true && homePermissions.permissions.value.hasOwn('thread.end-session'))
+/**
+ * US-007: the queued notice takes a per-holder `canStop` predicate and requires it. This page has never offered
+ * Start now (it has no project slug for the link targets either), so the bridge answers false and the notice lists
+ * the holders without a button; the home-project gate and the shared `useStartNow` flow arrive with US-008.
+ */
+const canStopQueuedHolder = (): boolean => false
 
 /**
  * thread-images US-014: a WORKSPACE thread's images upload to the top-level `/thread-images` route, which declares the
@@ -186,7 +192,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         >{{ t('fleet.threads.controls.move') }}</Button>
       </div>
       <FleetThreadsThreadKodaToolsNotice :thread="controller.thread.value" />
-      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" />
+      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" :can-stop="canStopQueuedHolder" />
       <!-- R3-58: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
         v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"

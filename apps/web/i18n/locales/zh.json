@@ -1865,6 +1865,7 @@
         "stopPending": "停止请求正在等待审批（{id}）",
         "stopRequested": "已请求停止，正在等待运行器释放槽位。",
         "reasonOn": "{runner}：{reason}",
+        "hiddenHolders": "还有 {count} 个正在运行的回合占用此运行器",
         "verdict": {
           "never": "没有运行器可以执行此轮",
           "waiting_capacity": "正在等待运行器容量",

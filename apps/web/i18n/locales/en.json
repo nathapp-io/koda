@@ -1865,6 +1865,7 @@
         "stopPending": "Stop request awaiting approval ({id})",
         "stopRequested": "Stop requested. Waiting for the runner to free the slot.",
         "reasonOn": "{runner}: {reason}",
+        "hiddenHolders": "{count} more running turns also hold this runner",
         "verdict": {
           "never": "No runner can run this turn",
           "waiting_capacity": "Waiting for runner capacity",
