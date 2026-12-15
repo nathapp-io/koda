@@ -1,7 +1,7 @@
 import { forwardRef, Inject, Injectable, Logger } from '@nestjs/common';
 import { createSign } from 'crypto';
 import { readFileSync } from 'fs';
-import { FLEET_CFG, IFleetConfig, isGitHubAppConfigured } from '../../config/fleet.config';
+import { FLEET_CFG, IFleetConfig, hasGitHubAppCredentials, isGitHubAppConfigured } from '../../config/fleet.config';
 import { IVcsConfig, VCS_CFG } from '../../config/vcs.config';
 import type { FleetRepoRef } from '../jobs/domain/fleet-job.domain';
 import { FleetHttpClient } from './fleet-http-client';
@@ -78,7 +78,8 @@ export class GitHubAppClient {
 
   /** RS256 App JWT: iat 60s in the past for clock skew, 9 min lifetime (GitHub max is 10). */
   createAppJwt(now: Date = new Date()): string {
-    if (!isGitHubAppConfigured(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
+    // US-010: signing needs the App id and key file only; the slug builds an install URL and is not required here.
+    if (!hasGitHubAppCredentials(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
     try {
       this.privateKey ??= readFileSync(this.fleetConfig.githubAppPrivateKeyFile as string, 'utf8');
       const iat = Math.floor(now.getTime() / 1000) - 60;
@@ -207,7 +208,9 @@ export class GitHubAppClient {
 
   /** Lists every repository visible to the configured App, serially and with hard page bounds. */
   async listAvailableRepos(): Promise<AvailableRepoListing> {
-    if (!isGitHubAppConfigured(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
+    // US-010: listing needs the signing credentials, not the slug: without a slug the listing still answers, and
+    // the service maps `installUrl` to null instead of the whole listing failing as unconfigured.
+    if (!hasGitHubAppCredentials(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
     const appJwt = this.createAppJwt();
     const installations: Array<{ id: bigint; account: string; accountType: 'User' | 'Organization' }> = [];
     let truncated = false;
@@ -238,8 +241,10 @@ export class GitHubAppClient {
     for (const installation of installations) {
       let error: AvailableInstallation['error'] = null;
       let repos: AvailableInstallation['repos'] = [];
+      let listingTokenMinted = false;
       try {
         const token = await this.mintListingToken(installation.id);
+        listingTokenMinted = true;
         const listedRepos: AvailableInstallation['repos'] = [];
         let installationTruncated = false;
         for (let page = 1; page <= MAX_REPO_PAGES_PER_INSTALLATION; page += 1) {
@@ -261,7 +266,13 @@ export class GitHubAppClient {
         repos = listedRepos;
         truncated ||= installationTruncated;
       } catch (cause) {
-        error = cause instanceof RepoCheckException ? cause.reason : 'provider_error';
+        // US-009: only the two listing-token refusals an operator can act on survive. Anything else — a transport
+        // failure (FleetHttpClient throws `provider_unreachable`), a redirect, an unreadable body, a bad page or a
+        // malformed entry — is this installation's `provider_error`.
+        error = !listingTokenMinted && cause instanceof RepoCheckException
+          && (cause.reason === 'app_not_installed' || cause.reason === 'app_permissions_insufficient')
+          ? cause.reason
+          : 'provider_error';
         repos = [];
       }
       available.push({ installationId: installation.id, account: installation.account, accountType: installation.accountType, repos, error });
@@ -287,6 +298,8 @@ export class GitHubAppClient {
     repoName: string,
     permissions: Record<string, 'read' | 'write'>,
   ): Promise<{ token: string; expiresAt: Date }> {
+    // Only discovery permits a missing install slug; keep scoped operations' configuration contract unchanged.
+    if (!isGitHubAppConfigured(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
     const minted = await this.http.request('POST', `${this.api}/app/installations/${installationId.toString()}/access_tokens`, this.headers(this.createAppJwt()), {
       repositories: [repoName],
       permissions,
@@ -561,6 +574,7 @@ export class GitHubAppClient {
   }
 
   async verifyRepo(owner: string, name: string, persistedInstallationId?: bigint): Promise<CanonicalRepo & { installationId: bigint }> {
+    if (!isGitHubAppConfigured(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
     const repoPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
     let installationId = persistedInstallationId;
     if (installationId === undefined) {

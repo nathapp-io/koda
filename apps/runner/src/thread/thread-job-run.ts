@@ -418,6 +418,8 @@ export class ThreadJobRun {
   }
 
   async start(from: RunStart): Promise<void> {
+    // Retain the cleanup identity before a crash can close the journal while the turn is still settling.
+    const cleanupRow = this.row();
     try {
       await this.run(from);
     } catch (error) {
@@ -437,7 +439,7 @@ export class ThreadJobRun {
       // turn), so it is released here rather than with the checkout — after a still-pending `open` has settled, which
       // is what closes a lookup that raced an abandon. `abandon` releases it too; a second release on a socket that is
       // already gone is a no-op, and the retained row keeps this cleanup working after `abandon` deleted the journal row.
-      await this.releaseProviderKeys(this.row());
+      await this.releaseProviderKeys(cleanupRow);
     }
   }
 

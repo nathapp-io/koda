@@ -1,6 +1,12 @@
+import { generateKeyPairSync } from 'crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { IFleetConfig } from '../../config/fleet.config';
 import type { AvailableInstallation, AvailableRepoListing } from '../git-broker/github-available-repos';
-import type { GitHubAppClient } from '../git-broker/github-app-client';
+import { GitHubAppClient } from '../git-broker/github-app-client';
+import type { FleetHttpClient } from '../git-broker/fleet-http-client';
+import type { GitTokenBroker } from '../git-broker/git-token.broker';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { GithubComIdentity, IFleetRepoRepository } from './domain/fleet-repo.domain';
 import { AVAILABLE_REPOS_CACHE_TTL_MS, AVAILABLE_REPOS_MIN_REFRESH_MS, FleetAvailableReposService } from './fleet-available-repos.service';
@@ -302,5 +308,50 @@ describe('FleetAvailableReposService (US-002)', () => {
 
     expect(stringsIn(result)).not.toContain('ghs_secret');
     expect(JSON.stringify(result)).not.toContain('ghs_secret');
+  });
+});
+
+/**
+ * US-010: the service over the real `GitHubAppClient`. The signing is real (a generated RSA key), the HTTP is
+ * mocked, and the only thing missing from the configuration is the App slug — the listing must still answer, with
+ * `installUrl: null`, instead of failing as an unconfigured App (the client's own credentials-only gate).
+ */
+describe('FleetAvailableReposService with the real GitHub App client (US-010)', () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const keyDir = mkdtempSync(join(tmpdir(), 'koda-available-repos-'));
+  const keyFile = join(keyDir, 'app.pem');
+  writeFileSync(keyFile, privateKey.export({ type: 'pkcs1', format: 'pem' }));
+  afterAll(() => rmSync(keyDir, { recursive: true, force: true }));
+
+  it('AC-10: lists with signed credentials and no App slug, answering installUrl null', async () => {
+    const request = vi.fn(async (_method: string, url: string) => {
+      if (url.includes('/app/installations?')) return { status: 200, body: [{ id: 7, account: { login: 'acme', type: 'Organization' }, suspended_at: null }] };
+      if (url.includes('/access_tokens')) return { status: 201, body: { token: 'repo-token' } };
+      return { status: 200, body: { total_count: 1, repositories: [{ owner: { login: 'acme' }, name: 'app', private: true, default_branch: 'main' }] } };
+    });
+    const client = new GitHubAppClient(
+      { githubAppId: '42', githubAppPrivateKeyFile: keyFile, githubAppSlug: undefined } as never,
+      { githubApiUrl: 'https://api.github.com' } as never,
+      { request } as unknown as FleetHttpClient,
+      { mint: vi.fn() } as unknown as GitTokenBroker,
+    );
+    const service = new FleetAvailableReposService(
+      { listGithubComIdentities: vi.fn().mockResolvedValue([]) } as unknown as IFleetRepoRepository,
+      client,
+      { githubAppSlug: undefined } as Pick<IFleetConfig, 'githubAppSlug'>,
+    );
+
+    const result = await service.list({ refresh: false });
+
+    expect(result.installUrl).toBeNull();
+    expect(result.accounts).toHaveLength(1);
+    expect(result.accounts[0]).toMatchObject({ account: 'acme', error: null, repos: [{ owner: 'acme', name: 'app' }] });
+    // The JWT was signed (the installations call carried a bearer token), so the credentials-only gate really ran.
+    expect(request).toHaveBeenCalledWith('GET', expect.stringContaining('/app/installations?'), expect.objectContaining({ authorization: expect.stringMatching(/^Bearer [^.]+\.[^.]+\.[^.]+$/) }));
+    request.mockClear();
+    // Only discovery/signing gained the credentials-only gate, not repository verification or scoped minting.
+    await expect(client.mintInstallationToken(7n, 'app')).rejects.toMatchObject({ reason: 'github_app_not_configured' });
+    await expect(client.verifyRepo('acme', 'app')).rejects.toMatchObject({ reason: 'github_app_not_configured' });
+    expect(request).not.toHaveBeenCalled();
   });
 });

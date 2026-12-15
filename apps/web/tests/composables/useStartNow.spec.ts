@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
-import { ref } from 'vue'
+import { effectScope, ref } from 'vue'
 import type { Ref } from 'vue'
 import { ApiError } from '~/composables/useApi'
-import type { ThreadActionResult } from '~/lib/thread-controller'
+import { createThreadController, type ThreadActionResult, type ThreadApi } from '~/lib/thread-controller'
 import type { ThreadDetailDto, ThreadSlotHolder } from '~/lib/thread-types'
 import { i18nStub, toastRecorder } from '../helpers/fleet-harness'
 import type { ToastRecorder } from '../helpers/fleet-harness'
@@ -171,6 +171,51 @@ describe('US-007: the preserved flow around the confirmed stop', () => {
 
     expect(h.toasts.errors).toEqual(['permissions'])
     expect(h.reloadThread).toHaveBeenCalledTimes(2)
+  })
+
+  test('branch fix B6: a page disposed while the queue recheck is pending posts no holder stop', async () => {
+    const h = harness()
+    let settleReload: (() => void) | undefined
+    // The controller was stopped before the recheck answered, so `reloadThread` commits nothing and the stale
+    // queue — which still lists the holder — is what the composable would read.
+    h.reloadThread.mockImplementationOnce(() => new Promise<void>((resolve) => { settleReload = resolve }))
+    const scope = effectScope()
+    const composable = scope.run(() => useStartNow(h.controller, () => true))
+
+    const pending = composable?.startNow(holder())
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(h.reloadThread).toHaveBeenCalledTimes(1)
+    scope.stop()                       // the page unmounts while the recheck is in flight
+    settleReload?.()
+    await pending
+
+    expect(h.stopHolder).not.toHaveBeenCalled()
+    expect(h.controller.thread.value?.queuedTurn?.jobId).toBe('q1')
+  })
+
+  test('a controller stopped during the queue recheck fails closed even without scope disposal', async () => {
+    harness() // installs the dialog and toast dependencies
+    let resolveRead!: (detail: ThreadDetailDto) => void
+    const pendingRead = new Promise<ThreadDetailDto>((resolve) => { resolveRead = resolve })
+    const get = jest.fn<ThreadApi['get']>().mockImplementation(() => pendingRead as never)
+    const post = jest.fn<ThreadApi['post']>()
+    const ctl = createThreadController({
+      threadId: 'th1', threadPath: '/threads/th1',
+      api: { get, post, patch: jest.fn<ThreadApi['patch']>() },
+      openStream: () => ({ close: () => undefined }),
+      setTimer: () => 0, clearTimer: () => undefined, now: () => 0,
+    })
+    ctl.thread.value = threadDto(queuedTurn([holder()]))
+    const { startNow } = useStartNow(ctl, () => true)
+    const pending = startNow(holder())
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(get).toHaveBeenCalledTimes(1)
+    ctl.stop()
+    resolveRead(threadDto()) // queued turn has already started, but this snapshot is discarded
+    await pending
+    expect(ctl.thread.value?.queuedTurn?.jobId).toBe('q1')
+    expect(get).toHaveBeenCalledTimes(1) // no holder recheck against the stale queue
+    expect(post).not.toHaveBeenCalled()
   })
 
   test('a read that throws toasts extractApiError and clears freeingSlot', async () => {

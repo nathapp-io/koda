@@ -119,4 +119,16 @@ describe('SyncService release-before-wait pipeline', () => {
     expect(response.threadCapacityPressure).toBe(2);
     expect(h.notifier.wait).not.toHaveBeenCalled();
   });
+
+  it('answers a command-ack-only sync at once instead of long-polling it (branch fix B3)', async () => {
+    // The runner holds a command-ack request open (its non-idle rule: a wake cannot abort it), so a turn that
+    // completes while the API waited would not wake the loop and the idle count would arrive one poll late. With
+    // pressure and no idle session there is nothing to reserve and nothing to deliver, so the answer is immediate
+    // and the runner's next request is the abortable idle poll the completion can wake.
+    const h = harness({ pressure: 2, idleThreadSessions: 0, syncWaitMs: 7_000 });
+    const response = await h.sync({ commandAcks: [{ commandId: 'c1', leaseEpoch: 1, result: 'ok' }] });
+    expect(response.commands).toEqual([]);
+    expect(response.threadCapacityPressure).toBeUndefined();
+    expect(h.notifier.wait).not.toHaveBeenCalled();
+  });
 });

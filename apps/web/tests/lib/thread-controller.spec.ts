@@ -754,6 +754,21 @@ describe('US-007 thread-controller: the workspace holder stop', () => {
     expect(get).toHaveBeenCalledWith('/threads/t2')
     expect(post).not.toHaveBeenCalled()
   })
+
+  test('branch fix B6: a controller stopped while the holder read was in flight posts no stop', async () => {
+    const { ctl, get, post } = makeWorkspace()
+    const read = deferred<ThreadDetailDto>()
+    get.mockReturnValue(read.promise)
+
+    const pending = ctl.stopHolder('t2', 'j1', 'turn1')
+    await settle()
+    // The page unmounted: the controller's epoch moved, so the answer to its holder read belongs to no page.
+    ctl.stop()
+    read.resolve(thread({ id: 't2', activeJob: { id: 'j1', state: 'RUNNING' } }))
+
+    expect(await pending).toEqual({ ok: false })
+    expect(post).not.toHaveBeenCalled()
+  })
 })
 
 /**

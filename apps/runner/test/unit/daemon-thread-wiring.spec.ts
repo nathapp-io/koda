@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AssignPayload, RunnerCapabilities, SyncRequest, SyncResponse, ThreadAssign } from '@nathapp/fleet-protocol';
+import type { AssignPayload, FleetCommandOut, RunnerCapabilities, SyncRequest, SyncResponse, ThreadAssign } from '@nathapp/fleet-protocol';
+import type { AgentSession } from '@nathapp/nax-agent';
 import { normaliseCatalog, type Catalog } from '@nathapp/nax-ai';
 import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
-import { startDaemon } from '../../src/daemon/daemon';
+import { startDaemon, type DaemonHandle, type DaemonOptions } from '../../src/daemon/daemon';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { ServerClient, type FetchFn } from '../../src/sync/http';
@@ -13,12 +14,16 @@ import { SyncLoop, type SyncLoopDeps } from '../../src/sync/sync-loop';
 import type { ThreadHostDeps } from '../../src/thread/thread-job-run';
 import { FakeExecutor } from '../helpers/fake-executor';
 import { FakeNaxCli } from '../helpers/fake-nax-cli';
+import { isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { makeTempDirs } from '../helpers/tmp';
+import { waitFor } from '../helpers/wait';
+
+beforeAll(() => isolateGit());
 
 const tmp = makeTempDirs();
 afterEach(() => tmp.cleanup());
 
-const threadAssign = (jobId: string): AssignPayload => {
+const threadAssign = (jobId: string): AssignPayload & { thread: ThreadAssign } => {
   const thread: ThreadAssign = {
     threadId: `thread-${jobId}`, action: 'SESSION', feature: 'brainstorm-x', resume: false,
     instructions: 'be helpful', backend: { kind: 'native', model: 'minimax/MiniMax-M3' }, skills: [], initialMessage: null,
@@ -298,41 +303,180 @@ describe('US-006 daemon koda tools wiring', () => {
   });
 });
 
-describe('US-004 idle wake cleanup', () => {
-  for (const mode of ['stop', 'crash'] as const) {
-    test(`AC-${mode === 'stop' ? '7' : '8'}: ${mode} removes thread idle listener`, async () => {
-      const base = await tmp.make(`idle-cleanup-${mode}`);
-      const home = resolveHome({}, join(base, 'home'));
-      const socketDir = join(tmpdir(), `ks-${mode}`);
-      const config = parseRunnerConfig({ serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'), jobRetentionDays: 1, socketDir }, {});
-      const syncs: SyncRequest[] = [];
-      const fetchFn: FetchFn = async (url, init) => {
-        if (url.endsWith('/me')) return new Response(JSON.stringify({ ret: 0, data: { id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true } }));
-        if (url.endsWith('/sync')) {
-          syncs.push(JSON.parse(String(init?.body)) as SyncRequest);
-          return new Response(JSON.stringify({ ret: 0, data: { jobAcks: [], commands: [], gitTokens: [], gitTokenErrors: [], unknownJobIds: [] } }));
+/**
+ * US-004 AC-5..AC-8: the idle wake through the production seam. `startDaemon` builds the real `SyncLoop` and the
+ * real `Supervisor`; only the thread session and the server are fakes. The session's turn is held open until the
+ * test releases it, so the run is genuinely in flight while the loop holds its idle long poll, and the server's
+ * fetch keeps an idle `/sync` open the way the API's long poll does — retaining the signal the loop aborted it with.
+ */
+describe('US-004 idle wake through the daemon', () => {
+  /** One `/sync` the fake server held open, with the signal the daemon sent and whether it was aborted. */
+  interface HeldSync {
+    readonly body: SyncRequest;
+    readonly signal?: AbortSignal;
+    aborted: boolean;
+  }
+
+  /**
+   * The daemon's fetch seam. A request that carries work (event reports, command acks, credential requests) or a
+   * queued command is answered at once; an idle one is held open, exactly as the API's long poll is, and rejects
+   * with an abort when the loop's signal fires — which is how the real transport reports a woken poll.
+   */
+  function controlledFleet() {
+    const syncs: SyncRequest[] = [];
+    const held: HeldSync[] = [];
+    const queue: FleetCommandOut[] = [];
+    const isIdle = (body: SyncRequest): boolean =>
+      body.jobs.length === 0 && body.commandAcks.length === 0 && body.tokenRequests.length === 0
+      && (body.providerRequests ?? []).length === 0;
+    const envelope = (data: unknown): Response =>
+      new Response(JSON.stringify({ ret: 0, data }), { headers: { 'content-type': 'application/json' } });
+    const fetchFn: FetchFn = async (url, init) => {
+      const target = new URL(url);
+      if (target.pathname.endsWith('/me')) return envelope({ id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true });
+      if (target.pathname.endsWith('/sync')) {
+        const body = JSON.parse(String(init?.body)) as SyncRequest;
+        syncs.push(body);
+        if (isIdle(body) && queue.length === 0) {
+          const entry: HeldSync = { body, signal: init?.signal ?? undefined, aborted: false };
+          held.push(entry);
+          return await new Promise<Response>((_resolve, reject) => {
+            entry.signal?.addEventListener('abort', () => {
+              entry.aborted = true;
+              reject(Object.assign(new Error('the long poll was aborted'), { name: 'AbortError' }));
+            });
+          });
         }
-        return new Response(JSON.stringify({ ret: 0, data: {} }));
-      };
-      const daemon = await startDaemon({
-        home, config, identity: { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' },
-        log: createMemoryLogger(), fetchFn, nax: new FakeNaxCli({ version: '0.83.1' }), selfCommand: ['/k/koda-runner'],
-        tuning: { syncMinGapMs: 1, statusPollMs: 5, syncTimeoutMs: 2000 }, executorFactory: () => new FakeExecutor(),
-      });
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        const listeners = Reflect.get(daemon.supervisor, 'threadIdleListeners') as Set<() => void>;
-        const notify = [...listeners][0];
-        expect(notify).toBeFunction();
-        const count = syncs.length;
-        if (mode === 'stop') await daemon.stop(); else daemon.crash();
-        notify?.();
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        expect(syncs).toHaveLength(count);
-      } finally {
-        if (mode === 'stop') await daemon.stop(); else daemon.crash();
-        await rm(socketDir, { recursive: true, force: true });
+        const response: SyncResponse = {
+          jobAcks: body.jobs.map((job) => ({ jobId: job.jobId, ackedSeq: job.events.at(-1)?.seq ?? 0 })),
+          commands: queue.splice(0),
+          gitTokens: body.tokenRequests.map((request) => ({
+            jobId: request.jobId, token: 'tok', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), username: 'x-access-token' as const,
+          })),
+          gitTokenErrors: [], unknownJobIds: [],
+        };
+        return envelope(response);
       }
+      if (target.pathname.includes('/logs/')) {
+        const bytes = Buffer.from(await new Response(init?.body).arrayBuffer());
+        return envelope({ outcome: target.searchParams.has('final') ? 'complete' : 'appended', size: bytes.length });
+      }
+      return envelope({});
+    };
+    return { fetchFn, syncs, held, queue };
+  }
+
+  interface ControlledDaemon {
+    readonly daemon: DaemonHandle;
+    readonly fleet: ReturnType<typeof controlledFleet>;
+    /** True once the session's `send` was called; the turn stays open until `release`. */
+    readonly turn: { started: boolean; release: () => void };
+    readonly socketDir: string;
+  }
+
+  /**
+   * A started daemon over a real `file://` origin, a scripted nax and a fake session whose turn hangs on a gate.
+   * The THREAD ASSIGN is queued before the start, so the first sync delivers it.
+   */
+  async function controlledDaemon(): Promise<ControlledDaemon> {
+    const base = await tmp.make('idle-wake');
+    const naxHome = join(base, 'naxhome');
+    const workspaceRoot = join(base, 'ws');
+    await mkdir(naxHome);
+    await mkdir(workspaceRoot);
+    await writeFile(join(naxHome, 'config.json'), JSON.stringify({ models: { native: { balanced: 'minimax/MiniMax-M3' } } }));
+    const origin = await makeOrigin(base, 'origin', { files: { 'README.md': 'hello\n' } });
+    const home = resolveHome({}, join(base, 'home'));
+    // The unix socket path cap (100 bytes, socket name included) rules out a long prefix: `sXXXXXX` under TMPDIR.
+    const socketDir = await mkdtemp(join(tmpdir(), 's'));
+    const config = parseRunnerConfig({ serverUrl: 'http://127.0.0.1:9', workspaceRoot, naxHome, socketDir, jobRetentionDays: 1 }, {});
+    const fleet = controlledFleet();
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const turn = { started: false, release: () => release() };
+    const session = {
+      id: 'session-1', backend: { kind: 'native' }, lastTurn: undefined,
+      send: () => {
+        turn.started = true;
+        return (async function* () {
+          await gate;
+          yield { type: 'turn_end', status: 'completed' };
+        })();
+      },
+      answer: () => 'accepted', cancel: () => undefined, close: async () => undefined,
+    } as unknown as AgentSession;
+    const payload = threadAssign('j1');
+    fleet.queue.push({
+      commandId: 'c1', type: 'ASSIGN', jobId: 'j1', leaseEpoch: 1,
+      payload: {
+        ...payload, repo: { ...payload.repo, cloneUrl: origin.url },
+        thread: { ...payload.thread, initialMessage: { messageId: 'm1', text: 'hi' } },
+      },
     });
+    const sessions: NonNullable<DaemonOptions['threadSessions']> = { open: async () => ({ ok: true, session, resumed: false }) };
+    const daemon = await startDaemon({
+      home, config, identity: { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' },
+      fetchFn: fleet.fetchFn, nax: new FakeNaxCli({ version: '0.86.0', auth: [{ providerId: 'minimax', available: true, stored: null, ambient: true }] }),
+      executorFactory: () => new FakeExecutor(), log: createMemoryLogger(),
+      selfCommand: [process.execPath, join(import.meta.dir, '../../src/main.ts')],
+      tuning: { syncMinGapMs: 5, statusPollMs: 5, ackPollMs: 5, syncTimeoutMs: 8_000, pruneIntervalMs: 600_000 },
+      threadSessions: sessions, allowLocalCloneUrls: true,
+    });
+    return { daemon, fleet, turn, socketDir };
+  }
+
+  /** The most recent held idle poll that is still open, if any. */
+  const openHeld = (fleet: ReturnType<typeof controlledFleet>): HeldSync | undefined =>
+    fleet.held.filter((entry) => !entry.aborted).at(-1);
+
+  test('AC-5, AC-6: a completed turn aborts the held idle poll and the next sync reports idleThreadSessions 1', async () => {
+    const f = await controlledDaemon();
+    try {
+      await waitFor(() => f.turn.started, { timeoutMs: 20_000, message: 'the thread turn never started' });
+      await waitFor(() => openHeld(f.fleet) !== undefined, { timeoutMs: 20_000, message: 'the daemon never reached an open idle poll' });
+      const held = openHeld(f.fleet);
+      expect(held?.body.idleThreadSessions).toBe(0);
+      expect(held?.aborted).toBe(false);
+      f.turn.release();                       // the turn completes while that poll is in flight
+      await waitFor(() => held?.aborted === true, { timeoutMs: 3_000, message: 'the in-flight idle poll was not aborted when the turn completed' });
+      expect(held?.signal?.aborted).toBe(true);
+      await waitFor(() => f.fleet.syncs.some((body) => body.idleThreadSessions === 1), { timeoutMs: 5_000, message: 'no sync reported the idle session' });
+    } finally {
+      f.turn.release();
+      await f.daemon.stop();
+      await rm(f.socketDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  for (const mode of ['stop', 'crash'] as const) {
+    test(`AC-${mode === 'stop' ? '7' : '8'}: ${mode} removes the idle subscription and starts no further sync`, async () => {
+      const f = await controlledDaemon();
+      try {
+        await waitFor(() => f.turn.started, { timeoutMs: 20_000, message: 'the thread turn never started' });
+        const listeners = (): Set<() => void> => Reflect.get(f.daemon.supervisor, 'threadIdleListeners') as Set<() => void>;
+        await waitFor(() => openHeld(f.fleet) !== undefined, { timeoutMs: 20_000, message: 'no idle poll before shutdown' });
+        // Check the real registry, not a callback saved before shutdown: removing an unsubscribe must fail here.
+        expect(listeners().size).toBe(1);
+        const count = f.fleet.syncs.length;
+        if (mode === 'stop') {
+          const stopping = f.daemon.stop();
+          expect(listeners().size).toBe(0);
+          f.turn.release();                     // the outstanding turn settles while the stop drains
+          await stopping;
+        } else {
+          f.daemon.crash();
+          expect(listeners().size).toBe(0);
+          f.turn.release();                     // a halted turn settles without rearming its idle timer
+          await f.daemon.supervisor.idle();
+        }
+        await Bun.sleep(150);
+        expect(f.fleet.syncs.length).toBe(count);
+      } finally {
+        f.turn.release();
+        if (mode === 'stop') await f.daemon.stop(); else f.daemon.crash();
+        await f.daemon.supervisor.idle();
+        await rm(f.socketDir, { recursive: true, force: true });
+      }
+    }, 30_000);
   }
 });

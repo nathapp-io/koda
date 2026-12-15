@@ -215,6 +215,16 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
   };
 });
 
+/**
+ * The App's signing credentials: an App id and a private key file. Signing a JWT and listing what the App can see
+ * need nothing more; the slug only builds an installation URL, so an instance without one still mints and lists
+ * (US-010: the listing must answer `installUrl: null` instead of failing as unconfigured).
+ */
+export function hasGitHubAppCredentials(cfg: Pick<IFleetConfig, 'githubAppId' | 'githubAppPrivateKeyFile'>): boolean {
+  return Boolean(cfg.githubAppId && cfg.githubAppPrivateKeyFile);
+}
+
+/** The whole App configuration, install URL included: what a caller that needs the slug to link an install needs. */
 export function isGitHubAppConfigured(cfg: Pick<IFleetConfig, 'githubAppId' | 'githubAppPrivateKeyFile' | 'githubAppSlug'>): boolean {
-  return Boolean(cfg.githubAppId && cfg.githubAppPrivateKeyFile && cfg.githubAppSlug);
+  return hasGitHubAppCredentials(cfg) && Boolean(cfg.githubAppSlug);
 }

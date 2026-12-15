@@ -164,6 +164,11 @@ export class SyncService {
       }
     }
     const idle = jobAcks.length === 0 && unknownJobIds.length === 0 && commands.length === 0 &&
+      // US-002/AC-12: a command acknowledgement is not an idle poll. The runner holds such a request open (its own
+      // non-idle rule) so a wake cannot abort it, and a thread turn that finishes during that wait could not wake
+      // the loop to report its idle session — the release would be delayed by the whole poll. Answering at once
+      // lets the runner's next request be the abortable idle poll the completion can wake.
+      req.commandAcks.length === 0 &&
       tokens.gitTokens.length === 0 && tokens.gitTokenErrors.length === 0 && tokens.unknownJobIds.length === 0 &&
       // US-006: a grant or a refusal is an answer, so the runner must not wait out the long poll for it.
       provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0;

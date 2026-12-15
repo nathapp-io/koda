@@ -106,8 +106,8 @@ export interface ThreadController {
   discard: () => Promise<ThreadActionResult>
   plan: (body: ThreadHandoffBody) => Promise<ThreadActionResult>
   run: (body: ThreadHandoffBody) => Promise<ThreadActionResult>
-  /** Re-GET the thread (the page calls it on a `fleet_job` event). */
-  reloadThread: () => Promise<void>
+  /** Re-GET the thread; false means the read was invalidated and no snapshot was committed. */
+  reloadThread: () => Promise<boolean | void>
 }
 
 /** The API envelope `ret` as a number, when the error carries one (ApiError); undefined otherwise. */
@@ -160,17 +160,18 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
    * as an unhandled rejection — the transcript keeps the state it had, the polling fallback covers a turn
    * that is still running, and the next ready frame (a reconnect) catches the page up again.
    */
-  const inBackground = (run: () => Promise<void>): void => {
+  const inBackground = (run: () => Promise<unknown>): void => {
     void run().catch(() => undefined)
   }
 
-  const reloadThread = async (): Promise<void> => {
+  const reloadThread = async (): Promise<boolean> => {
     const session = epoch
     const readSeq = ++detailReadSeq
     const next = await deps.api.get<ThreadDetailDto>(threadPath)
-    if (session !== epoch || readSeq < committedDetailSeq) return
+    if (session !== epoch || readSeq < committedDetailSeq) return false
     committedDetailSeq = readSeq
     thread.value = next
+    return true
   }
 
   // Text events have no offsets: even a GET that finished before a delta arrived can already
@@ -507,8 +508,13 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   const stopHolder = async (id: string, jobId: string, turnId: string): Promise<ThreadActionResult> => {
     try {
       if (!deps.slug && deps.threadPath === undefined) return { ok: false }
+      // branch fix B6: the holder read is fenced on the controller's epoch. A controller stopped (or restarted)
+      // while that read was in flight answers `{ ok: false }` and posts nothing: the answer belongs to a page
+      // that is gone, and the queued turn it was meant to free can already have started.
+      const session = epoch
       const path = deps.slug ? apiPath`/projects/${deps.slug}/threads/${id}` : apiPath`/threads/${id}`
       const current = await deps.api.get<ThreadDetailDto>(path)
+      if (session !== epoch) return { ok: false }
       if (current.activeJob?.id !== jobId || current.activeJob.state !== 'RUNNING') return { ok: false }
       const result = await deps.api.post(`${path}/stop?expectedJobId=${encodeURIComponent(jobId)}&expectedTurnId=${encodeURIComponent(turnId)}`, {})
       if (pendingApproval(result, 'thread.stop')) return { ok: false, pendingApproval: result.id }

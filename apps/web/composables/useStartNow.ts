@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import type { Ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import type { ThreadController } from '~/lib/thread-controller'
@@ -23,6 +23,13 @@ export interface StartNowHandle {
  * `canStop` is checked first: a holder this viewer may not interrupt is refused before the dialog opens.
  * Both `canStop` and the controller are called from the click handler, never during setup, so the
  * composable's `useConfirm`, `useI18n` and `useAppToast` read the page's instance at setup time.
+ *
+ * branch fix B6: the flow fails closed when the page goes away. A dialog or a queue recheck can stay
+ * pending across an unmount, and a controller that was stopped meanwhile silently discards its read
+ * (`reloadThread` leaves the old snapshot in `thread` when its epoch moved), so the stale queue would
+ * still list the holder and post a stop for a queued turn that has already started. The disposed flag is
+ * checked after the dialog and after the recheck, and `stopHolder` itself fences its own read on the
+ * controller's epoch. Without a component scope (a plain function call) there is nothing to dispose.
  */
 export function useStartNow(
   controller: Pick<ThreadController, 'thread' | 'reloadThread' | 'stopHolder'>,
@@ -32,11 +39,13 @@ export function useStartNow(
   const { t } = useI18n()
   const toast = useAppToast()
   const freeingSlot = ref(false)
+  let disposed = false
+  if (getCurrentScope()) onScopeDispose(() => { disposed = true })
 
   async function startNow(holder: ThreadSlotHolder): Promise<void> {
     const queuedId = controller.thread.value?.queuedTurn?.jobId
     // A queued turn can start on its own, and the holder's turn must still be a turn to stop.
-    if (!queuedId || !holder.turnId || freeingSlot.value || !canStop(holder)) return
+    if (disposed || !queuedId || !holder.turnId || freeingSlot.value || !canStop(holder)) return
     freeingSlot.value = true
     try {
       if (!(await confirm({
@@ -44,7 +53,10 @@ export function useStartNow(
         body: t('fleet.threads.queued.stopConfirm', { title: holder.title }),
         confirmLabel: t('fleet.threads.queued.confirmStop'),
       }))) return
-      await controller.reloadThread()
+      if (disposed) return
+      const rechecked = await controller.reloadThread()
+      // A disposed page or an invalidated controller read cannot authorize interrupting another thread.
+      if (disposed || rechecked === false) return
       const queue = controller.thread.value?.queuedTurn
       // The same queued turn must still be waiting and the same job must still hold the same turn: a
       // stop against a job that has already ended would fence on a turn nobody is running.
@@ -53,6 +65,7 @@ export function useStartNow(
       if (result.pendingApproval) toast.success(t('fleet.threads.queued.stopPending', { id: result.pendingApproval }))
       else if (result.error !== undefined) toast.error(extractApiError(result.error))
       else if (result.ok) toast.success(t('fleet.threads.queued.stopRequested'))
+      if (disposed) return
       await controller.reloadThread()
     }
     catch (error: unknown) {

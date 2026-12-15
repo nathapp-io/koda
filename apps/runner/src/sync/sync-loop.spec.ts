@@ -163,6 +163,25 @@ describe('abort on write', () => {
     release(empty);
     expect(await second).toEqual({ kind: 'ok' });
   });
+  test('after a command-ack-only request the next poll is idle and a turn completing aborts it (branch fix B3)', async () => {
+    commandAcks = [{ commandId: 'c1', leaseEpoch: 1, result: 'ok' }];
+    let idle = 0;
+    let aborted = false;
+    const poll: Step = (_req, signal) => new Promise((_res, rej) => signal?.addEventListener('abort', () => { aborted = true; rej(signal.reason); }));
+    script.push(ok({ commands: [assignCmd] }), ok({}), poll);
+    const loop = makeLoop({ idleThreadSessions: () => idle });
+    await loop.syncOnce();                  // handles the command, queues its ack
+    commandAcks = [];
+    await loop.syncOnce();                  // carries the ack and nothing else; the server answers it at once
+    expect(calls[1].commandAcks).toHaveLength(1);
+    const third = loop.syncOnce();          // the idle poll that request comes right after
+    expect(calls[2].commandAcks).toEqual([]);
+    expect(calls[2].jobs).toEqual([]);
+    idle = 1;                               // the turn completed and the supervisor reported the idle session
+    loop.wake();
+    expect(await third).toEqual({ kind: 'woken' });
+    expect(aborted).toBe(true);
+  });
   test('the journal listener is wired: appending an event wakes the loop', async () => {
     add('j1');
     const seen: Array<() => void> = [];

@@ -1,5 +1,6 @@
 import { GitHubAppClient } from './github-app-client';
 import { FleetHttpClient } from './fleet-http-client';
+import { RepoCheckException } from './repo-check.exception';
 import { GitTokenBroker } from './git-token.broker';
 import { MAX_INSTALLATION_PAGES, MAX_REPO_PAGES_PER_INSTALLATION } from './github-available-repos';
 
@@ -65,13 +66,28 @@ describe('GitHubAppClient.listAvailableRepos', () => {
     await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
   });
   it('AC-7: maps repository-page transport exceptions to provider_error', async () => {
-    const { client, request } = setup();
-    request.mockImplementation(async (_method: string, url: string) => {
-      if (url.includes('/app/installations?')) return { status: 200, body: [installation] };
-      if (url.includes('/access_tokens')) return { status: 201, body: { token: 'repo-token' } };
-      throw new Error('network failed');
-    });
-    await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
+    // The real transport (FleetHttpClient) throws RepoCheckException('provider_unreachable') on a failed fetch, a
+    // redirect or an unreadable body, so that is the shape this installation sees; a plain Error is the same case.
+    for (const thrown of [new RepoCheckException('provider_unreachable'), new RepoCheckException('app_not_installed'), new RepoCheckException('app_permissions_insufficient'), new Error('network failed')]) {
+      const { client, request } = setup();
+      request.mockImplementation(async (_method: string, url: string) => {
+        if (url.includes('/app/installations?')) return { status: 200, body: [installation] };
+        if (url.includes('/access_tokens')) return { status: 201, body: { token: 'repo-token' } };
+        throw thrown;
+      });
+      await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
+    }
+  });
+  it('AC-7: maps a listing-token transport exception to provider_error', async () => {
+    for (const thrown of [new RepoCheckException('provider_unreachable'), new Error('network failed')]) {
+      const { client, request } = setup();
+      request.mockImplementation(async (_method: string, url: string) => {
+        if (url.includes('/app/installations?')) return { status: 200, body: [installation] };
+        if (url.includes('/access_tokens')) throw thrown;
+        return { status: 200, body: repoPage() };
+      });
+      await expect(client.listAvailableRepos()).resolves.toMatchObject({ installations: [{ repos: [], error: 'provider_error' }] });
+    }
   });
   it('AC-5: continues after exactly 100 repos and combines both pages', async () => {
     const { client, request } = setup();
@@ -148,10 +164,20 @@ describe('GitHubAppClient.listAvailableRepos', () => {
       });
     }
   });
-  it('AC-14: rejects before HTTP when the App is not configured', async () => {
-    const { client, request } = setup({ ...appConfig, githubAppSlug: undefined });
-    await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason: 'github_app_not_configured' });
-    expect(request).not.toHaveBeenCalled();
+  it('AC-14: rejects before HTTP when the App signing credentials are missing', async () => {
+    for (const config of [{ ...appConfig, githubAppId: undefined }, { ...appConfig, githubAppPrivateKeyFile: undefined }]) {
+      const { client, request } = setup(config);
+      await expect(client.listAvailableRepos()).rejects.toMatchObject({ reason: 'github_app_not_configured' });
+      expect(request).not.toHaveBeenCalled();
+    }
+  });
+  it('AC-14: lists when the signing credentials are set but the App slug is absent', async () => {
+    // US-010: the slug only builds an install URL; the listing itself must still answer so the DTO can carry
+    // `installUrl: null` instead of the whole discovery failing as unconfigured.
+    const { client } = setup({ ...appConfig, githubAppSlug: undefined });
+    await expect(client.listAvailableRepos()).resolves.toMatchObject({
+      installations: [{ account: 'acme', error: null, repos: [{ owner: 'acme', name: 'app' }] }],
+    });
   });
   it.each([[403, 'app_permissions_insufficient'], [422, 'app_permissions_insufficient'], [500, 'provider_error']] as const)('AC-15: maps listing-token mint status %s', async (status, reason) => {
     const { client, request } = setup();
