@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWebExposure } from '@nathapp/nax-agent/web';
+import { createWebExposure, type WebExposureRestore } from '@nathapp/nax-agent/web';
 import { threadDirFor, threadTranscriptDir } from '../thread-paths';
 import { createThreadExposureStore } from './exposure-store';
 
@@ -149,4 +149,93 @@ test('AC-11: a transcript path taken by a regular file warns once and flush stil
   expect(warns).toHaveLength(1);
   expect(warns[0]).toMatch(/web exposure/);
   await persistence.stop();
+});
+
+/** Write `value` as the thread's stored exposure, as a file from any runner build would be. */
+const storeFile = async (threadId: string, value: unknown): Promise<void> => {
+  await mkdir(threadTranscriptDir(home, threadId), { recursive: true });
+  await writeFile(exposurePath(threadId), JSON.stringify(value));
+};
+
+const FAIL_CLOSED = { exposedAt: AT.toISOString(), seenUrls: [], searches: 0 };
+
+test('AC-12: reads, read count and both grants survive persist and load', async () => {
+  const state = createWebExposure();
+  const persistence = store().persist('t1', state);
+
+  state.markExposed(AT);
+  state.recordRead('web__fetch', [{ title: 'Example', url: 'https://example.com/a' }], AT);
+  state.grant('until-next-read', 1);
+  state.grant('sandbox-escape');
+  await persistence.flush();
+  await persistence.stop();
+
+  const loaded = await store().load('t1');
+  expect(loaded).toEqual(state.snapshot());
+
+  const restored = createWebExposure(loaded);
+  expect(restored.isTrusted()).toBe(true);
+  expect(restored.snapshot().sandboxEscapeAllowed).toBe(true);
+  expect(restored.unvouchedReads()).toEqual([]);
+});
+
+test('AC-13: a file written before the trust fields existed still loads, without them', async () => {
+  await storeFile('t1', { exposedAt: AT.toISOString(), seenUrls: ['https://example.com/a'], searches: 2 });
+
+  expect(await store().load('t1')).toEqual({
+    exposedAt: AT.toISOString(),
+    seenUrls: ['https://example.com/a'],
+    searches: 2,
+  });
+});
+
+const VALID_TRUST: Required<WebExposureRestore> = {
+  exposedAt: AT.toISOString(),
+  seenUrls: [],
+  searches: 0,
+  reads: [{ seq: 1, tool: 'web__search', title: 'T', url: 'https://example.com/a', at: AT.toISOString() }],
+  readCount: 1,
+  trustedThrough: 1,
+  sandboxEscapeAllowed: false,
+};
+
+test('AC-14: a well-formed trust half loads as written', async () => {
+  await storeFile('t1', VALID_TRUST);
+
+  expect(await store().load('t1')).toEqual(VALID_TRUST);
+});
+
+const read = VALID_TRUST.reads[0];
+const MALFORMED_TRUST: ReadonlyArray<[string, Record<string, unknown>]> = [
+  ['reads is not an array', { reads: 'x' }],
+  ['a read is not an object', { reads: [null] }],
+  ['a read names an unknown tool', { reads: [{ ...read, tool: 'web__shell' }] }],
+  ['a read title is not a string', { reads: [{ ...read, title: 1 }] }],
+  ['a read url is not a string', { reads: [{ ...read, url: null }] }],
+  ['a read time is not a string', { reads: [{ ...read, at: 0 }] }],
+  ['a read seq is zero', { reads: [{ ...read, seq: 0 }] }],
+  ['a read seq is past the read count', { reads: [{ ...read, seq: 2 }] }],
+  ['a read seq is fractional', { reads: [{ ...read, seq: 0.5 }] }],
+  ['readCount is negative', { readCount: -1, trustedThrough: null, reads: [] }],
+  ['readCount is fractional', { readCount: 1.5 }],
+  ['readCount is not a number', { readCount: '1' }],
+  ['trustedThrough is past the read count', { trustedThrough: 2 }],
+  ['trustedThrough is negative', { trustedThrough: -1 }],
+  ['trustedThrough is not a number', { trustedThrough: '1' }],
+  ['sandboxEscapeAllowed is not a boolean', { sandboxEscapeAllowed: 'true' }],
+];
+
+for (const [name, override] of MALFORMED_TRUST) {
+  test(`AC-15: a file where ${name} loads as an exposed snapshot with no grant`, async () => {
+    await storeFile('t1', { ...VALID_TRUST, ...override });
+
+    expect(await store().load('t1')).toEqual(FAIL_CLOSED);
+  });
+}
+
+test('AC-16: a trust half missing its read count loads as an exposed snapshot', async () => {
+  const { readCount: _omitted, ...withoutCount } = VALID_TRUST;
+  await storeFile('t1', withoutCount);
+
+  expect(await store().load('t1')).toEqual(FAIL_CLOSED);
 });

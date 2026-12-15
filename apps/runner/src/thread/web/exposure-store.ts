@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { WebExposure, WebExposureRestore } from '@nathapp/nax-agent/web';
+import type { WebExposure, WebExposureRestore, WebRead } from '@nathapp/nax-agent/web';
 import { errorMessage } from '../../errors';
 import { threadTranscriptDir } from '../thread-paths';
 
@@ -27,12 +27,51 @@ export function webExposurePathFor(homeDir: string, threadId: string): string {
   return join(threadTranscriptDir(homeDir, threadId), WEB_EXPOSURE_FILE);
 }
 
+/** The fields nax-agent 0.96.9 added: what a person vouched for. A file holds all of them or none. */
+const TRUST_KEYS = ['reads', 'readCount', 'trustedThrough', 'sandboxEscapeAllowed'] as const;
+
+type TrustHalf = Required<Pick<WebExposureRestore, (typeof TRUST_KEYS)[number]>>;
+
+const READ_TOOLS: ReadonlySet<string> = new Set<WebRead['tool']>(['web__search', 'web__fetch']);
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+/** One stored read, or `undefined` when it is not one. Its `seq` must name a read event the session counted. */
+function parseRead(value: unknown, readCount: number): WebRead | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const { seq, tool, title, url, at } = value as Record<string, unknown>;
+  if (!isCount(seq) || seq < 1 || seq > readCount) return undefined;
+  if (typeof tool !== 'string' || !READ_TOOLS.has(tool)) return undefined;
+  if (typeof title !== 'string' || typeof url !== 'string' || typeof at !== 'string') return undefined;
+  return { seq, tool: tool as WebRead['tool'], title, url, at };
+}
+
+/**
+ * The trust half of a stored snapshot: `null` when the file predates it (no trust key at all), `undefined`
+ * when it is present but cannot be trusted. Present means complete, because nax-agent always writes all four.
+ * A grant that vouches past the reads the session counted is refused rather than clamped: it would mark reads
+ * nobody was shown as vouched for.
+ */
+function parseTrust(record: Record<string, unknown>): TrustHalf | null | undefined {
+  if (TRUST_KEYS.every((key) => !(key in record))) return null;
+  const { reads, readCount, trustedThrough, sandboxEscapeAllowed } = record;
+  if (!isCount(readCount)) return undefined;
+  if (trustedThrough !== null && (!isCount(trustedThrough) || trustedThrough > readCount)) return undefined;
+  if (typeof sandboxEscapeAllowed !== 'boolean') return undefined;
+  if (!Array.isArray(reads)) return undefined;
+  const parsed = reads.map((read) => parseRead(read, readCount));
+  if (!parsed.every((read): read is WebRead => read !== undefined)) return undefined;
+  return { reads: parsed, readCount, trustedThrough, sandboxEscapeAllowed };
+}
+
 /**
  * The exposure read back from a file the runner wrote, or `undefined` when the text is not one.
  *
  * Validated here rather than trusted: the file is on disk across restarts and versions, and a snapshot that is
  * only half-shaped would reach nax-agent's exposure state. Anything doubtful is refused, and the caller answers
- * the fail-closed snapshot instead.
+ * the fail-closed snapshot instead. A file written before the trust fields existed restores without them, which
+ * nax-agent reads as exposed with no reads and no grant.
  */
 function parseSnapshot(text: string): WebExposureRestore | undefined {
   let value: unknown;
@@ -42,11 +81,15 @@ function parseSnapshot(text: string): WebExposureRestore | undefined {
     return undefined;
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const { exposedAt, seenUrls, searches } = value as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
+  const { exposedAt, seenUrls, searches } = record;
   if (exposedAt !== null && typeof exposedAt !== 'string') return undefined;
   if (!Array.isArray(seenUrls) || !seenUrls.every((url) => typeof url === 'string')) return undefined;
   if (typeof searches !== 'number' || !Number.isFinite(searches)) return undefined;
-  return { exposedAt, seenUrls: [...(seenUrls as string[])], searches };
+  const trust = parseTrust(record);
+  if (trust === undefined) return undefined;
+  const base = { exposedAt, seenUrls: [...(seenUrls as string[])], searches };
+  return trust === null ? base : { ...base, ...trust };
 }
 
 /**
