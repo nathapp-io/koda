@@ -3,8 +3,8 @@
     "version": 1,
     "quality": {
         "commands": {
-            "test": "npx turbo test",
-            "testScoped": "npx turbo test --filter=[HEAD^1]",
+            "test": "npx turbo test test:tooling",
+            "testScoped": "npx turbo test test:tooling --filter=[HEAD^1]",
             "typecheck": "bunx turbo type-check",
             "lint": "bunx turbo lint"
         }
