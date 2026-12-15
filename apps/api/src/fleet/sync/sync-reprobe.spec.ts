@@ -5,7 +5,8 @@ import type { RunnerNotifier } from '../jobs/runner-notifier';
 import type { SyncResponse } from '../common/protocol';
 import { SyncService } from './sync.service';
 
-const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [] };
+// A current runner reports its idle thread sessions; the release tests need one to release.
+const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [], idleThreadSessions: 1 };
 
 /**
  * US-005: the long-poll readiness predicate and the atomic consumption of a re-probe request. The

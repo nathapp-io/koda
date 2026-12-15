@@ -62,10 +62,10 @@ describe('SyncService release-before-wait pipeline', () => {
     expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function), undefined);
   });
 
-  it('AC-5: reserves pressure when an older runner omits its idle-session count', async () => {
-    const h = harness({ pressure: 2 });
-    expect((await h.sync()).threadCapacityPressure).toBe(2);
-    expect(h.notifier.wait).not.toHaveBeenCalled();
+  it('AC-5 (review L1): an older runner that omits its idle-session count gets no release hint and the normal wait', async () => {
+    const h = harness({ pressure: 2, syncWaitMs: 7_000 });
+    expect((await h.sync()).threadCapacityPressure).toBeUndefined();
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function), undefined);
   });
 
   it('AC-6: waits only for the remaining claim time', async () => {

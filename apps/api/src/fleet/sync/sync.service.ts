@@ -150,7 +150,7 @@ export class SyncService {
     let pressure: ThreadPressure | undefined;
     if (req.protocolVersion >= 4) {
       try {
-        pressure = await this.placement.fillRunnerThreads(runnerId, now);
+        pressure = await this.placement.fillRunnerThreads(runnerId, now, req.idleThreadSessions);
       } catch (error) {
         this.logger.error(`Sync: placement for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       }
@@ -161,7 +161,9 @@ export class SyncService {
     const provider = await this.grantProviderKeys(runnerId, req.providerRequests ?? [], now, seen.enabled);
     let commands = await this.deliver(runnerId, now);
     let reservation: { capacity: number } | { retryInMs: number } | undefined;
-    if (pressure !== undefined && (req.idleThreadSessions === undefined || req.idleThreadSessions > 0)) {
+    // Review L1: only a runner that reports an idle session gets the release hint. An older runner sends no count and
+    // ignores the hint, so reserving for it would only shorten its poll.
+    if (pressure !== undefined && (req.idleThreadSessions ?? 0) > 0) {
       try {
         reservation = await this.reserveIdleRelease(pressure, runnerId);
       } catch {

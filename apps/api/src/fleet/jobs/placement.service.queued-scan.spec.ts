@@ -186,4 +186,37 @@ describe('US-004: the fill scan reads bounded keyset pages of takeable candidate
     }));
     expect(repo.casAssign).not.toHaveBeenCalled();
   });
+
+  describe('review M1/L1: a runner with no free thread slot', () => {
+    /** Both thread slots of the fixture runner held by running turns. */
+    const full = (repo: { findActiveLoads: ReturnType<typeof vi.fn> }) =>
+      repo.findActiveLoads.mockResolvedValue([1, 2].map((n) => ({
+        runnerId: 'r1', repoId: `busy-${n}`, command: 'THREAD', projectId: 'p1', bashMode: 'raw',
+      })));
+
+    it.each([0, undefined])('does not scan when it reports %s idle sessions (nothing to release)', async (idle) => {
+      const { service, repo } = fixture([{ id: 't1', command: 'THREAD' }]);
+      full(repo);
+
+      expect(await service.fillRunnerThreads('r1', NOW, idle)).toBeUndefined();
+      expect(repo.findQueuedPage).not.toHaveBeenCalled();
+    });
+
+    it('reports pressure for the first queued turn when it has an idle session to release', async () => {
+      const { service, repo, assigned } = fixture([{ id: 't1', command: 'THREAD' }]);
+      full(repo);
+
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toEqual({ jobId: 't1', capacity: 2 });
+      expect(assigned).toEqual([]);
+    });
+
+    it('reads at most one page while looking for pressure', async () => {
+      const misfits = [0, 1].flatMap((page) => misfitPage(page).map((job) => ({ ...job, command: 'THREAD' as const })));
+      const { service, repo } = fixture(misfits);
+      full(repo);
+
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toBeUndefined();
+      expect(repo.findQueuedPage).toHaveBeenCalledOnce();
+    });
+  });
 });
