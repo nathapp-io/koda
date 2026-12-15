@@ -17,7 +17,7 @@ These instructions apply to all AI coding agents in this project.
 
 **Key dependencies:** @nuxtjs/color-mode, @nuxtjs/i18n, @nuxtjs/tailwindcss, @unovis/vue, @vee-validate/zod, lucide-vue-next, nuxt, radix-vue, shadcn-nuxt, vue
 
-**Commands:** test: `npx turbo test` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
+**Commands:** test: `npx turbo test test:tooling` | lint: `bunx turbo lint` | typecheck: `bunx turbo type-check`
 
 ---
 # Koda Web Context
