@@ -1,6 +1,6 @@
 import swc from 'unplugin-swc';
 import { defineConfig, type TestProjectConfiguration } from 'vitest/config';
-import { findModuleMockingUnitSpecs, findSharedDbSpecs } from './test/vitest-db-projects';
+import { findModuleMockingUnitSpecs, findSharedDbSpecs, sharedDbBatchSize } from './test/vitest-db-projects';
 import { canRunDbTests } from './test/helpers/test-environment';
 import { disableEnvProxy } from './test/helpers/no-env-proxy';
 
@@ -31,7 +31,8 @@ const EXCLUDE = ['**/node_modules/**', '**/dist/**', '.nax/**'];
 // Reuse the app graph within bounded groups: one cache for the entire DB tier
 // lets a long-lived worker reach its heap limit. Each project gets a fresh worker,
 // while files within it still avoid repeated imports. Module mocks stay isolated.
-const SHARED_DB_BATCH_SIZE = 25;
+// The batch scales with --shard so each shard's worker still gets ~25 files.
+const SHARED_DB_BATCH_SIZE = sharedDbBatchSize(process.argv);
 const dbProjects = (): TestProjectConfiguration[] => {
   const shared = findSharedDbSpecs(__dirname).sort();
   const batches = Array.from({ length: Math.ceil(shared.length / SHARED_DB_BATCH_SIZE) }, (_, index) =>

@@ -8,6 +8,25 @@ import { join } from 'path';
 export const MODULE_MOCKING = /\bvi\s*\.\s*(mock|doMock|unmock|doUnmock|resetModules)\s*[<(]/;
 const DB_DIRS = ['test/integration', 'test/e2e'];
 
+/**
+ * Files one DB worker runs on a shared module cache before a fresh worker replaces it (#433): one cache for the
+ * whole DB tier exhausted a ~4 GB heap; batches of 25 peaked at ~1.7 GiB worker RSS.
+ */
+export const FILES_PER_DB_WORKER = 25;
+
+/**
+ * The shared DB batch size for this run. Vitest cuts the batches from the whole file list and `--shard=i/n` then
+ * keeps a hash-ordered 1/n of each, so a batch of FILES_PER_DB_WORKER left a shard's worker about 25/n files and
+ * n times the app reloads (CI's 4 shards: ~6 files per worker, ~23 reloads per shard). Scaling the batch by n
+ * keeps each worker near FILES_PER_DB_WORKER files in every mode.
+ */
+export function sharedDbBatchSize(argv: readonly string[]): number {
+  const index = argv.findIndex((arg) => arg === '--shard' || arg.startsWith('--shard='));
+  const value = index < 0 ? undefined : argv[index].startsWith('--shard=') ? argv[index].slice('--shard='.length) : argv[index + 1];
+  const shards = /^[1-9]\d*\/([1-9]\d*)$/.exec(value ?? '')?.[1];
+  return FILES_PER_DB_WORKER * (shards === undefined ? 1 : Number(shards));
+}
+
 /** DB spec files (repo-relative) that do not mock modules, so they can share a module cache. */
 export function findSharedDbSpecs(root: string): string[] {
   return DB_DIRS.flatMap((dir) =>

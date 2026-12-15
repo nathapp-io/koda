@@ -71,7 +71,8 @@ const ragConfig = { lancedbPath: './lancedb', inMemoryOnly: false };
 
 ## DB specs share a module cache
 - In DB mode (`KODA_DB_TESTS=1`), integration and e2e specs run in `db-shared-*` Vitest projects
-  with `isolate: false`: modules load once per batch of at most 25 files, then a fresh worker starts.
+  with `isolate: false`: modules load once per batch, then a fresh worker starts. A batch is 25 files, times the
+  `--shard` count (a shard keeps 1/n of every batch, so each worker still runs ~25 files).
   Batches stay serial and share one root-owned database setup/teardown. A spec that calls
   `vi.mock`, `vi.doMock`, `vi.unmock` or `vi.resetModules` is detected and moved to `db-isolated`
   automatically (`test/vitest-db-projects.ts`)
