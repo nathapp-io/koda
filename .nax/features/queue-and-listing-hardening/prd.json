@@ -3,7 +3,7 @@
   "feature": "queue-and-listing-hardening",
   "branchName": "feat/queue-and-listing-hardening",
   "createdAt": "2026-12-15T02:54:15.871Z",
-  "updatedAt": "2026-12-15T03:22:37.106Z",
+  "updatedAt": "2026-12-15T03:41:01.345Z",
   "userStories": [
     {
       "id": "US-001",
@@ -153,14 +153,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Connects live session lifecycle, isolated supervisor listeners and protocol batching across modules; session handling triggers strict TDD."
+        "reasoning": "Connects live session lifecycle, isolated supervisor listeners and protocol batching across modules; session handling triggers strict TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -177,7 +180,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "395dc9f2bed77141df573fc266ef0de5070a60b9"
     },
     {
       "id": "US-004",
