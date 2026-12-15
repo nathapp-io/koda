@@ -39,7 +39,9 @@ function pickModel(id: string) {
   const modelEfforts = chosen.value?.modelEfforts
   const efforts = modelEfforts && Object.hasOwn(modelEfforts, id) ? modelEfforts[id] : undefined
   if (efforts) {
-    pending.value.effort = efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
+    // Review L6: keep an effort the person already chose when the new model offers it too.
+    const current = pending.value.effort
+    pending.value.effort = efforts.includes(current) ? current : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
   }
   else if (!backendSelectionAvailable(chosen.value, id, pending.value.effort)) pending.value.effort = ''
 }
