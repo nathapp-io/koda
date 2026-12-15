@@ -54,6 +54,8 @@ export interface AgentChoice {
   probe?: AgentProbeState
   /** One catalog per ready ACP runner. Never mix one runner's models with another's efforts. */
   offers?: Pick<ThreadAcpOffer, 'models' | 'efforts'>[]
+  /** Union of keyed per-model efforts from confirmed offers that list each model. */
+  modelEfforts?: Record<string, string[]>
   /** Native models already configured on at least one eligible runner. */
   configured?: string[]
   models: string[]
@@ -167,6 +169,28 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
       : launchable.length === 0
         ? 'notInstalled'
         : launchable.every(offer => offer.loggedIn === false) ? 'notLoggedIn' : 'notReady'
+    const confirmedRunners = eligible.flatMap((runner) => {
+      const { threadBackends } = runner
+      if (!threadBackends?.acp?.includes(agent)) return []
+      const runnerOffers = threadBackends.acpOffers?.filter(offer => offer.agent === agent && offer.launchable && offer.loggedIn === true) ?? []
+      return runnerOffers.map(offer => ({ threadBackends, offer }))
+    })
+    const effortSets = new Map<string, string[]>()
+    for (const { threadBackends, offer } of confirmedRunners) {
+      const perAgentEfforts = threadBackends.acpModelEfforts
+      if (!perAgentEfforts || !Object.hasOwn(perAgentEfforts, agent)) continue
+      const agentEfforts = perAgentEfforts[agent]
+      if (!agentEfforts) continue
+      for (const model of offer.models) {
+        if (!Object.hasOwn(agentEfforts, model)) continue
+        const union = effortSets.get(model) ?? []
+        for (const effort of agentEfforts[model] ?? []) {
+          if (!union.includes(effort)) union.push(effort)
+        }
+        effortSets.set(model, union)
+      }
+    }
+    const modelEfforts = Object.fromEntries(effortSets)
     const unavailableOffers = eligible.flatMap((runner) => {
       const offer = runner.threadBackends?.acpOffers?.find(item => item.agent === agent && item.launchable && item.loggedIn !== true)
       return offer ? [{ runnerId: runner.id, offer }] : []
@@ -189,6 +213,7 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
       reason,
       ...(probe ? { probe } : {}),
       offers: confirmed,
+      ...(effortSets.size ? { modelEfforts } : {}),
       models: sortedUnion(confirmed.map(offer => offer.models)),
       efforts: sortedUnion(confirmed.map(offer => offer.efforts)),
     }
@@ -200,6 +225,10 @@ export function backendSelectionAvailable(option: AgentChoice | undefined, model
   if (option.agent === 'native') {
     return option.models.length > 0 && (!model || option.models.includes(model))
       && (!effort || option.efforts.includes(effort))
+  }
+  if (model && option.modelEfforts && Object.hasOwn(option.modelEfforts, model)) {
+    return effort !== '' && option.modelEfforts[model]?.includes(effort) === true
+      && option.offers?.some(offer => offer.models.includes(model)) === true
   }
   if (!model && !effort) return true
   return option.offers?.some(offer => (!model || offer.models.includes(model))

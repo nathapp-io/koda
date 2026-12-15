@@ -24,13 +24,24 @@ const selection = computed(() => pending.value ?? props)
 const applied = computed(() => props.agents.find(option => option.agent === props.agent))
 const chosen = computed(() => props.agents.find(option => option.agent === selection.value.agent))
 
-const compatibleEfforts = computed(() => chosen.value?.efforts.filter(effort =>
+const keyedEfforts = computed(() => {
+  const modelEfforts = chosen.value?.modelEfforts
+  return selection.value.model && modelEfforts && Object.hasOwn(modelEfforts, selection.value.model)
+    ? modelEfforts[selection.value.model]
+    : undefined
+})
+const compatibleEfforts = computed(() => keyedEfforts.value ?? chosen.value?.efforts.filter(effort =>
   backendSelectionAvailable(chosen.value, selection.value.model, effort)) ?? [])
 
 function pickModel(id: string) {
   if (!pending.value) return
   pending.value.model = id
-  if (!backendSelectionAvailable(chosen.value, id, pending.value.effort)) pending.value.effort = ''
+  const modelEfforts = chosen.value?.modelEfforts
+  const efforts = modelEfforts && Object.hasOwn(modelEfforts, id) ? modelEfforts[id] : undefined
+  if (efforts) {
+    pending.value.effort = efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
+  }
+  else if (!backendSelectionAvailable(chosen.value, id, pending.value.effort)) pending.value.effort = ''
 }
 
 const valid = computed(() => backendSelectionAvailable(chosen.value, selection.value.model, selection.value.effort))
@@ -194,7 +205,7 @@ function apply() {
             :disabled="!compatibleEfforts.length && !selection.effort" data-testid="thread-new-effort"
             @change="pending && (pending.effort = ($event.target as HTMLSelectElement).value)"
           >
-            <option value="">{{ t('fleet.threads.new.effortDefault') }}</option>
+            <option v-if="keyedEfforts === undefined" value="">{{ t('fleet.threads.new.effortDefault') }}</option>
             <option v-for="item in compatibleEfforts" :key="item" :value="item">{{ effortLabel(item, t) }}</option>
           </select>
         </label>
