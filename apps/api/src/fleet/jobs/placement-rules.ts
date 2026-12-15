@@ -3,7 +3,7 @@ import { isRunnerOnline } from '../common/runner-online';
 import { isConfigKind } from '../common/config-jobs';
 import { jobGateKeys } from '../budgets/budget-rules';
 import { isThreadKind } from '../common/thread-jobs';
-import type { ThreadAction, ThreadAssign, ThreadBackend, ThreadMode, ChatThreadKind } from '../common/thread-jobs';
+import type { ThreadAction, ThreadAssign, ThreadBackend, ThreadMode, ChatThreadKind, ThreadAcpModelEfforts } from '../common/thread-jobs';
 import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 
 /** The first placement rule a runner fails (spec §4), reported per runner at dispatch. */
@@ -166,12 +166,21 @@ export function servesThreadBackend(
   backends: RunnerCapabilities['threadBackends'],
   backend: ThreadBackend,
   nativeCatalog?: readonly string[],
+  acpModelEfforts?: ThreadAcpModelEfforts,
 ): boolean {
   if (backend.kind === 'native') {
     const models = [...(backends?.native ?? []), ...(nativeCatalog ?? [])];
     return models.length > 0 && (backend.model === undefined || models.includes(backend.model));
   }
   if (!backends?.acp?.includes(backend.agent)) return false;
+  const modelEfforts = acpModelEfforts?.[backend.agent];
+  const model = backend.model;
+  if (model !== undefined && modelEfforts !== undefined && Object.hasOwn(modelEfforts, model)) {
+    const allowedEfforts = modelEfforts[model];
+    if (backend.effort === undefined || !allowedEfforts.includes(backend.effort)) return false;
+    return backends.acpOffers?.some(offer => offer.agent === backend.agent && offer.launchable && offer.loggedIn === true
+      && offer.models.includes(model)) === true;
+  }
   // Older runners can run agent defaults without a discovery catalog. Explicit selections
   // require a single confirmed offer on this runner, including both fields when both are set.
   if (backend.model === undefined && backend.effort === undefined) return true;
@@ -223,7 +232,7 @@ export function threadCapabilityMisfit(thread: PlacementThread, capabilities: Ru
   if (action === 'SESSION') {
     const mode = threadModeMisfit(thread.mode, capabilities);
     if (mode) return mode;
-    if (!servesThreadBackend(capabilities.threadBackends, thread.backend, capabilities.threadNativeCatalog)) return 'thread_backend';
+    if (!servesThreadBackend(capabilities.threadBackends, thread.backend, capabilities.threadNativeCatalog, capabilities.threadAcpModelEfforts)) return 'thread_backend';
     // thread-images US-007: an image turn is refused only after the backend, so a runner that cannot host the
     // session at all names that cause instead. Recoverable: a runner upgrade (US-011) advertises the capability.
     if (thread.images && capabilities.threadImages !== true) return 'thread_images';

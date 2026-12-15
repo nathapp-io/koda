@@ -329,6 +329,31 @@ describe('ACP thread placement on every kind (thread-agents-modes US-001)', () =
     expect(misfit(target, candidate)).toBe('thread_backend');
   });
 
+  it('US-002 AC-1..6: admits keyed model efforts only with a confirmed offer, while preserving unkeyed and inherited model rules', () => {
+    const offer = { agent: 'cursor' as const, launchable: true, loggedIn: true, models: ['gpt-5.5', 'constructor'], efforts: [] };
+    const backends = { native: [], acp: ['cursor'], acpOffers: [offer] };
+    const efforts = { cursor: { 'gpt-5.5': ['low', 'high'] } };
+    expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' }, undefined, efforts)).toBe(true);
+    expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'medium' }, undefined, efforts)).toBe(false);
+    expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'gpt-5.5' }, undefined, efforts)).toBe(false);
+    expect(servesThreadBackend({ ...backends, acpOffers: [{ ...offer, loggedIn: false }] }, { kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' }, undefined, efforts)).toBe(false);
+    expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'constructor' }, undefined, efforts)).toBe(true);
+    expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'other' }, undefined, efforts)).toBe(false);
+    const unkeyedOffer = { ...offer, models: ['other'] };
+    expect(servesThreadBackend({ ...backends, acpOffers: [unkeyedOffer] }, { kind: 'acp', agent: 'cursor', model: 'other' }, undefined, efforts)).toBe(true);
+  });
+
+  it('US-002 AC-7: threadCapabilityMisfit rejects a keyed model without an effort', () => {
+    const capabilities = parseCapabilitiesCore({
+      nax: { version: '0.83.0', protocols: ['native', 'acp'] },
+      sandbox: { available: true, probedAt: NOW.toISOString() }, profiles: {}, credentials: [cred()],
+      tools: { git: true, gh: true, glab: false }, executors: ['host'], projectThreads: true,
+      threadBackends: { native: [], acp: ['cursor'], acpOffers: [{ agent: 'cursor', launchable: true, loggedIn: true, models: ['gpt-5.5'], efforts: [] }] },
+      threadAcpModelEfforts: { cursor: { 'gpt-5.5': ['low', 'high'] } },
+    });
+    expect(threadCapabilityMisfit({ kind: 'PROJECT', backend: { kind: 'acp', agent: 'cursor', model: 'gpt-5.5' }, enabled: true }, capabilities)).toBe('thread_backend');
+  });
+
   it('admits Auto on legacy runners, and only matches explicit dimensions on a confirmed offer', () => {
     const backend = { kind: 'acp' as const, agent: 'cursor' as const };
     const catalog = report(['cursor']).threadBackends;
