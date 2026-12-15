@@ -355,3 +355,54 @@ describe('FleetAvailableReposService with the real GitHub App client (US-010)', 
     expect(request).not.toHaveBeenCalled();
   });
 });
+
+describe('FleetAvailableReposService cache age (review L5)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  /** A listing where installation 8 could not be read. */
+  const partialListing = () => listing([
+    installation(7n, 'acme', [repo('acme', 'app')]),
+    { ...installation(8n, 'beta', []), error: 'provider_error' },
+  ]);
+
+  it('stamps fetchedAt when the forge listing finished, not when it started', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup();
+    listAvailableRepos.mockImplementation(async () => {
+      vi.setSystemTime(T0.getTime() + 3_000);
+      return acmeListing();
+    });
+
+    const answer = await service.list({ refresh: false });
+
+    expect(answer.fetchedAt).toBe(new Date(T0.getTime() + 3_000).toISOString());
+  });
+
+  it('reuses a listing with a failed installation only for the minimum refresh interval', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup({ listing: partialListing() });
+
+    await service.list({ refresh: false });
+    vi.setSystemTime(T0.getTime() + AVAILABLE_REPOS_MIN_REFRESH_MS - 1);
+    await service.list({ refresh: false });
+    expect(listAvailableRepos).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(T0.getTime() + AVAILABLE_REPOS_MIN_REFRESH_MS);
+    await service.list({ refresh: false });
+    expect(listAvailableRepos).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a forced refresh retry a listing with a failed installation at once', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup({ listing: partialListing() });
+
+    await service.list({ refresh: false });
+    vi.setSystemTime(T0.getTime() + 1_000);
+    await service.list({ refresh: true });
+
+    expect(listAvailableRepos).toHaveBeenCalledTimes(2);
+  });
+});
