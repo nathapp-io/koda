@@ -297,3 +297,42 @@ describe('US-006 daemon koda tools wiring', () => {
     }
   });
 });
+
+describe('US-004 idle wake cleanup', () => {
+  for (const mode of ['stop', 'crash'] as const) {
+    test(`AC-${mode === 'stop' ? '7' : '8'}: ${mode} removes thread idle listener`, async () => {
+      const base = await tmp.make(`idle-cleanup-${mode}`);
+      const home = resolveHome({}, join(base, 'home'));
+      const socketDir = join(tmpdir(), `ks-${mode}`);
+      const config = parseRunnerConfig({ serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'), jobRetentionDays: 1, socketDir }, {});
+      const syncs: SyncRequest[] = [];
+      const fetchFn: FetchFn = async (url, init) => {
+        if (url.endsWith('/me')) return new Response(JSON.stringify({ ret: 0, data: { id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true } }));
+        if (url.endsWith('/sync')) {
+          syncs.push(JSON.parse(String(init?.body)) as SyncRequest);
+          return new Response(JSON.stringify({ ret: 0, data: { jobAcks: [], commands: [], gitTokens: [], gitTokenErrors: [], unknownJobIds: [] } }));
+        }
+        return new Response(JSON.stringify({ ret: 0, data: {} }));
+      };
+      const daemon = await startDaemon({
+        home, config, identity: { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' },
+        log: createMemoryLogger(), fetchFn, nax: new FakeNaxCli({ version: '0.83.1' }), selfCommand: ['/k/koda-runner'],
+        tuning: { syncMinGapMs: 1, statusPollMs: 5, syncTimeoutMs: 2000 }, executorFactory: () => new FakeExecutor(),
+      });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        const listeners = Reflect.get(daemon.supervisor, 'threadIdleListeners') as Set<() => void>;
+        const notify = [...listeners][0];
+        expect(notify).toBeFunction();
+        const count = syncs.length;
+        if (mode === 'stop') await daemon.stop(); else daemon.crash();
+        notify?.();
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(syncs).toHaveLength(count);
+      } finally {
+        if (mode === 'stop') await daemon.stop(); else daemon.crash();
+        await rm(socketDir, { recursive: true, force: true });
+      }
+    });
+  }
+});
