@@ -155,12 +155,14 @@ export class PendingActionDto {
 
 export class ThreadSlotHolderDto {
   @ApiProperty({ required: false }) turnId?: string;
+  @ApiProperty() createdById: string;
   @ApiProperty() id: string;
   @ApiProperty() title: string;
   @ApiProperty() jobId: string;
 }
 
 export class QueuedTurnReasonDto {
+  @ApiProperty({ type: Number, required: false }) hiddenHolders?: number;
   @ApiProperty({ type: [ThreadSlotHolderDto], required: false }) holders?: ThreadSlotHolderDto[];
   @ApiProperty() runnerName: string;
   @ApiProperty() reason: MisfitReason;

@@ -30403,6 +30403,9 @@
           "turnId": {
             "type": "string"
           },
+          "createdById": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -30414,6 +30417,7 @@
           }
         },
         "required": [
+          "createdById",
           "id",
           "title",
           "jobId"
@@ -30422,6 +30426,9 @@
       "QueuedTurnReasonDto": {
         "type": "object",
         "properties": {
+          "hiddenHolders": {
+            "type": "number"
+          },
           "holders": {
             "type": "array",
             "items": {
