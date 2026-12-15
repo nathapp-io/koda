@@ -1,18 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { jobBlock as workflowJob } from './helpers/workflow-steps';
 
 const repoRoot = join(__dirname, '../../../../..');
 const workflow = readFileSync(join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
 const rootPackage = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
 const apiPackage = JSON.parse(readFileSync(join(repoRoot, 'apps/api/package.json'), 'utf8')) as { scripts: Record<string, string> };
 
-/** One top-level job of ci.yml, from its key to the next job's key. */
-function jobBlock(name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  if (start < 0) throw new Error(`${name} job not found`);
-  const next = workflow.slice(start + 1).search(/\n {2}[a-z][\w-]*:\n/);
-  return next < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
-}
+const jobBlock = (name: string): string => workflowJob(workflow, name);
 
 describe('CI unit and tooling test jobs', () => {
   it('runs the unit suites in the test job, without the tooling specs, under a 15 minute limit', () => {
@@ -27,6 +22,9 @@ describe('CI unit and tooling test jobs', () => {
     expect(tooling).toContain('needs: changes');
     expect(tooling).toContain("if: needs.changes.outputs.code == 'true'");
     expect(tooling).toContain('bunx turbo run test:tooling');
+    // Vitest's global setup imports the generated Prisma client.
+    expect(tooling).toContain('bun run db:generate');
+    expect(tooling).toContain('timeout-minutes: 15');
   });
 
   it('keeps the tooling specs out of the api unit script and in the repo-wide test script', () => {

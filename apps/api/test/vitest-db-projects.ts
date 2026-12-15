@@ -3,7 +3,9 @@ import { join } from 'path';
 
 // DB specs that replace modules need a fresh module graph per file; every other
 // DB spec can share one, which skips re-importing the Nest app for each file.
-const MODULE_MOCKING = /\bvi\.(mock|doMock|unmock|resetModules)\(/;
+// Matches `vi.mock(`, `vi.mock<T>(`, a call split across lines (`vi\n  .mock(`) and doUnmock: any of them
+// replaces or restores a module for the whole module cache, so the spec needs a module graph of its own.
+export const MODULE_MOCKING = /\bvi\s*\.\s*(mock|doMock|unmock|doUnmock|resetModules)\s*[<(]/;
 const DB_DIRS = ['test/integration', 'test/e2e'];
 
 /** DB spec files (repo-relative) that do not mock modules, so they can share a module cache. */
