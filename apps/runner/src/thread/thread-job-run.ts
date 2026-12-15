@@ -183,7 +183,15 @@ export interface ThreadRunSetup {
  */
 export type ThreadRunDeps =
   Pick<JobRunDeps, 'journal' | 'log' | 'now' | 'sleep'>
-  & { readonly mutex: Pick<RepoMutex, 'acquire'> & Partial<Pick<RepoMutex, 'isLocked'>>; readonly logs: ThreadLogShipping }
+  & {
+    readonly mutex: Pick<RepoMutex, 'acquire'> & Partial<Pick<RepoMutex, 'isLocked'>>;
+    readonly logs: ThreadLogShipping;
+    /**
+     * US-003: called at the end of `armIdle`, once the idle timer is armed — never on its early return — so a
+     * listener that reads `idleSince` already sees this run counted. Absent, the run arms no differently.
+     */
+    readonly onIdle?: () => void;
+  }
   & ThreadRunSetup;
 
 export type ThreadCommandOutcome = { result: 'ok' | 'rejected'; detail?: string };
@@ -1526,6 +1534,9 @@ export class ThreadJobRun {
       if (abort.signal.aborted || this.deps.now().getTime() < dueAtMs) return;
       this.requestClose('idle');
     }, (error: unknown) => this.deps.log.warn('thread idle wait failed', { jobId: this.jobId, error: errorMessage(error) }));
+    // US-003: last, once the timer is armed, so the listener reads a run whose `idleSince` is already set. A run
+    // that took the early return above arms nothing and reports nothing.
+    this.deps.onIdle?.();
   }
 
   private stopIdle(): void {

@@ -38,6 +38,8 @@ function setup(options: {
   streamMaxBytes?: number;
   maxCostUsd?: string;
   hangClose?: boolean;
+  /** US-003: the idle callback, handed the run that just armed its idle timer. Absent, the run has no `onIdle`. */
+  onIdle?: (run: ThreadJobRun) => void;
 } = {}) {
   const root = join(import.meta.dir, `.thread-job-run-turns-${crypto.randomUUID()}`);
   roots.push(root);
@@ -91,10 +93,12 @@ function setup(options: {
     mutex: { acquire: async () => () => undefined }, logs,
     host,
     tuning: { ...tuning, ...(options.streamMaxBytes === undefined ? {} : { streamMaxBytes: options.streamMaxBytes }) },
+    // US-003: the callback runs long after construction, so it reaches the run this harness is building.
+    ...(options.onIdle === undefined ? {} : { onIdle: () => { options.onIdle?.(run); } }),
   };
+  const run = new ThreadJobRun(deps, jobId, leaseEpoch);
   return {
-    journal, clock, logs, session, jobDir, cancelCalls: () => cancelCalls, closeCalls: () => closeCalls,
-    run: new ThreadJobRun(deps, jobId, leaseEpoch),
+    journal, clock, logs, session, jobDir, cancelCalls: () => cancelCalls, closeCalls: () => closeCalls, run,
   };
 }
 
@@ -487,6 +491,81 @@ describe('ThreadJobRun close budget (review-1125 US-007)', () => {
       context.run.halt();
       await started;
       context.journal.close();
+    }
+  });
+});
+
+/**
+ * US-003: the run tells its owner when it goes idle, so the supervisor can count idle sessions and the daemon can
+ * wake its long poll. The callback fires at the end of `armIdle`, after the idle timer is armed — a listener that
+ * reads the run's own `idleSince` already sees it set.
+ */
+describe('ThreadJobRun idle callback (US-003)', () => {
+  test('US-003 AC-1: a run whose turn completes calls its onIdle dependency exactly once', async () => {
+    let idles = 0;
+    const context = setup({ onIdle: () => { idles += 1; } });
+    const { started } = await running(context);
+    try {
+      expect(await eventually(() => context.run.idleSince !== null)).toBe(true);
+      // A second call would have landed by now: the turn is over and nothing else re-arms the timer.
+      await Bun.sleep(25);
+      expect(idles).toBe(1);
+    } finally {
+      context.run.halt(); await started; context.journal.close();
+    }
+  });
+
+  test('US-003 AC-2: the run is already idle inside the onIdle call', async () => {
+    const seen: Array<number | null> = [];
+    const context = setup({ onIdle: (run) => { seen.push(run.idleSince); } });
+    const { started } = await running(context);
+    try {
+      expect(await eventually(() => seen.length > 0)).toBe(true);
+      expect(seen).toHaveLength(1);
+      expect(seen[0], 'the listener reads the run that just armed its idle timer').not.toBeNull();
+      expect(seen[0]).toEqual(expect.any(Number));
+    } finally {
+      context.run.halt(); await started; context.journal.close();
+    }
+  });
+
+  test('US-003 AC-3: a run that is closing when its turn ends does not call onIdle', async () => {
+    // The control first: an identical run whose turn ends while it stays open does report its idle, so the 0 below
+    // is the closing state and not a callback that never fires.
+    let openIdles = 0;
+    const open = setup({ onIdle: () => { openIdles += 1; } });
+    const openRun = await running(open);
+    try {
+      expect(await eventually(() => openIdles === 1)).toBe(true);
+    } finally {
+      open.run.halt(); await openRun.started; open.journal.close();
+    }
+
+    const gate = deferred();
+    let closingIdles = 0;
+    const context = setup({
+      send: async function* () { await gate.promise; yield completed; },
+      onIdle: () => { closingIdles += 1; },
+    });
+    const { started } = await running(context);
+    try {
+      expect(context.run.command('THREAD_CLOSE', {})).toEqual({ result: 'ok' });
+      gate.resolve();
+      expect(await eventually(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'COMPLETED')).toBe(true);
+      expect(closingIdles, 'a closing run arms no idle timer and reports no idle').toBe(0);
+    } finally {
+      gate.resolve(); context.run.halt(); await started; context.journal.close();
+    }
+  });
+
+  test('US-003 AC-4: a run without an onIdle dependency still arms its idle timer after a completed turn', async () => {
+    const context = setup();
+    const { started } = await running(context);
+    try {
+      expect(await eventually(() => context.run.idleSince !== null)).toBe(true);
+      expect(context.run.idleSince).toEqual(expect.any(Number));
+    } finally {
+      context.run.halt(); await started; context.journal.close();
     }
   });
 });

@@ -40,7 +40,12 @@ export interface BuildInput {
   readonly tokenRequests?: readonly TokenRequest[];
   /** US-008: from the ProviderKeyCache; also under the head, so it is counted before the event budget (64 at most). */
   readonly providerRequests?: readonly ProviderKeyRequest[];
+  /** US-003: idle thread sessions on this runner; absent, the request carries no such field. */
+  readonly idleThreadSessions?: number;
 }
+
+/** The server accepts an integer 0..64 (`parseSyncRequest`); anything else rejects the whole request. */
+const IDLE_THREAD_SESSIONS_MAX = 64;
 
 /** The server allows 500 characters and no NUL; a runner-built detail is shorter and never poisons a request (D59). */
 export function clampAck(ack: CommandAck): CommandAck {
@@ -72,6 +77,10 @@ export function buildSyncRequest(input: BuildInput): SyncRequest {
     daemonVersion: input.daemonVersion,
     ...(input.capabilities ? { capabilities: input.capabilities } : {}),
     freeSlots,
+    // US-003: omitted when the caller reports nothing, so a runner without thread sessions keeps its request shape.
+    ...(input.idleThreadSessions === undefined
+      ? {}
+      : { idleThreadSessions: Math.min(IDLE_THREAD_SESSIONS_MAX, Math.max(0, Math.floor(input.idleThreadSessions))) }),
     commandAcks,
     tokenRequests: (input.tokenRequests ?? []).slice(0, SYNC_LIMITS.tokenRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, ...(r.repoId === undefined ? {} : { repoId: r.repoId }), ...(r.fresh === true ? { fresh: true as const } : {}) })),
     providerRequests: (input.providerRequests ?? []).slice(0, SYNC_LIMITS.providerRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, providerId: r.providerId, ...(r.refusedFingerprint === undefined ? {} : { refusedFingerprint: r.refusedFingerprint }) })),
