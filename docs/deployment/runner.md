@@ -270,11 +270,12 @@ idle session. A turn waiting for an answer or approval is still running. The nex
 the close to be reported. If every turn is active, a project operator with project-wide `thread.stop`
 can use **Start now** to request a stop after confirmation. Normal queue order still applies.
 
-For [Koda #644](https://github.com/nathapp-io/koda/issues/644), a model can appear in the Codex picker
-and fail on the first turn with `model_not_in_accessible_catalog`. The fallback in `@nathapp/nax-agent-acp`
-0.96.5 uses `codex-acp@~2.1.1`. Until [Nax #3173](https://github.com/nathapp-io/nax/issues/3173) ships,
-check the service user's PATH. A local `codex-acp` takes precedence, and 2.14.1 is the version probed in
-the issue. Verify with a first turn as well as the capability probe. When upgrading Nax, keep the runner's
+For [Koda #644](https://github.com/nathapp-io/koda/issues/644), a model could appear in the Codex picker
+and fail on the first turn with `model_not_in_accessible_catalog`, because the fallback in
+`@nathapp/nax-agent-acp` 0.96.5 used `codex-acp@~2.1.1`. Since 0.96.9
+([Nax #3173](https://github.com/nathapp-io/nax/issues/3173)) the fallback is `codex-acp@~2.14.1`. A
+`codex-acp` on the service user's PATH still takes precedence, so keep it at 2.14.1 or later or remove it.
+Verify with a first turn as well as the capability probe. When upgrading Nax, keep the runner's
 three Nax dependencies and the API's `@nathapp/nax-agent` on the same release.
 
 ## Operate from the CLI
