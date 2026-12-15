@@ -3255,6 +3255,7 @@
         "required": "请选择一个仓库",
         "empty": "此 GitHub App 还无法访问任何仓库。",
         "install": "在账户上安装 GitHub App",
+        "installationUnavailable": "无法列出 {account} 的代码仓库。",
         "truncated": "列表不完整：此 GitHub App 可访问的仓库多于此处显示的数量。",
         "unavailable": "仓库列表不可用。请填写所有者与仓库名称。",
         "manual": "改为手动填写所有者和名称"

@@ -304,6 +304,69 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     m.app.unmount()
   })
 
+  test('US-011 AC-6: a failed runner load offers Retry using common.retry', async () => {
+    const m = mountPage({ readRunners: async () => { throw new ApiError(500, 'Runner lookup failed') }, englishCopy: true })
+    await m.settle()
+
+    const retry = m.app.find('[data-testid="workspace-runner-retry"]')[0]
+    expect(retry).toBeDefined()
+    expect(m.app.textOf(must(retry, 'runner retry button'))).toBe(enI18n().t('common.retry'))
+    expect(retry.props.type).toBe('button')
+    m.app.unmount()
+  })
+
+  test('US-011 AC-7..9: Retry reloads the current host and handles repeated failure and success', async () => {
+    let attempt = 0
+    const readRunners = jest.fn(async () => {
+      attempt += 1
+      if (attempt < 3) throw new ApiError(500, 'Runner lookup failed')
+      return { records: [runner({ id: 'rn1', threadBackends: native(['m1']) })] }
+    })
+    const m = mountPage({ readRunners })
+    await m.settle()
+
+    const retry = (): FakeNode => must(m.app.find('[data-testid="workspace-runner-retry"]')[0], 'runner retry button')
+    expect(m.app.one('[role="alert"]')).toBeDefined()
+    await (retry().props.onClick as () => Promise<void>)()
+    await m.settle()
+    expect(readRunners).toHaveBeenCalledTimes(2)
+    expect(m.paths.filter(path => path.endsWith('/fleet/runners'))).toEqual(['/projects/web/fleet/runners', '/projects/web/fleet/runners'])
+    expect(m.app.one('[role="alert"]')).toBeDefined()
+    expect(retry()).toBeDefined()
+
+    await (retry().props.onClick as () => Promise<void>)()
+    await m.settle()
+    expect(readRunners).toHaveBeenCalledTimes(3)
+    expect(m.app.one('[role="alert"]')).toBeUndefined()
+    expect(offeredModels(m.app)).toEqual(['', 'm1'])
+    m.app.unmount()
+  })
+
+  test('US-011 AC-10: an old Retry success cannot replace the newly selected host runner state', async () => {
+    let resolveRetry!: (value: { records: FleetRunnerSummary[] }) => void
+    let webCalls = 0
+    const m = mountPage({ readRunners: path => {
+      if (path.includes('/api/')) return Promise.resolve({ records: [runner({ id: 'api', threadBackends: native(['new-model']) })] })
+      webCalls += 1
+      if (webCalls === 1) return Promise.reject(new ApiError(500, 'initial failure'))
+      return new Promise(resolve => { resolveRetry = resolve })
+    } })
+    await m.settle()
+    const retry = must(m.app.find('[data-testid="workspace-runner-retry"]')[0], 'runner retry button')
+    const pending = (retry.props.onClick as () => Promise<void>)()
+    await Vue.nextTick()
+    pickHomeProject(m.app, 'api')
+    await m.settle()
+    expect(offeredModels(m.app)).toEqual(['', 'new-model'])
+    resolveRetry({ records: [runner({ id: 'old', threadBackends: native(['stale-model']) })] })
+    await pending
+    await m.settle()
+
+    expect(offeredModels(m.app)).toEqual(['', 'new-model'])
+    expect(m.app.text()).not.toContain('initial failure')
+    m.app.unmount()
+  })
+
   test('a failed runner request shows the load error instead of an availability warning', async () => {
     const m = mountPage({ readRunners: async () => { throw new ApiError(500, 'Runner lookup failed') } })
     await m.settle()

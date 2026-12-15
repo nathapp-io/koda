@@ -3255,6 +3255,7 @@
         "required": "Choose a repository",
         "empty": "This GitHub App cannot reach any repository yet.",
         "install": "Install the GitHub App on an account",
+        "installationUnavailable": "Could not list repositories for {account}.",
         "truncated": "The list is incomplete: the GitHub App reaches more repositories than it shows here.",
         "unavailable": "The repository list is unavailable. Enter the owner and the repository name.",
         "manual": "Enter the owner and name instead"

@@ -41,6 +41,7 @@ const groups = computed<{ account: string; repos: FleetAvailableRepo[] }[]>(() =
 
 /** Across every account: an empty listing is a fact about the App, not about one installation. */
 const repoCount = computed(() => props.listing.accounts.reduce((total, account) => total + account.repos.length, 0))
+const unavailableInstallations = computed(() => props.listing.accounts.filter(account => typeof account.error === 'string' && account.error.length > 0))
 
 function choose(repo: FleetAvailableRepo): void {
   if (repo.registered !== null) return
@@ -68,9 +69,17 @@ function choose(repo: FleetAvailableRepo): void {
       {{ t('fleet.repos.picker.truncated') }}
     </p>
 
+    <p
+      v-for="account in unavailableInstallations"
+      :key="account.installationId"
+      class="text-sm text-muted-foreground"
+      data-testid="fleet-repo-picker-installation-error"
+    >{{ t('fleet.repos.picker.installationUnavailable', { account: account.account }) }}</p>
+
     <template v-if="repoCount === 0">
       <p class="text-sm text-muted-foreground" data-testid="fleet-repo-picker-empty">{{ t('fleet.repos.picker.empty') }}</p>
       <a
+        v-if="listing.installUrl !== null"
         :href="listing.installUrl"
         target="_blank"
         rel="noopener noreferrer"
