@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { MODULE_MOCKING, findModuleMockingUnitSpecs } from './vitest-db-projects';
+import { ISOLATE_MARKER, MODULE_MOCKING, findModuleMockingUnitSpecs } from './vitest-db-projects';
 
 const root = resolve(__dirname, '..');
 
@@ -65,6 +65,17 @@ describe('unit test project discovery', () => {
     ['vi.spyOn', "vi.spyOn(obj, 'm');"],
   ])('the module-mocking detector ignores %s', (_name, source) => {
     expect(MODULE_MOCKING.test(source)).toBe(false);
+  });
+
+  it('the isolate marker is a line comment naming its reason, and nothing else matches it', () => {
+    expect(ISOLATE_MARKER.test('// @vitest-isolate: patches ts-morph before the service caches it')).toBe(true);
+    expect(ISOLATE_MARKER.test('  // @vitest-isolate: reason')).toBe(true);
+    expect(ISOLATE_MARKER.test('const s = "// @vitest-isolate: in a string";')).toBe(false);
+    expect(ISOLATE_MARKER.test('// @vitest-isolate')).toBe(false);
+  });
+
+  it('puts a spec carrying the isolate marker in unit-isolated', () => {
+    expect(findModuleMockingUnitSpecs(root)).toContain('src/code-intel/code-graph.batch.spec.ts');
   });
 
   it('keeps the tooling specs out of the unit run that `bun run test` selects', () => {

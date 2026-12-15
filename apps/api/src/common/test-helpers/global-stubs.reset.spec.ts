@@ -16,6 +16,8 @@ describe('GlobalStubsModule stubs survive vi.resetAllMocks()', () => {
   ])('%s keeps its default answer', async (_name, model, method, expected) => {
     vi.resetAllMocks();
     const delegates = mockPrismaService as unknown as PrismaService & Delegates;
-    await expect(delegates.client[model]![method]!()).resolves.toEqual(expected);
+    const stub = delegates.client[model]?.[method];
+    if (stub === undefined) throw new Error(`no stub for ${model}.${method}`);
+    await expect(stub()).resolves.toEqual(expected);
   });
 });

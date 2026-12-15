@@ -18,6 +18,12 @@ export function findSharedDbSpecs(root: string): string[] {
   );
 }
 
+/**
+ * A unit spec that needs a fresh module graph for a reason no `vi.mock` call shows (it patches a module's export
+ * before the code under test caches it, say) says so on a line of its own: `// @vitest-isolate: <reason>`.
+ */
+export const ISOLATE_MARKER = /^[ \t]*\/\/[ \t]*@vitest-isolate:[ \t]*\S/m;
+
 /** Where unit specs live; DB specs (integration, e2e) and repo tooling specs are selected elsewhere. */
 const UNIT_DIRS = ['src', 'test'];
 const NOT_UNIT = /^test\/(integration|e2e|unit\/tooling)\//;
@@ -33,7 +39,10 @@ export function findModuleMockingUnitSpecs(root: string): string[] {
       .filter((file) => file.endsWith('.spec.ts'))
       .map((file) => `${dir}/${file.replace(/\\/g, '/')}`)
       .filter((file) => !NOT_UNIT.test(file))
-      .filter((file) => MODULE_MOCKING.test(readFileSync(join(root, file), 'utf8'))),
+      .filter((file) => {
+        const source = readFileSync(join(root, file), 'utf8');
+        return MODULE_MOCKING.test(source) || ISOLATE_MARKER.test(source);
+      }),
   );
 }
 
