@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWebExposure, type WebExposureRestore } from '@nathapp/nax-agent/web';
+import { createWebExposure, WEB_READ_CAP, type WebExposureRestore } from '@nathapp/nax-agent/web';
 import { threadDirFor, threadTranscriptDir } from '../thread-paths';
 import { createThreadExposureStore } from './exposure-store';
 
@@ -223,6 +223,9 @@ const MALFORMED_TRUST: ReadonlyArray<[string, Record<string, unknown>]> = [
   ['trustedThrough is negative', { trustedThrough: -1 }],
   ['trustedThrough is not a number', { trustedThrough: '1' }],
   ['sandboxEscapeAllowed is not a boolean', { sandboxEscapeAllowed: 'true' }],
+  // Review L3: nax keeps at most WEB_READ_CAP reads, oldest first, so seqs never go backwards.
+  ['reads holds more than WEB_READ_CAP entries', { readCount: 1, reads: Array.from({ length: WEB_READ_CAP + 1 }, () => read) }],
+  ['read seqs go backwards', { readCount: 2, trustedThrough: 2, reads: [{ ...read, seq: 2 }, { ...read, seq: 1 }] }],
 ];
 
 for (const [name, override] of MALFORMED_TRUST) {
@@ -238,4 +241,11 @@ test('AC-16: a trust half missing its read count loads as an exposed snapshot', 
   await storeFile('t1', withoutCount);
 
   expect(await store().load('t1')).toEqual(FAIL_CLOSED);
+});
+
+test('review L3: one search\'s results share a seq, and that loads as written', async () => {
+  const shared = { ...VALID_TRUST, reads: [read, { ...read, url: 'https://example.com/b' }] };
+  await storeFile('t1', shared);
+
+  expect(await store().load('t1')).toEqual(shared);
 });
