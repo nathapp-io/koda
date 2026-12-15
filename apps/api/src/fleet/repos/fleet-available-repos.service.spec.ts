@@ -3,7 +3,7 @@ import type { AvailableInstallation, AvailableRepoListing } from '../git-broker/
 import type { GitHubAppClient } from '../git-broker/github-app-client';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { GithubComIdentity, IFleetRepoRepository } from './domain/fleet-repo.domain';
-import { AVAILABLE_REPOS_CACHE_TTL_MS, FleetAvailableReposService } from './fleet-available-repos.service';
+import { AVAILABLE_REPOS_CACHE_TTL_MS, AVAILABLE_REPOS_MIN_REFRESH_MS, FleetAvailableReposService } from './fleet-available-repos.service';
 
 /** The fake clock every cache boundary is measured against. */
 const T0 = new Date('2026-12-11T09:00:00.000Z');
@@ -13,7 +13,7 @@ const repo = (owner: string, name: string, over: Partial<{ private: boolean; def
 });
 
 const installation = (installationId: bigint, account: string, repos: AvailableInstallation['repos']): AvailableInstallation => ({
-  installationId, account, accountType: 'Organization', repos,
+  installationId, account, accountType: 'Organization', error: null, repos,
 });
 
 const listing = (
@@ -138,25 +138,126 @@ describe('FleetAvailableReposService (US-002)', () => {
     expect(listAvailableRepos).toHaveBeenCalledTimes(2);
   });
 
-  it('AC-10: refresh=true lists the forge again inside the TTL', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(T0);
+  it('AC-1, AC-2: concurrent empty-cache calls share a listing and fetchedAt', async () => {
+    let resolveListing!: (value: AvailableRepoListing) => void;
+    const pending = new Promise<AvailableRepoListing>((resolve) => { resolveListing = resolve; });
     const { service, listAvailableRepos } = setup();
+    listAvailableRepos.mockReturnValue(pending);
 
+    const first = service.list({ refresh: false });
+    const second = service.list({ refresh: false });
+    resolveListing(acmeListing());
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(listAvailableRepos).toHaveBeenCalledTimes(1);
+    expect(a.fetchedAt).toBe(b.fetchedAt);
+  });
+
+  it('AC-3: concurrent forced and ordinary calls share an empty-cache listing', async () => {
+    let resolveListing!: (value: AvailableRepoListing) => void;
+    const pending = new Promise<AvailableRepoListing>((resolve) => { resolveListing = resolve; });
+    const { service, listAvailableRepos } = setup();
+    listAvailableRepos.mockReturnValue(pending);
+
+    const first = service.list({ refresh: true });
+    const second = service.list({ refresh: false });
+    resolveListing(acmeListing());
+    await Promise.all([first, second]);
+    expect(listAvailableRepos).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-4: forced refresh within the minimum interval uses cache', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup();
     await service.list({ refresh: false });
-    vi.setSystemTime(new Date(T0.getTime() + 1_000));
+    vi.setSystemTime(T0.getTime() + 5_000);
     await service.list({ refresh: true });
+    expect(listAvailableRepos).toHaveBeenCalledTimes(1);
+  });
 
+  it('AC-5: forced refresh after the minimum interval still within TTL lists again', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup();
+    await service.list({ refresh: false });
+    vi.setSystemTime(T0.getTime() + 11_000);
+    await service.list({ refresh: true });
+    expect(AVAILABLE_REPOS_MIN_REFRESH_MS).toBe(10_000);
     expect(listAvailableRepos).toHaveBeenCalledTimes(2);
+  });
+
+  it('refresh at exactly the minimum interval is eligible', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup();
+    await service.list({ refresh: false });
+    vi.setSystemTime(T0.getTime() + AVAILABLE_REPOS_MIN_REFRESH_MS);
+    await service.list({ refresh: true });
+    expect(listAvailableRepos).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC-6, AC-7: concurrent failures share the rejection and the next call retries', async () => {
+    let rejectListing!: (reason: Error) => void;
+    const pending = new Promise<AvailableRepoListing>((_, reject) => { rejectListing = reject; });
+    const reason = new RepoCheckException('provider_error');
+    const { service, listAvailableRepos } = setup();
+    listAvailableRepos.mockReturnValueOnce(pending);
+    const first = service.list({ refresh: false });
+    const second = service.list({ refresh: true });
+    rejectListing(reason);
+    const outcomes = await Promise.allSettled([first, second]);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['rejected', 'rejected']);
+    expect(outcomes[0]).toMatchObject({ reason });
+    expect(outcomes[1]).toMatchObject({ reason });
+    await service.list({ refresh: false });
+    expect(listAvailableRepos).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC-8, AC-9: maps installation errors including missing error to null', async () => {
+    const failed = { ...installation(8n, 'broken', []), error: 'app_not_installed' as const };
+    const missing = { ...installation(9n, 'healthy', []) } as AvailableInstallation;
+    delete (missing as Partial<AvailableInstallation>).error;
+    const { service } = setup({ listing: listing([failed, missing]) });
+    const result = await service.list({ refresh: false });
+    expect(result.accounts.map(({ error }) => error)).toEqual(['app_not_installed', null]);
+  });
+
+  it('AC-10, AC-11: installUrl is null when the App slug is absent or empty', async () => {
+    for (const slug of [undefined, '']) {
+      const service = new FleetAvailableReposService(
+        { listGithubComIdentities: vi.fn().mockResolvedValue([]) } as unknown as IFleetRepoRepository,
+        { listAvailableRepos: vi.fn().mockResolvedValue(acmeListing()) } as unknown as GitHubAppClient,
+        { githubAppSlug: slug } as Pick<IFleetConfig, 'githubAppSlug'>,
+      );
+      expect((await service.list({ refresh: false })).installUrl).toBeNull();
+    }
+  });
+
+  it('AC-12: refresh failure preserves the prior cached listing', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(T0);
+    const { service, listAvailableRepos } = setup();
+    const first = await service.list({ refresh: false });
+    listAvailableRepos.mockRejectedValueOnce(new RepoCheckException('provider_error'));
+    vi.setSystemTime(T0.getTime() + 10_000);
+    await expect(service.list({ refresh: true })).rejects.toBeInstanceOf(RepoCheckException);
+    vi.setSystemTime(T0.getTime() + 11_000);
+    expect((await service.list({ refresh: false })).fetchedAt).toBe(first.fetchedAt);
+  });
+
+  it('AC-13: a failed installation is retained with empty repos while healthy installs list', async () => {
+    const broken = { ...installation(8n, 'broken', [repo('broken', 'partial')]), error: 'provider_error' as const, repos: [] };
+    const { service } = setup({ listing: listing([broken, installation(9n, 'healthy', [repo('healthy', 'app')])]) });
+    const result = await service.list({ refresh: false });
+    expect(result.accounts[0]).toMatchObject({ error: 'provider_error', repos: [] });
+    expect(result.accounts[1]).toMatchObject({ error: null, repos: [{ name: 'app' }] });
   });
 
   it('AC-12: a failed listing is not cached, so the next call lists again', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
     const { service, listAvailableRepos } = setup();
-    listAvailableRepos.mockRejectedValueOnce(new RepoCheckException('provider_error'));
+    const reason = new RepoCheckException('provider_error');
+    listAvailableRepos.mockRejectedValueOnce(reason);
 
-    await expect(service.list({ refresh: false })).rejects.toBeInstanceOf(RepoCheckException);
+    await expect(service.list({ refresh: false })).rejects.toBe(reason);
     vi.setSystemTime(new Date(T0.getTime() + 1_000));
     const after = await service.list({ refresh: false });
 

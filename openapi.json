@@ -26237,6 +26237,11 @@
             "type": "string",
             "description": "Whether the installation belongs to a user or an organization"
           },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "description": "Installation listing error, or null when successful"
+          },
           "repos": {
             "description": "The repos this installation grants, by name",
             "type": "array",
@@ -26249,6 +26254,7 @@
           "installationId",
           "account",
           "accountType",
+          "error",
           "repos"
         ]
       },
@@ -26264,7 +26270,8 @@
           },
           "installUrl": {
             "type": "string",
-            "description": "Where the App is installed for an account that is not covered yet"
+            "nullable": true,
+            "description": "Where the App is installed for an account that is not covered yet; null when no App slug is configured"
           },
           "truncated": {
             "type": "boolean",

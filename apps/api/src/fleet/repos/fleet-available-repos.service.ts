@@ -18,6 +18,7 @@ import {
  * window is marked at once.
  */
 export const AVAILABLE_REPOS_CACHE_TTL_MS = 60_000;
+export const AVAILABLE_REPOS_MIN_REFRESH_MS = 10_000;
 
 /** The one cache entry the service holds: the listing it read and when it read it. */
 interface CachedListing {
@@ -67,6 +68,7 @@ function toDto(
       installationId: installation.installationId.toString(),
       account: installation.account,
       accountType: installation.accountType,
+      error: installation.error ?? null,
       repos: [...installation.repos]
         .sort((a, b) => compareCaseInsensitive(a.name, b.name))
         .map((listed) => Object.assign(new AvailableRepoDto(), {
@@ -81,7 +83,7 @@ function toDto(
   return Object.assign(new AvailableReposDto(), {
     provider: 'github',
     // GitHub Enterprise is out of scope for this feature: the App installs on github.com only.
-    installUrl: `https://github.com/apps/${githubAppSlug ?? ''}/installations/new`,
+    installUrl: githubAppSlug ? `https://github.com/apps/${githubAppSlug}/installations/new` : null,
     truncated: entry.listing.truncated,
     fetchedAt: new Date(entry.fetchedAt).toISOString(),
     accounts,
@@ -102,6 +104,7 @@ function toDto(
 @Injectable()
 export class FleetAvailableReposService {
   private cache: CachedListing | null = null;
+  private inFlight: Promise<CachedListing> | null = null;
 
   constructor(
     @Inject(FLEET_REPO_REPOSITORY) private readonly repos: IFleetRepoRepository,
@@ -116,13 +119,26 @@ export class FleetAvailableReposService {
     return toDto(entry, identities, this.fleetConfig.githubAppSlug);
   }
 
-  /** The cached listing while it is fresh, else a new one. A rejection stores nothing. */
-  private async listing(opts: { refresh: boolean }): Promise<CachedListing> {
+  /** The cached listing while it is fresh, else one shared forge listing. Rejections store nothing. */
+  private listing(opts: { refresh: boolean }): Promise<CachedListing> {
     const now = Date.now();
     const cached = this.cache;
-    if (!opts.refresh && cached !== null && now - cached.fetchedAt < AVAILABLE_REPOS_CACHE_TTL_MS) return cached;
-    const entry: CachedListing = { listing: await this.github.listAvailableRepos(), fetchedAt: now };
-    this.cache = entry;
-    return entry;
+    if (this.inFlight !== null) return this.inFlight;
+    if (cached !== null) {
+      const age = now - cached.fetchedAt;
+      if (!opts.refresh && age < AVAILABLE_REPOS_CACHE_TTL_MS) return Promise.resolve(cached);
+      if (opts.refresh && age < AVAILABLE_REPOS_MIN_REFRESH_MS) return Promise.resolve(cached);
+    }
+
+    const pending = this.github.listAvailableRepos().then((listing) => {
+      const entry = { listing, fetchedAt: now };
+      this.cache = entry;
+      return entry;
+    });
+    this.inFlight = pending;
+    void pending.finally(() => {
+      if (this.inFlight === pending) this.inFlight = null;
+    }).catch(() => undefined);
+    return pending;
   }
 }

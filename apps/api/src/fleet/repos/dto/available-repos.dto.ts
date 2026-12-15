@@ -42,6 +42,8 @@ export class AvailableInstallationDto {
   declare account: string;
   @ApiProperty({ enum: ['User', 'Organization'], description: 'Whether the installation belongs to a user or an organization' })
   declare accountType: 'User' | 'Organization';
+  @ApiProperty({ type: String, nullable: true, description: 'Installation listing error, or null when successful' })
+  declare error: string | null;
   @ApiProperty({ type: () => AvailableRepoDto, isArray: true, description: 'The repos this installation grants, by name' })
   declare repos: AvailableRepoDto[];
 }
@@ -56,8 +58,8 @@ export class AvailableInstallationDto {
 export class AvailableReposDto {
   @ApiProperty({ enum: ['github'], description: 'The forge this listing came from' })
   declare provider: 'github';
-  @ApiProperty({ description: 'Where the App is installed for an account that is not covered yet' })
-  declare installUrl: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Where the App is installed for an account that is not covered yet; null when no App slug is configured' })
+  declare installUrl: string | null;
   @ApiProperty({ description: 'Whether a forge page bound stopped the listing before it was complete' })
   declare truncated: boolean;
   @ApiProperty({ description: 'When the forge listing was read (ISO 8601)' })
