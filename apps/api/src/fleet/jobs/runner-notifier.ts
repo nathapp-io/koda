@@ -20,19 +20,26 @@ export class RunnerNotifier {
     return this.waiters.get(runnerId)?.size ?? 0;
   }
 
-  async wait(runnerId: string, ms: number, ready: () => Promise<boolean>): Promise<void> {
-    if (ms <= 0) return;
+  /**
+   * Wait for a notify, `ms`, or `signal` aborting (the runner closed the request), whichever comes first.
+   * An aborted caller leaves the waiter set at once, so a later notify cannot run its stale handler on.
+   */
+  async wait(runnerId: string, ms: number, ready: () => Promise<boolean>, signal?: AbortSignal): Promise<void> {
+    if (ms <= 0 || signal?.aborted) return;
     let wake: () => void = () => undefined;
     const woken = new Promise<void>((resolve) => {
       wake = resolve;
     });
     this.add(runnerId, wake);
+    signal?.addEventListener('abort', wake, { once: true });
     let timer: NodeJS.Timeout | undefined;
     try {
       if (await ready()) return;
+      if (signal?.aborted) return;
       await Promise.race([woken, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); })]);
     } finally {
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', wake);
       this.remove(runnerId, wake);
     }
   }

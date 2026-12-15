@@ -26,7 +26,10 @@ function harness(pressure?: number) {
     createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
-  return { repository, notifier, sync: (runnerId = 'runner-1') => service.sync(runnerId, { ...base }) as Promise<SyncResponse> };
+  return {
+    repository, notifier,
+    sync: (runnerId = 'runner-1', signal?: AbortSignal) => service.sync(runnerId, { ...base }, signal) as Promise<SyncResponse>,
+  };
 }
 
 describe('SyncService re-probe delivery', () => {
@@ -93,5 +96,24 @@ describe('SyncService re-probe delivery', () => {
     const response = await h.sync();
     expect(h.repository.takeReprobeRequest).toHaveBeenCalledWith('runner-1');
     expect(Object.prototype.hasOwnProperty.call(response, 'reprobe')).toBe(false);
+  });
+
+  it('M2: a runner that went away during the wait does not take its re-probe or have commands marked delivered', async () => {
+    const h = harness();
+    const abort = new AbortController();
+    h.repository.takeReprobeRequest.mockResolvedValue(true);
+    h.notifier.wait.mockImplementation(async () => { abort.abort(); });
+    await h.sync('runner-1', abort.signal);
+
+    expect(h.repository.takeReprobeRequest).not.toHaveBeenCalled();
+    // Only the pre-wait delivery ran; the post-wait one belongs to the runner's next, live request.
+    expect(h.repository.findPendingCommands).toHaveBeenCalledOnce();
+  });
+
+  it('M2: the wait is handed the request signal', async () => {
+    const h = harness();
+    const abort = new AbortController();
+    await h.sync('runner-1', abort.signal);
+    expect(h.notifier.wait.mock.calls[0]?.[3]).toBe(abort.signal);
   });
 });

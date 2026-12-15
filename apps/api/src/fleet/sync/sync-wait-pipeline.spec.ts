@@ -59,7 +59,7 @@ describe('SyncService release-before-wait pipeline', () => {
   it('AC-4: uses the normal sync wait when the runner reports no idle thread sessions', async () => {
     const h = harness({ pressure: 2, idleThreadSessions: 0, syncWaitMs: 7_000 });
     await h.sync();
-    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function));
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function), undefined);
   });
 
   it('AC-5: reserves pressure when an older runner omits its idle-session count', async () => {
@@ -73,7 +73,7 @@ describe('SyncService release-before-wait pipeline', () => {
     await h.sync();
     await vi.advanceTimersByTimeAsync(2_000);
     await h.sync();
-    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 3_000, expect.any(Function));
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 3_000, expect.any(Function), undefined);
   });
 
   it('AC-7: caps the remaining claim time at syncWaitMs', async () => {
@@ -81,14 +81,14 @@ describe('SyncService release-before-wait pipeline', () => {
     await h.sync();
     await vi.advanceTimersByTimeAsync(2_000);
     await h.sync();
-    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 1_000, expect.any(Function));
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 1_000, expect.any(Function), undefined);
   });
 
   it('AC-8: waits normally when the queued job has already been assigned', async () => {
     const h = harness({ pressure: 2, idleThreadSessions: 1, syncWaitMs: 7_000 });
     h.repository.findById.mockResolvedValue({ state: 'ASSIGNED' } as never);
     await h.sync();
-    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function));
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function), undefined);
   });
 
   it('AC-9: warns when reservation lookup rejects', async () => {
@@ -102,13 +102,13 @@ describe('SyncService release-before-wait pipeline', () => {
     const h = harness({ pressure: 2, idleThreadSessions: 1, syncWaitMs: 7_000 });
     h.repository.findById.mockRejectedValue(new Error('lookup failed'));
     await h.sync();
-    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function));
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function), undefined);
   });
 
   it('AC-11: waits normally when placement reports no pressure', async () => {
     const h = harness({ syncWaitMs: 7_000 });
     await h.sync();
-    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function));
+    expect(h.notifier.wait).toHaveBeenCalledWith('runner-1', 7_000, expect.any(Function), undefined);
     expect(h.repository.findById).not.toHaveBeenCalled();
   });
 

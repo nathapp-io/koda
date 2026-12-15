@@ -100,7 +100,12 @@ export class SyncService {
     private readonly mcpOAuth: ProjectMcpOAuthTokens,
   ) {}
 
-  async sync(runnerId: string, raw: unknown): Promise<SyncResponse> {
+  /**
+   * `signal` aborts when the runner closed the request (it woke its own loop, or went away). The long poll then ends
+   * at once, and nothing is handed to the dead response: neither commands marked delivered after the wait nor the
+   * one-shot re-probe request, which would otherwise be cleared into a response nobody reads (review M2).
+   */
+  async sync(runnerId: string, raw: unknown, signal?: AbortSignal): Promise<SyncResponse> {
     const version = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).protocolVersion : undefined;
     if (!isSupportedProtocolVersion(version)) throw new ProtocolVersionException(version);
     const req = parseSyncRequest(raw);
@@ -177,14 +182,14 @@ export class SyncService {
         ? Math.min(this.fleetConfig.syncWaitMs, reservation.retryInMs)
         : this.fleetConfig.syncWaitMs;
       await this.notifier.wait(runnerId, waitMs, async () =>
-        (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)));
-      commands = await this.deliver(runnerId, new Date());
+        (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)), signal);
+      if (!signal?.aborted) commands = await this.deliver(runnerId, new Date());
     }
     // US-005: a re-probe request is a command handed to the runner, so taking it is bookkeeping. It is taken last,
     // after a wait that could have ended for another reason, so the request travels in the very response this sync
     // returns rather than in a response the runner would have to poll again for. A lost response loses that request
     // (the operator presses Re-check again) — the column is already cleared and that is deliberate.
-    const reprobe = await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
+    const reprobe = signal?.aborted ? false : await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     return {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,
