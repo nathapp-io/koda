@@ -3,7 +3,7 @@
   "feature": "queue-and-listing-hardening",
   "branchName": "feat/queue-and-listing-hardening",
   "createdAt": "2026-12-15T02:54:15.871Z",
-  "updatedAt": "2026-12-15T03:54:33.506Z",
+  "updatedAt": "2026-12-15T04:08:19.686Z",
   "userStories": [
     {
       "id": "US-001",
@@ -264,14 +264,17 @@
         "thread-sessions"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Changes access-controlled session interruption across REST validation, approval replay and repository row fences; strict security TDD is mandatory."
+        "reasoning": "Changes access-controlled session interruption across REST validation, approval replay and repository row fences; strict security TDD is mandatory.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/threads.service.ts",
@@ -303,7 +306,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e3d5f6fa5b943005228d99a316706cff3cb6c629"
     },
     {
       "id": "US-006",
