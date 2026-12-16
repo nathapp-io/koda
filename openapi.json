@@ -29226,6 +29226,50 @@
           "backend"
         ]
       },
+      "ThreadWebReviewReadDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "description": "The read this result belongs to; several results may share one"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "title",
+          "url"
+        ]
+      },
+      "ThreadWebReviewDto": {
+        "type": "object",
+        "properties": {
+          "readCount": {
+            "type": "number",
+            "description": "Number of web reads the review covers, including omitted results"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "True when the listed reads do not cover every read"
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadWebReviewReadDto"
+            }
+          }
+        },
+        "required": [
+          "readCount",
+          "incomplete",
+          "reads"
+        ]
+      },
       "ThreadApprovalDeliveryDto": {
         "type": "object",
         "properties": {
@@ -29296,6 +29340,14 @@
           "webExposure": {
             "type": "boolean",
             "description": "Set when the request is for a web-exposure guard action"
+          },
+          "webReview": {
+            "description": "The web reads the person reviews before trusting; only with webExposure",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ThreadWebReviewDto"
+              }
+            ]
           },
           "delivery": {
             "description": "The runner's outcome for the last decision sent for this request",
