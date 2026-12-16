@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Activity } from 'lucide-vue-next'
 import { ApiError, extractApiError } from '~/composables/useApi'
+import { dateRangeError } from '~/lib/date-range'
 
 definePageMeta({ layout: 'default' })
 
@@ -104,7 +106,10 @@ const pending = ref(false)
 const adminOnly = ref(false)
 let latestRequestId = 0
 
+const dateError = computed(() => dateRangeError(from.value, to.value))
+
 async function reload() {
+  if (dateError.value) return
   const requestId = ++latestRequestId
   pending.value = true
   adminOnly.value = false
@@ -150,6 +155,8 @@ onMounted(reload)
           v-model="from"
           type="date"
           class="rounded-md border border-border bg-background px-2 py-1 text-sm"
+          :aria-invalid="dateError ? 'true' : undefined"
+          aria-describedby="slo-date-error"
           @change="reload"
         >
       </div>
@@ -160,10 +167,13 @@ onMounted(reload)
           v-model="to"
           type="date"
           class="rounded-md border border-border bg-background px-2 py-1 text-sm"
+          :aria-invalid="dateError ? 'true' : undefined"
+          aria-describedby="slo-date-error"
           @change="reload"
         >
       </div>
     </div>
+    <p v-if="dateError" id="slo-date-error" role="alert" class="text-xs text-destructive">{{ t('common.dateRange.reversed') }}</p>
 
     <LoadingState v-if="pending" />
 

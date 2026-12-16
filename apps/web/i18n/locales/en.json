@@ -72,6 +72,7 @@
     "automation": "Automation"
   },
   "common": {
+    "dateRange": { "reversed": "The start date must be on or before the end date" },
     "logout": "Logout",
     "cancel": "Cancel",
     "confirm": "Confirm",

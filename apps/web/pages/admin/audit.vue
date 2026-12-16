@@ -8,6 +8,7 @@ import { ApiError, extractApiError } from '~/composables/useApi'
 import { AUDIT_ACTOR_TYPES, auditRouteQuery, parseAuditRoute, principalLabel, relatedFilters, withFilter } from '~/lib/audit-log'
 import type { AuditFilters } from '~/lib/audit-log'
 import { useLocalDates } from '~/lib/local-dates'
+import { dateRangeError } from '~/lib/date-range'
 
 definePageMeta({ layout: 'default' })
 
@@ -205,6 +206,7 @@ function isForbidden(err: unknown): boolean {
  * lets the reader read again.
  */
 async function reload(): Promise<void> {
+  if (dateRangeError(filters.value.from, filters.value.to)) return
   try {
     await load(filters.value)
     adminOnly.value = false
@@ -274,12 +276,12 @@ watch(filterKey, () => { void reload() })
 
       <div class="flex flex-col gap-1">
         <label class="text-xs font-medium text-muted-foreground" for="audit-from">{{ t('admin.audit.filter.from') }}</label>
-        <Input id="audit-from" :model-value="filters.from" type="date" data-testid="audit-from" @update:model-value="setFrom" />
+        <Input id="audit-from" :model-value="filters.from" type="date" data-testid="audit-from" :aria-invalid="dateRangeError(filters.from, filters.to) ? 'true' : undefined" aria-describedby="audit-date-error" @update:model-value="setFrom" />
       </div>
 
       <div class="flex flex-col gap-1">
         <label class="text-xs font-medium text-muted-foreground" for="audit-to">{{ t('admin.audit.filter.to') }}</label>
-        <Input id="audit-to" :model-value="filters.to" type="date" data-testid="audit-to" @update:model-value="setTo" />
+        <Input id="audit-to" :model-value="filters.to" type="date" data-testid="audit-to" :aria-invalid="dateRangeError(filters.from, filters.to) ? 'true' : undefined" aria-describedby="audit-date-error" @update:model-value="setTo" />
       </div>
 
       <div class="flex items-end">
@@ -288,6 +290,7 @@ watch(filterKey, () => { void reload() })
         </Button>
       </div>
     </FilterBar>
+    <p v-if="dateRangeError(filters.from, filters.to)" id="audit-date-error" role="alert" class="text-xs text-destructive">{{ t('common.dateRange.reversed') }}</p>
 
     <div v-if="chips.length > 0" class="flex flex-wrap items-center gap-1.5" data-testid="audit-chips">
       <span

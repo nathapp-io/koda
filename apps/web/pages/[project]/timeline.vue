@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { humanizeCode } from '~/lib/humanize-code'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 import { useLocalDates } from '~/lib/local-dates'
+import { dateRangeError } from '~/lib/date-range'
 import type { TimelineEvent } from '~/composables/useTimelineEvents'
 
 definePageMeta({ layout: 'default' })
@@ -48,6 +50,7 @@ const {
 } = useTimelineEvents(slug)
 
 const EVENT_TYPES = ['', 'ticket_event', 'agent_event', 'decision_event']
+const dateError = computed(() => dateRangeError(fromFilter.value, toFilter.value))
 
 async function withToastError(action: () => Promise<unknown>) {
   try {
@@ -59,8 +62,8 @@ async function withToastError(action: () => Promise<unknown>) {
 }
 
 const loadAndToast = () => withToastError(loadEvents)
-const applyAndToast = () => withToastError(applyFilters)
-const loadMoreAndToast = () => withToastError(loadMore)
+const applyAndToast = () => dateError.value ? undefined : withToastError(applyFilters)
+const loadMoreAndToast = () => dateError.value ? undefined : withToastError(loadMore)
 
 onMounted(() => {
   loadAndToast()
@@ -89,14 +92,15 @@ function formatDate(dateStr: string) {
 
       <div class="flex flex-col gap-1">
         <label for="timeline-from" class="text-xs font-medium text-muted-foreground">{{ t('timeline.filter.from') }}</label>
-        <Input id="timeline-from" v-model="fromFilter" type="date" @change="applyAndToast" />
+        <Input id="timeline-from" v-model="fromFilter" type="date" :aria-invalid="dateError ? 'true' : undefined" aria-describedby="timeline-date-error" @change="applyAndToast" />
       </div>
 
       <div class="flex flex-col gap-1">
         <label for="timeline-to" class="text-xs font-medium text-muted-foreground">{{ t('timeline.filter.to') }}</label>
-        <Input id="timeline-to" v-model="toFilter" type="date" @change="applyAndToast" />
+        <Input id="timeline-to" v-model="toFilter" type="date" :aria-invalid="dateError ? 'true' : undefined" aria-describedby="timeline-date-error" @change="applyAndToast" />
       </div>
     </FilterBar>
+    <p v-if="dateError" id="timeline-date-error" role="alert" class="-mt-4 text-xs text-destructive">{{ t('common.dateRange.reversed') }}</p>
     <p data-testid="timeline-date-hint" class="-mt-4 text-xs text-muted-foreground">{{ t('timeline.filter.dateHint') }}</p>
 
     <LoadingState v-if="isLoading" />

@@ -72,6 +72,7 @@
     "automation": "自动化"
   },
   "common": {
+    "dateRange": { "reversed": "开始日期必须早于或等于结束日期" },
     "logout": "退出",
     "cancel": "取消",
     "confirm": "确认",
