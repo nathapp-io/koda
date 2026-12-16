@@ -48,9 +48,17 @@ type HeldRequests = Readonly<Record<string, HeldRequest>>
 const state = shallowRef<HeldRequests>({})
 
 export function useHeldRequests() {
+  /**
+   * The entry stored under `key`, or undefined. A key is only ever an own property of the map: a name
+   * the object inherits from `Object.prototype` (`toString`, `constructor`, `__proto__`, …) is not a hold.
+   */
+  function own(key: string): HeldRequest | undefined {
+    return Object.hasOwn(state.value, key) ? state.value[key] : undefined
+  }
+
   /** The request held under `key`, or null when nothing is waiting under it. */
   function held(key: string): HeldRequest | null {
-    return state.value[key] ?? null
+    return own(key) ?? null
   }
 
   /** Hold the pending request a gated write answered with. A repeat of the same key replaces it. */
@@ -60,7 +68,7 @@ export function useHeldRequests() {
 
   /** Release the hold under `key`, restoring the action. Releasing an unheld key does nothing. */
   function release(key: string): void {
-    if (!(key in state.value)) return
+    if (!Object.hasOwn(state.value, key)) return
     const next: Record<string, HeldRequest> = { ...state.value }
     delete next[key]
     state.value = next
@@ -68,7 +76,7 @@ export function useHeldRequests() {
 
   /** Is `fingerprint` the content of the request waiting under `key`? */
   function isHeld(key: string, fingerprint: string): boolean {
-    const current = state.value[key]
+    const current = own(key)
     return current !== undefined && current.fingerprint === fingerprint
   }
 

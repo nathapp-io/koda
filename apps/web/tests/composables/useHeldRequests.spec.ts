@@ -88,4 +88,16 @@ describe('useHeldRequests', () => {
     request.requestId = 'tampered'
     expect(store.held(KEY)?.requestId).toBe('r1')
   })
+
+  test('F1: a name inherited from Object.prototype is not a held request', () => {
+    const store = useHeldRequests()
+    store.hold(KEY, { requestId: 'r1', fingerprint: requestFingerprint({}) })
+    for (const key of ['toString', 'constructor', 'hasOwnProperty', '__proto__', 'valueOf']) {
+      expect(store.held(key)).toBeNull()
+      expect(store.isHeld(key, requestFingerprint({}))).toBe(false)
+      store.release(key)
+    }
+    // Releasing an inherited name leaves every real hold alone.
+    expect(store.held(KEY)).toEqual({ requestId: 'r1', fingerprint: requestFingerprint({}) })
+  })
 })
