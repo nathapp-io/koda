@@ -11,11 +11,16 @@ const props = withDefaults(defineProps<{
   events: FleetJobEventDto[]
   hasMore: boolean
   loading: boolean
+  /**
+   * US-005: the event read failed (07-05). The timeline is presentational — the page owns the read
+   * and hands its failure down, so a failed read never reads as "No events yet".
+   */
+  error?: boolean
   /** S2a §4.2: attempts with stored log streams, latest first; each gets a "Full log" row. */
   logAttempts?: readonly number[]
   logsHref?: string
-}>(), { logAttempts: () => [], logsHref: '' })
-const emit = defineEmits<{ loadMore: [] }>()
+}>(), { error: false, logAttempts: () => [], logsHref: '' })
+const emit = defineEmits<{ loadMore: []; retry: [] }>()
 const i18n = useI18n()
 const { t, te } = i18n
 const dates = useLocalDates(i18n)
@@ -73,7 +78,8 @@ const rows = computed(() => groupTimelineEvents(props.events).map((group, index)
         </NuxtLink>
       </li>
     </ul>
-    <p v-if="rows.length === 0 && !loading" class="text-sm text-muted-foreground">{{ t('fleet.jobs.timeline.empty') }}</p>
+    <!-- US-005: the empty copy belongs to a successful read only, never to a failed one. -->
+    <p v-if="rows.length === 0 && !loading && !error" class="text-sm text-muted-foreground" data-testid="fleet-job-timeline-empty">{{ t('fleet.jobs.timeline.empty') }}</p>
     <ol class="space-y-2">
       <li v-for="row in rows" :key="row.id" class="flex gap-3 text-sm" data-testid="fleet-job-event">
         <span class="w-10 shrink-0 text-right text-muted-foreground" data-testid="fleet-job-event-step">{{ row.step }}</span>
@@ -85,7 +91,19 @@ const rows = computed(() => groupTimelineEvents(props.events).map((group, index)
         </span>
       </li>
     </ol>
-    <Button v-if="hasMore" variant="outline" size="sm" :disabled="loading" data-testid="fleet-job-events-more" @click="emit('loadMore')">
+    <!-- US-005: below the rows that were already read, and it stays until a read succeeds. -->
+    <div
+      v-if="error"
+      class="flex flex-wrap items-center gap-3 rounded-md border border-status-rejected/40 bg-status-rejected/10 px-3 py-2 text-sm"
+      role="alert"
+      data-testid="fleet-job-timeline-error"
+    >
+      <span class="text-status-rejected">{{ t('common.loadFailed') }}</span>
+      <Button variant="outline" size="sm" :disabled="loading" data-testid="fleet-job-timeline-retry" @click="emit('retry')">
+        {{ t('common.retry') }}
+      </Button>
+    </div>
+    <Button v-if="hasMore && !error" variant="outline" size="sm" :disabled="loading" data-testid="fleet-job-events-more" @click="emit('loadMore')">
       {{ t('fleet.jobs.timeline.loadMore') }}
     </Button>
   </section>

@@ -60,6 +60,12 @@ const linked = computed(() => {
 const page = ref(1)
 const pending = ref(true)
 const loadFailed = ref(false)
+/**
+ * US-005 / finding 06-05: the ISO time of the newest successful read, and the time the rows on
+ * screen were last known current when a background refresh then failed.
+ */
+const refreshedAt = ref<string | null>(null)
+const staleAt = ref<string | null>(null)
 let latestReloadId = 0
 
 const pick = (value: string): string | undefined => (value === ALL ? undefined : value)
@@ -83,9 +89,16 @@ async function reload(): Promise<void> {
     }
     if (!jobsApi.jobs.value.some(job => job.id === expanded.value)) expanded.value = null
     loadFailed.value = false
+    // The newest answer is current again: nothing stale is left to name.
+    staleAt.value = null
+    refreshedAt.value = new Date().toISOString()
   }
   catch (err: unknown) {
     if (reloadId !== latestReloadId) return
+    // A background refresh of rows that are already listed keeps them on screen and says how old
+    // they are, with a Retry. A first or user-initiated load (pending) still reports the error state.
+    const background = !pending.value && jobsApi.jobs.value.length > 0
+    staleAt.value = background ? (refreshedAt.value ?? staleAt.value) : null
     loadFailed.value = loadFailed.value || pending.value || jobsApi.jobs.value.length === 0
     toast.error(extractApiError(err))
   }
@@ -246,6 +259,19 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
       </template>
     </EmptyState>
     <template v-else>
+      <!-- US-005: the rows are the last good answer, and the notice says so. Retry re-reads without
+           moving focus (a background refresh never steals it). -->
+      <div
+        v-if="staleAt"
+        class="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+        role="status"
+        data-testid="fleet-jobs-stale"
+      >
+        <span>{{ t('common.staleSince', { time: dates.dateTime(staleAt) }) }}</span>
+        <Button variant="outline" size="sm" data-testid="fleet-jobs-stale-retry" @click="reload()">
+          {{ t('common.retry') }}
+        </Button>
+      </div>
       <ul class="divide-y rounded-lg border bg-card" data-testid="fleet-jobs-table">
         <li v-for="job in sortedJobs" :key="job.id" :data-testid="`fleet-job-row-${job.id}`">
           <div class="grid min-w-0 gap-3 p-4 text-sm lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto_auto] lg:items-center">

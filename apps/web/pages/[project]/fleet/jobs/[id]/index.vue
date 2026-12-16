@@ -89,6 +89,13 @@ const events = ref<FleetJobEventDto[]>([])
 const eventPage = ref(0)
 const moreEvents = ref(false)
 const loadingEvents = ref(false)
+/**
+ * US-005 / finding 07-05: the event read belongs to this page, so its failure is recorded here and
+ * handed to the presentational timeline, which shows it inline with a Retry.
+ */
+const eventsFailed = ref(false)
+/** The page the last failed read asked for, so one Retry repeats exactly that page. */
+const failedEventsPage = ref<number | null>(null)
 
 /** Permissions P1 US-008: one flag per key its route requires; no flag comes from a role name. */
 const viewer = computed<JobViewer>(() => ({
@@ -157,7 +164,12 @@ async function loadLogList(): Promise<void> {
   logList.value = await logsApi.list()
 }
 
-/** Events only append (ordered by seq), so refetching from the last loaded page is enough. */
+/**
+ * Events only append (ordered by seq), so refetching from the last loaded page is enough.
+ *
+ * US-005: a failed page keeps the rows already merged, records the failure and remembers the page
+ * it asked for; the timeline renders that below the rows and its Retry calls `retryEvents`.
+ */
 async function loadEventsFrom(pageNo: number): Promise<void> {
   loadingEvents.value = true
   try {
@@ -165,10 +177,28 @@ async function loadEventsFrom(pageNo: number): Promise<void> {
     events.value = mergeEvents(events.value, res.records ?? [])
     eventPage.value = pageNo
     moreEvents.value = res.hasNext === true
+    eventsFailed.value = false
+    failedEventsPage.value = null
+  }
+  catch (err: unknown) {
+    eventsFailed.value = true
+    failedEventsPage.value = pageNo
+    throw err
   }
   finally {
     loadingEvents.value = false
   }
+}
+
+/** US-005: the timeline's Load more; a failure is recorded for the inline error, not thrown at the click. */
+function loadMoreEvents(): void {
+  void loadEventsFrom(eventPage.value + 1).catch(() => undefined)
+}
+
+/** US-005: one Retry click repeats the failed page once, and never reloads the job. */
+function retryEvents(): void {
+  const pageNo = failedEventsPage.value ?? Math.max(eventPage.value, 1)
+  void loadEventsFrom(pageNo).catch(() => undefined)
 }
 
 async function loadJob(): Promise<boolean> {
@@ -188,8 +218,9 @@ async function loadJob(): Promise<boolean> {
 }
 
 function initializeRelatedData(): void {
-  // An empty timeline must not read as "No events yet" when the load failed.
-  void loadEventsFrom(1).catch((err: unknown) => toast.error(extractApiError(err)))
+  // US-005: a failed first page is recorded in `eventsFailed`, so the timeline shows an inline error
+  // with Retry instead of "No events yet" — the failure is reported there, not as a toast.
+  void loadEventsFrom(1).catch(() => undefined)
   // Approvals are secondary: a failure leaves the page usable.
   void loadApprovals().catch((err: unknown) => toast.error(extractApiError(err)))
   // Logs are secondary too: without the list the timeline has no "Full log" rows, the header link still works.
@@ -525,7 +556,7 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
           <FleetJobAnalytics :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />
         </TabsContent>
         <TabsContent value="timeline" class="space-y-5">
-          <FleetJobTimeline :events="events" :has-more="moreEvents" :loading="loadingEvents" :log-attempts="logAttempts" :logs-href="logsHref" @load-more="loadEventsFrom(eventPage + 1)" />
+          <FleetJobTimeline :events="events" :has-more="moreEvents" :loading="loadingEvents" :log-attempts="logAttempts" :logs-href="logsHref" :error="eventsFailed" @load-more="loadMoreEvents" @retry="retryEvents" />
         </TabsContent>
       </Tabs>
 

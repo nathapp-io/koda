@@ -93,7 +93,10 @@
     "edit": "编辑",
     "save": "保存",
     "delete": "删除",
-    "formerMember": "已离开的成员"
+    "formerMember": "已离开的成员",
+    "filteredEmpty": "没有符合筛选条件的结果",
+    "staleSince": "最后更新于 {time}",
+    "clearFilters": "清除筛选"
   },
   "auth": {
     "forgot": {
@@ -776,6 +779,8 @@
       "agentPlaceholder": "选择代理",
       "addAgent": "添加代理",
       "noAgents": "所有代理都已是此项目的成员。",
+      "noAgentsExist": "还没有智能体",
+      "unavailable": "无法加载成员",
       "addRole": "添加角色",
       "selectRole": "选择角色",
       "removeRole": "移除 {name}",
@@ -2463,7 +2468,8 @@
         "access": "访问",
         "keys": "已存储密钥"
       },
-      "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。"
+      "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。",
+      "profilesEmpty": "暂无配置：请注册运行器或添加提供方密钥"
     },
     "credentials": {
       "source": {

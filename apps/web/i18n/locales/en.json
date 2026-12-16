@@ -93,7 +93,10 @@
     "edit": "Edit",
     "save": "Save",
     "delete": "Delete",
-    "formerMember": "Former member"
+    "formerMember": "Former member",
+    "filteredEmpty": "Nothing matches these filters",
+    "staleSince": "Last updated {time}",
+    "clearFilters": "Clear filters"
   },
   "auth": {
     "forgot": {
@@ -776,6 +779,8 @@
       "agentPlaceholder": "Choose an agent",
       "addAgent": "Add agent",
       "noAgents": "Every agent is already a member of this project.",
+      "noAgentsExist": "No agents exist yet",
+      "unavailable": "Membership could not be loaded",
       "addRole": "Add role",
       "selectRole": "Choose a role",
       "removeRole": "Remove {name}",
@@ -2463,7 +2468,8 @@
         "access": "Access",
         "keys": "Stored keys"
       },
-      "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner."
+      "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner.",
+      "profilesEmpty": "No profiles yet: enroll a runner or add a provider key"
     },
     "credentials": {
       "source": {

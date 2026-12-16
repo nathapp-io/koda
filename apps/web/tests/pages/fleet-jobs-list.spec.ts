@@ -185,6 +185,19 @@ describe('fleet jobs list', () => {
     expect(list).toMatch(/finally \{\s*if \(reloadId === latestReloadId\) pending\.value = false/)
   })
 
+  test('US-005 (06-05): a failed background refresh keeps the rows and offers a persistent Retry', () => {
+    // Only a background refresh of rows that are already listed is stale; a first or user-initiated
+    // load (pending) still reports the error state.
+    expect(list).toContain('const background = !pending.value && jobsApi.jobs.value.length > 0')
+    expect(list).toContain('staleAt.value = background ? (refreshedAt.value ?? staleAt.value) : null')
+    expect(list).toContain('staleAt.value = null')
+    expect(list).toContain('data-testid="fleet-jobs-stale"')
+    expect(list).toContain("t('common.staleSince', { time: dates.dateTime(staleAt) })")
+    expect(list).toMatch(/data-testid="fleet-jobs-stale-retry" @click="reload\(\)"/)
+    // Retry re-reads without moving focus: `reload()` never calls focusById.
+    expect(list).not.toMatch(/data-testid="fleet-jobs-stale-retry"[^>]*focusById/)
+  })
+
   test('refreshes on any fleet_job event, debounced, and cancels on unmount', () => {
     const handlers = liveHandlers(list)
     expect(handlers).toContain('onFleetJob: () => liveReload.trigger()')

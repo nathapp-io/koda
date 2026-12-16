@@ -55,7 +55,11 @@ onMounted(() => { void load() })
           <FleetCredentialsStoredKeys v-if="activeTab === 'keys'" />
         </TabsContent>
         <TabsContent value="profiles" class="overflow-x-auto">
-          <FleetCredentialsProfileInventory v-if="hasContent" :board="data" />
+          <!-- US-005 / finding 17-01: a failed read and an answered-but-empty inventory are not the
+               same state — only a successful answer with nothing to show names what to do next. -->
+          <ErrorState v-if="failed" @retry="load()" />
+          <FleetCredentialsProfileInventory v-else-if="hasContent" :board="data" />
+          <EmptyState v-else :message="t('fleet.modelAccess.profilesEmpty')" />
         </TabsContent>
       </Tabs>
     </template>
