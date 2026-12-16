@@ -230,9 +230,9 @@ export interface ThreadWebTrust {
 
 /** `webTrust` exists only on the allow variant: deny and text answers cannot carry a grant. */
 export type ThreadAnswerPayload =
-  | { requestId: string; text: string }
-  | { requestId: string; decision: 'deny' }
-  | { requestId: string; decision: 'allow'; webTrust?: ThreadWebTrust };
+  | { requestId: string; text: string; decision?: never; webTrust?: never }
+  | { requestId: string; decision: 'deny'; text?: never; webTrust?: never }
+  | { requestId: string; decision: 'allow'; text?: never; webTrust?: ThreadWebTrust };
 
 export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
 

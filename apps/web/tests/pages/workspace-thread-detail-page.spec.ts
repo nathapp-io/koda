@@ -874,6 +874,28 @@ describe('US-012 AC-11: pages/threads/[id].vue — session approvals', () => {
     m.app.unmount()
   })
 
+  test('B7: Trust then Confirm on an incomplete review posts the exact grant to the workspace approval route', async () => {
+    const webReview = { readCount: 3, incomplete: true, reads: [{ seq: 3, title: 'T', url: 'https://example.com/3' }] }
+    const m = mountPage({
+      real: true,
+      thread: workspaceThread({ pendingApprovals: [pendingApproval({ requestId: 'req-t', tool: 'web_fetch', webExposure: true, webReview })] }),
+    })
+    await m.settle()
+
+    const trust = byTestId(m.app, 'thread-approval-trust')
+    expect(trust).toBeDefined()
+    if (trust !== undefined) click(trust)
+    await m.settle()
+    expect(m.posts).toEqual([])
+    const confirm = byTestId(m.app, 'thread-approval-trust-confirm')
+    expect(confirm).toBeDefined()
+    if (confirm !== undefined) click(confirm)
+    await m.settle()
+
+    expect(m.posts).toEqual([{ path: '/threads/t1/approvals/req-t', body: { decision: 'allow', webTrust: { grant: 'until-next-read', throughReadCount: 3, confirmOmitted: true } } }])
+    m.app.unmount()
+  })
+
   test('AC-11 (deny): Deny posts decision deny to the same workspace route', async () => {
     const m = mountPage({
       real: true,

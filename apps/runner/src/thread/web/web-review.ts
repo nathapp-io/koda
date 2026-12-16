@@ -67,6 +67,7 @@ export function buildWebReview(
   exposure: WebExposure | null,
 ): ThreadWebReview | null {
   if (exposure === null || event.webExposure !== true || event.answerable === false) return null;
+  if (!exposure.isExposed()) return null;
   const snapshot = exposure.snapshot();
   const { readCount, trustedThrough } = snapshot;
   if (!isCount(readCount) || readCount <= 0) return null;
@@ -80,6 +81,10 @@ export function buildWebReview(
   for (let i = 1; i < unvouched.length; i += 1) {
     const gap = (unvouched[i]?.seq ?? 0) - (unvouched[i - 1]?.seq ?? 0);
     if (gap > 1) incomplete = true;
+  }
+  if (unvouched.length > 0) {
+    if ((unvouched[0]?.seq ?? 0) !== (trustedThrough ?? 0) + 1) incomplete = true;
+    if ((unvouched[unvouched.length - 1]?.seq ?? 0) !== readCount) incomplete = true;
   }
   const reads: ThreadWebReview['reads'] = [];
   for (const read of unvouched) {

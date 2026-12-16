@@ -919,6 +919,20 @@ describe('US-012 AC-5, AC-10: pages/[project]/threads/[id].vue — mode control 
     m.app.unmount()
   })
 
+  test('B7: Trust on a complete review reaches the controller with the request id and the exact grant', async () => {
+    const webReview = { readCount: 2, incomplete: false, reads: [{ seq: 1, title: 'A', url: 'https://example.com/1' }, { seq: 2, title: 'B', url: 'https://example.com/2' }] }
+    const m = mountPage({ thread: threadDetail({ activeJob: { id: 'j1', state: 'RUNNING', requesterUserId: 'u1' }, pendingApprovals: [approval({ requestId: 'req-t', tool: 'web_fetch', webExposure: true, webReview })] }), permissions: MODE_KEYS })
+    await m.settle()
+
+    const trust = m.app.one('[data-testid="thread-approval-trust"]')
+    expect(trust).toBeDefined()
+    if (trust !== undefined) (trust.props.onClick as () => void)()
+    await m.settle()
+
+    expect(m.decideApproval).toHaveBeenCalledWith('req-t', 'allow', { grant: 'until-next-read', throughReadCount: 2 })
+    m.app.unmount()
+  })
+
   // Branch fix B3 (review round 2): the reloaded thread carries the runner's outcome for the decision, so the page shows
   // the refusal and keeps the request decidable instead of leaving it marked queued with both buttons disabled.
   test('B3: a pending request whose decision the runner rejected renders the rejection and stays decidable', async () => {

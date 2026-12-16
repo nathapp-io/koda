@@ -73,20 +73,11 @@ export { trustWithoutConfirmation, trustWithConfirmation, trustWrongGrant, trust
 
 // AC-3: ThreadAnswerPayload keeps the text, deny and allow forms, and admits optional webTrust
 // on the allow variant only.
-type AnswerPayloadUnion = Expect<
-  Equal<
-    ThreadAnswerPayload,
-    | { requestId: string; text: string }
-    | { requestId: string; decision: 'deny' }
-    | { requestId: string; decision: 'allow'; webTrust?: ThreadWebTrust }
-  >
->;
 type TextVariant = Extract<ThreadAnswerPayload, { text: string }>;
 type DenyVariant = Extract<ThreadAnswerPayload, { decision: 'deny' }>;
 type AllowVariant = Extract<ThreadAnswerPayload, { decision: 'allow' }>;
-type TextKeys = Expect<Equal<keyof TextVariant, 'requestId' | 'text'>>;
-type DenyKeys = Expect<Equal<keyof DenyVariant, 'requestId' | 'decision'>>;
-type AllowKeys = Expect<Equal<keyof AllowVariant, 'requestId' | 'decision' | 'webTrust'>>;
+type TextWebTrust = Expect<Equal<TextVariant['webTrust'], undefined>>;
+type DenyWebTrust = Expect<Equal<DenyVariant['webTrust'], undefined>>;
 type AllowWebTrust = Expect<Equal<AllowVariant['webTrust'], ThreadWebTrust | undefined>>;
 
 const textAnswer: ThreadAnswerPayload = { requestId: 'req-1', text: 'hello' };
@@ -107,4 +98,15 @@ const answerMissingRequestId: ThreadAnswerPayload = { decision: 'allow' };
 // @ts-expect-error webTrust must be a valid grant
 const allowWithInvalidTrust: ThreadAnswerPayload = { requestId: 'req-1', decision: 'allow', webTrust: { grant: 'forever', throughReadCount: 5 } };
 
-export { textAnswer, denyAnswer, allowAnswer, allowAnswerWithTrust, emptyAnswer, answerMissingRequestId, allowWithInvalidTrust };
+const grant: ThreadWebTrust = { grant: 'until-next-read', throughReadCount: 5 };
+// @ts-expect-error text cannot carry a grant
+const textWithGrant: ThreadAnswerPayload = { requestId: 'r', text: 'x', webTrust: grant };
+// @ts-expect-error a deny cannot carry a grant
+const denyWithGrant: ThreadAnswerPayload = { requestId: 'r', decision: 'deny', webTrust: grant };
+// @ts-expect-error an allow cannot carry text
+const allowWithText: ThreadAnswerPayload = { requestId: 'r', decision: 'allow', text: 'x', webTrust: grant };
+const viaVar = { requestId: 'r', decision: 'deny' as const, webTrust: grant };
+// @ts-expect-error a deny through a variable still cannot carry a grant
+const denyViaVar: ThreadAnswerPayload = viaVar;
+
+export { textWithGrant, denyWithGrant, allowWithText, denyViaVar, textAnswer, denyAnswer, allowAnswer, allowAnswerWithTrust, emptyAnswer, answerMissingRequestId, allowWithInvalidTrust };

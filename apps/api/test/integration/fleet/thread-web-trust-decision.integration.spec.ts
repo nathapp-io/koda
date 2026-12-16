@@ -19,7 +19,7 @@ import { grantKeys, seedWaitPolicy } from '../../../src/approvals/test-helpers/a
 import { grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { PermissionCache } from '../../../src/permissions/permission-cache';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
-import { bootHttpApp as _unused } from '../../helpers/http-app';
+import { FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../../../src/fleet/jobs/domain/fleet-job.domain';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 const EN_OTHER = (JSON.parse(readFileSync(join(__dirname, '../../../src/i18n/en/threads.json'), 'utf8')) as { sessionOtherPrincipal: { '409': string } }).sessionOtherPrincipal['409'];
@@ -182,42 +182,103 @@ describeIntegration('thread web trust decisions (PG, US-005)', () => {
     expect(await commandsOf(s)).toEqual([]);
   });
 
-  it('AC-9: a foreign workspace principal gets 404 on another owner\'s review with a grant', async () => {
-    const s = await fresh('trust-foreign');
-    await pending(s, entry({ webReview: COMPLETE }));
-    await decideWs(s.threadId, { decision: 'allow', webTrust: GRANT }).expect(404);
-    expect(await commandsOf(s)).toEqual([]);
+  const createSpy = () => vi.spyOn(app.get<IFleetJobRepository>(FLEET_JOB_REPOSITORY), 'createCommand');
+
+  it('AC-9: another principal gets 404 on a workspace thread review it does not own, with no command created', async () => {
+    const w = await workspace(entry({ webReview: COMPLETE }));
+    const spy = createSpy();
+    try {
+      await request(server).post(`/api/threads/${w.threadId}/approvals/req1`).set(auth(world.tokens.dev))
+        .send({ decision: 'allow', webTrust: GRANT }).expect(404);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await prisma.fleetCommand.findMany({ where: { jobId: w.jobId } })).toEqual([]);
   });
 
-  it('AC-10: a request id of another project produces no command in the current project', async () => {
+  it('AC-10: a request id seeded in another project is 409 noApproval on the current thread, with no command created', async () => {
     const s = await fresh('trust-other-project');
     await pending(s, entry({ webReview: COMPLETE }));
-    await request(server).post(`/api/projects/ops/threads/${s.threadId}/approvals/req1`).set(auth(world.tokens.root))
-      .send({ decision: 'allow', webTrust: GRANT }).expect(404);
+    const other = await seedThreadJobFor(prisma, world, runner, { feature: 'trust-ops', projectId: world.opsProjectId });
+    await pending(other, entry({ webReview: COMPLETE, requestId: 'ops-req' }));
+    const spy = createSpy();
+    try {
+      await request(server).post(`/api/projects/web/threads/${s.threadId}/approvals/ops-req`).set(auth(world.tokens.dev))
+        .send({ decision: 'allow', webTrust: GRANT }).expect(409);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
     expect(await commandsOf(s)).toEqual([]);
   });
 
-  it('AC-11/12/13: a held grant queues nothing, executes with the original grant, and replay queues nothing', async () => {
+  it('AC-11/12/13: a held grant creates no command, executes with the original grant', async () => {
     const s = await seedThreadJobFor(prisma, world, runner, { feature: 'trust-held', createdById: agent.id });
     await prisma.fleetJob.update({ where: { id: s.jobId }, data: { requestedByType: 'AGENT' } });
     await prisma.chatThread.update({ where: { id: s.threadId }, data: { createdByType: 'AGENT' } });
     await pending(s, entry({ webReview: COMPLETE }));
     await seedWaitPolicy(prisma, 'thread.answer', world.projectId);
     const url = `/api/projects/web/threads/${s.threadId}/approvals/req1`;
+    const spy = createSpy();
     try {
       const held = await request(server).post(url).set(auth(agent.apiKey)).send({ decision: 'allow', webTrust: GRANT }).expect(202);
+      expect(spy).not.toHaveBeenCalled();
       expect(await commandsOf(s)).toEqual([]);
       const id = data<{ id: string }>(held).id;
       const decide1 = () => request(server).post(`/api/approvals/${id}/decisions`).set(auth(world.tokens.root)).send({ decision: 'approve' });
       expect(data<{ status: string }>(await decide1().expect(200)).status).toBe('executed');
-      expect(await commandsOf(s)).toEqual([expect.objectContaining({ payload: { requestId: 'req1', decision: 'allow', webTrust: GRANT } })]);
-      await decide1().expect(409);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]?.[0]).toMatchObject({ jobId: s.jobId, leaseEpoch: 1, type: 'THREAD_ANSWER', payload: { requestId: 'req1', decision: 'allow', webTrust: GRANT } });
       expect(await commandsOf(s)).toHaveLength(1);
     } finally {
+      spy.mockRestore();
       await prisma.approvalDecision.deleteMany();
       await prisma.approvalRequest.deleteMany();
       await prisma.approvalPolicy.deleteMany();
     }
+  });
+
+  it('AC-13: a held grant whose session approval was resolved before execution is refused and creates no command', async () => {
+    const s = await seedThreadJobFor(prisma, world, runner, { feature: 'trust-stale', createdById: agent.id });
+    await prisma.fleetJob.update({ where: { id: s.jobId }, data: { requestedByType: 'AGENT' } });
+    await prisma.chatThread.update({ where: { id: s.threadId }, data: { createdByType: 'AGENT' } });
+    await pending(s, entry({ webReview: COMPLETE }));
+    await seedWaitPolicy(prisma, 'thread.answer', world.projectId);
+    const url = `/api/projects/web/threads/${s.threadId}/approvals/req1`;
+    const spy = createSpy();
+    try {
+      const held = await request(server).post(url).set(auth(agent.apiKey)).send({ decision: 'allow', webTrust: GRANT }).expect(202);
+      await prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: [] } });
+      const id = data<{ id: string }>(held).id;
+      const res = await request(server).post(`/api/approvals/${id}/decisions`).set(auth(world.tokens.root)).send({ decision: 'approve' });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(spy).not.toHaveBeenCalled();
+      expect(await commandsOf(s)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      await prisma.approvalDecision.deleteMany();
+      await prisma.approvalRequest.deleteMany();
+      await prisma.approvalPolicy.deleteMany();
+    }
+  });
+
+  it('AC-4: inherited-name and ordinary extra nested grant keys are 400 on both routes and create no command', async () => {
+    const s = await fresh('trust-inherited');
+    await pending(s, entry({ webReview: COMPLETE }));
+    const w = await workspace(entry({ webReview: COMPLETE }));
+    const spy = createSpy();
+    try {
+      for (const extra of [{ toString: 1 }, { hasOwnProperty: 1 }, { constructor: 1 }, { other: 1 }]) {
+        const body = { decision: 'allow', webTrust: { ...GRANT, ...extra } };
+        await decide(s, body).expect(400);
+        await decideWs(w.threadId, body).expect(400);
+      }
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await commandsOf(s)).toEqual([]);
   });
 
   it('AC-15: a failing grant audit rolls back the queued THREAD_ANSWER', async () => {

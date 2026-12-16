@@ -93,6 +93,20 @@ async function emitted(steps: () => Step[], exposure: ReturnType<typeof createWe
 afterAll(async () => { await Promise.all(roots.map((p) => rm(p, { recursive: true, force: true }))); });
 
 describe('thread web review (US-002)', () => {
+  test('B1: untrusted reads missing before the first or after the last entry are incomplete', () => {
+    const leading = exposureOf([read(2, 't', 'https://a.example/x')], 2, null);
+    expect(buildWebReview(ask(), leading)?.incomplete).toBe(true);
+    const trailing = exposureOf([read(1, 't', 'https://a.example/x')], 2, null);
+    expect(buildWebReview(ask(), trailing)?.incomplete).toBe(true);
+    const whole = exposureOf([read(1, 't', 'https://a.example/x')], 1, null);
+    expect(buildWebReview(ask(), whole)?.incomplete).toBe(false);
+  });
+
+  test('B4: an unexposed exposure yields no review even with reads', () => {
+    const unexposed = createWebExposure({ exposedAt: null, seenUrls: [], searches: 0, reads: [read(1, 't', 'https://a.example/x')], readCount: 1, trustedThrough: null, sandboxEscapeAllowed: false } as never);
+    if (!unexposed.isExposed()) expect(buildWebReview(ask(), unexposed)).toBeNull();
+  });
+
   test('AC-1: lists the unvouched reads of a human ask with count and completeness', async () => {
     const exposure = exposureOf([read(4, 'Old', 'https://e.org/old'), read(5, 'Guide', 'https://example.org/guide'), read(5, 'FAQ', 'https://example.org/faq')], 5, 4);
     const [line] = await emitted(() => [ask() as never], exposure);
