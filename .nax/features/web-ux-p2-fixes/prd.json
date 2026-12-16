@@ -3,7 +3,7 @@
   "feature": "web-ux-p2-fixes",
   "branchName": "feat/web-ux-p2-fixes",
   "createdAt": "2026-12-16T12:37:47.669Z",
-  "updatedAt": "2026-12-16T13:28:47.926Z",
+  "updatedAt": "2026-12-16T13:51:16.772Z",
   "userStories": [
     {
       "id": "US-001",
@@ -347,14 +347,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Asynchronous successor selection crosses list/decision/dialog lifecycles and includes one-time enrollment token handling; security override applies."
+        "reasoning": "Asynchronous successor selection crosses list/decision/dialog lifecycles and includes one-time enrollment token handling; security override applies.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadTimeline.vue",
@@ -408,7 +411,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "fc88e337976e20ebf5a2934297e0de96d6e2549a"
     },
     {
       "id": "US-005",
