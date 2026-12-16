@@ -3,7 +3,7 @@
   "feature": "thread-web-trust",
   "branchName": "feat/thread-web-trust-666",
   "createdAt": "2026-12-16T04:26:11.063Z",
-  "updatedAt": "2026-12-16T04:43:20.357Z",
+  "updatedAt": "2026-12-16T04:52:39.245Z",
   "userStories": [
     {
       "id": "US-001",
@@ -160,14 +160,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "expert",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Security-critical: an approval grant boundary that must fail closed, validate against an ephemeral binding before forwarding to the session, and fire the grant synchronously in the accepted branch. A stale or malformed grant turning into an ordinary allow would widen the session's web exposure; the security override forces strict test-implementation isolation."
+        "reasoning": "Security-critical: an approval grant boundary that must fail closed, validate against an ephemeral binding before forwarding to the session, and fire the grant synchronously in the accepted branch. A stale or malformed grant turning into an ordinary allow would widen the session's web exposure; the security override forces strict test-implementation isolation.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -194,6 +197,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "2cdeb89ecfab97e8f9445b672cdef0d717927034",
       "outOfScope": [
         "No persistent sandbox-escape grant: only the `until-next-read` web trust is applied.",
         "No API route, policy hold or audit change (US-005).",
