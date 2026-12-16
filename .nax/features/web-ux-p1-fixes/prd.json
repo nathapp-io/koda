@@ -1,0 +1,651 @@
+{
+  "project": "koda",
+  "feature": "web-ux-p1-fixes",
+  "branchName": "feat/web-ux-p1-fixes",
+  "createdAt": "2026-12-16T08:47:36.451Z",
+  "updatedAt": "2026-12-16T08:47:36.451Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Shared held-request store and fleet job retry/cancel",
+      "description": "**Goal** — Create the tab-scoped held-request abstraction and stop pending inspector cancel/requeue requests from being reported as executed or offered repeatedly, fixing 06-02 and 06-03.\n\n**Motivation** — Users are told work finished when it is waiting for approval (04-01, 06-02).\n\n**Approach** — Held requests. `ApprovalPendingFilter` answers a gated write with HTTP 202 and an `ApprovalRequestSummary`; `pendingApproval(result, permissionKey)` in `apps/web/lib/approval-requests.ts` recognises it. Product decision for this feature: after a pending answer, keep the draft editable, show a persistent notice that names the request ID and links to `inboxHref(slug, id)`, and refuse to submit again while the submitted content is unchanged. Any edit to the content makes submission available again. Success copy (for example `tickets.toast.updated`) is shown only for a non-pending answer. The server already deduplicates identical pending requests (`ApprovalGateService` via `findPendingDuplicate`), so this is a client guard against misleading repeat actions, not the only line of defence.\n\nA new composable `useHeldRequests()` in `apps/web/composables/useHeldRequests.ts` keeps held requests for the browser tab. Its state is a module-level `shallowRef` holding an immutable record, the same tab-scoped pattern as `composables/useConfirm.ts`, so it needs no Nuxt global. Components import it explicitly from `~/composables/useHeldRequests` (it is not in the test harness's auto-import list). `tests/helpers/mount-sfc.ts` re-instantiates modules per mount, so a test that needs state shared across two mounts passes one real instance of the module to both mounts through the harness `alias` option. It is written only from event handlers, never during setup or SSR. The state outlives component unmounts and in-app navigation and does not survive a full reload. Content identity is a fingerprint string from `requestFingerprint(value)`, a JSON serialization with object keys sorted recursively, so two structurally equal payloads produce the same fingerprint.\n\nHold keys, fingerprinted content and pending copy per surface:\n| Surface | Hold key | Fingerprint of | Pending copy key |\n| Run inspector / job page cancel | `fleet.job.cancel:<jobId>` | `{}` | existing `fleet.jobs.toast.cancelPendingApproval` |\n| Run inspector / job page retry | `fleet.job.requeue:<jobId>` | `{}` | new `fleet.jobs.toast.requeuePendingApproval` |\n\nReleasing a held request. Where the surface already re-reads the request, a settled (non-pending) answer releases the hold and restores the action. Cancel and retry are held separately, under their own keys, each with its own notice (`cancelPendingApproval` or `requeuePendingApproval`). The run inspector keeps its existing reconcile in `load()` (`FleetRunInspector.vue` L40-55: `approvals.get(requestId)` clears the request once it is no longer pending) and now also calls `release` for that key; it seeds both held requests from `held()` on mount. Release rules: a settled re-read releases either hold; a terminal job state or a non-null `cancelRequestedAt` releases only the cancel hold; the retry hold is released only by a settled re-read or by the job leaving `REQUEUEABLE_JOB_STATES` (it is requeued). A terminal state must not release the retry hold, because every requeueable state is terminal and `confirm()` reloads right after the pending answer. The full job page applies the same rules in `reloadSilently` through `useApprovalInbox().get(id)` (integration owned by US-005).\n\n`apps/web/composables/useFleetJobs.ts` `requeue`. Baseline: typed `Promise<DispatchResultDto>`. Target: typed as the dispatch result or `ApprovalRequestSummary`, like `cancel`.\n`apps/web/components/fleet/FleetRunInspector.vue` `confirm()`. Baseline: the requeue branch (L83-84) toasts `fleet.jobs.toast.requeued` for any resolved answer; `approvalId` (L27) is instance state lost when `pages/[project]/fleet/index.vue` (L278) unmounts the inspector on collapse. Target: pending requeue and cancel are held under their hold keys; the inspector seeds from `held()` on mount and releases on a settled re-read.\n`apps/web/lib/fleet-jobs.ts` `canCancelJob` (L30-33). Baseline: true for a live job with `cancelRequestedAt` set. Target: false when `cancelRequestedAt` is non-null.\n\nEvery new pending copy key carries `{id}`; every new key is added to both `apps/web/i18n/locales/en.json` and `apps/web/i18n/locales/zh.json`. Every Retry button reuses the existing `common.retry` label. Add `fleet.jobs.toast.requeuePendingApproval` (\"Retry pending approval: {id}\") and its Chinese counterpart. Gated write answers with an error: Existing `extractApiError` toast, nothing held.\n\nVerification: create tests/composables/useHeldRequests.spec.ts; extend tests/lib/fleet-jobs.spec.ts and tests/components/fleet-run-inspector.spec.ts. Keep L41-50 passing (a rejected re-read restores Cancel and removes the request ID); add the pending-requeue cases and the collapse-and-reopen case. Consumers in dependent stories must enter through user actions with the real composable and assert hold/isHeld behavior.\n\n**Scope** — In: the shared store/fingerprint, requeue result union, canCancelJob, inspector integration, localized retry-pending copy and regression tests. Out: full job-page integration (US-005), ticket consumers (US-002/008), thread/flow/outbox consumers (US-003), dispatch (US-004), inbox expiry (US-009), log recovery (US-006), shared form controls (US-007). Reconciling a held request after a full page reload or in another tab is deferred: the approvals API has no filter by operation target, and adding one is an API change for a later feature.\n\n**Interface**\n```ts\nexport interface HeldRequest { requestId: string; fingerprint: string }\nexport function requestFingerprint(value: unknown): string\nexport function useHeldRequests(): {\n  held(key: string): HeldRequest | null\n  hold(key: string, request: HeldRequest): void\n  release(key: string): void\n  isHeld(key: string, fingerprint: string): boolean\n}\n```",
+      "acceptanceCriteria": [
+        "[unit] After useHeldRequests().hold('k', { requestId: 'r1', fingerprint: requestFingerprint({ a: 1, b: 2 }) }), isHeld('k', requestFingerprint({ b: 2, a: 1 })) returns true.",
+        "[unit] After holding 'k' with the fingerprint of { a: 1, b: 2 }, isHeld('k', requestFingerprint({ a: 1, b: 3 })) returns false.",
+        "[unit] A request held through one useHeldRequests() call is returned by held('k') from a second, separate useHeldRequests() call.",
+        "[unit] After release('k'), held('k') returns null and isHeld returns false for every fingerprint.",
+        "[unit] FleetRunInspector confirming retry with requeue resolving to a pending summary for fleet.job.requeue toasts fleet.jobs.toast.requeuePendingApproval with that request ID and never toasts fleet.jobs.toast.requeued.",
+        "[unit] After that pending retry the inspector shows no retry control and shows a notice linking to inboxHref(slug, id).",
+        "[unit] FleetRunInspector confirming retry with requeue resolving to a dispatch result still toasts fleet.jobs.toast.requeued.",
+        "[unit] After a pending retry and the inspector's follow-up load() returning the job still FAILED, held('fleet.job.requeue:<jobId>') still names the request and the retry notice is still shown.",
+        "[unit] With one shared useHeldRequests instance, mounting FleetRunInspector for a job whose fleet.job.cancel:<jobId> hold was set by an earlier, unmounted inspector shows no cancel control and a notice naming that request ID.",
+        "[unit] When the inspector's re-read of a held cancel request answers rejected, the cancel control returns and held('fleet.job.cancel:<jobId>') is null.",
+        "[unit] Given a viewer authorized by canCancel or requester identity, canCancelJob returns false for a RUNNING job whose cancelRequestedAt is non-null and true for the same job with cancelRequestedAt null.",
+        "[unit] When an inspector cancel or requeue write rejects, its error toast displays extractApiError(error).",
+        "[unit] When an inspector cancel or requeue write rejects without a prior hold, held() for that operation returns null."
+      ],
+      "tags": [
+        "web",
+        "approval",
+        "state",
+        "fleet"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Introduces a shared cross-component state abstraction and reconciles two operation lifecycles; canCancelJob includes requester/operator access checks, requiring security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/FleetRunInspector.vue",
+        "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+        "apps/web/pages/[project]/fleet/index.vue",
+        "apps/web/composables/useConfirm.ts",
+        "apps/web/tests/helpers/mount-sfc.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useHeldRequests.ts",
+        "apps/web/tests/composables/useHeldRequests.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "requestFingerprint returns equal strings for nested objects whose keys differ only in insertion order.",
+        "When release('k') is called while another key is held, held() for the other key returns its unchanged request.",
+        "When a held retry's approval re-read fails while the job remains FAILED, the retry remains unavailable.",
+        "When a requeueable job leaves REQUEUEABLE_JOB_STATES, the retry hold is released."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/composables/useFleetJobs.ts",
+          "reason": "Type `requeue` as the dispatch result or an `ApprovalRequestSummary`, matching `cancel`."
+        },
+        {
+          "path": "apps/web/lib/fleet-jobs.ts",
+          "reason": "`canCancelJob` returns false when `cancelRequestedAt` is non-null."
+        },
+        {
+          "path": "apps/web/tests/lib/fleet-jobs.spec.ts",
+          "reason": "Add a case that a RUNNING job with `cancelRequestedAt` set cannot be cancelled; the existing L59-67 cases keep passing."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-run-inspector.spec.ts",
+          "reason": "Keep L41-50 passing (a rejected re-read restores Cancel and removes the request ID); add the pending-requeue cases and the collapse-and-reopen case."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.jobs.toast.requeuePendingApproval` (\"Retry pending approval: {id}\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `fleet.jobs.toast.requeuePendingApproval`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Pending ticket create and edit, changed-field edits",
+      "description": "**Goal** — Preserve ticket create/edit drafts and block identical pending submissions while sending only changed edit fields, fixing 03-02, 04-01 (edit) and 04-02.\n\n**Motivation** — Users are told work finished when it is waiting for approval (04-01, 06-02).\n\n**Approach** — `ApprovalPendingFilter` answers a gated write with HTTP 202 and an `ApprovalRequestSummary`; `pendingApproval(result, permissionKey)` in `apps/web/lib/approval-requests.ts` recognises it. Product decision for this feature: after a pending answer, keep the draft editable, show a persistent notice that names the request ID and links to `inboxHref(slug, id)`, and refuse to submit again while the submitted content is unchanged. Any edit to the content makes submission available again. Success copy (for example `tickets.toast.updated`) is shown only for a non-pending answer. The server already deduplicates identical pending requests (`ApprovalGateService` via `findPendingDuplicate`), so this is a client guard against misleading repeat actions, not the only line of defence.\n\nUse US-001's module-level shallowRef tab store with explicit imports from `~/composables/useHeldRequests`; no setup/SSR writes or persisted browser storage. Content identity is a fingerprint string from `requestFingerprint(value)`, a JSON serialization with object keys sorted recursively, so two structurally equal payloads produce the same fingerprint.\n\n| Surface | Hold key | Fingerprint of | Pending copy key |\n| Create ticket dialog | `ticket.create:<slug>` | the submitted form values | existing `tickets.toast.createPendingApproval` |\n| Ticket edit | `ticket.update:<slug>/<ref>` | the PATCH body sent | new `tickets.toast.updatePendingApproval` |\n\n`apps/web/components/CreateTicketDialog.vue` `onSubmit` (L133): the pending branch (L138-141) re-enables Create. Target: held, with an in-dialog notice. The hold guard runs inside `onSubmit` (Enter bypasses a disabled button), and the fingerprint is the submitted form values passed to `onSubmit`; the button's disabled state compares the live form values with the held fingerprint.\n`apps/web/pages/[project]/tickets/[ref].vue` `startEdit` (L215) / `saveEdit` (L228-243). Baseline: the PATCH carries all four fields and success copy follows any answer. Target: the PATCH carries only fields whose value differs from the `startEdit` snapshot; when no field changed, `saveEdit` sends no request and closes the edit; a pending answer keeps the edit open and holds the PATCH body under `ticket.update:<slug>/<ref>`.\n\nEvery new pending copy key carries `{id}`; every new key is added to both `apps/web/i18n/locales/en.json` and `apps/web/i18n/locales/zh.json`. Every Retry button reuses the existing `common.retry` label. Gated write answers with an error: Existing `extractApiError` toast, nothing held. Non-pending create/edit keeps executed success, refresh/event and reset/close behavior.\n\nVerification: extend existing CreateTicketDialog.spec.ts and ticket page edit tests (including ticket-type-patch.spec.ts/ticket-edit-markdown.spec.ts as appropriate) with real held-store integration through submit/Enter. In ticket-type-patch.spec.ts, preserve the changed-type assertion at L63-72, but replace L75-85's obsolete no-change PATCH expectation with no request and edit closure: sending the current type despite no changes contradicts this story's specified no-op behavior. The `vee-validate` `useForm` stub (about L533-540) has no live `values`; extend it with a reactive `values` ref that field edits update so the held Create state is observable. AC-1 at L556-566 keeps asserting the pending toast with the request ID, and AC-4/5/6 at L566-590 keep holding.\n\n**Scope** — In: create/edit held guards, persistent linked notices, changed-field PATCH/no-op behavior and both locale additions. Out: transition/comment pending handling (US-008), inspector/store implementation (US-001), other consumers (US-003/004/005). US-002 only: releasing a ticket create or edit hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the content or reloading restores the action, and the server deduplicates identical pending requests.\n\n**Interface** — Consume the US-001 exports `useHeldRequests()` and `requestFingerprint(value: unknown): string`; retain the existing create POST and ticket PATCH contracts, using `pendingApproval(result: unknown, permissionKey: string): result is ApprovalRequestSummary` and `inboxHref(slug: string | null, id?: string): string`.",
+      "acceptanceCriteria": [
+        "[unit] In CreateTicketDialog, after a ticket.create pending answer, the Create button is disabled while the form values are unchanged.",
+        "[unit] Pressing Enter in the title field with unchanged values after that pending answer makes no second create request.",
+        "[unit] Editing the title after that pending answer enables Create again.",
+        "[unit] After that pending answer the dialog shows a notice whose link is inboxHref(slug, id) for the returned request ID.",
+        "[unit] On the ticket page, a saveEdit answered with a ticket.update pending summary shows tickets.toast.updatePendingApproval with the request ID and does not toast tickets.toast.updated.",
+        "[unit] After that pending saveEdit the edit form stays open with the entered title.",
+        "[unit] Editing only the title then saving sends a PATCH body whose only key is title.",
+        "[unit] Editing the title and the priority then saving sends a PATCH body with exactly the keys title and priority.",
+        "[unit] Clearing a non-empty description then saving sends description as an empty string in the PATCH body.",
+        "[unit] Saving with no field changed sends no PATCH request and closes the edit form.",
+        "[unit] After a pending saveEdit, saving again with the same edited values sends no second PATCH request.",
+        "[unit] When a create or edit write rejects, its error toast displays extractApiError(error).",
+        "[unit] When a create or edit write rejects without a prior hold, held() for its target operation returns null."
+      ],
+      "tags": [
+        "web",
+        "tickets",
+        "approval",
+        "forms"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two existing ticket forms reuse the upstream store and standard four-field diffing rather than introduce an abstraction; permission-key-specific gated create/update handling retains security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/CreateTicketDialog.vue",
+        "apps/web/pages/[project]/tickets/[ref].vue",
+        "apps/web/tests/components/CreateTicketDialog.spec.ts",
+        "apps/web/tests/pages/ticket-type-patch.spec.ts",
+        "apps/web/composables/useHeldRequests.ts"
+      ],
+      "suggestedCriteria": [
+        "When pending ticket edit values change to produce a different PATCH body, Save becomes available again.",
+        "When a live ticket refresh occurs during editing, the submitted PATCH still compares changes against the startEdit snapshot.",
+        "After a pending edit, the edit form displays a notice linking to inboxHref(slug, requestId)."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/CreateTicketDialog.spec.ts",
+          "reason": "The `vee-validate` `useForm` stub (about L533-540) has no live `values`; extend it with a reactive `values` ref that field edits update so the held Create state is observable. AC-1 at L556-566 keeps asserting the pending toast with the request ID, and AC-4/5/6 at L566-590 keep holding."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `tickets.toast.updatePendingApproval` with `{id}`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `tickets.toast.updatePendingApproval`."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-type-patch.spec.ts",
+          "reason": "AC-3 (saving without a type change sends the current type) contradicts the no-op save; replace it with an assertion that no PATCH is sent and the edit closes. Keep AC-2 (changed type) passing."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Held thread sends, flow stop and outbox retry",
+      "description": "**Goal** — Prevent identical pending thread sends, flow stops and outbox retries across their user-facing entry points, fixing 01-01, 09-01 and 44-01.\n\n**Motivation** — A gated write answered with a pending approval request is reported as done, crashes, or can be sent again with unchanged content.\n\n**Approach** — For the composer when holdKey is supplied, and for flow Stop and outbox Retry, retain editable content after a pending answer, identify the request with a persistent notice and inbox link, and guard both the control and handler against the same fingerprint. A composer without holdKey keeps its current pending-send behavior, including Send becoming available again. Success copy is only for an executed non-pending answer. Use the US-001 real tab-scoped store with explicit imports; never write it in setup/SSR or persist contents in browser storage.\n\n| Surface | Hold key | Fingerprint of | Pending copy key |\n| Thread composer | `thread.message.send:<threadId>` | `{ text, imageIds }` | existing `fleet.threads.composer.pendingApproval` |\n| Flow stop | `fleet.flow.stop:<flowId>` | `{}` | existing `fleet.flows.toast.approvalRequested` |\n| Outbox retry | `outbox.retry:<eventId>` | `{}` | existing `outbox.retry.pending`, row notice new `outbox.retry.heldRow` |\n\n`apps/web/components/fleet/threads/ThreadComposer.vue` `sendDraft` (L281), `pendingApprovalId` (L223). Baseline: Send re-enabled after a pending answer; the component has no thread identity. Target: a new optional prop `holdKey?: string`. When set, a pending send is held under it and Send is disabled while the draft fingerprint is unchanged. `pendingApprovalId` keeps naming the request. Both thread pages pass `holdKey` as `thread.message.send:<threadId>`. Without `holdKey` the composer behaves as today.\n`apps/web/pages/[project]/flows/[id].vue` `stopFlow` (L69-98), Stop button (L163). Target: Stop disabled while `stopPending` is true or the stop is held.\n`apps/web/pages/admin/outbox.vue` `canRetry` (L37-39), `retryEvent` (L41-52). Target: per-event held retry.\n\nPreserve the composer's pre-await snapshot of trimmed text and image IDs, upload-busy guard, editable pending draft, newer-draft reset protection, and pending attachment holdOnServer behavior. Its send result is `{ ok: false, pendingApproval: 'r1' }`, not the raw summary. Thread page integration must use the actual thread ID at both `apps/web/pages/[project]/threads/[id].vue` and `apps/web/pages/threads/[id].vue`. Flow and outbox composables already wrap a pending summary as `{ kind: 'pending', request }`; use request.id. Stop must check held state before opening useConfirm so repeated clicks cannot ask twice. Outbox holds use the row's item.id and do not disable other events; global request links use inboxHref(null, id).\n\nEvery new pending copy key carries `{id}`; every new key is added to both `apps/web/i18n/locales/en.json` and `apps/web/i18n/locales/zh.json`. Every Retry button reuses the existing `common.retry` label. Add `outbox.retry.heldRow` (\"Pending approval: {id}\") and the matching Chinese value. Gated write answers with an error: Existing `extractApiError` toast, nothing held; thread errors retain the page-owned error presentation.\n\nVerification: use real-store component/button/Enter tests, and pass a shared real module via alias for cross-mount state. In thread-composer.spec.ts, AC-8 at L557-570 asserts Send is enabled after a pending answer with an unchanged draft; when the composer is mounted with a `holdKey`, replace that with: the draft stays editable, Send is disabled while text and attachments are unchanged, and editing the text enables Send. Without `holdKey` the current AC-8 assertions hold. Add both thread-page integrations, extend fleet-flow-stop.spec.ts with an id in its pending fixture at L126, and preserve admin-outbox-retry.spec.ts AC-11/12 toast assertions at L94-102 while adding per-row holds.\n\n**Scope** — In: keyed composer behavior, both thread pages, flow Stop, per-event outbox Retry, notices and locales. Out: shared store authorship (US-001), other held consumers (US-002/004/005/008), approval inbox expiry (US-009). US-003 only: releasing a thread, flow or outbox hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the content or reloading restores the action, and the server deduplicates identical pending requests.\n\n**Interface**\n```ts\nholdKey?: string\n```\nConsume `useHeldRequests()` and `requestFingerprint(value: unknown): string` from US-001; preserve the existing unkeyed composer API and send-result wrapper.",
+      "acceptanceCriteria": [
+        "[unit] ThreadComposer mounted with holdKey, after a send answered with { ok: false, pendingApproval: 'r1' }, keeps the draft text editable and disables Send while text and attachment IDs are unchanged.",
+        "[unit] Pressing Enter with that unchanged draft makes no second send call.",
+        "[unit] Editing the draft text after the pending answer enables Send, and pressing Enter sends once more.",
+        "[unit] ThreadComposer mounted without holdKey keeps Send enabled after a pending answer.",
+        "[unit] On the project thread page, a send answered pending followed by Enter with the unchanged draft makes exactly one send call.",
+        "[unit] On the workspace thread page, a send answered pending followed by Enter with the unchanged draft makes exactly one send call.",
+        "[unit] On the flow page, after Stop is confirmed and answered with a pending request, the Stop button is disabled and clicking it opens no second confirmation.",
+        "[unit] On the outbox page, after Retry on a dead event is answered with an outbox.retry pending summary, that event's Retry control is disabled and its row shows outbox.retry.heldRow with the request ID.",
+        "[unit] After that pending retry, Retry on a different dead event is still enabled.",
+        "[unit] When a flow stop or outbox retry write rejects, its existing error toast displays extractApiError(error).",
+        "[unit] When a thread send rejects or returns { ok: false, error } without pendingApproval, or a flow stop or outbox retry rejects, and the operation had no prior hold, held() for that operation returns null."
+      ],
+      "tags": [
+        "web",
+        "approval",
+        "threads",
+        "flows",
+        "outbox"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Integrates the shared guard across five components/pages and three result shapes while preserving attachment ownership; approval/permission-sensitive mutations require strict test isolation."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/pages/[project]/flows/[id].vue",
+        "apps/web/pages/admin/outbox.vue",
+        "apps/web/tests/components/thread-composer.spec.ts",
+        "apps/web/composables/useHeldRequests.ts"
+      ],
+      "suggestedCriteria": [
+        "When attachment IDs change after a keyed pending send, Send becomes available for the changed payload.",
+        "When a keyed composer is remounted with the same unchanged draft and a shared held request, Enter makes no send call.",
+        "When a different outbox row has an existing hold, retrying an unheld row leaves that prior row's notice unchanged."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/thread-composer.spec.ts",
+          "reason": "AC-8 at L557-570 asserts Send is enabled after a pending answer with an unchanged draft; when the composer is mounted with a `holdKey`, replace that with: the draft stays editable, Send is disabled while text and attachments are unchanged, and editing the text enables Send. Without `holdKey` the current AC-8 assertions hold."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "Pass `holdKey` as `thread.message.send:<threadId>` to the composer."
+        },
+        {
+          "path": "apps/web/pages/threads/[id].vue",
+          "reason": "Pass `holdKey` as `thread.message.send:<threadId>` to the composer."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-flow-stop.spec.ts",
+          "reason": "The pending fixture at L126 (`{ permissionKey: 'fleet.flow.stop' }`) gains an `id` so the hold has a request ID; add the held Stop case."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "Add a case that a pending send blocks an identical second send on the project thread page."
+        },
+        {
+          "path": "apps/web/tests/pages/workspace-thread-detail-page.spec.ts",
+          "reason": "Add a case that a pending send blocks an identical second send on the workspace thread page."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-outbox-retry.spec.ts",
+          "reason": "AC-11/12 at L94-102 keep their toast assertions; add the held per-event Retry state."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `outbox.retry.heldRow` (\"Pending approval: {id}\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `outbox.retry.heldRow`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Dispatch held requests, unverified conflicts and labelled results",
+      "description": "**Goal** — Guard pending dispatches, distinguish unverified 409 causes and label historical results with the submitted command, fixing 05-01, 05-02 and 05-03.\n\n**Motivation** — Users are invited to confirm a pull-request conflict nobody verified (05-01).\n\n**Approach** — `apps/web/pages/[project]/fleet/dispatch.vue` `submitDispatch` (L170-205), watcher (L216-220), `result` (L162, L512). Baseline: a failed `findActiveJob` becomes `null` (L183) and then an inferred open-PR conflict (L192-194); `result` stays on screen under a changed action. Target: a failed lookup sets an unverified-conflict state, which the form watcher clears like the other conflict states; the result is always shown in a `fleet.dispatch.lastSubmitted` block labelled with the command captured at submit time.\n\nDispatch 409 and the active-job lookup fails: Inline unverified-conflict state with a `common.retry` button that repeats only the lookup; no open-PR confirmation. A successful active-job lookup links to that job. Only a successful no-active-job answer for a RUN with ticket refs can open the existing open-PR confirmation. Retain the original submitted lookup arguments and revision checks when form or permission state changes while awaiting.\n\n| Surface | Hold key | Fingerprint of | Pending copy key |\n| Dispatch | `fleet.job.dispatch:<slug>` | the dispatch request body | existing `fleet.dispatch.pendingApproval` |\n\nFor a pending summary recognized with pendingApproval(result, 'fleet.job.dispatch'), hold the actual toDispatchBody result including acknowledgement options, retain editable form content, show its request ID/inbox link, and block unchanged submission both in the handler and button. The existing last result is historical, not a result of the currently edited command; capture command with each submission. Import US-001's useHeldRequests/requestFingerprint explicitly, without setup/SSR writes or browser storage. Gated write answers with an error: Existing `extractApiError` toast, nothing held.\n\nEvery new pending copy key carries `{id}`; every new key is added to both `apps/web/i18n/locales/en.json` and `apps/web/i18n/locales/zh.json`. Every Retry button reuses the existing `common.retry` label. Add `fleet.dispatch.conflictUnverified` (\"The cause of this conflict could not be verified.\") and `fleet.dispatch.lastSubmitted` (\"Last submitted: {command}\") with matching Chinese values.\n\nVerification: extend fleet-dispatch-page.spec.ts and fleet-dispatch-pr-page.spec.ts with real-store form actions, a deferred/rejected lookup and lookup-only Retry. L150-153 pin the 409 check, the `findActiveJob(formValues.repoId, dispatchFeatureOf(formValues))` call text, `data-testid=\"dispatch-conflict-link\"` and `toast.error(extractApiError(err))`; keep them holding, or update the call-text assertion if the lookup moves into a helper that keeps the same arguments. Preserve schema/toDispatchBody and PR-acknowledgement regression tests.\n\n**Scope** — In: dispatch pending hold, verified versus unverified conflict flow, lookup-only Retry, labelled submitted output and locales. Out: store implementation (US-001), job-page/inspector handling (US-005/001), other consumers. US-004 only: releasing a dispatch hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the form or reloading restores the action, and the server deduplicates identical pending requests. US-004 only: showing only the ticket refs that have an open PR is deferred; the 409 envelope carries no structured refs to the web, and the API's localized message already names them. US-004 only: removing the ticket-prefill guidance when switching to PR work is deferred to a P2 follow-up.\n\n**Interface** — Consume `useHeldRequests()` and `requestFingerprint(value: unknown): string`; keep `jobsApi.findActiveJob(formValues.repoId, dispatchFeatureOf(formValues))` and existing dispatch body/result contracts. No new API field or permission key.",
+      "acceptanceCriteria": [
+        "[unit] After submitDispatch is answered with a fleet.job.dispatch pending summary, the submit button is disabled while the form values are unchanged.",
+        "[unit] Submitting the unchanged form again after that pending answer makes no second dispatch request.",
+        "[unit] Changing the feature field after that pending answer enables the submit button.",
+        "[unit] A 409 dispatch error whose findActiveJob lookup rejects shows fleet.dispatch.conflictUnverified and no open-PR confirmation.",
+        "[unit] Clicking common.retry in that unverified state calls findActiveJob again and makes no dispatch request.",
+        "[unit] When that retried lookup returns an active job, the page links to that job.",
+        "[unit] A 409 dispatch error whose lookup resolves with no active job, for a RUN with ticket refs, opens the open-PR confirmation.",
+        "[unit] After a pending Plan dispatch, switching the command to Review PR shows the pending link inside a fleet.dispatch.lastSubmitted block that names the Plan command.",
+        "[unit] After a queued dispatch result, changing the command shows that result's job link inside the fleet.dispatch.lastSubmitted block labelled with the command captured at submit time.",
+        "[unit] A dispatch answered with a 400 error holds nothing: submitting the unchanged form again sends a second dispatch request.",
+        "[unit] Editing a form field after a failed lookup clears the fleet.dispatch.conflictUnverified state.",
+        "[unit] When dispatch rejects with a non-409 error, its error toast displays extractApiError(err)."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "dispatch",
+        "approval",
+        "recovery"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The changes are localized to one existing dispatch page using its current API/body helpers and upstream store; canDispatch permission checks and approval-gated dispatch keep the security isolation override."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/dispatch.vue",
+        "apps/web/composables/useFleetJobs.ts",
+        "apps/web/tests/pages/fleet-dispatch-page.spec.ts",
+        "apps/web/tests/pages/fleet-dispatch-pr-page.spec.ts",
+        "apps/web/composables/useHeldRequests.ts"
+      ],
+      "suggestedCriteria": [
+        "When a lookup-only Retry fails again, the unverified conflict remains retryable and no open-PR confirmation appears.",
+        "When the form target changes before a retried conflict lookup resolves, its old active job is not shown as the new target's conflict.",
+        "When an acknowledged open-PR dispatch returns pending, resubmitting the identical acknowledged body makes no second dispatch request."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-page.spec.ts",
+          "reason": "L150-153 pin the 409 check, the `findActiveJob(formValues.repoId, dispatchFeatureOf(formValues))` call text, `data-testid=\"dispatch-conflict-link\"` and `toast.error(extractApiError(err))`; keep them holding, or update the call-text assertion if the lookup moves into a helper that keeps the same arguments."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.dispatch.conflictUnverified` (\"The cause of this conflict could not be verified.\") and `fleet.dispatch.lastSubmitted` (\"Last submitted: {command}\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `fleet.dispatch.conflictUnverified` and `fleet.dispatch.lastSubmitted`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Job page holds, newest reads and honest search failures",
+      "description": "**Goal** — Make full job-page mutations pending-aware, reject stale job/KB answers and expose code-intel lookup failures with Retry, fixing 07-01/02/03, 28-01 and 30-01.\n\n**Motivation** — Users see a crash instead of a pending request (07-02) or see stale controls after a newer state (07-01, 28-01).\n\n**Approach** — Latest response wins. Pages that fire overlapping reads keep a request counter, capture it before the await, and ignore an answer whose counter is no longer the newest, for success, failure and loading state alike. `apps/web/pages/[project]/code-intel.vue` (`searchRequestId`, L70-106) already does this; the KB page and the job page's `reloadSilently` adopt it.\n\nFailure is not emptiness. A failed read gets its own inline state with a Retry action. Only a successful empty answer may show \"no results\" copy. This search-failure presentation applies to KB and code-intel search. KB can reuse the existing kb.toast.searchFailed text inline and common.retry; Retry repeats the failed submitted query. Silent live job reloads keep their existing silent failure behavior and previous job snapshot rather than introducing search-style failure UI.\n\n`apps/web/pages/[project]/fleet/jobs/[id]/index.vue`. Baseline: `requeueJob` (L269-275) passes `result.job` to `applyJobResponse`, which throws on a pending summary; `cancelJob` (L256-267) toasts pending and records nothing; `canCancel` (L99) uses `canCancelJob`; `reloadSilently` (L206-216) applies every answer. Target: a pending requeue or cancel is held and disables its action; `cancelJob` makes no request when the job is terminal or its cancel is held; `reloadSilently` applies only the newest answer and releases a hold whose request has settled.\n\n| Surface | Hold key | Fingerprint of | Pending copy key |\n| Run inspector / job page cancel | `fleet.job.cancel:<jobId>` | `{}` | existing `fleet.jobs.toast.cancelPendingApproval` |\n| Run inspector / job page retry | `fleet.job.requeue:<jobId>` | `{}` | new `fleet.jobs.toast.requeuePendingApproval` |\n\nReleasing a held request. Where the surface already re-reads the request, a settled (non-pending) answer releases the hold and restores the action. Cancel and retry are held separately, under their own keys, each with its own notice (`cancelPendingApproval` or `requeuePendingApproval`). Release rules: a settled re-read releases either hold; a terminal job state or a non-null `cancelRequestedAt` releases only the cancel hold; the retry hold is released only by a settled re-read or by the job leaving `REQUEUEABLE_JOB_STATES` (it is requeued). A terminal state must not release the retry hold, because every requeueable state is terminal and `confirm()` reloads right after the pending answer. The full job page applies the same rules in `reloadSilently` through `useApprovalInbox().get(id)`. Read the tab store on mounting and use US-001's explicit import; no setup/SSR writes. Render persistent request-id notices with inboxHref(slug, id). Pending responses never call applyJobResponse or executed success copy. Real responses keep preserveJobLabels behavior. Re-check cancel eligibility after confirmation and retain analyticsReload/related-data refresh behavior while applying only current answers. Gated write answers with an error: Existing `extractApiError` toast, nothing held.\n\n`apps/web/pages/[project]/kb.vue` `handleSearch` (L37-52). Target: newest answer wins, and the result keeps the query text it answers.\n`apps/web/pages/[project]/code-intel.vue` `handleSearch` (L73-106), template L192-195. Baseline: a failed lookup leaves `hasSearched` true and `symbols` empty, so `codeIntel.empty` renders. Target: a `searchError` state rendered before the empty branch, with `common.retry`; Retry repeats the lookup for the query that failed (the submitted query, not the current input text); the existing toast stays.\n\nEvery new pending copy key carries `{id}`; every new key is added to both `apps/web/i18n/locales/en.json` and `apps/web/i18n/locales/zh.json`. Every Retry button reuses the existing `common.retry` label. Reuse US-001's requeuePendingApproval and add `codeIntel.searchFailed` (\"The lookup failed. No result was returned.\") with its Chinese counterpart.\n\nVerification: extend fleet-job-detail.spec.ts, code-intel-mount.spec.ts and code-intel.spec.ts; create tests/pages/kb-search-order.spec.ts. The source-regex assertions at L100 and L158 pin the exact `reloadSilently` body; replace them with assertions that tolerate a request counter while keeping the invariant that `reloadSilently` reloads the job and bumps `analyticsReload`. The assertion at L182-183 pins `applyJobResponse(result.job)` in `requeueJob`; it may change to the pending-aware form. L52, L59 (`canCancelJob(job.value, viewer.value)`), L124 and L141 must keep holding. Keep the `toast.error(extractApiError(` assertion at L216-219 in code-intel.spec.ts; allow the added inline failure branch. Use real shared holds and deferred reads, not only source regexes.\n\n**Scope** — In: full job-page held actions/reconciliation, newest-response counters, KB result/query identity and code-intel failure Retry. Out: inspector/helper/composable/store authorship (US-001), dispatch (US-004), logs (US-006), inbox expiry (US-009), other held consumers and repository-status-line aging. US-005 only: dating or clearing the previous code-intel repository status line is deferred to P2.\n\n**Interface** — Consume `useHeldRequests()` and `requestFingerprint(value: unknown): string`; reconcile using `useApprovalInbox().get(id)` returning `ApprovalRequestDetail`. Preserve existing API routes and live event subscriptions.",
+      "acceptanceCriteria": [
+        "[unit] On the full job page, clicking Retry with requeue resolving to a pending summary toasts fleet.jobs.toast.requeuePendingApproval, produces no error toast and leaves the shown job state unchanged.",
+        "[unit] On the full job page after that pending retry, the Retry button is disabled and a notice links to inboxHref(slug, id); after a reloadSilently whose useApprovalInbox().get(id) re-read of that approval request answers rejected, Retry is enabled again.",
+        "[unit] On the full job page, confirming Cancel with a pending fleet.job.cancel answer hides or disables Cancel and shows a notice linking to the request.",
+        "[unit] On the job page, when an older reloadSilently answer with state RUNNING resolves after a newer answer with state FAILED, the page shows FAILED and no Cancel button.",
+        "[unit] On the job page, when the job becomes terminal while the Cancel confirmation is open, confirming makes no cancel request.",
+        "[unit] On the KB page, when a search for slow resolves after a later search for fast, the displayed result is the fast answer.",
+        "[unit] On the KB page, an older search that rejects after a newer search succeeded shows no error toast and keeps the newer result.",
+        "[unit] The KB result card shows the query text it answers.",
+        "[unit] On the code-intel page, a lookup that rejects shows codeIntel.searchFailed with a common.retry button and does not render codeIntel.empty.",
+        "[unit] A code-intel lookup that resolves with zero symbols renders codeIntel.empty.",
+        "[unit] Clicking that Retry button after the input text was edited repeats the lookup with the query that failed, and its result replaces the failure message.",
+        "[unit] When a job-page cancel or requeue write rejects, its error toast displays extractApiError(err) and held() for that operation returns null.",
+        "[unit] When an older job reload rejects after a newer reload succeeds, the displayed job remains the newer answer.",
+        "[unit] When an older KB search completes while a newer search is still pending, isSearching remains true for the newer search.",
+        "[unit] When the latest KB search fails, its inline failure state offers common.retry instead of an empty-result message."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "approval",
+        "search",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Combines asynchronous approval reconciliation with newest-answer semantics across three pages; permission-sensitive cancel/requeue paths require security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+        "apps/web/pages/[project]/kb.vue",
+        "apps/web/pages/[project]/code-intel.vue",
+        "apps/web/tests/pages/fleet-job-detail.spec.ts",
+        "apps/web/tests/pages/code-intel-mount.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/kb-search-order.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When code-intel Retry is clicked and input changes again before its answer, the result still names the retried submitted query.",
+        "When the full job page mounts with an existing inspector requeue hold and the job remains FAILED, Retry is unavailable.",
+        "When a job's cancelRequestedAt becomes non-null, the cancel hold is released without releasing a separate retry hold."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/fleet-job-detail.spec.ts",
+          "reason": "The source-regex assertions at L100 and L158 pin the exact `reloadSilently` body; replace them with assertions that tolerate a request counter while keeping the invariant that `reloadSilently` reloads the job and bumps `analyticsReload`. The assertion at L182-183 pins `applyJobResponse(result.job)` in `requeueJob`; it may change to the pending-aware form. L52, L59 (`canCancelJob(job.value, viewer.value)`), L124 and L141 must keep holding."
+        },
+        {
+          "path": "apps/web/tests/pages/code-intel.spec.ts",
+          "reason": "Keep the `toast.error(extractApiError(` assertion at L216-219; allow the added inline failure branch."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `codeIntel.searchFailed` (\"The lookup failed. No result was returned.\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `codeIntel.searchFailed`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Log viewer preserves rows and recovers from failed reads",
+      "description": "**Goal** — Preserve visible log rows/follow state until Jump to latest succeeds and expose retryable failures, fixing 08-01.\n\n**Motivation** — An older or failed response replaces newer state, or a failed read is shown as an empty result.\n\n**Approach** — `apps/web/lib/fleet-log-viewer.ts` `jumpToLatest` (L150-154) and `onGrowth` (L139-148). Baseline: `jumpToLatest` sets `{ follow: true, view: null }` before opening; `onGrowth` returns when there is no view. Target: `jumpToLatest` keeps the current view and `follow` until the backward page at the end arrives, then replaces the view and sets `follow` true in one update; a failure keeps the previous view, leaves `follow` unchanged and sets `error`. A 410 still sets `expired` and clears the view as today. `onGrowth`, with `follow` on, no view, not loading and `error` set, calls `open()`. No new viewer method: the page's Retry button calls `jumpToLatest`.\n`apps/web/pages/[project]/fleet/jobs/[id]/logs.vue` (L241-246). Target: the error paragraph gets `role=\"alert\"` and a `common.retry` button; the Following indicator is hidden while `error` is set.\n\nLog read fails during Jump to latest: Previous rows kept, alert with Retry, Following hidden. Preserve the exclusive request guard, pending growth coalescing, disposal behavior, filter-aware paging and existing 429 backoff. Keep untrusted log text interpolation-only. Every Retry button reuses the existing `common.retry` label.\n\nVerification: extend tests/lib/fleet-log-viewer.spec.ts and tests/pages/fleet-job-logs-page.spec.ts. Keep L100-110 (with follow off, growth does nothing), L158-161 (an initial open failure yields `{ error: 'boom', view: null }`), L165-172 (a successful jump follows) and the L189 `setFollow(false)` case; add the failed-jump cases. Drive page Retry against the viewer API and assert rendered rows, alert and Following state.\n\n**Scope** — In: viewer replacement/recovery algorithm and logs-page failure controls. Out: job-page holds/read ordering (US-005), shared held store (US-001), approval/inbox behavior (US-009), and new viewer methods or API changes.\n\n**Interface** — Retain existing viewer methods `jumpToLatest: () => Promise<void>`, `onGrowth: () => Promise<void>` and `open: () => Promise<void>`; update LogViewerState atomically through the existing state callback.",
+      "acceptanceCriteria": [
+        "[unit] jumpToLatest whose backward request fails keeps the previous view and its rows and sets error.",
+        "[unit] With follow false after a pause, jumpToLatest whose backward request fails leaves follow false.",
+        "[unit] jumpToLatest whose backward request succeeds replaces the view with the new page and sets follow true.",
+        "[unit] jumpToLatest answered with 410 sets expired true and view null, as before.",
+        "[unit] onGrowth with follow on, no view, not loading and error set issues a new backward open request.",
+        "[unit] The logs page with a viewer error renders the message in an element with role=\"alert\" and a common.retry button.",
+        "[unit] The logs page with a viewer error does not render the fleet-log-following indicator.",
+        "[unit] Clicking that Retry button calls the viewer's jumpToLatest."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "logs",
+        "recovery",
+        "accessibility"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A bounded state-transition fix in the existing framework-free viewer plus its page presentation; no approval, authentication or permission rule changes."
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-log-viewer.ts",
+        "apps/web/pages/[project]/fleet/jobs/[id]/logs.vue",
+        "apps/web/tests/lib/fleet-log-viewer.spec.ts",
+        "apps/web/tests/pages/fleet-job-logs-page.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "While Jump to latest's backward request is unresolved, the prior rows and paused follow state remain visible.",
+        "When growth arrives with follow off after an initial error, the viewer makes no recovery request.",
+        "When a disposed viewer's pending Jump to latest resolves, no further state callback is emitted."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/lib/fleet-log-viewer.spec.ts",
+          "reason": "Keep L100-110 (with follow off, growth does nothing), L158-161 (an initial open failure yields `{ error: 'boom', view: null }`), L165-172 (a successful jump follows) and the L189 `setFollow(false)` case; add the failed-jump cases."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Forms and shared controls",
+      "description": "**Goal** — Restore Select opening, constrain dialogs, make destructive confirmations specific and show accessible invitation validation, fixing 03-01, 06-01, 12-01, 15-01 and 37-01.\n\n**Motivation** — A form or control hides its validation, loses work, or cannot open.\n\n**Approach** — `apps/web/components/ui/select/Select.vue` (L4-9): `defineProps<SelectRootProps>()` casts an absent `open` to `false`, and only `update:modelValue` is emitted. Target: `open` defaults to `undefined` (for example through `withDefaults(..., { open: undefined })`), and `update:open` is re-emitted. If the test harness cannot resolve `SelectRootProps` from `radix-vue` type declarations, declare the used props inline.\n`apps/web/components/ui/dialog/DialogContent.vue` (L11). Target: the base class list adds `max-h-[calc(100dvh-2rem)]` and `overflow-y-auto`. A caller's own `max-h-*` class still wins through `cn()`.\n`apps/web/components/SettingsDangerZoneCard.vue` (L20-26). Target: the confirm uses new keys `projects.settings.deleteConfirmNamed` (\"Delete project {name}?\") and `projects.settings.deleteConfirmNamedBody` (naming `{slug}` and that the action cannot be undone). The old `deleteConfirm` / `deleteConfirmBody` keys and their values stay.\n`apps/web/pages/[project]/fleet/repos/[id]/config.vue` (L261). Baseline: `@discard-all=\"draft = discardAll(draft)\"`. Target: an `onDiscardAll` handler confirms first with new keys `fleet.config.page.discardAllConfirm` and `fleet.config.page.discardAllConfirmBody` (`{count}` files), `destructive: true`.\n`apps/web/pages/invite/[token].vue` (L53-58, L110-117). Baseline: `useForm` errors are never destructured or rendered. Target: render each field's error under its input, linked by `aria-describedby`, with `aria-invalid=\"true\"` on the invalid input.\n\nUse `useConfirm().confirm({ title, body?, confirmLabel?, destructive? }): Promise<boolean>` from event handlers only, never native confirm. ConfirmLabel reuses the button that opened the dialog. Invitation errors reuse `invite.validation.nameRequired` and `invite.validation.passwordMin` (already wired into the invitation zod schema). Preserve token handling, auth/session behavior and server validation; this is error presentation, not an auth rewrite. Add the four new confirmation keys to both apps/web/i18n/locales/en.json and zh.json without changing old confirmation values.\n\nVerification: create tests/components/ui-select-open.spec.ts and ui-dialog-content.spec.ts with stubbed radix roots and real wrapper rendering, using ui-switch.spec.ts as the harness precedent. Extend settings-danger-zone-card.spec.ts: L47 asserts `confirm` receives the static `projects.settings.deleteConfirm` keys; replace it with the named `deleteConfirmNamed` title and `deleteConfirmNamedBody` body carrying the project name and slug. Extend fleet-repo-config-page.spec.ts with accepted/cancelled destructive confirmations and actual edited draft files. Extend invite-accept.spec.ts through real form submits, field changes, error text and ARIA linkage; the node harness cannot verify focus.\n\n**Scope** — In: shared Select/Dialog wrappers, named project deletion, confirmed Discard all, invitation validation markup and locales. Out: held request consumers (US-001/002/003/004/005/008), inbox expiry (US-009), log recovery (US-006), authentication business-rule changes, and navigation/token redesign. US-007 only: moving focus to the first invalid invitation field is left to manual audit verification, because the node test harness has no DOM focus. Visual checks on physical devices, 200% zoom and screen readers stay manual audit verification.\n\n**Interface** — Preserve Select modelValue bindings while forwarding `update:open`; use the existing `useConfirm().confirm({ title, body?, confirmLabel?, destructive? }): Promise<boolean>` and current vee-validate useForm/defineField schema interface.",
+      "acceptanceCriteria": [
+        "[unit] Mounting Select without an open prop passes open as undefined to the stubbed SelectRoot.",
+        "[unit] Mounting Select with open true passes true to the stubbed SelectRoot.",
+        "[unit] Select re-emits update:open with the value the stubbed SelectRoot emits.",
+        "[unit] Rendered DialogContent root class list includes max-h-[calc(100dvh-2rem)] and overflow-y-auto when the caller passes no class.",
+        "[unit] Clicking delete in SettingsDangerZoneCard calls confirm with projects.settings.deleteConfirmNamed interpolated with the project name, projects.settings.deleteConfirmNamedBody interpolated with the slug, and destructive true.",
+        "[unit] On the repository config page, Discard all calls confirm with fleet.config.page.discardAllConfirmBody interpolated with the number of changed files and destructive true.",
+        "[unit] Cancelling that confirmation leaves every draft change in place.",
+        "[unit] Accepting that confirmation empties the draft.",
+        "[unit] Submitting the invitation form with both fields empty sends no request and renders invite.validation.nameRequired and the password error.",
+        "[unit] After that empty submit, each input carries aria-invalid=\"true\" and an aria-describedby that equals its error element's id.",
+        "[unit] Filling only the name and submitting again leaves only the password error and sends no request.",
+        "[unit] Submitting with a valid name and password sends the accept request."
+      ],
+      "tags": [
+        "web",
+        "forms",
+        "design-system",
+        "accessibility",
+        "invitation"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Shared primitives affect many consumers alongside three distinct form flows; invitation acceptance uses an authentication token/password and mandates strict security test isolation."
+      },
+      "contextFiles": [
+        "apps/web/components/ui/select/Select.vue",
+        "apps/web/components/ui/dialog/DialogContent.vue",
+        "apps/web/tests/components/ui-switch.spec.ts",
+        "apps/web/pages/[project]/fleet/repos/[id]/config.vue",
+        "apps/web/pages/invite/[token].vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/ui-select-open.spec.ts",
+        "apps/web/tests/components/ui-dialog-content.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a caller supplies its own max-h-* class to DialogContent, that class overrides the base maximum-height class.",
+        "Select continues to re-emit update:modelValue after update:open forwarding is added.",
+        "When the project deletion confirmation is cancelled, no delete API request is sent.",
+        "When invitation fields become valid, their obsolete aria-invalid and aria-describedby error attributes are removed."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/settings-danger-zone-card.spec.ts",
+          "reason": "L47 asserts `confirm` receives the static `projects.settings.deleteConfirm` keys; replace it with the named `deleteConfirmNamed` title and `deleteConfirmNamedBody` body carrying the project name and slug."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `projects.settings.deleteConfirmNamed`, `projects.settings.deleteConfirmNamedBody`, `fleet.config.page.discardAllConfirm` and `fleet.config.page.discardAllConfirmBody`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `projects.settings.deleteConfirmNamed`, `deleteConfirmNamedBody`, `fleet.config.page.discardAllConfirm` and `discardAllConfirmBody`."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-repo-config-page.spec.ts",
+          "reason": "Add the Discard all confirmation cases (cancel keeps the draft, accept empties it); existing cases keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/invite-accept.spec.ts",
+          "reason": "Add the empty-submit and partial-submit validation cases; the existing 404, 410 and load-error cases at L181-199 keep passing."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Pending ticket transitions and comments",
+      "description": "**Goal** — Treat pending transitions/comments as approval requests rather than completed ticket mutations and guard unchanged repeats, fixing the remaining 04-01 surfaces.\n\n**Motivation** — Users are told work finished when it is waiting for approval (04-01, 06-02).\n\n**Approach** — `apps/web/components/TicketActionPanel.vue` `performAction` (L115-128) and `apps/web/components/CommentThread.vue` `onSubmit` (L109-122). Baseline: proceed as success after any answer. Target: recognise pending.\n\n`TicketActionPanel` dialog actions map to permission keys as follows: `verify` → `ticket.transition.verify`, `start` → `ticket.transition.start`, `fix` → `ticket.transition.fix`, `reject` → `ticket.transition.reject`, `close` → `ticket.transition.close`, `verify-fix-approve` → `ticket.transition.verify-fix.approve`, `verify-fix-fail` → `ticket.transition.verify-fix.return` (the API gates in `apps/api/src/tickets/ticket-route.commands.ts`).\n\n| Surface | Hold key | Fingerprint of | Pending copy key |\n| Ticket transition | `<permissionKey>:<slug>/<ref>` with the key from the table below | the transition body | new `tickets.toast.transitionPendingApproval` |\n| Comment | `comment.create:<slug>/<ref>` | the comment body text | new `comments.toast.addPendingApproval` |\n\nRecognize a raw pending summary with pendingApproval(answer, exactPermissionKey), hold via the real US-001 composable and return before executed side effects. Keep comment and dialog content editable; do not clear transition dialog content before awaiting a pending-aware result. Use explicit imports from ~/composables/useHeldRequests. Stable fingerprints compare the actual submitted transition body or comment text, and handler-level isHeld guards prevent repeats even through Enter. Non-pending results retain the existing transition emit and comment refresh/reset/comment-added/success behavior. Gated write answers with an error: Existing `extractApiError` toast, nothing held.\n\nUS-008 only: the transition and comment pending states are shown as a toast naming the request ID plus the held guard; an in-place persistent notice with an inbox link is limited to the create dialog and the edit form.\n\nEvery new pending copy key carries `{id}`; every new key is added to both `apps/web/i18n/locales/en.json` and `apps/web/i18n/locales/zh.json`. Every Retry button reuses the existing `common.retry` label. Add tickets.toast.transitionPendingApproval and comments.toast.addPendingApproval in both locales.\n\nVerification: extend tests/components/TicketActionPanel.spec.ts and CommentThread.spec.ts through component user actions with the real held module, including verify-fix permission mapping and repeat submission; do not replace the store with a mock that trivially returns held. Preserve comment editing and sanitized markdown rendering.\n\n**Scope** — In: transition permission mapping, pending toasts, editable drafts and unchanged-content guards for transitions/comments. Out: create/edit persistent notices and PATCH diffing (US-002), store implementation (US-001), other consumers. US-008 only: releasing a transition or comment hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the content or reloading restores the action, and the server deduplicates identical pending requests. US-008 only: the transition and comment pending states are shown as a toast naming the request ID plus the held guard; an in-place persistent notice with an inbox link is limited to the create dialog and the edit form.\n\n**Interface** — Consume `useHeldRequests()` and `requestFingerprint(value: unknown): string`; reuse `pendingApproval(result: unknown, permissionKey: string): result is ApprovalRequestSummary` with the mapped route key and keep existing ticket transition/comment endpoints.",
+      "acceptanceCriteria": [
+        "[unit] TicketActionPanel.performAction('verify-fix-approve') answered with a pending summary for ticket.transition.verify-fix.approve does not emit transition and shows tickets.toast.transitionPendingApproval with the request ID.",
+        "[unit] TicketActionPanel.performAction('verify') answered with a pending ticket.transition.verify summary, then performed again with the same body, makes no second request.",
+        "[unit] CommentThread submit answered with a comment.create pending summary keeps the comment draft, shows comments.toast.addPendingApproval with the request ID and does not toast comments.toast.added.",
+        "[unit] Submitting the unchanged comment draft again after that pending answer sends no second comment request.",
+        "[unit] When a ticket transition or comment create write rejects, its error toast displays extractApiError(error).",
+        "[unit] When a ticket transition or comment create write rejects without a prior hold, held() for that operation returns null."
+      ],
+      "tags": [
+        "web",
+        "tickets",
+        "comments",
+        "approval"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two existing mutation surfaces consume the upstream store using standard guards, but exact permission mapping and approval-sensitive transitions require security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/TicketActionPanel.vue",
+        "apps/web/components/CommentThread.vue",
+        "apps/web/tests/components/TicketActionPanel.spec.ts",
+        "apps/web/tests/components/CommentThread.spec.ts",
+        "apps/web/composables/useHeldRequests.ts"
+      ],
+      "suggestedCriteria": [
+        "When verify-fix-fail returns a pending summary for ticket.transition.verify-fix.return, no transition event is emitted.",
+        "When a pending comment's draft is edited, submitting the changed text makes one new comment request.",
+        "When one transition action is held, a different action's distinct hold key is not treated as held.",
+        "When a comment create answer is pending, comment-added is not emitted."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `tickets.toast.transitionPendingApproval` and `comments.toast.addPendingApproval`, each with `{id}`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `tickets.toast.transitionPendingApproval` and `comments.toast.addPendingApproval`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Expired pending requests in the inbox",
+      "description": "**Goal** — Withhold decisions for expired pending requests, re-read once and offer explicit recovery without an expiry-triggered request loop, fixing 02-01.\n\n**Motivation** — A form or control hides its validation, loses work, or cannot open.\n\n**Approach** — `apps/web/lib/approval-requests.ts` `viewerActions(request, userId)` (L206). Baseline: `request` is `Pick<ApprovalRequestSummary, 'status'|'actorType'|'actorId'|'requiredMode'>`. Target: `viewerActions(request, userId, nowMs?: number)` with `expiresAt` added to the Pick. When `nowMs` is given and `expiresAt` parses to an instant at or before `nowMs`, a pending request returns `{ decide: false, cancel: false }` for every viewer. A null or unparsable `expiresAt` counts as not expired.\n`apps/web/components/approvals/ApprovalRequestPanel.vue` (L102). Target: passes `now.value.getTime()` to `viewerActions`; for an expired pending request it renders `approvals.panel.expiryChecking` instead of the decide form and emits `expired` once.\n`apps/web/components/approvals/ApprovalRequestInbox.vue`. Target: on `expired`, makes exactly one additional `get(id)` for that request and renders the answer. A settled answer renders as settled. An answer that is still pending and still expired keeps `approvals.panel.expiryChecking` without decide controls and shows a `common.retry` button that repeats the re-read; a failed re-read shows the same Retry button. The panel emits `expired` at most once per request ID, including after the re-read replaces its `request` prop.\n\nExpired request re-read still pending, or re-read fails: Checking copy stays, no decide controls, Retry repeats the re-read. Expired pending request in the inbox: Decide controls withheld, \"Checking request status\", one re-read; a failed re-read offers Retry. Apply the expired guard to generic, bash and budget decision surfaces and cancel controls. Preserve existing two-argument viewerActions behavior, including the notification composable caller; do not introduce new authorization rules. Reuse useApprovalCountdown's now rather than a second timer. Keep the original detail on failed re-read and guard the request identity so a late read cannot replace a different open request. Ensure panel prop replacement cannot create an automatic reread loop; the inbox seam test must mount its real panel.\n\nEvery Retry button reuses the existing `common.retry` label. Add `approvals.panel.expiryChecking` (\"Checking request status\") and the matching Chinese value to apps/web/i18n/locales/en.json and zh.json. Existing pendingApproval and inboxHref helpers remain unchanged.\n\nVerification: extend tests/lib/approval-requests.spec.ts for the equality boundary, own self-mode and compatibility cases; extend approval-request-panel.spec.ts for countdown ticks/one emission and approval-request-inbox.spec.ts for real-panel-triggered exactly-one get, settled replacement, still-pending and failed re-read Retry. Retain existing polling, stale/forbidden state and permission behavior.\n\n**Scope** — In: expiry-aware viewerActions, countdown-driven panel gating/event and inbox one-shot reread/retry. Out: held-request store/consumers (US-001/002/003/004/005/008), log/form repairs (US-006/007), server expiry processing, new permission keys, and reconciliation of client held submissions after reload.\n\n**Interface**\n```ts\nviewerActions(request, userId, nowMs?: number)\n```\nThe request Pick adds `expiresAt` to `'status'|'actorType'|'actorId'|'requiredMode'`; result remains `{ decide: boolean; cancel: boolean }`. `useApprovalInbox().get(id)` returns `ApprovalRequestDetail`; the panel adds the `expired` event consumed by its inbox.",
+      "acceptanceCriteria": [
+        "[unit] viewerActions for a pending request from another user, and for an own pending request in self mode, whose expiresAt is before or equal to nowMs returns { decide: false, cancel: false }.",
+        "[unit] viewerActions for a pending request from another user whose expiresAt is after nowMs, null or unparsable returns { decide: true, cancel: false }; called without nowMs it returns the same.",
+        "[unit] ApprovalRequestPanel for a pending request whose expiresAt is before the countdown now renders approvals.panel.expiryChecking, no Approve or Reject button, and emits expired exactly once across countdown ticks.",
+        "[unit] ApprovalRequestInbox with an expired pending request makes exactly one additional get for that request ID and renders the re-read request's settled status.",
+        "[unit] When that re-read rejects, or answers still pending and expired, the inbox shows a common.retry button without decide controls, and clicking it calls get again."
+      ],
+      "tags": [
+        "web",
+        "approval",
+        "expiry",
+        "access-control",
+        "recovery"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Changes authorization-facing decision availability and connects timed panel events to deduplicated asynchronous inbox reconciliation; strict security-isolated TDD is required."
+      },
+      "contextFiles": [
+        "apps/web/components/approvals/ApprovalRequestPanel.vue",
+        "apps/web/components/approvals/ApprovalRequestInbox.vue",
+        "apps/web/tests/components/approval-request-panel.spec.ts",
+        "apps/web/tests/components/approval-request-inbox.spec.ts",
+        "apps/web/tests/lib/approval-requests.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a panel's expired request prop is replaced by another expired pending object with the same id, expired is not emitted again.",
+        "When a different pending request expires in the same mounted panel, expired is emitted once for the new id.",
+        "When an expired pending bash or budget request is shown, its decision controls are absent.",
+        "When a re-read for a previously open request resolves after another request is opened, it does not replace the new request's detail."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/approval-requests.ts",
+          "reason": "Add `expiresAt` to the `viewerActions` Pick and an optional `nowMs` parameter that withholds decide and cancel for an expired pending request."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `approvals.panel.expiryChecking` (\"Checking request status\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the matching Chinese `approvals.panel.expiryChecking`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Scope and architecture: remediate the 23 P1 findings from the 2026-12-16 audit using exactly US-001 through US-009, entirely within apps/web. docs/ux/audits/MASTER-PLAN.md:3 identifies the c774a679c baseline, :11 records the partial v0.5.13 replay, and :24-70 maps the audited surfaces to stable finding owners. Automated remediation is not audit closure; manual retests and tracker updates remain excluded. The supplied detected Next.js label is incorrect: apps/web/package.json:6-14 runs Nuxt, :33 declares Nuxt ^4.6.4, and .nax/mono/apps/web/context.md:20-29 describes Nuxt 4 SSR, Vue, radix-vue, vee-validate/zod, Tailwind and Jest. Retain the existing root-level pages/components/composables layout and hand-written Nuxt API composables; do not add a generated web client. Browser requests use the existing /api proxy and SSR uses the API internal URL (.nax/mono/apps/web/context.md:42-60). No API, schema, OpenAPI, generated CLI, runner, permission-key or server deduplication changes are needed; there is no data migration.\n\nNavigation method and evidence: codebase-memory MCP tools were unavailable in this session, so discovery used direct repository reads, Glob and Grep. The cited files were inspected; line references are baseline anchors rather than immutable implementation constraints. Read app context before implementation. docs/ux/redesign/MASTER-PLAN.md:34-44 preserves localization, API-owned business logic, untrusted-text rendering and pinned layout tests. This feature fixes controls and state without redesigning navigation, tokens or ticket-board layout. Do not automatically change audit tracker status rows or broaden the work into a redesign.\n\nShared approval seam (US-001 upstream of US-002/003/004/005/008): apps/web/lib/approval-requests.ts:217 implements inboxHref(slug, id), and :231-237 implements pendingApproval(result, permissionKey), checking the exact permission key, pending status and nonempty id rather than HTTP status alone. Keep these read-only helpers intact except for the viewerActions change owned by US-009. A pending summary is not an executed mutation. Use a new explicitly imported composable and recursively sorted JSON fingerprint; capture submitted content before awaits and compare live content for button availability. Hold identity is operation plus target, never component identity. A changed payload permits a new submission without erasing the notice for an earlier pending request. Guard handlers as well as buttons because Enter and direct events bypass disabled presentation. Keep errors unheld, drafts editable, and execution-only success messages out of pending branches. The store is a module-level shallowRef immutable record, not Nuxt useState and not browser storage, modeled on apps/web/composables/useConfirm.ts:1-23. It survives unmount/navigation in a tab but not reload; write only from client event-driven paths, never SSR/setup. Reconciliation triggered by those paths may release holds. Do not introduce setup-time state writes or cross-user SSR mutations.\n\nTesting the seam: apps/web/tests/helpers/mount-sfc.ts:1-13 states that each mount re-instantiates modules; :37-50 defines the alias option and :149-171 lists injected Nuxt auto-imports, which do not include useHeldRequests. Production consumers must explicitly import ~/composables/useHeldRequests. For remount and multi-component integration tests, pass the same real module through alias to both mounts, and reset/release its keys between tests. A fake held boolean would not prove consumer integration. Consumer acceptance enters through actual buttons, form submission or Enter and asserts observable behavior with the real store. The custom renderer has no DOM focus, so invitation focus remains manual. apps/web/package.json:61-84 configures node Jest and excludes e2e and .nax; :14-16 adds real-sanitizer harnesses and Playwright. Generated acceptance tests remain under apps/web/.nax/features/web-ux-p1-fixes/.nax-acceptance.test.ts, are never edited or copied, and run with bun test filtered by exact AC ids from acceptance-refined.json per .nax/mono/apps/web/context.md:91-102. Behavioral Jest coverage belongs in the existing tests layout; validation commands are not acceptance criteria.\n\nUS-001 findings 06-02/06-03: apps/web/components/fleet/FleetRunInspector.vue:27-29 has one instance-local cancel approvalId and no retry hold. Its load at :40-64 already uses a revision counter and re-reads held cancel requests; its confirm at :69-103 treats every resolved requeue as success. The history route unmounts the inspector on collapse (apps/web/pages/[project]/fleet/index.vue:278); a module store is required to preserve either operation across remount. Keep independent cancel and requeue holds and notices, seed by reading the store, and reconcile both through useApprovalInbox().get. A terminal state or cancelRequestedAt clears cancel only; retry remains held while the job is CRASHED/FAILED/CANCELLED, because these terminal states are exactly REQUEUEABLE_JOB_STATES (apps/web/lib/fleet-jobs.ts:3-7). Clear retry only after a settled approval read or leaving those states. A failed read cannot release a hold. apps/web/composables/useFleetJobs.ts:82-86 already types cancel as FleetJobDto | ApprovalRequestSummary but types requeue only as DispatchResultDto; widen the latter without changing the route. apps/web/lib/fleet-jobs.ts:30-33 currently checks terminal state and requester/operator rights but ignores cancelRequestedAt; add that field to its input and deny already-requested cancellation without changing the existing rights rule. Import consumers are the inspector and full job page; regression callers also include tests/pages/fleet-job-budget-gates.spec.ts:178-212. Existing tests/lib/fleet-jobs.spec.ts:59-67 and tests/components/fleet-run-inspector.spec.ts:33-50 must keep their owner/operator and rejected-cancel behavior. New outputs: composables/useHeldRequests.ts and tests/composables/useHeldRequests.spec.ts. Add fleet.jobs.toast.requeuePendingApproval in both locales. The full job page integration belongs to US-005, not US-001.\n\nUS-002 findings 03-02, 04-01 edit, 04-02: apps/web/components/CreateTicketDialog.vue:121-131 destructures form helpers without live values, and :133-150 already recognizes pending creation and preserves the draft but permits repeats. Add live values, submitted-values fingerprint, handler guard and in-dialog inbox notice under ticket.create:<slug>. tests/components/CreateTicketDialog.spec.ts:533-543 has a useForm stub with fixed submit values and no values; extend it reactively, preserving :556-590 pending-id, no-reset, no-created-event and no-success-toast regressions. apps/web/pages/[project]/tickets/[ref].vue:215-243 snapshots no baseline and PATCHes all four fields before unconditional success. Snapshot normalized editable fields at startEdit; compare against that snapshot, not a later live reload. PATCH only changed title/description/priority/type, including empty-string description clearing. An empty diff closes without a request. Hold the actual PATCH under ticket.update:<slug>/<ref>, keep edit/draft open and show an in-place inbox link. Pending update uses new tickets.toast.updatePendingApproval with id, not tickets.toast.updated. Existing tests/pages/ticket-type-patch.spec.ts, ticket-edit-markdown.spec.ts and ticket-detail.spec.ts cover adjacent edit behavior; extend existing files rather than inventing unrelated tests or outputs. Transition/comment mutation handling is US-008.\n\nUS-003 findings 01-01/09-01/44-01: apps/web/components/fleet/threads/ThreadComposer.vue:207-223 already keeps pendingApprovalId and snapshots draft; :281-307 captures trimmed text and image IDs before validation, protects newer drafts on success, and holds pending attachment ids on the server. Add optional holdKey without changing unkeyed composer behavior. Fingerprint the transmitted { text, imageIds }, retain attachment ownership, guard Send and Enter, and keep pendingApprovalId naming the request. Both pages, apps/web/pages/[project]/threads/[id].vue:281 and apps/web/pages/threads/[id].vue:225, mount the composer and must pass thread.message.send:<threadId>; their send wrappers already handle pending results at :140-148 and :120-128 respectively. The result here is ThreadActionResult { ok: false, pendingApproval: id }, not a raw ApprovalRequestSummary. tests/components/thread-composer.spec.ts:557-570 currently expects Send enabled after pending; keep that only without holdKey and add keyed real-store tests plus both page integrations. apps/web/pages/[project]/flows/[id].vue:69-98 has stopBusy/stopPending but allows a second confirmation; guard before confirmation and disable Stop for pending or held. The actual API composable is useFleetFlows, not useFlows: apps/web/composables/useFleetFlows.ts:9-29 wraps writes as { kind: 'pending', request } or { kind: 'done', flow }. apps/web/pages/admin/outbox.vue:37-52 currently offers retry for every eligible dead/pending row after a pending response. apps/web/composables/useAdminOutbox.ts:5 and :45-47 already return { kind: 'pending', request }, so use request.id and hold per item.id; preserve unrelated row actions. Render outbox.retry.heldRow with id and the appropriate inbox link (global scope uses inboxHref(null, id)). Existing tests/pages/fleet-flow-stop.spec.ts, admin-outbox-retry.spec.ts, threads-detail-page.spec.ts and workspace-thread-detail-page.spec.ts cover these paths; the flow pending fixture needs a nonempty request id. Add heldRow to en/zh and reuse existing pending copy elsewhere.\n\nUS-004 findings 05-01/02/03: apps/web/pages/[project]/fleet/dispatch.vue:162-205 tracks a bare result and coerces failed findActiveJob reads to null, which falsely authorizes an open-PR conflict. :216-220 clears conflicts on form changes; :512 renders a pending link without the historical command context. Separate failed verification from a successful null lookup; preserve the submitted form and conflict context for a lookup-only Retry, use a revision guard when applying it, and clear unverified state with the existing watcher. A successful active-job answer links that job; only a successful no-active-job lookup for RUN plus ticket refs may open the existing PR confirmation. Capture the command and body at submit time and display queued or pending output under fleet.dispatch.lastSubmitted even after command edits. Hold dispatch request body under fleet.job.dispatch:<slug>; fingerprints include actual toDispatchBody output, including acknowledgement options, not merely the visual form. An error holds nothing. apps/web/composables/useFleetJobs.ts:79-80 returns DispatchResponse and :89-92 implements the existing lookup with repoId/feature. Preserve tests/pages/fleet-dispatch-page.spec.ts:145-153 schema/body and 409/lookup/link/extractApiError assertions (or update only equivalent helper call text), and extend fleet-dispatch-pr-page.spec.ts and fleet-dispatch-pr-submit.spec.ts as applicable. Add conflictUnverified and lastSubmitted to both locales. Do not implement structured per-ticket PR conflict filtering or prefill-guidance cleanup.\n\nUS-005 findings 07-01/02/03 full job page, 28-01, 30-01: apps/web/pages/[project]/fleet/jobs/[id]/index.vue:99 derives cancellation from canCancelJob, :206-218 applies every live read, :256-267 recognizes pending cancel only for a toast, and :269-275 dereferences result.job without distinguishing an approval. Use the US-001 operation keys so inspector/job page share holds. Re-read each held request with inbox.get on reloadSilently and enforce the same release rules; preserve labels through applyJobResponse/preserveJobLabels on real mutation responses (:252-254). Guard cancel at execution time, including after an open confirmation goes stale. Request counters must cover newest success/failure/loading and held-request reconciliation so an older read cannot restore stale state or release a newer hold. Keep reloadSilently silent, reload its related timeline/approval/log data, and retain analyticsReload behavior (:201-208). Existing tests/pages/fleet-job-detail.spec.ts:100 and :158 have exact-body regexes needing counter-tolerant replacements; :182-183 can become pending-aware, while baseline :52/:59/:124/:141 and the canCancelJob(job.value, viewer.value) call must remain. apps/web/pages/[project]/kb.vue:37-52 currently applies all search answers and unconditionally clears loading/toasts errors. Snapshot the submitted query, add newest-only updates and keep its answered query on the result card; add tests/pages/kb-search-order.spec.ts. apps/web/pages/[project]/code-intel.vue:70-106 already uses request ids, but its catch empties symbols while hasSearched stays true, conflating failure and successful emptiness. Add searchError before the empty template branch and Retry using the failed submitted query, not edited input; preserve toast.error(extractApiError(err)) and the existing supplementary status lookup on successful emptiness. Add codeIntel.searchFailed in both locales. Extend tests/pages/code-intel-mount.spec.ts and code-intel.spec.ts; status-line aging remains deferred.\n\nUS-006 finding 08-01: apps/web/lib/fleet-log-viewer.ts:53-102 implements a framework-free exclusive viewer with disposal, growth coalescing, 429 backoff and 410 retention handling. :139-148 ignores growth if no view and :150-154 clears rows/enables follow before replacement succeeds. Make jumpToLatest perform the backward fetch while preserving view/follow, then atomically replace view and enable follow only on success. Keep 410's expired/view:null semantics in request (:83), and recover initial failed open through onGrowth when follow is enabled, no view exists, not loading and error exists. Do not add a viewer API. apps/web/pages/[project]/fleet/jobs/[id]/logs.vue:241-247 currently shows a plain error and Following even when errored; add alert/Retry wired to jumpToLatest and hide the indicator on error. Existing tests/lib/fleet-log-viewer.spec.ts:100-110, :158-172 and :189 anchor pause, initial failure, successful jump and setFollow(false); extend with failed jump preserving rows/follow, growth recovery and 410. Existing tests/pages/fleet-job-logs-page.spec.ts is the page integration target. Preserve text-only log rendering, paging, filter handling, rate limiting and disposal.\n\nUS-007 findings 03-01/06-01/12-01/15-01/37-01: apps/web/components/ui/select/Select.vue:4-9 allows Boolean prop casting to force absent open=false and forwards only modelValue. Give open an explicit undefined default and re-emit update:open without breaking controlled or modelValue behavior; inline the used props if radix-vue imported types are not resolvable by the node compiler. Add tests/components/ui-select-open.spec.ts following the existing ui-switch.spec.ts harness style. apps/web/components/ui/dialog/DialogContent.vue:9-15 merges base classes with caller class using cn; add max-h-[calc(100dvh-2rem)] and overflow-y-auto before caller classes so caller max-h overrides still win. Add tests/components/ui-dialog-content.spec.ts. These primitives are shared application-wide; regression-check their consumers without converting the app to another select/dialog implementation. apps/web/components/SettingsDangerZoneCard.vue:20-26 uses static delete confirmation keys; use new named title/body with project name/slug, preserving destructive and confirmLabel plus old locale values. Update tests/components/settings-danger-zone-card.spec.ts. apps/web/pages/[project]/fleet/repos/[id]/config.vue:24 already has useConfirm, :49 exposes draftEdits, and :261 directly discards every change; replace with asynchronous onDiscardAll using destructive confirmation and a changed-files count. Cancellation preserves draft, acceptance applies existing discardAll. Extend tests/pages/fleet-repo-config-page.spec.ts; its harness :43-78 already injects confirm and edits real components. apps/web/pages/invite/[token].vue:53-60 already has localized zod name/password constraints and defineField but never renders useForm errors at :110-117. Destructure errors, render one linked error per field, and condition aria-invalid/aria-describedby on the current error without changing acceptInvite/token/session semantics. tests/pages/invite-accept.spec.ts:47-58 already drives v-model and form submit against the real page. Add the four named-delete/discard locale keys in both languages. Security isolation applies because invitation acceptance collects a password and uses a token, even though server auth logic is unchanged.\n\nUS-008 finding 04-01 transitions/comments: apps/web/components/TicketActionPanel.vue:115-128 posts to routes and always emits transition; verify-fix variants use query flags rather than permission suffixes. Map all seven actions to exact keys from the spec, hold the transition body under <permissionKey>:<slug>/<ref>, and do not emit/close/reset as executed after pending. Its handleDialogSubmit at :135-140 currently closes and clears the dialog before awaiting; preserve draft on pending instead. apps/web/components/CommentThread.vue:102-122 unconditionally refreshes/resets/emits/toasts after POST. Capture comment body text for comment.create:<slug>/<ref>, keep it on pending, and suppress executed side effects. Unlike create/edit, this story intentionally uses request-id toasts plus held guards rather than adding persistent linked notices. Add tickets.toast.transitionPendingApproval and comments.toast.addPendingApproval with id in both locales. Extend tests/components/TicketActionPanel.spec.ts and CommentThread.spec.ts with real-store user actions; keep CommentThread-edit.spec.ts and the sanitized comment-rendering path unchanged.\n\nUS-009 finding 02-01: apps/web/lib/approval-requests.ts:206-214 currently computes decide/cancel from status/requester/requiredMode without expiry; add required nullable expiresAt in the Pick and optional nowMs. Only finite parsed expiry <= supplied nowMs for a pending row withholds both controls; null/invalid expiry or omitted nowMs preserve prior behavior. Besides panel/tests, apps/web/composables/useApprovalRequestNotifications.ts:119 calls viewerActions(row, userId); retain its two-argument behavior and ensure typed fixtures include expiresAt as required. apps/web/components/approvals/ApprovalRequestPanel.vue:99-104 already gets countdown now but omits it from viewerActions, and :34-63 renders generic/bash/budget decisions. All panel kinds must withhold decisions for expired pending state and show expiryChecking. Emit expired at most once per request id, even if a reread replaces the prop with another expired object. apps/web/components/approvals/ApprovalRequestInbox.vue:90-100 renders the real panel, :172 exposes get, and :197-207 owns open detail. Handle expired with one additional get(id); render settled answers and keep checking plus explicit Retry after failure or still-expired pending. Guard in-flight/automatic emissions to prevent loops, preserve detail when the reread fails, and ignore obsolete selected-request results. Existing poll/live behavior should not be replaced by a new poller. Extend tests/lib/approval-requests.spec.ts, tests/components/approval-request-panel.spec.ts and approval-request-inbox.spec.ts; the inbox seam test must mount the real panel with expired data rather than synthesize its event. Add approvals.panel.expiryChecking in both locales.\n\nDelivery and risk: US-001 must land before its five consumers; US-006/007/009 are independent by the binding dependency graph. US-001 and US-005 both concern fleet jobs, but only US-001 changes the helper/composable/inspector and US-005 owns full-page behavior, avoiding duplicate ownership. US-001 plus US-009 both consume approval-requests.ts, but only US-009 changes viewerActions. Shared en/zh JSON files are touched by many stories; merge key additions without overwriting other changes and preserve old delete-confirm values. Use three-session-tdd for approval/permission-related surfaces and invitation credentials, and tdd-simple for the pure log-viewer recovery story. Rollout is additive client behavior over current contracts; no new dependency or server migration is necessary. Main risks are incorrect fingerprints (especially changed-field PATCHes, dispatch options and attachment ids), SSR module-state writes, stale async releases, accidental loss of drafts or server-held images, treating terminal FAILED as a release for retry, unverified conflict claims, expiry-triggered read loops, and breaking source-pattern regression anchors. Preserve explicit scope exceptions over broad prose: transitions/comments use toast-plus-guard, and unkeyed composers remain repeatable. Manual physical-device, zoom, screen-reader and broader audit verification remains separate from automated implementation completion.\n\nRefine-pass audit: all 82 explicitly numbered spec ACs remain in the leading acceptanceCriteria positions of their original stories. Enumeration (numbers below are original spec ordinals and remain the corresponding PRD array ordinals): US-001 1 sorted-key equality, 2 changed-value mismatch, 3 separate-call shared state, 4 release/null/nonmatching, 5 pending-requeue toast without executed toast, 6 no retry plus inbox notice, 7 executed-requeue success still toasts, 8 FAILED follow-up retains retry hold/notice, 9 unmounted-inspector cancel hold survives remount with shared module, 10 rejected-cancel reread restores control/releases hold, 11 already-requested RUNNING cancellation denied versus same eligible job with null cancellation. US-002 1 unchanged pending Create disabled, 2 Enter makes no second create, 3 title edit enables Create, 4 linked request notice, 5 pending edit toast without updated toast, 6 entered title/edit form retained, 7 title-only PATCH, 8 exactly title/priority PATCH, 9 description clears to empty string, 10 no-change save sends nothing/closes, 11 identical pending edit sends no second PATCH. US-003 1 keyed pending send retains editable draft/disables unchanged text-and-image payload, 2 Enter blocked, 3 edited text enables/sends once more, 4 unkeyed pending Send remains enabled, 5 project page sends exactly once, 6 workspace page sends exactly once, 7 pending Stop disables/no second confirmation, 8 pending row Retry disabled plus heldRow id, 9 different dead row Retry still enabled. US-004 1 unchanged pending dispatch disabled, 2 no second dispatch, 3 feature edit enables, 4 failed 409 lookup unverified/no PR claim, 5 Retry only repeats lookup, 6 retried active job linked, 7 successful null lookup for RUN/ticket refs opens PR confirmation, 8 pending Plan remains labelled Plan after switching command, 9 queued job link keeps submitted-command label, 10 400 holds nothing/unchanged retry sends again, 11 editing clears unverified conflict. US-005 1 pending retry no error/no job replacement, 2 held Retry notice then rejected-approval reread enables it, 3 pending Cancel disabled/hidden with request link, 4 older RUNNING cannot overwrite newer FAILED/no Cancel, 5 terminal job during confirmation sends no cancel, 6 fast KB answer beats older slow answer, 7 obsolete rejection has no error toast/no replacement, 8 KB result names answered query, 9 failed code lookup shows failure/Retry not empty, 10 successful zero-symbol lookup shows empty, 11 Retry uses failed query despite edited input and replaces failure. US-006 1 failed jump retains rows/view and sets error, 2 failed paused jump preserves follow=false, 3 successful jump replaces/follows, 4 410 expires/clears view as before, 5 growth reopens failed initial view only under specified follow/no-view/not-loading/error conditions, 6 page alert plus Retry, 7 no Following on error, 8 Retry invokes jumpToLatest. US-007 1 absent Select open remains undefined, 2 controlled true forwards true, 3 update:open forwards its emitted value, 4 default dialog height/overflow classes with no caller class, 5 delete confirmation names project/slug and destructive, 6 Discard all confirmation count/destructive, 7 cancel preserves every change, 8 accept empties draft, 9 empty invitation rejects submission with both errors, 10 field ARIA references exact error ids, 11 name-only submission leaves only password error/no request, 12 valid invitation sends accept. US-008 1 verify-fix-approve exact pending permission key suppresses transition and names id, 2 identical pending verify makes no second request, 3 pending comment preserves draft/id toast/no added toast, 4 unchanged comment cannot repeat. US-009 1 expired-or-equal other-user and own-self pending actions both false, 2 future/null/unparsable expiry and omitted nowMs preserve other-user decide=true/cancel=false, 3 expired countdown panel checks/no decisions/one expiry event across ticks, 4 real-panel inbox causes exactly one additional detail read and renders settled result, 5 failed or still-expired pending reread offers Retry/no decisions and Retry reads again. Regression qualifiers such as unchanged, still, same, submitted command captured at submit time, without holdKey, across countdown ticks and as before remain part of these assertions. There were no deprecated grep/file/verbatim AC tags to rewrite.\n\nFailure-table coverage audit: pending writes are covered by the original ACs in US-001/002/003/004/005/008, with US-008's explicit toast-only notice exception; thrown writes and absence of a new hold are covered by their failure-table-derived ACs; settled held-request rereads are US-001 AC-10 and US-005 AC-2; still-expired/failed expiry reads are US-009 AC-5; unverified dispatch conflicts are US-004 AC-4/5; overlapping answers are US-005 AC-4/6/7 plus failure/loading cases; search failure is US-005 AC-9/11 plus the KB failure-table case; failed log jumps are US-006 AC-1/2/6/7/8; expired-inbox checking and the automatic reread are US-009 AC-3/4/5. Each story has a directly observable negative path already; no story was added or split. All 14 top-level outOfScope items were checked against the spec verbatim, and adjacent story scope paragraphs repeat their applicable deferrals. The binding workdirs and dependency arrays remain unchanged.\n\nAdversarial code-fit corrections: apps/web/tests/pages/ticket-type-patch.spec.ts:75-85 currently demands a PATCH even on an unchanged edit. That test is obsolete under US-002 AC-10, not a regression to preserve; replace it with the no-request/closed-edit assertion while preserving the changed-type test at :63-72. The ticket saveEdit baseline at apps/web/pages/[project]/tickets/[ref].vue:240-242 uses a generic updateFailed toast; the explicit failure table specifies extractApiError, so US-002's error criteria are target behavior rather than a claim about that baseline. Thread pending results intentionally have ok=false (ThreadComposer.vue:295-300); they must not satisfy a generic failed-send criterion. The failure criterion now explicitly excludes pendingApproval and the description limits held-send guarding to composers supplied with holdKey. US-005's rejection reread names useApprovalInbox().get(id) explicitly, not the jobsApi.get(jobId) read that returns a job. Search error UI is scoped separately from existing silent live reloads. ContextFiles now prioritize the spec's recommended existing source/harness files within five entries; useHeldRequests appears there only for dependent consumers and remains an expectedFile only in US-001. All five expected outputs were confirmed absent at audit time. Routing rechecked: US-002 and US-004 are medium, since they use established helpers and introduce no abstraction; the permission/approval-sensitive test-isolation override remains explicit. US-001/003/005/007/009 keep complex routing for cross-component state, timed reconciliation, attachment lifecycle or application-wide primitives, and US-006 remains medium/tdd-simple. No new package, API, helper dependency, story ID or migration is introduced by this refinement.",
+  "outOfScope": [
+    "Reconciling a held request after a full page reload or in another tab is deferred: the approvals API has no filter by operation target, and adding one is an API change for a later feature.",
+    "US-002 only: releasing a ticket create or edit hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the content or reloading restores the action, and the server deduplicates identical pending requests.",
+    "US-008 only: releasing a transition or comment hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the content or reloading restores the action, and the server deduplicates identical pending requests.",
+    "US-003 only: releasing a thread, flow or outbox hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the content or reloading restores the action, and the server deduplicates identical pending requests.",
+    "US-004 only: releasing a dispatch hold when its request is rejected or expires is deferred to the reload-reconcile feature; editing the form or reloading restores the action, and the server deduplicates identical pending requests.",
+    "US-004 only: showing only the ticket refs that have an open PR is deferred; the 409 envelope carries no structured refs to the web, and the API's localized message already names them.",
+    "US-004 only: removing the ticket-prefill guidance when switching to PR work is deferred to a P2 follow-up.",
+    "US-008 only: the transition and comment pending states are shown as a toast naming the request ID plus the held guard; an in-place persistent notice with an inbox link is limited to the create dialog and the edit form.",
+    "US-005 only: dating or clearing the previous code-intel repository status line is deferred to P2.",
+    "US-007 only: moving focus to the first invalid invitation field is left to manual audit verification, because the node test harness has no DOM focus.",
+    "Retesting the 61 P2 and 7 P3 findings and updating audit tracker status rows is a manual step after the run.",
+    "No API, CLI, runner or `openapi.json` change is part of this feature.",
+    "No new permission key and no change to server-side approval deduplication.",
+    "Visual checks on physical devices, 200% zoom and screen readers stay manual audit verification."
+  ],
+  "routingProfile": "native-codex-ds"
+}

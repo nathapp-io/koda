@@ -276,6 +276,7 @@ An expired pending request stops offering decisions, shows that its status is be
 
 **US-002**
 - `apps/web/tests/components/CreateTicketDialog.spec.ts` — The `vee-validate` `useForm` stub (about L533-540) has no live `values`; extend it with a reactive `values` ref that field edits update so the held Create state is observable. AC-1 at L556-566 keeps asserting the pending toast with the request ID, and AC-4/5/6 at L566-590 keep holding.
+- `apps/web/tests/pages/ticket-type-patch.spec.ts` — AC-3 (saving without a type change sends the current type) contradicts the no-op save; replace it with an assertion that no PATCH is sent and the edit closes. Keep AC-2 (changed type) passing.
 - `apps/web/i18n/locales/en.json` — Add `tickets.toast.updatePendingApproval` with `{id}`.
 - `apps/web/i18n/locales/zh.json` — Add the matching Chinese `tickets.toast.updatePendingApproval`.
 
@@ -306,6 +307,8 @@ An expired pending request stops offering decisions, shows that its status is be
 
 **US-007**
 - `apps/web/tests/components/settings-danger-zone-card.spec.ts` — L47 asserts `confirm` receives the static `projects.settings.deleteConfirm` keys; replace it with the named `deleteConfirmNamed` title and `deleteConfirmNamedBody` body carrying the project name and slug.
+- `apps/web/tests/pages/fleet-repo-config-page.spec.ts` — Add the Discard all confirmation cases (cancel keeps the draft, accept empties it); existing cases keep passing.
+- `apps/web/tests/pages/invite-accept.spec.ts` — Add the empty-submit and partial-submit validation cases; the existing 404, 410 and load-error cases at L181-199 keep passing.
 - `apps/web/i18n/locales/en.json` — Add `projects.settings.deleteConfirmNamed`, `projects.settings.deleteConfirmNamedBody`, `fleet.config.page.discardAllConfirm` and `fleet.config.page.discardAllConfirmBody`.
 - `apps/web/i18n/locales/zh.json` — Add the matching Chinese `projects.settings.deleteConfirmNamed`, `deleteConfirmNamedBody`, `fleet.config.page.discardAllConfirm` and `discardAllConfirmBody`.
 
