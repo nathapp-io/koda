@@ -91,8 +91,40 @@ export const DISPATCH_DEFAULTS: DispatchFormValues = {
   approvalTimeoutMinutes: minutesText(DEFAULT_APPROVAL_TIMEOUT_SEC),
 }
 
+/**
+ * Live form values can be incomplete while a field is cleared or unmounted, while the schema only runs on submit.
+ * Coercing each field to its default makes the render-time body (the held-request fingerprint) safe to serialize.
+ */
+export function liveDispatchValues(input: Partial<DispatchFormValues> | null | undefined): DispatchFormValues {
+  const raw = input ?? {}
+  const list = <T>(value: readonly T[] | undefined): T[] => Array.isArray(value) ? [...value] : []
+  const maxCostUsd = typeof raw.maxCostUsd === 'number' && Number.isFinite(raw.maxCostUsd)
+    ? raw.maxCostUsd
+    : Number(raw.maxCostUsd ?? DISPATCH_DEFAULTS.maxCostUsd) || DISPATCH_DEFAULTS.maxCostUsd
+  return {
+    ...DISPATCH_DEFAULTS,
+    ...raw,
+    command: raw.command === 'RUN' || raw.command === 'PLAN' || raw.command === 'REVIEW' || raw.command === 'FIX'
+      ? raw.command
+      : DISPATCH_DEFAULTS.command,
+    repoId: raw.repoId ?? '',
+    ref: raw.ref ?? '',
+    feature: raw.feature ?? '',
+    prNumber: raw.prNumber ?? '',
+    planFrom: raw.planFrom ?? '',
+    profiles: list(raw.profiles),
+    maxCostUsd,
+    selectorLabels: list(raw.selectorLabels),
+    pinnedRunnerId: raw.pinnedRunnerId ?? '',
+    ticketRefs: list(raw.ticketRefs),
+    bashMode: raw.bashMode ?? DISPATCH_DEFAULTS.bashMode,
+    approvalTimeoutMinutes: raw.approvalTimeoutMinutes ?? '',
+  }
+}
+
 /** Form values -> request body: trims, drops empty optionals, planFrom only for PLAN, bash fields only for a gated/escalate RUN (D299). */
-export function toDispatchBody(v: DispatchFormValues, opts: { acknowledgeOpenPr?: boolean } = {}): DispatchBody {
+export function toDispatchBody(input: Partial<DispatchFormValues>, opts: { acknowledgeOpenPr?: boolean } = {}): DispatchBody {
+  const v = liveDispatchValues(input)
   const ref = (v.ref ?? '').trim()
   const planFrom = (v.planFrom ?? '').trim()
   const pin = (v.pinnedRunnerId ?? '').trim()

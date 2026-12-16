@@ -35,6 +35,11 @@ const { hold, isHeld } = useHeldRequests()
 const isOpen = ref(false)
 const comment = ref('')
 const pendingAction = ref<DialogAction | null>(null)
+/**
+ * Bumped whenever the dialog opens or closes, so a response that lands after the person closed and reopened the
+ * dialog cannot touch the newer dialog (or close it).
+ */
+let dialogGeneration = 0
 
 const actions = computed(() => new Set(props.ticket.allowedActions ?? []))
 const canSubmit = computed(() => comment.value.trim().length > 0)
@@ -102,15 +107,25 @@ const dialogTitle = computed(() =>
 )
 
 function openDialog(action: DialogAction) {
+  dialogGeneration += 1
   pendingAction.value = action
   comment.value = ''
   isOpen.value = true
 }
 
 function closeDialog() {
+  dialogGeneration += 1
   isOpen.value = false
   pendingAction.value = null
   comment.value = ''
+}
+
+function setDialogOpen(open: boolean) {
+  if (open) {
+    isOpen.value = true
+    return
+  }
+  closeDialog()
 }
 
 const baseUrl = computed(() => apiPath`/projects/${props.projectSlug}/tickets/${props.ticket.ref}`)
@@ -121,10 +136,12 @@ function transitionPermission(action: DialogAction | 'start'): string {
   return `ticket.transition.${action}`
 }
 
-async function performAction(action: DialogAction | 'start', body: Record<string, unknown> = {}) {
+type ActionOutcome = 'ok' | 'pending' | 'error'
+
+async function performAction(action: DialogAction | 'start', body: Record<string, unknown> = {}): Promise<ActionOutcome> {
   const key = `${transitionPermission(action)}:${props.projectSlug}/${props.ticket.ref}`
   const fingerprint = requestFingerprint(body)
-  if (isHeld(key, fingerprint)) return
+  if (isHeld(key, fingerprint)) return 'pending'
   try {
     let result: unknown
     if (action === 'verify-fix-approve') {
@@ -138,11 +155,13 @@ async function performAction(action: DialogAction | 'start', body: Record<string
     if (pendingApproval(result, permissionKey)) {
       hold(key, { requestId: result.id, fingerprint })
       toast.success(t('tickets.toast.transitionPendingApproval', { id: result.id }))
-      return
+      return 'pending'
     }
     emit('transition')
+    return 'ok'
   } catch (error: unknown) {
     toast.error(extractApiError(error))
+    return 'error'
   }
 }
 
@@ -153,10 +172,16 @@ async function handleStart() {
 async function handleDialogSubmit() {
   const action = pendingAction.value
   if (!action || !canSubmit.value) return
-  const body = { body: comment.value.trim() }
-  await performAction(action, body)
-  const key = `${transitionPermission(action)}:${props.projectSlug}/${props.ticket.ref}`
-  if (!isHeld(key, requestFingerprint(body))) closeDialog()
+  const generation = dialogGeneration
+  const submittedText = comment.value.trim()
+  const body = { body: submittedText }
+  const outcome = await performAction(action, body)
+  // Close only after a confirmed success, and only when the dialog still holds this submission: a late answer
+  // must not close a re-opened dialog or discard a newer draft typed while the request was on the wire.
+  if (outcome !== 'ok') return
+  if (!isOpen.value || generation !== dialogGeneration || pendingAction.value !== action) return
+  if (comment.value.trim() !== submittedText) return
+  closeDialog()
 }
 </script>
 
@@ -176,7 +201,7 @@ async function handleDialogSubmit() {
     </Button>
     <Button v-if="actions.has('reject')" class="w-full" variant="destructive" @click="openDialog('reject')">{{ t('tickets.actions.reject') }}</Button>
 
-    <Dialog :open="isOpen" @update:open="isOpen = $event">
+    <Dialog :open="isOpen" @update:open="setDialogOpen($event)">
       <DialogContent class="sm:max-w-[400px]">
         <DialogHeader>
           <DialogTitle>{{ dialogTitle }}</DialogTitle>

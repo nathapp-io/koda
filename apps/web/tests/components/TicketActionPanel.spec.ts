@@ -93,9 +93,102 @@ describe('US-008 pending ticket transitions', () => {
   })
 })
 
-// ──────────────────────────────────────────────────────────────────────────────
-// File existence
-// ──────────────────────────────────────────────────────────────────────────────
+describe('branch fix B3: a late transition answer keeps the current dialog and draft', () => {
+  function deferredPost() {
+    let resolve: (value: unknown) => void = () => undefined
+    let reject: (reason: unknown) => void = () => undefined
+    const post = jest.fn(() => new Promise((res, rej) => { resolve = res; reject = rej }))
+    return { post, resolve: (value: unknown) => resolve(value), reject: (reason: unknown) => reject(reason) }
+  }
+
+  function mountPanel(post: jest.Mock) {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const toast = { success: jest.fn(), error: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: 'CREATED', allowedActions: ['verify', 'reject'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: { post } }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const button = (label: string) => app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === label)
+    const textarea = () => app.find('[data-stub="textarea"]')[0]
+    return { app, toast, button, textarea }
+  }
+
+  test('a late success keeps a newer draft typed while the request was in flight', async () => {
+    const pending = deferredPost()
+    const { app, button, textarea } = mountPanel(pending.post)
+    const openVerify = button('Verify')
+    await (openVerify?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('first draft')
+    await settle()
+    const confirm = button('Confirm')
+    const clickAnswer = confirm?.props.onClick as () => void
+
+    const answer = clickAnswer()
+    await settle()
+    expect(pending.post).toHaveBeenCalledTimes(1)
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('second draft')
+    await settle()
+
+    pending.resolve({ status: 'VERIFIED' })
+    await (answer as Promise<void>)
+    await settle()
+
+    expect(textarea()?.props.modelValue).toBe('second draft')
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+    expect(app.emitted('transition')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('a late success does not close a dialog reopened for a new submission', async () => {
+    const pending = deferredPost()
+    const { app, button, textarea } = mountPanel(pending.post)
+    await (button('Verify')?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('first draft')
+    await settle()
+    const answer = (button('Confirm')?.props.onClick as () => void)()
+    await settle()
+
+    await (button('Cancel')?.props.onClick as () => void)()
+    await settle()
+    await (button('Verify')?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('fresh draft')
+    await settle()
+
+    pending.resolve({ status: 'VERIFIED' })
+    await (answer as Promise<void>)
+    await settle()
+
+    expect(textarea()?.props.modelValue).toBe('fresh draft')
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+    app.unmount()
+  })
+
+  test('a failed transition keeps the dialog open and the draft in place', async () => {
+    const pending = deferredPost()
+    const { app, toast, button, textarea } = mountPanel(pending.post)
+    await (button('Verify')?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('retry me')
+    await settle()
+    const answer = (button('Confirm')?.props.onClick as () => void)()
+    await settle()
+
+    pending.reject(new Error('transition refused'))
+    await (answer as Promise<void>)
+    await settle()
+
+    expect(toast.error).toHaveBeenCalledWith('transition refused')
+    expect(textarea()?.props.modelValue).toBe('retry me')
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+    expect(app.emitted('transition')).toHaveLength(0)
+    app.unmount()
+  })
+})
 
 describe('US-005-2: components/TicketActionPanel.vue exists', () => {
   test('file is present at components/TicketActionPanel.vue', () => {

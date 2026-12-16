@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { ApiError, extractApiError } from '~/composables/useApi'
-import { buildDispatchSchema, DISPATCH_DEFAULTS, FEATURE_RE, dispatchFeatureOf, dispatchPrefillFromQuery, prefillNotice, toDispatchBody } from '~/lib/fleet-dispatch'
+import { buildDispatchSchema, DISPATCH_DEFAULTS, FEATURE_RE, dispatchFeatureOf, dispatchPrefillFromQuery, liveDispatchValues, prefillNotice, toDispatchBody } from '~/lib/fleet-dispatch'
 import type { DispatchFormValues } from '~/lib/fleet-dispatch'
 import { BASH_MODES } from '~/lib/fleet-bash-mode'
 import { repoChoices } from '~/lib/fleet-repo-choices'
@@ -167,15 +167,17 @@ const activeJob = ref<FleetJobDto | null>(null)
 const prConflict = ref<{ values: DispatchFormValues; tickets: string[] } | null>(null)
 const heldRequests = useHeldRequests()
 const dispatchHoldKey = `fleet.job.dispatch:${slug}`
-const dispatchBody = computed(() => toDispatchBody(values as DispatchFormValues))
+/** The render-time fingerprint reads live form state, which can be incomplete; normalize before serializing. */
+const liveValues = computed(() => liveDispatchValues(values as Partial<DispatchFormValues>))
+const dispatchBody = computed(() => toDispatchBody(liveValues.value))
 const dispatchFingerprints = computed(() => [
   requestFingerprint(dispatchBody.value),
-  requestFingerprint(toDispatchBody(values as DispatchFormValues, { acknowledgeOpenPr: true })),
+  requestFingerprint(toDispatchBody(liveValues.value, { acknowledgeOpenPr: true })),
 ])
 const dispatchHeld = computed(() => dispatchFingerprints.value.some(fingerprint => heldRequests.isHeld(dispatchHoldKey, fingerprint)))
 function isDispatchBodyHeld(body: ReturnType<typeof toDispatchBody>): boolean {
   const fingerprint = requestFingerprint(body)
-  const acknowledgedFingerprint = requestFingerprint(toDispatchBody(values as DispatchFormValues, { acknowledgeOpenPr: true }))
+  const acknowledgedFingerprint = requestFingerprint(toDispatchBody(liveValues.value, { acknowledgeOpenPr: true }))
   return heldRequests.isHeld(dispatchHoldKey, fingerprint) || heldRequests.isHeld(dispatchHoldKey, acknowledgedFingerprint)
 }
 const unverifiedConflict = ref<{ values: DispatchFormValues; revision: number; error: unknown } | null>(null)

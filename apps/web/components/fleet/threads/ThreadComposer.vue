@@ -4,6 +4,7 @@ import { useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
+import { inboxHref } from '~/lib/approval-requests'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
 import type { ComposerReason, ThreadMcpCatalogEntry } from '~/lib/thread-types'
 import { activeTrigger, catalogTruncated, filterRows, insertRow, promptRows, resourceRows } from '~/lib/thread-mcp-composer'
@@ -72,6 +73,11 @@ const props = defineProps<{
    * send is held under it with the fingerprint of `{ text, imageIds }`, so an unchanged repeat is not offered.
    */
   holdKey?: string
+  /**
+   * branch fix B4: the project slug whose inbox holds the pending request (`null` for the global one). The pending
+   * notice links to `inboxHref(inboxSlug, id)` beside the request id.
+   */
+  inboxSlug?: string | null
 }>()
 const emit = defineEmits<{
   (event: 'stop'): void
@@ -242,6 +248,10 @@ const draftHeld = computed(() => props.holdKey != null && props.holdKey !== '' &
 const heldRequest = computed(() => props.holdKey != null && props.holdKey !== '' ? held.held(props.holdKey) : null)
 /** The request the persistent notice names: the last answer's, or the one still held for this thread. */
 const pendingNoticeId = computed(() => pendingApprovalId.value ?? heldRequest.value?.requestId ?? null)
+/** The inbox destination beside the pending request id (`inboxHref(slug, id)`). */
+const pendingNoticeHref = computed(() =>
+  pendingNoticeId.value === null ? null : inboxHref(props.inboxSlug ?? null, pendingNoticeId.value),
+)
 
 /**
  * thread-steer US-007: true while the draft carries an image that will or could travel — one whose upload has answered
@@ -410,6 +420,12 @@ function stop(): void {
       />
       <p v-if="pendingNoticeId" class="text-sm text-muted-foreground" role="status" data-testid="thread-composer-pending">
         {{ t('fleet.threads.composer.pendingApproval', { id: pendingNoticeId }) }}
+        <NuxtLink
+          v-if="pendingNoticeHref"
+          :to="pendingNoticeHref"
+          class="text-link underline"
+          data-testid="thread-composer-pending-link"
+        >{{ t('approvals.inbox.title') }}</NuxtLink>
       </p>
     </template>
     <div v-if="props.showStop || showInput" class="flex justify-end gap-2">

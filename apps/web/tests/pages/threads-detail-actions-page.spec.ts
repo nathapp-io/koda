@@ -408,6 +408,22 @@ describe('US-001: a thread send that waits for approval', () => {
     m.app.unmount()
   })
 
+  test('branch fix B4: the pending notice links to the project inbox with the request id', async () => {
+    const controller = controllerFor(jest.fn(async () => pendingSummary()))
+    const m = mountPage({ send: jest.fn(controller.send), messages: controller.messages, i18n: () => enI18n() })
+    await m.settle()
+
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+
+    const note = m.app.one('[data-testid="thread-composer-pending"]')
+    expect(note).toBeDefined()
+    const link = note ? m.app.one('[data-testid="thread-composer-pending-link"]', note) : undefined
+    expect(link?.props.to).toBe(`/web/approvals?id=${REQUEST_ID}`)
+    expect(link ? m.app.textOf(link) : '').toBe('Approvals')
+    m.app.unmount()
+  })
+
   test('AC-9: the transcript returns to its pre-submit messages', async () => {
     let answer: (value: unknown) => void = () => undefined
     const post = jest.fn(() => new Promise<unknown>((resolve) => { answer = resolve }))

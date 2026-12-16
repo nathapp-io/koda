@@ -791,6 +791,22 @@ describe('web-ux-p1-fixes US-003: a pending thread send held under a holdKey', (
     app.unmount()
   })
 
+  test('branch fix B4: the pending notice links to the inbox beside the request id', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
+    const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n(), { holdKey: HOLD_KEY, inboxSlug: 'web' })
+
+    typeText(app, 'hello')
+    pressEnter(app)
+    await settle()
+
+    const note = app.one('[data-testid="thread-composer-pending"]')
+    expect(note).toBeDefined()
+    const link = note ? app.one('[data-testid="thread-composer-pending-link"]', note) : undefined
+    expect(link?.props.to).toBe('/web/approvals?id=r1')
+    expect(link ? app.textOf(link) : '').toBe('Approvals')
+    app.unmount()
+  })
+
   test('AC-4: without holdKey Send stays enabled after a pending answer', async () => {
     const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
     const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n())
