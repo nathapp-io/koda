@@ -168,8 +168,16 @@ const prConflict = ref<{ values: DispatchFormValues; tickets: string[] } | null>
 const heldRequests = useHeldRequests()
 const dispatchHoldKey = `fleet.job.dispatch:${slug}`
 const dispatchBody = computed(() => toDispatchBody(values as DispatchFormValues))
-const dispatchFingerprint = computed(() => requestFingerprint(dispatchBody.value))
-const dispatchHeld = computed(() => heldRequests.isHeld(dispatchHoldKey, dispatchFingerprint.value))
+const dispatchFingerprints = computed(() => [
+  requestFingerprint(dispatchBody.value),
+  requestFingerprint(toDispatchBody(values as DispatchFormValues, { acknowledgeOpenPr: true })),
+])
+const dispatchHeld = computed(() => dispatchFingerprints.value.some(fingerprint => heldRequests.isHeld(dispatchHoldKey, fingerprint)))
+function isDispatchBodyHeld(body: ReturnType<typeof toDispatchBody>): boolean {
+  const fingerprint = requestFingerprint(body)
+  const acknowledgedFingerprint = requestFingerprint(toDispatchBody(values as DispatchFormValues, { acknowledgeOpenPr: true }))
+  return heldRequests.isHeld(dispatchHoldKey, fingerprint) || heldRequests.isHeld(dispatchHoldKey, acknowledgedFingerprint)
+}
 const unverifiedConflict = ref<{ values: DispatchFormValues; revision: number; error: unknown } | null>(null)
 const lastSubmittedCommand = computed(() => commandOptions.value.find(option => option.value === resultCommand.value)?.label ?? resultCommand.value)
 
@@ -209,7 +217,7 @@ async function retryConflictLookup(): Promise<void> {
 
 async function submitDispatch(formValues: DispatchFormValues, opts: { acknowledgeOpenPr?: boolean } = {}): Promise<void> {
   const body = toDispatchBody(formValues, opts)
-  if (sending.value || !canDispatch.value || heldRequests.isHeld(dispatchHoldKey, requestFingerprint(body))) return
+  if (sending.value || !canDispatch.value || isDispatchBodyHeld(body)) return
   sending.value = true
   const revision = formRevision
   activeJob.value = null
