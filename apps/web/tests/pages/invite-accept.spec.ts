@@ -346,3 +346,81 @@ describe('/invite/[token] (US-007)', () => {
     p.app.unmount()
   })
 })
+
+/**
+ * US-007 (finding 37-01): the invitation form's vee-validate errors are rendered. The schema's
+ * messages already resolve through the page's i18n, so an assertion reads the same localized copy a
+ * visitor would see — `copyOf` fails if the key has no entry in en.json.
+ */
+describe('/invite/[token] validation (US-007)', () => {
+  /** The message element an input points at through aria-describedby. */
+  function describedError(app: Mounted, id: string): FakeNode | undefined {
+    const describedBy = field(app, id).props['aria-describedby']
+    expect(typeof describedBy).toBe('string')
+    return app.one(`[id="${String(describedBy)}"]`)
+  }
+
+  async function submitEmpty(): Promise<ReturnType<typeof mountPage>> {
+    const p = mountPage()
+    await settle()
+    submit(p.app)
+    await settle()
+    return p
+  }
+
+  test('AC-9: an empty submit sends no accept request and shows both field errors', async () => {
+    const p = await submitEmpty()
+
+    expect(p.auth.acceptInvite).not.toHaveBeenCalled()
+    expect(p.app.text()).toContain(copyOf('invite.validation.nameRequired'))
+    expect(p.app.text()).toContain(copyOf('invite.validation.passwordMin'))
+    p.app.unmount()
+  })
+
+  test('AC-10: each invalid input is aria-invalid and points at the element holding its error', async () => {
+    const p = await submitEmpty()
+
+    for (const [id, key] of [['name', 'invite.validation.nameRequired'], ['password', 'invite.validation.passwordMin']] as const) {
+      expect(field(p.app, id).props['aria-invalid']).toBe('true')
+      const error = describedError(p.app, id)
+      expect(error).toBeDefined()
+      expect(p.app.textOf(error as FakeNode)).toBe(copyOf(key))
+    }
+    p.app.unmount()
+  })
+
+  test('AC-11: filling only the name clears its error, leaves the password error and sends nothing', async () => {
+    const p = await submitEmpty()
+
+    fill(field(p.app, 'name'), 'Jane Doe')
+    await nextTick()
+    submit(p.app)
+    await settle()
+
+    expect(p.auth.acceptInvite).not.toHaveBeenCalled()
+    expect(p.app.text()).toContain(copyOf('invite.validation.passwordMin'))
+    expect(p.app.text()).not.toContain(copyOf('invite.validation.nameRequired'))
+    expect(field(p.app, 'name').props['aria-invalid']).toBeUndefined()
+    expect(field(p.app, 'password').props['aria-invalid']).toBe('true')
+    p.app.unmount()
+  })
+
+  test('AC-12: a valid name and password shows no errors and sends the accept request', async () => {
+    const p = mountPage()
+    await settle()
+
+    fill(field(p.app, 'name'), 'Jane Doe')
+    fill(field(p.app, 'password'), 'Secret123!')
+    await nextTick()
+    submit(p.app)
+    await settle()
+
+    expect(p.auth.acceptInvite).toHaveBeenCalledTimes(1)
+    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tok123', { name: 'Jane Doe', password: 'Secret123!' })
+    expect(p.app.text()).not.toContain(copyOf('invite.validation.nameRequired'))
+    expect(p.app.text()).not.toContain(copyOf('invite.validation.passwordMin'))
+    expect(field(p.app, 'name').props['aria-invalid']).toBeUndefined()
+    expect(field(p.app, 'password').props['aria-invalid']).toBeUndefined()
+    p.app.unmount()
+  })
+})

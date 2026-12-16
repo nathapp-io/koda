@@ -55,7 +55,12 @@ const formSchema = toTypedSchema(z.object({
   password: z.string().min(8, t('invite.validation.passwordMin') || 'Password must be at least 8 characters'),
 }))
 
-const { handleSubmit, defineField } = useForm({ validationSchema: formSchema })
+const { handleSubmit, defineField, errors } = useForm({
+  validationSchema: formSchema,
+  // Without explicit empty initial values the fields start as undefined, and zod reports its own
+  // "Required" invalid_type error instead of the nameRequired / passwordMin copy (US-007, 37-01).
+  initialValues: { name: '', password: '' },
+})
 const [name] = defineField('name')
 const [password] = defineField('password')
 
@@ -110,11 +115,27 @@ const onSubmit = handleSubmit(async (values) => {
       <form data-testid="invite-accept-form" class="space-y-4" @submit.prevent="onSubmit">
         <div class="space-y-1">
           <Label for="name">{{ t('invite.name') }}</Label>
-          <Input id="name" v-model="name" type="text" :placeholder="t('invite.namePlaceholder')" />
+          <Input
+            id="name"
+            v-model="name"
+            type="text"
+            :placeholder="t('invite.namePlaceholder')"
+            :aria-invalid="errors.name ? 'true' : undefined"
+            :aria-describedby="errors.name ? 'name-error' : undefined"
+          />
+          <p v-if="errors.name" id="name-error" data-testid="invite-name-error" class="text-sm text-status-rejected">{{ errors.name }}</p>
         </div>
         <div class="space-y-1">
           <Label for="password">{{ t('invite.password') }}</Label>
-          <Input id="password" v-model="password" type="password" :placeholder="t('invite.passwordPlaceholder')" />
+          <Input
+            id="password"
+            v-model="password"
+            type="password"
+            :placeholder="t('invite.passwordPlaceholder')"
+            :aria-invalid="errors.password ? 'true' : undefined"
+            :aria-describedby="errors.password ? 'password-error' : undefined"
+          />
+          <p v-if="errors.password" id="password-error" data-testid="invite-password-error" class="text-sm text-status-rejected">{{ errors.password }}</p>
         </div>
 
         <p v-if="accountExists" data-testid="invite-account-exists" class="text-sm text-status-rejected">

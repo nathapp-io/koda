@@ -142,6 +142,17 @@ function onDelete(): void {
   draft.value = base ? deleteFile(draft.value, base) : discardFile(draft.value, path)
 }
 
+/** Discard all drops the whole draft and nothing brings it back, so it asks first, naming the count (15-01). */
+async function onDiscardAll(): Promise<void> {
+  if (!(await confirm({
+    title: t('fleet.config.page.discardAllConfirm'),
+    body: t('fleet.config.page.discardAllConfirmBody', { count: edits.value.length }),
+    confirmLabel: t('fleet.config.changes.discardAll'),
+    destructive: true,
+  }))) return
+  draft.value = discardAll(draft.value)
+}
+
 /** A 409 is the one-active-config-job rule (D465) when a job is active; otherwise it is the API's own message. */
 async function showConflict(err: unknown): Promise<void> {
   if (err instanceof ApiError && err.code === 409) {
@@ -258,7 +269,7 @@ const problemText = (p: { path: string | null; code: string }): string =>
         :draft="draft"
         :readonly="!canEdit"
         @discard="draft = discardFile(draft, $event)"
-        @discard-all="draft = discardAll(draft)"
+        @discard-all="onDiscardAll()"
         @resolve="draft = resolveConflict(draft, $event)"
       />
     </template>

@@ -643,6 +643,8 @@
       "deleted": "项目删除成功",
       "deleteConfirm": "确认删除此项目？",
       "deleteConfirmBody": "此操作不可撤销。",
+      "deleteConfirmNamed": "确认删除项目 {name}？",
+      "deleteConfirmNamedBody": "项目 {slug} 将被删除，任何成员都无法再打开它。此操作不可撤销。",
       "noChanges": "没有可保存的变更",
       "threadPrTitle": "线程 Pull Request",
       "threadPrLabel": "在线程 PR 中链接 koda",
@@ -4053,7 +4055,9 @@
         "deletedNotice": "PR 将删除此文件。放弃此改动即可保留。",
         "leaveConfirm": "离开并丢弃未保存的改动？",
         "leaveConfirmBody": "你对 nax 文件的改动将丢失。",
-        "leaveConfirmLabel": "离开"
+        "leaveConfirmLabel": "离开",
+        "discardAllConfirm": "放弃所有未保存的改动？",
+        "discardAllConfirmBody": "你对 {count} 个文件的改动将丢失，且无法恢复。"
       },
       "problem": {
         "json": "JSON 无效",

@@ -643,6 +643,8 @@
       "deleted": "Project deleted successfully",
       "deleteConfirm": "Delete this project?",
       "deleteConfirmBody": "This action cannot be undone.",
+      "deleteConfirmNamed": "Delete project {name}?",
+      "deleteConfirmNamedBody": "The project {slug} is deleted and can no longer be opened by anyone. This action cannot be undone.",
       "noChanges": "No changes to save",
       "threadPrTitle": "Thread pull requests",
       "threadPrLabel": "Link to koda in thread PRs",
@@ -4053,7 +4055,9 @@
         "deletedNotice": "This file will be deleted by the PR. Discard the change to keep it.",
         "leaveConfirm": "Leave with unsaved changes?",
         "leaveConfirmBody": "Your edits to nax files are lost.",
-        "leaveConfirmLabel": "Leave"
+        "leaveConfirmLabel": "Leave",
+        "discardAllConfirm": "Discard all unsaved changes?",
+        "discardAllConfirmBody": "Your edits to {count} file(s) are lost. This cannot be undone."
       },
       "problem": {
         "json": "invalid JSON",

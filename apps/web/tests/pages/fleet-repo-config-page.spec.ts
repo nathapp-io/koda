@@ -39,6 +39,15 @@ async function editContext(app: ReturnType<typeof harness>['app']): Promise<void
   await flush()
 }
 
+/** Two real draft files, so "every change" in a discard-all assertion is more than one. */
+async function editTwoFiles(app: ReturnType<typeof harness>['app']): Promise<void> {
+  await editContext(app)
+  click(app.find('[data-testid="nax-file"]').find((n) => n.props['data-path'] === '.nax/config.json'))
+  await flush()
+  ;(app.one('[data-testid="nax-editor-json"]')?.props.onInput as (e: unknown) => void)({ target: { value: '{"a":1}' } })
+  await flush()
+}
+
 /** Permissions P1 US-008: editing is fleet.job.config.edit, the drift check fleet.repo.drift.check. */
 const EDITOR = ['fleet.job.config.edit', 'fleet.repo.drift.check']
 
@@ -56,7 +65,7 @@ function harness(opts: { project?: readonly string[]; query?: Record<string, str
   const navigateTo = jest.fn(async () => undefined)
   const toasts = toastRecorder()
   let leaveGuard: (() => unknown) | undefined
-  const confirm = jest.fn(async () => opts.confirm ?? true)
+  const confirm = jest.fn(async (_options?: Record<string, unknown>) => opts.confirm ?? true)
   const app = mountSfc(page, {
     components: uiStubs,
     alias: { '@nathapp/fleet-protocol': protocol, '~/composables/useApi': apiModule, '~/components/MarkdownEditor.vue': mdStub },
@@ -205,5 +214,51 @@ describe('config page (S3 §6)', () => {
     click(app.one('[data-testid="nax-change-resolve"]'))
     await flush()
     expect(app.one('[data-testid="config-save"]')?.props.disabled).toBe(false)
+  })
+})
+
+describe('config page discard all (US-007, finding 15-01)', () => {
+  test('AC-6: Discard all confirms first with the changed file count and destructive flag', async () => {
+    const m = harness()
+    await editTwoFiles(m.app)
+    expect(m.app.find('[data-testid="nax-change"]')).toHaveLength(2)
+    click(m.app.one('[data-testid="nax-changes-discard-all"]'))
+    await flush()
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+    expect(m.confirm).toHaveBeenCalledWith({
+      title: enI18n().t('fleet.config.page.discardAllConfirm'),
+      body: enI18n().t('fleet.config.page.discardAllConfirmBody', { count: 2 }),
+      confirmLabel: enI18n().t('fleet.config.changes.discardAll'),
+      destructive: true,
+    })
+    const options = m.confirm.mock.calls.at(-1)?.[0] as { body: string; destructive: boolean }
+    expect(options.body).toContain('2')
+    expect(options.body).not.toContain('{')
+    expect(options.destructive).toBe(true)
+  })
+
+  test('AC-7: a cancelled confirmation leaves every draft change in place', async () => {
+    const m = harness({ confirm: false })
+    await editTwoFiles(m.app)
+    click(m.app.one('[data-testid="nax-changes-discard-all"]'))
+    await flush()
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+    expect(m.app.find('[data-testid="nax-change"]').map((n) => n.props['data-path'])).toEqual(['.nax/config.json', '.nax/context.md'])
+    for (const path of ['.nax/config.json', '.nax/context.md']) {
+      const row = m.app.find('[data-testid="nax-file"]').find((n) => n.props['data-path'] === path)
+      expect(row?.props['data-status']).toBe('modified')
+    }
+    expect(m.app.one('[data-testid="config-save"]')?.props.disabled).toBe(false)
+  })
+
+  test('AC-8: an accepted confirmation empties the draft', async () => {
+    const m = harness({ confirm: true })
+    await editTwoFiles(m.app)
+    click(m.app.one('[data-testid="nax-changes-discard-all"]'))
+    await flush()
+    expect(m.confirm).toHaveBeenCalledTimes(1)
+    expect(m.app.find('[data-testid="nax-change"]')).toHaveLength(0)
+    expect(m.app.one('[data-testid="nax-changes"]')).toBeUndefined()
+    expect(m.app.one('[data-testid="config-save"]')?.props.disabled).toBe(true)
   })
 })

@@ -118,7 +118,9 @@ test.describe('Fleet repo config (S3)', () => {
     await expect(page.getByTestId('config-save')).toBeDisabled();
     await page.getByTestId('nax-change-resolve').click();
     await expect(page.getByTestId('config-save')).toBeEnabled();
-    await page.getByTestId('nax-changes-discard-all').click(); // leave nothing behind for the next test
+    await page.getByTestId('nax-changes-discard-all').click();
+    // US-007: Discard all asks first, so the button alone no longer drops the draft.
+    await page.getByTestId('confirm-dialog-confirm').click(); // leave nothing behind for the next test
   });
 
   test('drift check -> drifted files -> Open regenerate PR queues a regenerate job', async ({ page }) => {
