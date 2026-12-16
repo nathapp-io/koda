@@ -3582,6 +3582,8 @@
     },
     "dispatch": {
       "pendingApproval": "Dispatch pending approval: {id}",
+      "conflictUnverified": "The cause of this conflict could not be verified.",
+      "lastSubmitted": "Last submitted: {command}",
       "title": "Start work",
       "subtitle": "Choose the work, repository and spending limit.",
       "noPermission": "You do not have permission to dispatch jobs in this project.",

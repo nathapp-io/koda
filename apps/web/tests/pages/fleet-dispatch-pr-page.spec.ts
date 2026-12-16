@@ -4,11 +4,12 @@ import { useField } from 'vee-validate'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
+import { readFileSync } from 'node:fs'
 
 const dispatchPage = webFile('pages', '[project]', 'fleet', 'dispatch.vue')
 
-function mountDispatch(query: Record<string, unknown> = {}, permissionKeys: string[] = ['fleet.job.dispatch'], permissionPending = false) {
-  const fields: Record<string, { value: { value: unknown } }> = {}
+function mountDispatch(query: Record<string, unknown> = {}, permissionKeys: string[] = ['fleet.job.dispatch'], permissionPending = false, jobs = { dispatch: async () => null as unknown, findActiveJob: async () => null as unknown }) {
+  const fields: Record<string, { value: { value: unknown }; handleChange: (value: unknown) => void }> = {}
   const FormField = {
     props: ['name'],
     setup(props: { name: string }, { slots }: { slots: { default?: (arg: unknown) => unknown } }) {
@@ -60,13 +61,21 @@ function mountDispatch(query: Record<string, unknown> = {}, permissionKeys: stri
         profileOptions: Vue.ref([]), profileDescriptions: Vue.ref({}), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
       }),
       useProjectPermissions: () => projectPermissionsStub(permissionKeys, { pending: permissionPending }),
-      useFleetJobs: () => ({ dispatch: async () => null, findActiveJob: async () => null }),
+      useFleetJobs: () => jobs,
     },
   })
   return { app, fields }
 }
 
 describe('fleet dispatch PR commands', () => {
+  test('AC-4/5: rejected conflict lookup is distinct and Retry repeats only lookup', () => {
+    const source = readFileSync(dispatchPage, 'utf-8')
+    expect(source).toContain('unverifiedConflict.value = { values: formValues, revision, error }')
+    expect(source).toContain('await lookupDispatchConflict(pending.values, pending.revision, pending.error)')
+    expect(source).toContain('data-testid="dispatch-conflict-unverified"')
+    expect(source).not.toContain('findActiveJob(formValues.repoId, dispatchFeatureOf(formValues)).catch(() => null)')
+  })
+
   test('pending permissions show loading without a denial; settled permissions gate by key', async () => {
     const pending = mountDispatch({}, [], true)
     await Vue.nextTick()

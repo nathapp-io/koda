@@ -9,7 +9,8 @@ import { BASH_MODES } from '~/lib/fleet-bash-mode'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import type { FleetJobDto, FleetRunnerSummary } from '~/lib/fleet-types'
 import type { DispatchResponse } from '~/composables/useFleetJobs'
-import { inboxHref } from '~/lib/approval-requests'
+import { inboxHref, pendingApproval } from '~/lib/approval-requests'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import FleetPlacementResult from '~/components/fleet/FleetPlacementResult.vue'
 import type { PlacementMode, ScheduleSeed } from '~/lib/fleet-schedules'
 import WorkProfiles from '~/components/fleet/WorkProfiles.vue'
@@ -160,41 +161,71 @@ function runnerOptionLabel(runner: FleetRunnerSummary): string {
 }
 const pinOptions = computed(() => options.runners.value.map(r => ({ value: r.id, label: runnerOptionLabel(r) })))
 const result = ref<DispatchResponse | null>(null)
+const resultCommand = ref('')
 const activeJob = ref<FleetJobDto | null>(null)
 /** #231: a 409 that is not an active-job conflict means a target ticket already has an open PR. */
 const prConflict = ref<{ values: DispatchFormValues; tickets: string[] } | null>(null)
+const heldRequests = useHeldRequests()
+const dispatchHoldKey = `fleet.job.dispatch:${slug}`
+const dispatchBody = computed(() => toDispatchBody(values as DispatchFormValues))
+const dispatchFingerprint = computed(() => requestFingerprint(dispatchBody.value))
+const dispatchHeld = computed(() => heldRequests.isHeld(dispatchHoldKey, dispatchFingerprint.value))
+const unverifiedConflict = ref<{ values: DispatchFormValues; revision: number; error: unknown } | null>(null)
+const lastSubmittedCommand = computed(() => commandOptions.value.find(option => option.value === resultCommand.value)?.label ?? resultCommand.value)
 
 let formRevision = 0
 const sending = ref(false)
 const busy = computed(() => isSubmitting.value || sending.value)
+async function lookupDispatchConflict(formValues: DispatchFormValues, revision: number, error: unknown): Promise<void> {
+  try {
+    const active = await jobsApi.findActiveJob(formValues.repoId, dispatchFeatureOf(formValues))
+    if (revision !== formRevision || !canDispatch.value) {
+      toast.error(extractApiError(error))
+      return
+    }
+    unverifiedConflict.value = null
+    if (active) activeJob.value = active
+    else if (formValues.command === 'RUN' && (formValues.ticketRefs?.length ?? 0) > 0) {
+      prConflict.value = { values: formValues, tickets: [...formValues.ticketRefs] }
+      return
+    }
+    toast.error(extractApiError(error))
+  }
+  catch {
+    if (revision !== formRevision || !canDispatch.value) {
+      toast.error(extractApiError(error))
+      return
+    }
+    unverifiedConflict.value = { values: formValues, revision, error }
+  }
+}
+
+async function retryConflictLookup(): Promise<void> {
+  const pending = unverifiedConflict.value
+  if (!pending || sending.value || !canDispatch.value) return
+  unverifiedConflict.value = null
+  await lookupDispatchConflict(pending.values, pending.revision, pending.error)
+}
+
 async function submitDispatch(formValues: DispatchFormValues, opts: { acknowledgeOpenPr?: boolean } = {}): Promise<void> {
-  if (sending.value || !canDispatch.value) return
+  const body = toDispatchBody(formValues, opts)
+  if (sending.value || !canDispatch.value || heldRequests.isHeld(dispatchHoldKey, requestFingerprint(body))) return
   sending.value = true
   const revision = formRevision
-  result.value = null
   activeJob.value = null
   prConflict.value = null
+  unverifiedConflict.value = null
   try {
-    result.value = await jobsApi.dispatch(toDispatchBody(formValues, opts))
+    const response = await jobsApi.dispatch(body)
+    result.value = response
+    resultCommand.value = formValues.command
+    if (pendingApproval(response, 'fleet.job.dispatch')) {
+      heldRequests.hold(dispatchHoldKey, { requestId: response.id, fingerprint: requestFingerprint(body) })
+    }
   }
   catch (err: unknown) {
-    // D121: a 409 means an active job already runs this (repo, feature); link to it.
     if (err instanceof ApiError && err.code === 409) {
-      const active = await jobsApi.findActiveJob(formValues.repoId, dispatchFeatureOf(formValues)).catch(() => null)
-      // The active-job lookup may finish after the user changes the target.
-      if (revision !== formRevision || !canDispatch.value) {
-        toast.error(extractApiError(err))
-        return
-      }
-      if (active) {
-        activeJob.value = active
-      }
-      else if (formValues.command === 'RUN' && (formValues.ticketRefs?.length ?? 0) > 0) {
-        // #231: the target ticket(s) already have an open VCS PR; confirm before adding a second.
-        prConflict.value = { values: formValues, tickets: [...formValues.ticketRefs] }
-        return
-      }
-      toast.error(extractApiError(err))
+      await lookupDispatchConflict(formValues, revision, err)
       return
     }
     toast.error(extractApiError(err))
@@ -217,6 +248,7 @@ watch([values, placementMode, canDispatch], () => {
   formRevision++
   prConflict.value = null
   activeJob.value = null
+  unverifiedConflict.value = null
 }, { flush: 'sync' })
 const placementSummary = computed(() => {
   if (placementMode.value === 'pin') return pinOptions.value.find(option => option.value === values.pinnedRunnerId)?.label ?? t('fleet.dispatch.placementPin')
@@ -475,7 +507,7 @@ async function confirmPrConflict(): Promise<void> {
                 {{ t('fleet.dispatch.schedule') }}
               </Button>
             </template>
-            <Button type="submit" :disabled="busy" data-testid="dispatch-submit">
+            <Button type="submit" :disabled="busy || dispatchHeld" data-testid="dispatch-submit">
               {{ busy ? t('fleet.dispatch.submitting') : t(`fleet.dispatch.start.${values.command}`) }}
             </Button>
           </div>
@@ -509,7 +541,15 @@ async function confirmPrConflict(): Promise<void> {
       </div>
     </div>
 
-    <NuxtLink v-if="result && 'permissionKey' in result" :to="inboxHref(slug, result.id)" class="text-link underline">{{ t('fleet.dispatch.pendingApproval', { id: result.id }) }}</NuxtLink>
-    <FleetPlacementResult v-if="result && 'job' in result" :slug="slug" :result="result" :runner-name="options.runnerName" />
+    <div v-if="unverifiedConflict" class="rounded-md border border-border p-4 text-sm" data-testid="dispatch-conflict-unverified">
+      <p>{{ t('fleet.dispatch.conflictUnverified') }}</p>
+      <Button type="button" variant="outline" :disabled="busy" data-testid="dispatch-conflict-retry" @click="retryConflictLookup">{{ t('common.retry') }}</Button>
+    </div>
+
+    <section v-if="result" class="space-y-2 rounded-md border border-border p-4" data-testid="dispatch-last-submitted">
+      <h2 class="text-sm font-medium">{{ t('fleet.dispatch.lastSubmitted', { command: lastSubmittedCommand }) }}</h2>
+      <NuxtLink v-if="'permissionKey' in result" :to="inboxHref(slug, result.id)" class="text-link underline">{{ t('fleet.dispatch.pendingApproval', { id: result.id }) }}</NuxtLink>
+      <FleetPlacementResult v-if="'job' in result" :slug="slug" :result="result" :runner-name="options.runnerName" />
+    </section>
   </div>
 </template>

@@ -3582,6 +3582,8 @@
     },
     "dispatch": {
       "pendingApproval": "派发请求等待审批：{id}",
+      "conflictUnverified": "无法验证此冲突的原因。",
+      "lastSubmitted": "上次提交：{command}",
       "title": "开始工作",
       "subtitle": "选择任务、仓库和费用上限。",
       "noPermission": "你没有在此项目中派发任务的权限。",
