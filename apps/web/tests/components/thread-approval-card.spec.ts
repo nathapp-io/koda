@@ -90,6 +90,7 @@ function mountCard(over: {
   locale?: 'en' | 'zh'
   postError?: unknown
   refreshError?: unknown
+  policyStatus?: () => Promise<{ status: string }>
   postAnswer?: unknown
   workspace?: boolean
   pending?: boolean
@@ -114,7 +115,14 @@ function mountCard(over: {
     clearTimer: () => undefined,
     now: () => 0,
   })
+  const version = Vue.ref(0)
   const app = mountSfc(cardFile, {
+    alias: {
+      '~/composables/useApprovalInbox': { useApprovalInbox: () => ({
+        get: over.policyStatus ?? (async () => ({ status: 'pending' })),
+        approvalRequestsVersion: version,
+      }) },
+    },
     props: {
       approval: over.approval ?? approval(),
       canDecide: over.canDecide ?? true,
@@ -126,6 +134,7 @@ function mountCard(over: {
   const byId = (id: string): ReturnType<typeof app.one> => app.one(`[data-testid="${id}"]`)
   return {
     app,
+    version,
     post,
     release: () => releasePost(),
     byId,
@@ -663,6 +672,57 @@ describe('thread-web-trust US-007: review and trust', () => {
     await settle()
     expect(d.post).toHaveBeenCalledWith('/projects/acme/threads/th1/approvals/req1', { decision: 'deny' })
     d.app.unmount()
+  })
+
+  test('an executed policy moves the card to queued without sending another answer', async () => {
+    const m = mountCard({
+      policyStatus: async () => ({ status: 'executed' }),
+      postAnswer: { id: 'apr-9', permissionKey: 'thread.answer', status: 'pending' },
+    })
+    await m.click('thread-approval-approve')
+    await settle()
+    expect(m.byId('thread-approval-policy-pending')).toBeUndefined()
+    expect(m.byId('thread-approval-queued')).toBeDefined()
+    expect(m.disabled('thread-approval-deny')).toBe(true)
+    expect(m.post).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('keeps a held answer on a failed lookup and detects remote cancellation on the next poll', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] })
+    const policyStatus = jest.fn(async () => ({ status: 'cancelled' }))
+      .mockRejectedValueOnce(new Error('offline'))
+    const m = mountCard({ policyStatus, postAnswer: { id: 'apr-9', permissionKey: 'thread.answer', status: 'pending' } })
+    try {
+      await m.click('thread-approval-approve')
+      await settle()
+      expect(m.disabled('thread-approval-deny')).toBe(true)
+      await jest.advanceTimersByTimeAsync(10_000)
+      await settle()
+      expect(m.disabled('thread-approval-deny')).toBe(false)
+      await jest.advanceTimersByTimeAsync(20_000)
+      expect(policyStatus).toHaveBeenCalledTimes(2)
+      expect(m.post).toHaveBeenCalledTimes(1)
+    } finally {
+      m.app.unmount()
+      jest.useRealTimers()
+    }
+  })
+
+  test.each(['cancelled', 'rejected', 'expired', 'failed'])('releases the card when the policy is %s without a runner delivery', async (status) => {
+    const policyStatus = jest.fn(async () => ({ status: 'pending' }))
+    const m = mountCard({ policyStatus, postAnswer: { id: 'apr-9', permissionKey: 'thread.answer', status: 'pending' } })
+    await m.click('thread-approval-approve')
+    await settle()
+    expect(m.disabled('thread-approval-deny')).toBe(true)
+    policyStatus.mockResolvedValue({ status })
+    m.version.value++
+    await settle()
+    expect(policyStatus).toHaveBeenCalledWith('apr-9')
+    expect(m.byId('thread-approval-policy-pending')).toBeUndefined()
+    expect(m.disabled('thread-approval-deny')).toBe(false)
+    expect(m.post).toHaveBeenCalledTimes(1)
+    m.app.unmount()
   })
 
   test.each([false, true])('AC-15: a 202 thread.answer summary shows the policy-pending state (workspace=%s)', async (workspace) => {

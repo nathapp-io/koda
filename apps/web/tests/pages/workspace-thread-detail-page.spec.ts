@@ -169,7 +169,9 @@ function realComponents(timelineMarker = false): Record<string, Component> {
   const controls = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), globals)
   const composer = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), globals)
   // thread-agents-modes US-012: mount the real approval panel and runner cards.
-  const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), globals)
+  const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), globals, {
+    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(), approvalRequestsVersion: ref(0) }) },
+  })
   const reviewPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), globals)
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), globals)
   return {

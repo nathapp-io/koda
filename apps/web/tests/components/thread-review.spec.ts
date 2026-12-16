@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { dirname } from 'node:path'
-import { h, nextTick, watch } from 'vue'
+import { h, nextTick, ref, watch } from 'vue'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
@@ -169,7 +169,9 @@ function setup(overrides: Record<string, unknown> = {}, options: SetupOptions = 
         '~/composables/useApprovalRequests': { useApprovalRequests: () => ({ decide: submit }) },
         '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: lookup }) },
       }),
-      FleetThreadsThreadApprovalCard: loadSfc(file('ThreadApprovalCard'), globals),
+      FleetThreadsThreadApprovalCard: loadSfc(file('ThreadApprovalCard'), globals, {
+        '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: lookup, approvalRequestsVersion: ref(0) }) },
+      }),
     },
     props: { isCreator: true, canAnswer: true, actions: [action], approvals: [approval], decide, ...overrides },
   })

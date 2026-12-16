@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useApprovalInbox } from '~/composables/useApprovalInbox'
+import { withDeadline } from '~/lib/with-deadline'
 import { extractApiError } from '~/composables/useApi'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
@@ -75,6 +77,40 @@ const confirmingKey = ref<string | null>(null)
 const pendingId = ref('')
 const held = computed(() => !!pendingId.value)
 watch(held, value => emit('held', value))
+
+// A cancelled or rejected policy never produces a runner acknowledgement. Check local
+// decisions immediately, and poll for decisions made by another user or browser.
+const inbox = useApprovalInbox()
+watch([pendingId, inbox.approvalRequestsVersion, expired], ([id, , timedOut], _, onCleanup) => {
+  if (!id || timedOut) return
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    stopped = true
+    if (timer !== undefined) clearTimeout(timer)
+  })
+  async function checkPolicy() {
+    try {
+      const { status } = await withDeadline(inbox.get(id), 15_000)
+      if (stopped || id !== pendingId.value) return
+      if (['cancelled', 'rejected', 'expired', 'failed'].includes(status)) {
+        pendingId.value = ''
+        return
+      }
+      // Execution queues the answer just like a direct 200 response.
+      if (status === 'executed') {
+        supersededDelivery.value = deliveryKeyOf(props.approval.delivery)
+        sent.value = true
+        pendingId.value = ''
+        return
+      }
+    } catch {
+      // An unavailable status is not permission to submit another answer.
+    }
+    if (!stopped) timer = setTimeout(checkPolicy, 10_000)
+  }
+  void checkPolicy()
+})
 watch(() => [props.approval.requestId, deliveryKeyOf(props.approval.delivery)].join(':'), () => {
   pendingId.value = ''
 })
