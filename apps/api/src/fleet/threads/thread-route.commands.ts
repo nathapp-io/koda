@@ -246,7 +246,7 @@ export class ThreadRouteCommands implements OnModuleInit {
         const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
         const approval = parseBody(DecideThreadApprovalDto, value.approval ?? {});
         // Refused before any policy hold and again on replay (the engine re-runs parse on the frozen input).
-        validateWebTrust(validateApprovalDecision(approval.decision), approval.webTrust);
+        if (approval.webTrust !== undefined) validateWebTrust(validateApprovalDecision(approval.decision), approval.webTrust);
         return { ...route, approval };
       },
       // The same key and authority as the text answer: an approval decision steers the live turn too.

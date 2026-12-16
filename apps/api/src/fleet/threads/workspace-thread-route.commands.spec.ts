@@ -32,7 +32,7 @@ describe('WorkspaceThreadRouteCommands', () => {
 
     await command.execute(command.parse({ id: 't1', requestId: 'r1', approval: { decision: 'deny' } }));
 
-    expect(service.decide).toHaveBeenCalledExactlyOnceWith(principal, 't1', 'r1', 'deny');
+    expect(service.decide).toHaveBeenCalledExactlyOnceWith(principal, 't1', 'r1', 'deny', undefined);
     expect(command.toResult?.({})).toEqual({});
   });
 

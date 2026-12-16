@@ -159,7 +159,7 @@ describe('ThreadRouteCommands', () => {
     const result = await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1', requestId: 'r1', approval: { decision: 'allow' } }));
 
     expect(permissions.can).toHaveBeenCalledExactlyOnceWith(principal, 'thread.answer', { projectId: 'p1' });
-    expect(threads.decide).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', 'r1', 'allow', false);
+    expect(threads.decide).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', 'r1', 'allow', false, undefined);
     expect(command.toResult?.(result)).toEqual({});
   });
 
@@ -171,6 +171,18 @@ describe('ThreadRouteCommands', () => {
     for (const input of [{ slug: 'web', projectId: 'p1', id: 't1' }, { slug: 'web', projectId: 'p1', id: 't1', requestId: '' }, { slug: 'web', projectId: 'p1', id: 't1', requestId: 'r1', approval: [] }]) {
       expect(() => command.parse(input)).toThrow(ValidationAppException);
     }
+  });
+
+  it('thread-web-trust US-005: parse refuses a bad grant and forwards a valid one', async () => {
+    const { registry, threads } = build();
+    const command = registry.get('thread.answer', THREAD_ROUTE_VARIANTS.approve);
+    if (!command) throw new Error('Missing approve command');
+    const base = { slug: 'web', projectId: 'p1', id: 't1', requestId: 'r1' };
+    const grant = { grant: 'until-next-read', throughReadCount: 5 };
+    expect(() => command.parse({ ...base, approval: { decision: 'deny', webTrust: grant } })).toThrow(ValidationAppException);
+    expect(() => command.parse({ ...base, approval: { decision: 'allow', webTrust: null } })).toThrow(ValidationAppException);
+    await command.execute(command.parse({ ...base, approval: { decision: 'allow', webTrust: grant } }));
+    expect(threads.decide).toHaveBeenCalledWith('p1', 't1', 'a1', 'r1', 'allow', false, grant);
   });
 
   it('AC-6: registers publish and discard REST variants', () => {

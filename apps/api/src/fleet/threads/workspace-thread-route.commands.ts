@@ -97,7 +97,7 @@ export class WorkspaceThreadRouteCommands implements OnModuleInit {
         const route = parseRouteInput(value, ['id', 'requestId']);
         const approval = parseBody(DecideThreadApprovalDto, value.approval ?? {});
         // Refused before any policy hold and again on replay (the engine re-runs parse on the frozen input).
-        validateWebTrust(validateApprovalDecision(approval.decision), approval.webTrust);
+        if (approval.webTrust !== undefined) validateWebTrust(validateApprovalDecision(approval.decision), approval.webTrust);
         return { ...route, approval };
       },
       run: async (principal, input) => { await this.workspace.decide(principal, input.id, input.requestId, input.approval.decision, input.approval.webTrust); return {}; },
