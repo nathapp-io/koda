@@ -31413,6 +31413,11 @@
               "deny"
             ],
             "description": "allow runs the pending tool, deny refuses it"
+          },
+          "webTrust": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Optional until-next-read web trust grant, allow only: {grant, throughReadCount, confirmOmitted?}"
           }
         },
         "required": [

@@ -243,6 +243,31 @@ describe('fleet OpenAPI contract', () => {
       .toEqual(['at', 'decision', 'detail', 'result']);
   });
 
+  it('exposes the web trust review and the optional grant on the thread approval contract (thread-web-trust US-006)', () => {
+    const pending = spec.components.schemas['ThreadPendingApprovalDto'];
+    // AC-1: the pending entry publishes the optional *typed* review the page renders before trusting.
+    const review = pending?.properties?.['webReview'];
+    expect(JSON.stringify(review)).toContain('#/components/schemas/ThreadWebReviewDto');
+    expect(pending?.required).not.toContain('webReview');
+    expect(Object.keys(spec.components.schemas['ThreadWebReviewDto']?.properties ?? {}).sort())
+      .toEqual(['incomplete', 'readCount', 'reads']);
+    expect(spec.components.schemas['ThreadWebReviewDto']?.required).toEqual(['readCount', 'incomplete', 'reads']);
+    const reads = spec.components.schemas['ThreadWebReviewDto']?.properties?.['reads'] as SchemaNode | undefined;
+    expect(reads?.type).toBe('array');
+    expect(JSON.stringify(reads?.items)).toContain('#/components/schemas/ThreadWebReviewReadDto');
+    expect(Object.keys(spec.components.schemas['ThreadWebReviewReadDto']?.properties ?? {}).sort())
+      .toEqual(['seq', 'title', 'url']);
+
+    // AC-2: the decision body documents the optional grant, and confirmOmitted with it.
+    const decision = spec.components.schemas['DecideThreadApprovalDto'];
+    const webTrust = decision?.properties?.['webTrust'] as SchemaNode | undefined;
+    expect(webTrust).toBeDefined();
+    expect(webTrust?.type).toBe('object');
+    expect(webTrust?.description).toContain('throughReadCount');
+    expect(webTrust?.description).toContain('confirmOmitted');
+    expect(decision?.required).toEqual(['decision']);
+  });
+
   it('exposes the budget routes on both prefixes and the budget_paused misfit (S1b §2.3, §2.4)', () => {
     for (const base of ['/api/fleet/budgets', '/api/projects/{slug}/fleet/budgets']) {
       expect(spec.paths[base]?.['get']).toBeDefined();
