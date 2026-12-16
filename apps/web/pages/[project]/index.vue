@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { activeBoardFilters, boardFilterOptions, filterBoardTickets, UNASSIGNED } from '~/lib/board-filters'
+import { focusById } from '~/lib/focus-target'
+import { nextTick } from 'vue'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
@@ -109,6 +111,8 @@ function clearFilters() {
   assigneeFilter.value = ''
   typeFilter.value = ''
   labelFilter.value = ''
+  // US-004: the Clear filters control is removed by its own click, so the search field takes focus.
+  void nextTick(() => { focusById('board-search') })
 }
 
 const showCreateDialog = ref(false)

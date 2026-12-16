@@ -28,6 +28,12 @@ function newHeldModule(): HeldModule {
   return { export: module, store: exports.useHeldRequests(), requestFingerprint: exports.requestFingerprint }
 }
 
+/**
+ * US-004: the inspector's own focus successor is covered by `focus-successor.spec.ts`; this suite
+ * aliases the helper so the confirmations it drives never reach for a document.
+ */
+const focusById = jest.fn(() => true)
+
 interface Answers {
   /** The shared held-request store; a fresh one per mount by default (mount-sfc isolates modules). */
   held?: HeldModule
@@ -53,6 +59,7 @@ async function inspect(overrides: Record<string, unknown>, keys: string[] = [], 
   const app = mountSfc(webFile('components', 'fleet', 'FleetRunInspector.vue'), {
     alias: {
       '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: async (id: string) => getApproval(id) }) },
+      '~/lib/focus-target': { focusById, focusFirstInvalid: () => false },
       [HELD]: held.export,
     },
     components: uiStubs,

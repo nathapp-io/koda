@@ -27,6 +27,8 @@
       <Button variant="outline" size="sm" data-testid="approvals-inbox-retry" @click="retry()">{{ t('common.retry') }}</Button>
     </div>
     <template v-else>
+      <!-- US-004: the named focus successor for a pager click or a decision that removes its row. -->
+      <h2 id="approval-inbox-results-heading" tabindex="-1" class="text-sm font-medium text-muted-foreground">{{ t('approvals.inbox.resultsHeading') }}</h2>
       <p v-if="stale" class="text-sm text-muted-foreground" data-testid="approvals-inbox-stale">{{ t('approvals.inbox.stale') }}</p>
       <EmptyState v-if="rows.length === 0" :message="t(`approvals.inbox.empty.${tab}`)" />
       <ul v-else class="divide-y divide-border rounded-lg border bg-card" data-testid="approvals-inbox-list">
@@ -43,6 +45,7 @@
           <button
             type="button"
             class="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left text-sm hover:bg-muted/50"
+            :id="`approval-request-summary-${row.id}`"
             :aria-expanded="openId === row.id"
             data-testid="approval-request-toggle"
             @click="toggle(row.id)"
@@ -115,14 +118,14 @@
           size="sm"
           :disabled="page <= 1"
           data-testid="approvals-inbox-prev"
-          @click="goTo(page - 1)"
+          @click="goTo(page - 1, true)"
         >{{ t('approvals.inbox.pager.prev') }}</Button>
         <Button
           variant="outline"
           size="sm"
           :disabled="!hasNext"
           data-testid="approvals-inbox-next"
-          @click="goTo(page + 1)"
+          @click="goTo(page + 1, true)"
         >{{ t('approvals.inbox.pager.next') }}</Button>
       </div>
     </template>
@@ -141,7 +144,7 @@
  * The lookups a row's requester and project need belong to the page (member names on a project, admin
  * users and the project list globally), so the pages pass them in and a failed lookup only costs a name.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { extractApiError } from '~/composables/useApi'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
@@ -150,6 +153,7 @@ import type { DecideRequestBody } from '~/lib/approval-requests'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
 import { APPROVAL_STATUS_DOT, REQUEST_TABS, requestExpired, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
 import { useLocalDates } from '~/lib/local-dates'
+import { focusById } from '~/lib/focus-target'
 import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestTab } from '~/lib/approval-requests'
 import { createDebouncer } from '~/lib/debounce'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
@@ -188,6 +192,12 @@ const loaded = ref(false)
 const loadFailed = ref(false)
 const stale = ref(false)
 const forbidden = ref(false)
+/**
+ * US-004: the named focus successor of the control an intentional action removes, focused once the
+ * reload that action caused has settled. Only the pager and a decision set it — a poll or a live
+ * refresh never moves the keyboard.
+ */
+const focusAfterReload = ref<{ kind: 'heading' } | { kind: 'decision'; requestId: string } | null>(null)
 
 /** The request the URL names, if it names one: `id` is this page's one query entry. */
 function queryId(): string | null {
@@ -428,7 +438,10 @@ async function decide(id: string, body: DecideRequestBody): Promise<void> {
   try {
     const updated = await postDecision(id, body)
     if (openId.value === id) await refreshedDetail(id, updated)
-    if (!unmounted) liveReload.trigger()
+    if (!unmounted) {
+      focusAfterReload.value = { kind: 'decision', requestId: id }
+      liveReload.trigger()
+    }
   } catch (error: unknown) {
     await recoverMutation(id, error)
   } finally {
@@ -457,6 +470,7 @@ let unmounted = false
 
 async function reload(): Promise<void> {
   const id = ++latestReloadId
+  let failed = false
   try {
     await list({ tab: tab.value, projectId, page: page.value, mine: mine.value || undefined })
     if (id !== latestReloadId || unmounted) return
@@ -469,6 +483,7 @@ async function reload(): Promise<void> {
     stale.value = false
   } catch (err: unknown) {
     if (id !== latestReloadId || unmounted) return
+    failed = true
     if (isForbidden(err)) {
       // A refusal is not a transient failure: nothing to poll for.
       forbidden.value = true
@@ -480,12 +495,32 @@ async function reload(): Promise<void> {
       loadFailed.value = true
       toast.error(extractApiError(err))
     }
-    return
   } finally {
     // Only the newest call may end the loading state, and every call ends: `list` has a deadline.
     if (id === latestReloadId && !unmounted) pending.value = false
   }
-  await reconcileOpenRow()
+  if (!failed) await reconcileOpenRow()
+  await focusSuccessor(id)
+}
+
+/**
+ * US-004: moves focus to the named successor of the control the reload's action removed.
+ *
+ * The decided row is named only while the page still lists it: once it leaves Pending the row's
+ * toggle is either not on screen or no longer the result the reader acted on, so the results
+ * heading takes the focus. The attributes are rendered first — the reload changed both the pager
+ * and the list.
+ */
+async function focusSuccessor(id: number): Promise<void> {
+  const next = focusAfterReload.value
+  if (next === null || id !== latestReloadId || unmounted) return
+  focusAfterReload.value = null
+  await nextTick()
+  if (next.kind === 'decision' && requests.value.some((row) => row.id === next.requestId)) {
+    focusById(`approval-request-summary-${next.requestId}`)
+    return
+  }
+  focusById('approval-inbox-results-heading')
 }
 
 /** Retry from the error state: back to Loading until this attempt answers or runs out of time. */
@@ -511,11 +546,13 @@ function selectTab(name: RequestTab): void {
   tab.value = name
 }
 
-function goTo(next: number): void {
+function goTo(next: number, focusResults = false): void {
   if (openId.value !== null) closeRow()
   pending.value = true
   loaded.value = false
   page.value = next
+  // US-004: a pager click removes its own button; a tab change keeps the tab the reader pressed.
+  if (focusResults) focusAfterReload.value = { kind: 'heading' }
   void reload()
 }
 

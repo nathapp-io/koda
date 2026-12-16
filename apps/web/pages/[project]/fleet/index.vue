@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { focusById } from '~/lib/focus-target'
 import { createDebouncer } from '~/lib/debounce'
 import { codeLabel } from '~/lib/fleet-i18n'
 import { ageParts } from '~/lib/fleet-age'
@@ -47,6 +48,8 @@ function elapsed(job: FleetJobDto): string {
 
 function clearFilters() {
   Object.assign(filters, defaults)
+  // US-004: Clear filters removes its own control, so the results heading takes the focus.
+  void nextTick(() => { focusById('fleet-jobs-results-heading') })
 }
 
 const group = computed(() => filters.state === 'active' || filters.state === 'attention' ? filters.state : undefined)
@@ -105,11 +108,13 @@ watch(filters, () => {
   goTo(1)
 })
 
-function goTo(next: number): void {
+function goTo(next: number, focusResults = false): void {
   expanded.value = null
   pending.value = true
   page.value = next
   void reload()
+  // US-004: a pager click removes the control it landed on; the results heading names where the reader is.
+  if (focusResults) void nextTick(() => { focusById('fleet-jobs-results-heading') })
 }
 
 // Live: any fleet job notice of this project refreshes the visible page, debounced (S1 spec §1).
@@ -226,6 +231,10 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
       <button v-if="filtered" type="button" class="text-sm text-link hover:underline" data-testid="fleet-clear" @click="clearFilters">{{ t('fleet.jobs.history.clear') }}</button>
     </div>
 
+    <!-- US-004: the named focus successor after paging or clearing filters. Rendered in every state,
+         because the pager focuses it while the next page is still loading. -->
+    <h2 id="fleet-jobs-results-heading" tabindex="-1" class="text-sm font-medium text-muted-foreground">{{ t('fleet.jobs.resultsHeading') }}</h2>
+
     <LoadingState v-if="pending" />
     <ErrorState v-else-if="loadFailed" @retry="reload()" />
     <EmptyState v-else-if="jobsApi.jobs.value.length === 0" :message="t(filtered ? 'fleet.jobs.history.noMatches' : 'fleet.jobs.empty')">
@@ -281,8 +290,8 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
       <div class="flex items-center justify-between text-sm text-muted-foreground">
         <span>{{ t('fleet.jobs.history.total', { count: jobsApi.total.value }) }}</span>
         <div class="flex gap-2">
-          <Button variant="outline" size="sm" :disabled="page <= 1" @click="goTo(page - 1)">{{ t('fleet.jobs.previous') }}</Button>
-          <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(page + 1)">{{ t('fleet.jobs.next') }}</Button>
+          <Button variant="outline" size="sm" :disabled="page <= 1" @click="goTo(page - 1, true)">{{ t('fleet.jobs.previous') }}</Button>
+          <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(page + 1, true)">{{ t('fleet.jobs.next') }}</Button>
         </div>
       </div>
     </template>

@@ -2020,6 +2020,9 @@
           "pending": "未开始"
         }
       },
+      "timeline": {
+        "transcriptLabel": "对话记录"
+      },
       "detail": {
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",
@@ -2656,6 +2659,7 @@
       },
       "enrollment": {
         "title": "新建注册令牌",
+        "resultHeading": "已创建注册令牌",
         "labels": "新执行机的标签",
         "labelsPlaceholder": "linux, gpu",
         "labelsHint": "可选。用逗号或空格分隔。",
@@ -3356,6 +3360,7 @@
       "emptyRepos": "查看项目代码仓库",
       "emptyDispatch": "派发任务",
       "total": "共 {total} 个任务",
+      "resultsHeading": "运行记录",
       "unknownMember": "未知成员",
       "previous": "上一页",
       "next": "下一页",
@@ -4443,6 +4448,7 @@
     },
     "inbox": {
       "title": "审批",
+      "resultsHeading": "请求",
       "subtitle": "等待决策的请求，以及已决策请求的历史。",
       "subtitleProject": "本项目等待决策的请求，以及已决策请求的历史。",
       "tabs": {

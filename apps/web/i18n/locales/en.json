@@ -2020,6 +2020,9 @@
           "pending": "Not started"
         }
       },
+      "timeline": {
+        "transcriptLabel": "Conversation transcript"
+      },
       "detail": {
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",
@@ -2656,6 +2659,7 @@
       },
       "enrollment": {
         "title": "New enrollment token",
+        "resultHeading": "Enrollment token created",
         "labels": "Labels for the new runner",
         "labelsPlaceholder": "linux, gpu",
         "labelsHint": "Optional. Comma or space separated.",
@@ -3356,6 +3360,7 @@
       "emptyRepos": "View project repositories",
       "emptyDispatch": "Dispatch a job",
       "total": "{total} jobs",
+      "resultsHeading": "Runs",
       "unknownMember": "Unknown member",
       "previous": "Previous",
       "next": "Next",
@@ -4444,6 +4449,7 @@
     },
     "inbox": {
       "title": "Approvals",
+      "resultsHeading": "Requests",
       "subtitle": "Requests waiting on a decision, and the history of decided ones.",
       "subtitleProject": "Requests this project is waiting on, and the history of decided ones.",
       "tabs": {
