@@ -9,6 +9,65 @@ const webDir = join(__dirname, '../..')
 const panelPath = join(webDir, 'components', 'TicketActionPanel.vue')
 
 describe('US-008 pending ticket transitions', () => {
+  async function submitDialogAction(action: 'Verify' | 'Approve Fix', permissionKey: string) {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const api = { post: jest.fn(async () => ({ id: 'approval-action', permissionKey, status: 'pending' })) }
+    const toast = { success: jest.fn(), error: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: action === 'Verify' ? 'CREATED' : 'VERIFY_FIX', allowedActions: action === 'Verify' ? ['verify'] : ['verify-fix'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const button = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === action)
+    await (button?.props.onClick as () => void)()
+    await settle()
+    const textarea = app.find('[data-stub="textarea"]')[0]
+    ;(textarea?.props['onUpdate:modelValue'] as (value: string) => void)?.('review text')
+    await settle()
+    const confirm = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === 'Confirm')
+    await (confirm?.props.onClick as () => void)()
+    await settle()
+    return { app, api, toast, store }
+  }
+
+  test('verify-fix-approve uses its mapped permission key and reports pending without transition', async () => {
+    const { app, api, toast } = await submitDialogAction('Approve Fix', 'ticket.transition.verify-fix.approve')
+    expect(api.post).toHaveBeenCalledWith('/projects/proj/tickets/ABC-1/verify-fix?approve=true', { body: 'review text' })
+    expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-action')
+    expect(app.emitted('transition')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('verify pending response blocks unchanged repeat', async () => {
+    const { app, api, toast, store } = await submitDialogAction('Verify', 'ticket.transition.verify')
+    expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-action')
+    const confirm = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === 'Confirm')
+    await (confirm?.props.onClick as () => void)()
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(store.useHeldRequests().held('ticket.transition.verify:proj/ABC-1')?.requestId).toBe('approval-action')
+    app.unmount()
+  })
+
+  test('rejected transition shows extracted error and creates no hold', async () => {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const api = { post: jest.fn(async () => { throw new Error('transition refused') }) }
+    const toast = { success: jest.fn(), error: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: 'CREATED', allowedActions: ['start'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    await (start?.props.onClick as () => void)()
+    await settle()
+    expect(toast.error).toHaveBeenCalledWith('transition refused')
+    expect(store.useHeldRequests().held('ticket.transition.start:proj/ABC-1')).toBeNull()
+    app.unmount()
+  })
+
   test('pending ticket transition is toasted and blocks an unchanged repeat', async () => {
     const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
     const api = { post: jest.fn(async () => ({ id: 'approval-1', permissionKey: 'ticket.transition.start', status: 'pending' })) }
