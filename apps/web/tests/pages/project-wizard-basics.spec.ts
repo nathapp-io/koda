@@ -143,6 +143,41 @@ describe('Project wizard Basics', () => {
     expect(mounted.text()).toContain('projects.validation.nameMin')
   })
 
+  test('AC-12 first render has no validation alerts', () => {
+    const mounted = mountWizard()
+    expect(mounted.find('[role="alert"]')).toHaveLength(0)
+  })
+
+  test('AC-13 blurring an empty Name reveals the linked field error', async () => {
+    const mounted = mountWizard()
+    const name = input(mounted, 'project-wizard-name')
+    const blur = name?.props.onBlur as (() => void) | undefined
+    blur?.()
+    await nextTick()
+    expect(name?.props['aria-invalid']).toBe('true')
+    expect(mounted.find('[role="alert"]')).toHaveLength(1)
+  })
+
+  test('AC-14 invalid submit focuses the first invalid control', async () => {
+    const focusFirstInvalid = jest.fn()
+    const mounted = mountSfc(page, {
+      globals: {
+        useRoute: () => ({ query: {} }),
+        useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+        useI18n: () => ({ t: (key: string, values?: Record<string, string>) => values ? `${key}:${values.key}-12` : key }),
+        useGlobalPermissions: () => ({ permissions: { value: { has: () => true } } }),
+        useProjectPermissionsFor: () => wizardProjectPermissions(['fleet.repo.read']),
+        definePageMeta: () => undefined,
+      },
+      components: { Input: inputStub(), Textarea: inputStub(), Button: { template: '<button><slot /></button>' }, PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' }, ErrorState: { template: '<div />' } },
+      alias: { ...wizardComposableAliases(), '~/lib/focus-target': { focusFirstInvalid } },
+    })
+    const form = mounted.one('form')
+    await (form?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined })
+    await nextTick()
+    expect(focusFirstInvalid).toHaveBeenCalledTimes(1)
+  })
+
   test('AC-15 relocated projects index redirects to root with 301', () => {
     const navigateTo = jest.fn()
     mountSfc(webFile('pages', 'projects', 'index.vue'), { globals: { navigateTo, definePageMeta: () => undefined } })

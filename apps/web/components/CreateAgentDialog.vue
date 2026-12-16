@@ -8,7 +8,7 @@
 
       <form v-if="!pendingOutcome && step !== 'key'" data-testid="create-agent-form" :data-step="step" class="space-y-4" @submit="onSubmit">
         <template v-if="step === 'name'">
-          <FormField name="name" v-slot="{ componentField }">
+          <FormField name="name" id="create-agent-name" v-slot="{ componentField }">
             <FormItem>
               <FormLabel>{{ t('agents.form.name') }}</FormLabel>
               <FormControl>
@@ -18,7 +18,7 @@
             </FormItem>
           </FormField>
 
-          <FormField name="slug" v-slot="{ componentField }">
+          <FormField name="slug" id="create-agent-slug" v-slot="{ componentField }">
             <FormItem>
               <FormLabel>{{ t('agents.form.slug') }}</FormLabel>
               <FormControl>
@@ -166,8 +166,9 @@ import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { Loader2 } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { focusById } from '~/lib/focus-target'
 import { DEFAULT_AGENT_PROJECT_ROLE, useCreateAgent } from '~/composables/useCreateAgent'
 import type { AgentGrant, GrantResult } from '~/composables/useCreateAgent'
 import { useFirstSignIn } from '~/composables/useFirstSignIn'
@@ -565,6 +566,10 @@ const onSubmit = handleSubmit(async (formValues) => {
   }
   if (step.value !== 'projects' || creating.value) return
   await createAccount(formValues.name, formValues.slug)
+}, async () => {
+  if (step.value !== 'name') return
+  await nextTick()
+  focusById(values.name ? 'create-agent-slug' : 'create-agent-name')
 })
 
 async function copyToClipboard() {

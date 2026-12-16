@@ -79,23 +79,23 @@
 
     <section v-else-if="currentStep === 'basics'">
       <p v-if="!canCreate" role="status">{{ t('projects.wizard.noPermission') }}</p>
-      <form v-else class="space-y-5" @submit="onSubmit">
+      <form v-else ref="formRef" class="space-y-5" @submit="onSubmit">
         <div class="space-y-2">
           <label for="project-wizard-name">{{ t('projects.form.name') }}</label>
-          <Input id="project-wizard-name" :model-value="values.name" :placeholder="t('projects.form.namePlaceholder')" @update:model-value="onNameInput" />
-          <p v-if="errors.name" role="alert">{{ errors.name }}</p>
+          <Input id="project-wizard-name" :model-value="values.name" :aria-invalid="showError('name') ? 'true' : undefined" :aria-describedby="showError('name') ? 'project-wizard-name-error' : undefined" :placeholder="t('projects.form.namePlaceholder')" @blur="touch('name')" @update:model-value="onNameInput" />
+          <p v-if="showError('name')" id="project-wizard-name-error" role="alert">{{ errors.name }}</p>
         </div>
         <div class="space-y-2">
           <label for="project-wizard-slug">{{ t('projects.form.slug') }}</label>
-          <Input id="project-wizard-slug" :model-value="values.slug" :placeholder="t('projects.form.slugPlaceholder')" @update:model-value="onSlugInput" />
+          <Input id="project-wizard-slug" :model-value="values.slug" :aria-invalid="showError('slug') ? 'true' : undefined" :aria-describedby="showError('slug') ? 'project-wizard-slug-error' : undefined" :placeholder="t('projects.form.slugPlaceholder')" @blur="touch('slug')" @update:model-value="onSlugInput" />
           <p data-testid="project-wizard-slug-hint" class="text-sm text-muted-foreground">{{ t('projects.wizard.slugHint') }}</p>
-          <p v-if="errors.slug" role="alert">{{ errors.slug }}</p>
+          <p v-if="showError('slug')" id="project-wizard-slug-error" role="alert">{{ errors.slug }}</p>
         </div>
         <div class="space-y-2">
           <label for="project-wizard-key">{{ t('projects.form.key') }}</label>
-          <Input id="project-wizard-key" :model-value="values.key" :placeholder="t('projects.form.keyPlaceholder')" @update:model-value="onKeyInput" />
+          <Input id="project-wizard-key" :model-value="values.key" :aria-invalid="showError('key') ? 'true' : undefined" :aria-describedby="showError('key') ? 'project-wizard-key-error' : undefined" :placeholder="t('projects.form.keyPlaceholder')" @blur="touch('key')" @update:model-value="onKeyInput" />
           <p class="text-sm text-muted-foreground">{{ t('projects.wizard.keyHint', { key: values.key || 'KEY' }) }}</p>
-          <p v-if="errors.key" role="alert">{{ errors.key }}</p>
+          <p v-if="showError('key')" id="project-wizard-key-error" role="alert">{{ errors.key }}</p>
         </div>
         <div class="space-y-2">
           <label for="project-wizard-description">{{ t('projects.wizard.description') }}</label>
@@ -129,6 +129,8 @@ import { useProjectRef } from '~/composables/useProjectRef'
 import { useProjectRepos } from '~/composables/useProjectRepos'
 import { useProjectSetupStatus } from '~/composables/useProjectSetupStatus'
 import { extractApiError } from '~/composables/useApi'
+import { focusFirstInvalid } from '~/lib/focus-target'
+import { nextTick } from 'vue'
 
 definePageMeta({ layout: 'default' })
 const route = useRoute()
@@ -225,7 +227,15 @@ function goToProject(): void {
 
 const slugHandEdited = ref(false)
 const keyHandEdited = ref(false)
-const { handleSubmit, setFieldValue, values, errors, isSubmitting } = useForm({
+const formRef = ref<HTMLFormElement | null>(null)
+type ProjectField = 'name' | 'slug' | 'key' | 'description'
+const shownErrors = ref<ProjectField[]>([])
+const touch = (field: ProjectField) => {
+  if (!shownErrors.value.includes(field)) shownErrors.value.push(field)
+  setFieldTouched(field, true)
+}
+const showError = (field: ProjectField) => shownErrors.value.includes(field) && Boolean(errors.value[field])
+const { handleSubmit, setFieldValue, setFieldTouched, values, errors, isSubmitting } = useForm({
   validationSchema: toTypedSchema(createProjectSchema(t)),
   initialValues: { name: '', slug: '', key: '', description: '' },
 })
@@ -267,5 +277,13 @@ const onSubmit = handleSubmit(async (formValues) => {
   } catch (error: unknown) {
     submitError.value = extractApiError(error)
   }
+}, async () => {
+  const fields: ProjectField[] = ['name', 'slug', 'key', 'description']
+  for (const field of fields) {
+    if (!shownErrors.value.includes(field)) shownErrors.value.push(field)
+    setFieldTouched(field, true)
+  }
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 </script>

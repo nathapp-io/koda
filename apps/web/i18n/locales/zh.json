@@ -427,6 +427,7 @@
         "covered": "已覆盖"
       },
       "entries": {
+        "label": "权限模式",
         "title": "通配符与排除项",
         "hint": "*.read、prefix.* 或 !ticket.delete 这类条目会按原样、按此顺序保存。",
         "placeholder": "例如 ticket.transition.*",
@@ -4574,6 +4575,7 @@
         "saving": "保存中..."
       },
       "validation": {
+        "patternRequired": "请输入权限模式",
         "pattern": "该模式没有覆盖任何可审批的权限键。",
         "role": "请选择策略适用的角色。",
         "timeout": "请输入 60 到 2592000 之间的整数秒数，或留空。",

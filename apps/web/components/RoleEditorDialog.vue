@@ -13,15 +13,15 @@
 
         <div v-if="!role" class="space-y-1">
           <Label for="role-key">{{ t('admin.roles.form.key') }}</Label>
-          <Input id="role-key" v-model="key" data-testid="role-key" autocomplete="off" />
+          <Input id="role-key" v-model="key" data-testid="role-key" :aria-invalid="errors.key ? 'true' : undefined" :aria-describedby="errors.key ? 'role-key-error' : undefined" autocomplete="off" />
           <p class="text-xs text-muted-foreground">{{ t('admin.roles.form.keyHint') }}</p>
-          <p v-if="errors.key" class="text-sm font-medium text-status-rejected">{{ errors.key }}</p>
+          <p v-if="errors.key" id="role-key-error" role="alert" class="text-sm font-medium text-status-rejected">{{ errors.key }}</p>
         </div>
 
         <div class="space-y-1">
           <Label for="role-name">{{ t('admin.roles.form.name') }}</Label>
-          <Input id="role-name" v-model="name" data-testid="role-name" :disabled="nameReadOnly" />
-          <p v-if="errors.name" class="text-sm font-medium text-status-rejected">{{ errors.name }}</p>
+          <Input id="role-name" v-model="name" data-testid="role-name" :aria-invalid="errors.name ? 'true' : undefined" :aria-describedby="errors.name ? 'role-name-error' : undefined" :disabled="nameReadOnly" />
+          <p v-if="errors.name" id="role-name-error" role="alert" class="text-sm font-medium text-status-rejected">{{ errors.name }}</p>
         </div>
 
         <div class="space-y-1">
@@ -76,6 +76,7 @@
             <Input
               v-model="entryText"
               data-testid="entry-input"
+              :aria-label="t('admin.roles.entries.label')"
               :disabled="readOnly"
               :placeholder="t('admin.roles.entries.placeholder')"
               @keydown.enter.prevent="addEntry"
@@ -99,6 +100,8 @@
 
 <script setup lang="ts">
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
+import { focusById } from '~/lib/focus-target'
+import { nextTick } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -245,5 +248,8 @@ const onSubmit = handleSubmit(async (values) => {
     // The dialog stays open with what was entered; the API's refusal is the message.
     toast.error(extractApiError(err))
   }
+}, async () => {
+  await nextTick()
+  focusById(errors.value.key ? 'role-key' : 'role-name')
 })
 </script>

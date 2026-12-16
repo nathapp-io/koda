@@ -427,6 +427,7 @@
         "covered": "covered"
       },
       "entries": {
+        "label": "Permission pattern",
         "title": "Wildcards and exclusions",
         "hint": "Entries such as *.read, prefix.* or !ticket.delete are kept as written, in this order.",
         "placeholder": "e.g. ticket.transition.*",
@@ -4575,6 +4576,7 @@
         "saving": "Saving..."
       },
       "validation": {
+        "patternRequired": "Enter a permission pattern",
         "pattern": "This pattern covers no approvable permission key.",
         "role": "Choose the role the policy applies to.",
         "timeout": "Enter a whole number of seconds from 60 to 2592000, or leave it blank.",

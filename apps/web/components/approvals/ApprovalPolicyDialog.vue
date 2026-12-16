@@ -11,10 +11,10 @@
         <template v-if="!policy">
           <div class="space-y-1">
             <Label for="policy-pattern">{{ t('approvals.policies.dialog.pattern') }}</Label>
-            <Input id="policy-pattern" v-model="patternInput" data-testid="policy-pattern" autocomplete="off" />
+            <Input id="policy-pattern" v-model="patternInput" data-testid="policy-pattern" :aria-invalid="(patternAttempted && patternEmpty) || patternMissing ? 'true' : undefined" :aria-describedby="(patternAttempted && patternEmpty) || patternMissing ? 'policy-pattern-error' : undefined" autocomplete="off" />
             <p class="text-xs text-muted-foreground">{{ t('approvals.policies.dialog.patternHint') }}</p>
-            <p v-if="patternMissing" class="text-sm font-medium text-status-rejected" data-testid="policy-pattern-error">
-              {{ t('approvals.policies.validation.pattern') }}
+            <p v-if="patternMissing || (patternAttempted && patternEmpty)" id="policy-pattern-error" role="alert" class="text-sm font-medium text-status-rejected" data-testid="policy-pattern-error">
+              {{ t(patternEmpty ? 'approvals.policies.validation.patternRequired' : 'approvals.policies.validation.pattern') }}
             </p>
           </div>
 
@@ -142,6 +142,8 @@
 
 <script setup lang="ts">
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
+import { focusById } from '~/lib/focus-target'
+import { nextTick } from 'vue'
 /**
  * P3b US-008: the one policy dialog, shared by the global page and (US-009) the project page.
  *
@@ -231,7 +233,9 @@ const modeChoices = computed(() => modeOptions(floor.value))
  * list is not that case — it means the list itself did not load, and the API still knows the keys, so
  * the dialog lets the request through and the API's own refusal is what the admin sees.
  */
-const patternMissing = computed(() => props.policy === null && props.keys.length > 0 && floor.value === null)
+const patternEmpty = computed(() => patternInput.value.trim() === '')
+const patternAttempted = ref(false)
+const patternMissing = computed(() => props.policy === null && !patternEmpty.value && props.keys.length > 0 && floor.value === null)
 const roleMissing = computed(() => subjectKind.value === 'role' && roleId.value === '')
 const saveable = computed(() => !patternMissing.value && !roleMissing.value)
 
@@ -328,7 +332,17 @@ function onDistinctChange(event: Event): void {
 }
 
 const onSubmit = handleSubmit(async (values) => {
-  if (!saveable.value) return
+  if (props.policy === null && patternEmpty.value) {
+    patternAttempted.value = true
+    await nextTick()
+    focusById('policy-pattern')
+    return
+  }
+  if (!saveable.value) {
+    await nextTick()
+    if (patternMissing.value) focusById('policy-pattern')
+    return
+  }
   try {
     const saved = props.policy === null
       ? await create(toCreateBody(patternInput.value, subjectInput.value, values))
