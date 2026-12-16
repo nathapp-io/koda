@@ -27,7 +27,9 @@ describe('ticket page fleet wiring (C9 §4)', () => {
 
   test('the Fleet runs card sits under the header and refreshes links after an unlink', () => {
     expect(page).toContain("import TicketFleetRuns from '~/components/TicketFleetRuns.vue'")
-    expect(page).toMatch(/<TicketHeader[\s\S]*?\/>[\s\S]*?<TicketFleetRuns[\s\S]*?:ticket-id="ticket\.id"[\s\S]*?:ticket-links="ticketLinks"[\s\S]*?:can-work="canUnlinkFleetRun"[\s\S]*?@changed="refetchAll\(\)"/)
+    // US-006: the unlink permission key is still what the card gates on, now narrowed to a ticket that
+    // can still be written (a deleted ticket is a read-only snapshot).
+    expect(page).toMatch(/<TicketHeader[\s\S]*?\/>[\s\S]*?<TicketFleetRuns[\s\S]*?:ticket-id="ticket\.id"[\s\S]*?:ticket-links="ticketLinks"[\s\S]*?:can-work="canUnlinkFleetRun && ticketWritable"[\s\S]*?@changed="refetchAll\(\)"/)
   })
 
   test('live ticket events and resync also reload the links (P5: fleet PR links arrive as TICKET_UPDATED)', () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useField } from 'vee-validate'
-import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSfc, loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import type { ToastRecorder } from '../helpers/fleet-harness'
@@ -157,6 +157,18 @@ const FormFieldStub = defineComponent({
   },
 })
 
+/** Records the `canWork` flag the ticket page hands the Fleet runs card (the unlink control). */
+const FleetRunsRecorder = defineComponent({
+  name: 'StubTicketFleetRuns',
+  props: { canWork: { type: Boolean, default: false } },
+  setup(props) {
+    return () => h('x-stub-stub', {
+      'data-testid': 'ticket-fleet-runs',
+      'data-can-work': props.canWork === true ? 'true' : 'false',
+    })
+  },
+})
+
 /** MarkdownEditor without the sanitizer stack (aliased): a textarea the spec can type into. */
 const MarkdownEditorStub = defineComponent({
   name: 'StubMarkdownEditor',
@@ -236,7 +248,7 @@ function mountTicketPage(project: readonly string[]): TicketPage {
     },
     alias: {
       '~/components/TicketProperties.vue': { __esModule: true, default: TicketPropertiesRecorder },
-      '~/components/TicketFleetRuns.vue': { __esModule: true, default: inert('StubTicketFleetRuns') },
+      '~/components/TicketFleetRuns.vue': { __esModule: true, default: FleetRunsRecorder },
       '~/components/MarkdownEditor.vue': { __esModule: true, default: MarkdownEditorStub },
       // The sanitizer is ESM-only and cannot load in Jest; its own rules are covered elsewhere.
       '~/lib/markdown': {
@@ -437,6 +449,21 @@ describe('US-006 AC-6: a deletion during an edit keeps the draft as read-only te
   })
 })
 
+describe('fix round 1 F1: the fleet-run unlink is a write on the ticket', () => {
+  test('F1: after a deleted live event the Fleet runs card is handed can-work false', async () => {
+    const page = mountTicketPage(['fleet.ticket-job.unlink'])
+    await settle()
+
+    expect(byTestId(page.app, 'ticket-fleet-runs')?.props['data-can-work']).toBe('true')
+
+    page.fire('deleted')
+    await settle()
+
+    expect(byTestId(page.app, 'ticket-fleet-runs')?.props['data-can-work']).toBe('false')
+    page.app.unmount()
+  })
+})
+
 // ─────────────────────────────────────────────────────────────────────────────
 // AC-7 … AC-9, AC-12 — pages/[project]/settings.vue
 // ─────────────────────────────────────────────────────────────────────────────
@@ -573,30 +600,46 @@ describe('US-006 AC-12: a refused project PATCH still surfaces the API error', (
 // AC-10 — pages/[project]/kb.vue
 // ─────────────────────────────────────────────────────────────────────────────
 
-function mountKb(project: readonly string[]): Mounted {
+/**
+ * The page's own `~/composables/useApi` module, loaded through the same harness that compiles the
+ * page: an `ApiError` built from the spec's Jest import would be a different class object and
+ * `instanceof` in the page would never match it.
+ */
+const pageApiModule = loadSourceModule(webFile('composables', 'useApi.ts'))
+
+interface KbPage {
+  app: Mounted
+  toasts: ToastRecorder
+  post: jest.Mock
+}
+
+function mountKb(project: readonly string[], post: jest.Mock = jest.fn(async () => ({}))): KbPage {
   const get = permissionsApi({
     project,
     routes: { '/projects/web/kb/documents': { items: [] } },
   })
   installPermissionsRuntime(get)
-  return mountSfc(webFile('pages', '[project]', 'kb.vue'), {
+  const toasts = toastRecorder()
+  const app = mountSfc(webFile('pages', '[project]', 'kb.vue'), {
     components: {
       ...uiStubs,
       KbAddDocumentDialog: inert('StubKbAddDocumentDialog'),
       KbResultCard: inert('StubKbResultCard'),
       KbVerdictBanner: inert('StubKbVerdictBanner'),
     },
+    alias: { '~/composables/useApi': pageApiModule },
     globals: {
       ref, computed, watch, nextTick, onMounted, onBeforeUnmount,
       useI18n: () => pageI18n(),
-      useAppToast: () => toastRecorder(),
-      useApi: () => ({ $api: { get, post: jest.fn(async () => ({})), delete: jest.fn(async () => undefined) } }),
+      useAppToast: () => toasts,
+      useApi: () => ({ $api: { get, post, delete: jest.fn(async () => undefined) } }),
       useAsyncData: fakeAsyncData,
       useProjectPermissions,
       useRoute: () => ({ params: { project: 'web' } }),
       useConfirm: () => ({ confirm: async () => true, settle: () => undefined, current: ref(null) }),
     },
   })
+  return { app, toasts, post }
 }
 
 const optimizeButtons = (app: Mounted): FakeNode[] =>
@@ -604,7 +647,7 @@ const optimizeButtons = (app: Mounted): FakeNode[] =>
 
 describe('US-006 AC-10: KB Optimize follows kb.optimize', () => {
   test('AC-10: without kb.optimize every Optimize is disabled and the page says why', async () => {
-    const app = mountKb([])
+    const { app } = mountKb([])
     await settle()
 
     const buttons = optimizeButtons(app)
@@ -615,13 +658,32 @@ describe('US-006 AC-10: KB Optimize follows kb.optimize', () => {
   })
 
   test('AC-10 (control): with kb.optimize Optimize is enabled and no reason is shown', async () => {
-    const app = mountKb(['kb.optimize'])
+    const { app } = mountKb(['kb.optimize'])
     await settle()
 
     const buttons = optimizeButtons(app)
     expect(buttons.length).toBeGreaterThan(0)
     for (const button of buttons) expect(button.props.disabled).toBe(false)
     expect(app.text()).not.toContain('You do not have permission to change this')
+    app.unmount()
+  })
+})
+
+describe('fix round 1 F2: a refused Optimize surfaces the API error, not a canned line', () => {
+  test('F2: a 403 ApiError from /kb/optimize is toasted through extractApiError', async () => {
+    const Refusal = pageApiModule.ApiError as new (code: number, message: string, errors?: unknown, status?: number) => Error
+    const refusal = new Refusal(403, 'Optimize was refused by the API', undefined, 403)
+    const post = jest.fn(async () => { throw refusal })
+    const { app, toasts } = mountKb(['kb.optimize'], post)
+    await settle()
+
+    const button = optimizeButtons(app)[0]
+    expect(button).toBeDefined()
+    await (button?.props.onClick as () => Promise<void>)()
+    await settle()
+
+    expect(post).toHaveBeenCalledWith('/projects/web/kb/optimize')
+    expect(toasts.errors).toEqual(['Optimize was refused by the API'])
     app.unmount()
   })
 })

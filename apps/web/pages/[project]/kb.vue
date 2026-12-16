@@ -122,10 +122,8 @@ async function optimizeKb() {
     await $api.post(apiPath`/projects/${slug}/kb/optimize`)
     toast.success(t('kb.toast.optimizeSuccess'))
   } catch (err: unknown) {
-    if (err instanceof ApiError && err.code === 403) {
-      toast.error(t('kb.toast.adminOnly'))
-      return
-    }
+    // US-006/F2: the gate above only spares an obvious refusal; whatever the API answers is reported
+    // as the API worded it, never replaced by a canned line.
     toast.error(extractApiError(err))
   } finally {
     optimizing.value = false

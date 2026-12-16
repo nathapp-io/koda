@@ -175,6 +175,40 @@ describe('TicketFleetRuns (C9 §4, D461)', () => {
   })
 })
 
+describe('fix round 1 F1: a withdrawn unlink permission cannot be submitted', () => {
+  test('an open unlink confirmation closes when canWork is withdrawn', async () => {
+    const { app, deletes } = mountCard({ lists: [[run('j1')]] })
+    await wait()
+    ;(inRow(app, 'j1', 'ticket-fleet-run-unlink')[0].props.onClick as () => void)()
+    await wait()
+    // The dialog stub stays mounted and reports its open state through the prop.
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+
+    // The ticket was deleted (or the key withdrawn) while the confirmation was open.
+    app.setProps({ canWork: false })
+    await wait()
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(false)
+    app.unmount()
+    expect(deletes).toEqual([])
+  })
+
+  test('a confirm click that lands after the withdrawal sends no DELETE', async () => {
+    const { app, deletes } = mountCard({ lists: [[run('j1')]] })
+    await wait()
+    ;(inRow(app, 'j1', 'ticket-fleet-run-unlink')[0].props.onClick as () => void)()
+    await wait()
+    // Hand the confirm handler the stale click (the click's own reference, as a real DOM listener would).
+    const confirm = app.one('[data-testid="ticket-fleet-run-unlink-confirm"]')
+    const click = confirm?.props.onClick as (() => Promise<void>) | undefined
+    app.setProps({ canWork: false })
+    await wait()
+    await click?.()
+    await wait()
+    expect(deletes).toEqual([])
+    app.unmount()
+  })
+})
+
 describe('TicketFleetRuns load ordering (final review)', () => {
   test('an older, slower response never overwrites a newer one', async () => {
     const pending: Array<(rows: TicketFleetJobDto[]) => void> = []

@@ -495,7 +495,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :ticket-ref="ref"
           :ticket-id="ticket.id"
           :ticket-links="ticketLinks"
-          :can-work="canUnlinkFleetRun"
+          :can-work="canUnlinkFleetRun && ticketWritable"
           @changed="refetchAll()"
         />
         <!-- R3-19: below lg the rail comes last; this jumps to its Next step actions. -->
