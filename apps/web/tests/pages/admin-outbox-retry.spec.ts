@@ -1,7 +1,8 @@
 import { describe, test, expect, jest } from '@jest/globals'
-import { ApiError } from '../../composables/useApi'
+import { ApiError, extractApiError } from '../../composables/useApi'
 import * as apiModule from '../../composables/useApi'
-import { mountSfc, webFile, type FakeNode } from '../helpers/mount-sfc'
+import { inboxHref } from '~/lib/approval-requests'
+import { loadSourceModule, mountSfc, webFile, type FakeNode } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import { globalPermissionsStub } from '../helpers/permission-nav'
 
@@ -14,11 +15,14 @@ const row = (status = 'dead') => ({
 const pendingRequest = { id: 'approval-1', permissionKey: 'outbox.retry' }
 const tick = async () => { for (let i = 0; i < 4; i++) { await new Promise(resolve => setImmediate(resolve)); await Promise.resolve() } }
 
-function mountOutbox(get: jest.Mock, post: jest.Mock, keys: string[] = ['outbox.retry']) {
+function mountOutbox(get: jest.Mock, post: jest.Mock, keys: string[] = ['outbox.retry'], held?: Record<string, unknown>) {
   const toast = toastRecorder()
   const app = mountSfc(page, {
     components: uiStubs,
-    alias: { '~/composables/useApi': apiModule },
+    alias: {
+      '~/composables/useApi': apiModule,
+      ...(held === undefined ? {} : { '~/composables/useHeldRequests': held }),
+    },
     globals: {
       useI18n: () => enI18n(), useAppToast: () => toast,
       useApi: () => ({ $api: { get, post } }),
@@ -26,6 +30,20 @@ function mountOutbox(get: jest.Mock, post: jest.Mock, keys: string[] = ['outbox.
     },
   })
   return { app, toast }
+}
+
+interface HeldFacade {
+  held: (key: string) => { requestId: string; fingerprint: string } | null
+  hold: (key: string, request: { requestId: string; fingerprint: string }) => void
+  release: (key: string) => void
+  isHeld: (key: string, fingerprint: string) => boolean
+}
+
+/** One real useHeldRequests module, shared between the mounts of one test as one browser tab would share it. */
+function newHeldModule() {
+  const module = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+  const exports = module as unknown as { useHeldRequests: () => HeldFacade; requestFingerprint: (value: unknown) => string }
+  return { export: module, store: exports.useHeldRequests(), requestFingerprint: exports.requestFingerprint }
 }
 function retryButtons(app: ReturnType<typeof mountSfc>): FakeNode[] {
   return app.find('button').filter((button: FakeNode) => app.textOf(button) === enI18n().t('outbox.retry.action'))
@@ -120,5 +138,79 @@ describe('/admin/outbox retry', () => {
     await tick()
     expect(app.text()).toContain('ticket_event')
     app.unmount()
+  })
+})
+
+describe('web-ux-p1-fixes US-003: a pending outbox retry is held per event', () => {
+  const pendingRetry = (id = 'approval-1') => ({ id, permissionKey: 'outbox.retry' })
+
+  test('AC-8: after a pending retry the row Retry control is disabled and the row shows outbox.retry.heldRow with the request ID', async () => {
+    const get = jest.fn(async () => ({ items: [row()], total: 1 }))
+    const post = jest.fn(async () => pendingRetry('approval-1'))
+    const { app, toast } = mountOutbox(get, post)
+    await tick()
+    await clickRetry(app)
+
+    expect(post).toHaveBeenCalledTimes(1)
+    // The pending toast keeps its existing copy.
+    expect(toast.successes).toContain(enI18n().t('outbox.retry.pending'))
+    const retry = retryButtons(app)[0]
+    expect(retry?.props.disabled).toBe(true)
+    expect(app.text()).toContain(enI18n().t('outbox.retry.heldRow', { id: 'approval-1' }))
+    // The row's inbox link names the request.
+    const inboxLink = app.find('x-stub-stub').find(node => node.props['data-stub'] === 'nuxt-link')
+    expect(inboxLink?.props.to).toBe(inboxHref(null, 'approval-1'))
+
+    // Even if the disabled control's handler runs, it sends nothing again.
+    await (retry?.props.onClick as () => Promise<void>)()
+    await tick()
+    expect(post).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('AC-9: Retry on a different dead event stays enabled after that pending retry', async () => {
+    const items = [row(), { ...row(), id: 'row-2', eventId: 'evt-2' }]
+    const get = jest.fn(async () => ({ items, total: 2 }))
+    const post = jest.fn(async () => pendingRetry('approval-1'))
+    const { app } = mountOutbox(get, post)
+    await tick()
+    await clickRetry(app)
+
+    const buttons = retryButtons(app)
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0]?.props.disabled).toBe(true)
+    expect(buttons[1]?.props.disabled).toBe(false)
+    app.unmount()
+  })
+
+  test('AC-10 and AC-11: a pending retry holds its row; a rejected retry toasts extractApiError and holds nothing', async () => {
+    const shared = newHeldModule()
+
+    const first = mountOutbox(
+      jest.fn(async () => ({ items: [row()], total: 1 })),
+      jest.fn(async () => pendingRetry('approval-1')),
+      ['outbox.retry'],
+      shared.export,
+    )
+    await tick()
+    await clickRetry(first.app)
+    expect(shared.store.held('outbox.retry:row-1')).toEqual({
+      requestId: 'approval-1',
+      fingerprint: shared.requestFingerprint({}),
+    })
+    first.app.unmount()
+
+    const failure = new ApiError(409, 'Outbox event is processing; only dead or pending events can be retried')
+    const second = mountOutbox(
+      jest.fn(async () => ({ items: [{ ...row(), id: 'row-2', eventId: 'evt-2' }], total: 1 })),
+      jest.fn(async () => { throw failure }),
+      ['outbox.retry'],
+      shared.export,
+    )
+    await tick()
+    await clickRetry(second.app)
+    expect(second.toast.errors).toEqual([extractApiError(failure)])
+    expect(shared.store.held('outbox.retry:row-2')).toBeNull()
+    second.app.unmount()
   })
 })

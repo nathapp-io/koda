@@ -82,6 +82,8 @@ interface ComposerMount {
 function mountComposer(over: {
   send?: jest.Mock
   canUploadImages?: boolean
+  /** web-ux-p1-fixes US-003: the thread hold key the page passes to hold a pending send under. */
+  holdKey?: string
   /** An upload answer that never resolves, or a deferred one, for the busy assertions. */
   answer?: (call: UploadCall) => Promise<ThreadImageDto>
 } = {}): ComposerMount {
@@ -104,6 +106,7 @@ function mountComposer(over: {
       send,
       uploadPath: UPLOAD_PATH,
       canUploadImages: over.canUploadImages ?? true,
+      ...(over.holdKey === undefined ? {} : { holdKey: over.holdKey }),
     },
     components: { ...uiStubs },
     alias: { '~/composables/useApi': apiModule },
@@ -275,6 +278,29 @@ describe('US-014 AC-1, AC-2, AC-4, AC-5: the composer sends the images it carrie
 
     expect(textarea(m.app)?.props['model-value']).toBe('hi')
     expect(chips(m.app)).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('web-ux-p1-fixes US-003 AC-1: with a holdKey a pending send keeps Send disabled while the image ids are unchanged', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
+    const m = mountComposer({
+      send,
+      holdKey: 'thread.message.send:t1',
+      answer: call => Promise.resolve(uploaded((call.body as File).name === 'second.png' ? 'i2' : 'i1')),
+    })
+    paste(m.app, [imageFile('first.png')])
+    await settle()
+    typeText(m.app, 'hi')
+    pressEnter(m.app)
+    await settle()
+
+    expect(m.send).toHaveBeenCalledWith('hi', ['i1'])
+    expect(sendButton(m.app)?.props.disabled).toBe(true)
+
+    // The fingerprint covers the attachment ids: a changed attachment list is new content to send.
+    paste(m.app, [imageFile('second.png')])
+    await settle()
+    expect(sendButton(m.app)?.props.disabled).toBe(false)
     m.app.unmount()
   })
 })

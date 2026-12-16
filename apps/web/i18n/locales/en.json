@@ -1597,7 +1597,8 @@
     "retry": {
       "action": "Retry",
       "done": "Outbox event retry scheduled.",
-      "pending": "Retry request submitted for approval."
+      "pending": "Retry request submitted for approval.",
+      "heldRow": "Pending approval: {id}"
     }
   },
   "home": {

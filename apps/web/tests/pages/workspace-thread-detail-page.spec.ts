@@ -710,6 +710,43 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
     expect(byTestId(m.app, 'thread-composer-input')?.props['model-value']).toBe('hello')
     m.app.unmount()
   })
+
+  test('web-ux-p1-fixes US-003 AC-6: a pending send followed by Enter with the unchanged draft sends once', async () => {
+    const m = mountPage({
+      real: true,
+      sendAnswer: () => ({
+        id: 'approval-workspace-send',
+        permissionKey: 'thread.message.send',
+        projectId: 'p1',
+        actorType: 'USER',
+        actorId: 'u1',
+        onBehalfOfType: null,
+        onBehalfOfId: null,
+        origin: 'rest',
+        redeem: false,
+        requiredMode: 'human',
+        status: 'pending',
+        satisfiedBy: null,
+        approverType: null,
+        approverId: null,
+        expiresAt: '2026-11-25T00:10:00.000Z',
+        decidedAt: null,
+        settledAt: null,
+        createdAt: '2026-11-25T00:00:00.000Z',
+      }),
+    })
+    await m.settle()
+
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(m.posts).toHaveLength(1)
+
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(m.posts).toHaveLength(1)
+    expect(byTestId(m.app, 'thread-send')?.props.disabled).toBe(true)
+    m.app.unmount()
+  })
 })
 
 describe('US-006 wiring: pages/threads/[id].vue — the other session controls', () => {

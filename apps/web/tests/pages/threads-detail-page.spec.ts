@@ -225,6 +225,8 @@ function mountPage(over: {
   timelineMarker?: boolean
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
+  /** web-ux-p1-fixes US-003: the send action the composer's submit reaches (a pending answer names the request). */
+  send?: jest.Mock
   confirmResult?: boolean
   /** B7: when set, decideApproval is the real controller's, posting through this mocked transport. */
   apiPost?: jest.Mock
@@ -257,6 +259,8 @@ function mountPage(over: {
   }).decideApproval)
   // thread-steer US-007: the transcript's Discard control runs this controller action.
   const discardMessage = jest.fn(async () => over.discardResult ?? { ok: true })
+  // web-ux-p1-fixes US-003: the page's onSend reaches this action (a pending answer names the request).
+  const send = over.send ?? jest.fn(async (): Promise<ThreadActionResult> => ({ ok: true }))
   // The page surfaces every answer through the toast: a refusal as an error, a held discard as the request it names.
   const toasts = toastRecorder()
   const useThreadHandoffJobs = jest.fn(() => ({ jobs, sync: jest.fn(async () => undefined), refreshJob, isHandoffJob: (id: string) => id === 'r1' }))
@@ -333,6 +337,7 @@ function mountPage(over: {
         stop: jest.fn(),
         reloadThread,
         stopHolder,
+        send,
         changeMode,
         decideApproval,
         discardMessage,
@@ -366,7 +371,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending }
+  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -1178,6 +1183,51 @@ describe('US-007 thread-steer: pages/[project]/threads/[id].vue — composer hin
 
     expect(m.toasts.successes).toEqual(['Discard pending approval: req-7'])
     expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
+  })
+})
+
+/** The composer's textarea stub (or a native textarea). */
+const composerTextarea = (app: { one: (selector: string) => FakeNode | undefined }): FakeNode | undefined => app.one('[data-stub="textarea"]') ?? app.one('textarea')
+
+/** Types `value` into the composer and presses Enter, exactly as a browser would. */
+function typeAndEnter(app: { one: (selector: string) => FakeNode | undefined }, value: string): boolean {
+  const field = composerTextarea(app)
+  if (field === undefined) return false
+  const onUpdate = field.props['onUpdate:modelValue']
+  const onInput = field.props.onInput
+  if (typeof onUpdate === 'function') (onUpdate as (value: string) => void)(value)
+  else if (typeof onInput === 'function') (onInput as (event: { target: { value: string } }) => void)({ target: { value: value } })
+  else return false
+  const onKeydown = field.props.onKeydown
+  if (typeof onKeydown !== 'function') return false
+  ;(onKeydown as (event: { key: string; shiftKey?: boolean; preventDefault: () => void }) => void)({
+    key: 'Enter',
+    shiftKey: false,
+    preventDefault: () => undefined,
+  })
+  return true
+}
+
+/**
+ * web-ux-p1-fixes US-003: the project thread page hands the composer its thread hold key, so a
+ * pending send cannot be repeated with the unchanged draft.
+ */
+describe('web-ux-p1-fixes US-003: pages/[project]/threads/[id].vue — a held pending send', () => {
+  test('AC-5: a pending send followed by Enter with the unchanged draft makes exactly one send call', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'req-project' }))
+    const m = mountPage({ permissions: ['thread.archive', 'thread.message.send'], send })
+    await m.settle()
+
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('hello', [])
+
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(m.app.one('[data-testid="thread-send"]')?.props.disabled).toBe(true)
     m.app.unmount()
   })
 })

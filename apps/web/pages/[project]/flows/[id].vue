@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
+import { inboxHref } from '~/lib/approval-requests'
 import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import { useFleetFlows } from '~/composables/useFleetFlows'
 import { useProjectMemberNames } from '~/composables/useProjectMemberNames'
@@ -28,7 +30,19 @@ const canAnswer = computed(() => permissions.value.has('fleet.flow.answer'))
 const canStop = computed(() => permissions.value.has('fleet.flow.stop'))
 const toast = useAppToast()
 const { confirm } = useConfirm()
+/**
+ * web-ux-p1-fixes US-003: a pending stop is held under the flow's key so the Stop control is not offered again
+ * (and a repeat click cannot open a second confirmation). The write submits nothing, so its fingerprint is `{}`.
+ */
+const held = useHeldRequests()
+const stopKey = `fleet.flow.stop:${flowId}`
+const STOP_FINGERPRINT = requestFingerprint({})
 const stopPending = ref(false)
+const stopHeld = computed(() => held.isHeld(stopKey, STOP_FINGERPRINT))
+/** The request the pending stop named, read from the tab's hold so the notice outlives a remount. */
+const stopPendingRequest = computed(() => held.held(stopKey)?.requestId ?? null)
+const stopBlocked = computed(() => stopPending.value || stopHeld.value)
+const stopNotice = computed(() => stopPending.value || stopHeld.value)
 /** An answer that needs an approval keeps its link here, so the reload cannot take it away. */
 const answerPending = ref(false)
 const stopBusy = ref(false)
@@ -69,6 +83,8 @@ const canStopFlow = computed(() => canStop.value && flow.value !== null && isLiv
 async function stopFlow(): Promise<void> {
   const current = flow.value
   if (!current || !canStopFlow.value || stopBusy.value) return
+  // Checked before the confirmation opens: a disabled button does not stop a stub or keyboard handler.
+  if (stopBlocked.value) return
   if (!(await confirm({
     title: t('fleet.flows.stop.confirm'),
     body: t('fleet.flows.stop.confirmBody'),
@@ -81,6 +97,7 @@ async function stopFlow(): Promise<void> {
   try {
     const result = await flows.stop(flowId)
     if (result.kind === 'pending') {
+      held.hold(stopKey, { requestId: result.request.id, fingerprint: STOP_FINGERPRINT })
       stopPending.value = true
       toast.success(t('fleet.flows.toast.approvalRequested'))
     }
@@ -160,15 +177,15 @@ onBeforeUnmount(() => {
       <PageHeader :title="flowTitle(flow) ?? t('fleet.flows.detail.title')" :subtitle="flow.branch">
         <template #actions>
           <span data-testid="fleet-flow-state" class="rounded-md border border-border px-2 py-1 text-sm">{{ stateLabel }}</span>
-          <button v-if="canStopFlow" type="button" class="rounded-md border border-border px-3 py-1 text-sm" :disabled="stopBusy" @click="stopFlow">
+          <button v-if="canStopFlow" type="button" class="rounded-md border border-border px-3 py-1 text-sm" :disabled="stopBusy || stopBlocked" @click="stopFlow">
             {{ t('fleet.flows.stop.button') }}
           </button>
         </template>
       </PageHeader>
 
-      <p v-if="stopPending" role="status" class="text-sm">
+      <p v-if="stopNotice" role="status" class="text-sm">
         {{ t('fleet.flows.toast.approvalRequested') }}
-        <NuxtLink class="underline" :to="`/${slug}/approvals`">{{ t('fleet.flows.detail.openApprovals') }}</NuxtLink>
+        <NuxtLink class="underline" :to="inboxHref(slug, stopPendingRequest ?? undefined)">{{ t('fleet.flows.detail.openApprovals') }}</NuxtLink>
       </p>
 
       <p v-if="answerPending" role="status" class="text-sm">

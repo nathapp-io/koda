@@ -1,6 +1,6 @@
-import { describe, expect, test } from '@jest/globals'
+import { describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
@@ -43,12 +43,14 @@ const mountComposer = (
   i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te: () => boolean } = () => i18nStub(),
   /** thread-steer US-007: the turn/backend/waiting context the page hands the hint. */
   extraProps: Record<string, unknown> = {},
+  alias: Record<string, unknown> = {},
 ): Mounted =>
   mountSfc(composerFile, {
     // thread-images US-014: the images half of the composer is covered by thread-composer-images.spec.ts, so these
     // tests mount it without the upload control they never drive.
     props: { composerState, send, showStop, uploadPath: '/projects/web/thread-images', canUploadImages: false, ...extraProps },
     components: uiStubs,
+    alias,
     globals: { useI18n: i18n, useAppToast: () => ({ error: toastError }) },
   })
 
@@ -706,5 +708,136 @@ describe('US-007 thread-steer: the composer hint during a running turn', () => {
 
     expect(hintText(app)).toBe('Runs after this turn')
     app.unmount()
+  })
+})
+
+/** The held-request store's specifier inside the SFC; mount-sfc would re-instantiate it per mount. */
+const HELD = '~/composables/useHeldRequests'
+
+interface HeldFacade {
+  held: (key: string) => { requestId: string; fingerprint: string } | null
+  hold: (key: string, request: { requestId: string; fingerprint: string }) => void
+  release: (key: string) => void
+  isHeld: (key: string, fingerprint: string) => boolean
+}
+
+/** One real useHeldRequests module, shared between the mounts of one test as one browser tab would share it. */
+function newHeldModule() {
+  const module = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+  const exports = module as unknown as { useHeldRequests: () => HeldFacade; requestFingerprint: (value: unknown) => string }
+  return { export: module, store: exports.useHeldRequests(), requestFingerprint: exports.requestFingerprint }
+}
+
+/**
+ * web-ux-p1-fixes US-003: the thread composer's optional `holdKey` holds a pending send under the
+ * thread's key so an unchanged repeat is not offered (and not sent), while editing the draft
+ * restores it. AC-4 (unkeyed Send stays available) is covered by the US-001 AC-8 test above.
+ */
+describe('web-ux-p1-fixes US-003: a pending thread send held under a holdKey', () => {
+  const HOLD_KEY = 'thread.message.send:t1'
+
+  test('AC-1: after a pending send with holdKey the draft stays editable and Send is disabled', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
+    const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n(), { holdKey: HOLD_KEY })
+
+    typeText(app, 'hello')
+    pressEnter(app)
+    await settle()
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(textarea(app)?.props['model-value']).toBe('hello')
+    expect(textarea(app)?.props.disabled).toBe(false)
+    // The persistent notice keeps naming the returned request.
+    expect(app.one('[data-testid="thread-composer-pending"]')).toBeDefined()
+    expect(app.text()).toContain('r1')
+    expect(app.one('[data-testid="thread-send"]')?.props.disabled).toBe(true)
+    app.unmount()
+  })
+
+  test('AC-2: pressing Enter with that unchanged draft makes no second send call', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
+    const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n(), { holdKey: HOLD_KEY })
+
+    typeText(app, 'hello')
+    pressEnter(app)
+    await settle()
+    expect(send).toHaveBeenCalledTimes(1)
+
+    pressEnter(app)
+    await settle()
+    expect(send).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('AC-3: editing the draft after the pending answer enables Send and Enter sends once more', async () => {
+    let answer: ThreadActionResult = { ok: false, pendingApproval: 'r1' }
+    const send = jest.fn(async (): Promise<ThreadActionResult> => answer)
+    const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n(), { holdKey: HOLD_KEY })
+
+    typeText(app, 'hello')
+    pressEnter(app)
+    await settle()
+    expect(app.one('[data-testid="thread-send"]')?.props.disabled).toBe(true)
+
+    answer = { ok: true }
+    typeText(app, 'hello again')
+    await settle()
+    expect(app.one('[data-testid="thread-send"]')?.props.disabled).toBe(false)
+
+    pressEnter(app)
+    await settle()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith('hello again', [])
+    app.unmount()
+  })
+
+  test('AC-4: without holdKey Send stays enabled after a pending answer', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
+    const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n())
+
+    typeText(app, 'hello')
+    pressEnter(app)
+    await settle()
+
+    expect(app.one('[data-testid="thread-send"]')?.props.disabled).toBe(false)
+    app.unmount()
+  })
+
+  test('AC-11: a pending send holds the submitted fingerprint, and a rejecting or refusing send with no prior hold holds nothing', async () => {
+    const shared = newHeldModule()
+
+    // The pending send holds the exact content it submitted under the thread's key.
+    const pending = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, pendingApproval: 'r1' }))
+    const held = mountComposer({ canSend: true, reason: null }, pending, false, jest.fn(), () => i18nStub(), { holdKey: HOLD_KEY }, { [HELD]: shared.export })
+    typeText(held, 'hello')
+    pressEnter(held)
+    await settle()
+    expect(shared.store.held(HOLD_KEY)).toEqual({
+      requestId: 'r1',
+      fingerprint: shared.requestFingerprint({ text: 'hello', imageIds: [] }),
+    })
+    held.unmount()
+
+    // A send with no prior hold that throws holds nothing.
+    const rejectingKey = 'thread.message.send:t2'
+    const rejecting = jest.fn(async (): Promise<ThreadActionResult> => { throw new Error('refused') })
+    const thrown = mountComposer({ canSend: true, reason: null }, rejecting, false, jest.fn(), () => i18nStub(), { holdKey: rejectingKey }, { [HELD]: shared.export })
+    typeText(thrown, 'boom')
+    pressEnter(thrown)
+    await settle()
+    expect(rejecting).toHaveBeenCalledTimes(1)
+    expect(shared.store.held(rejectingKey)).toBeNull()
+    thrown.unmount()
+
+    // A send with no prior hold that answers `{ ok: false, error }` without pendingApproval holds nothing either.
+    const refusedKey = 'thread.message.send:t3'
+    const refused = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, error: new Error('refused') }))
+    const errored = mountComposer({ canSend: true, reason: null }, refused, false, jest.fn(), () => i18nStub(), { holdKey: refusedKey }, { [HELD]: shared.export })
+    typeText(errored, 'nope')
+    pressEnter(errored)
+    await settle()
+    expect(refused).toHaveBeenCalledTimes(1)
+    expect(shared.store.held(refusedKey)).toBeNull()
+    errored.unmount()
   })
 })
