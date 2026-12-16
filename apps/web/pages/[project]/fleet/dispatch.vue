@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { focusFirstInvalid } from '~/lib/focus-target'
 import { useForm } from 'vee-validate'
+import type { Path } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { ApiError, extractApiError } from '~/composables/useApi'
-import { buildDispatchSchema, DISPATCH_DEFAULTS, FEATURE_RE, dispatchFeatureOf, dispatchPrefillFromQuery, liveDispatchValues, prefillNotice, toDispatchBody } from '~/lib/fleet-dispatch'
+import { buildDispatchSchema, DISPATCH_DEFAULTS, FEATURE_RE, dispatchFeatureOf, dispatchPrefillFromQuery, dispatchSnapshot, liveDispatchValues, prefillNotice, toDispatchBody } from '~/lib/fleet-dispatch'
 import type { DispatchFormValues } from '~/lib/fleet-dispatch'
 import { BASH_MODES } from '~/lib/fleet-bash-mode'
 import { repoChoices } from '~/lib/fleet-repo-choices'
@@ -55,7 +56,7 @@ async function loadOptions() {
   let applied = false
   if (prefill.command !== undefined) { setFieldValue('command', prefill.command); applied = true }
   const repoPrefilled = prefill.repoId !== undefined && options.repos.value.some((r) => r.id === prefill.repoId)
-  if (repoPrefilled) { setFieldValue('repoId', prefill.repoId); applied = true }
+  if (prefill.repoId !== undefined && repoPrefilled) { setFieldValue('repoId', prefill.repoId); applied = true }
   if (!prefill.repoId && !options.moreRepos?.value && options.repos.value.length === 1) setFieldValue('repoId', options.repos.value[0].id)
   if (prefill.feature !== undefined) { setFieldValue('feature', prefill.feature); applied = true }
   if (prefill.prNumber !== undefined) { setFieldValue('prNumber', prefill.prNumber); applied = true }
@@ -71,8 +72,15 @@ async function loadOptions() {
 onMounted(loadOptions)
 
 const formRef = ref<HTMLFormElement | null>(null)
-const { handleSubmit, isSubmitting, values, setFieldValue, setFieldError, errors } = useForm({
-  validationSchema: toTypedSchema(buildDispatchSchema(t)),
+/**
+ * US-011 (05-07): an explicit submit validates one immutable snapshot of the form (see `onSubmit`),
+ * so the form keeps no live validation schema — a per-field schema would validate the live values
+ * while the request is being prepared.
+ */
+const dispatchSchema = toTypedSchema(buildDispatchSchema(t))
+/** A field name the dispatch schema can report an issue under. */
+type DispatchIssuePath = Path<DispatchFormValues>
+const { values, setFieldValue, setFieldError, errors } = useForm({
   initialValues: { ...DISPATCH_DEFAULTS },
   keepValuesOnUnmount: true,
 })
@@ -141,6 +149,31 @@ function setPlacementMode(mode: string): void {
   if (mode !== 'pin') setFieldValue('pinnedRunnerId', '')
 }
 
+/**
+ * US-011 (05-04): the ticket picker reports its uncommitted text. Submitting while it is non-empty
+ * would silently drop the reference a person typed, so the submission is refused instead.
+ */
+const pendingTicketText = ref('')
+const pendingTicketError = ref(false)
+/** US-011 (05-05): a runner pinned earlier may have been disabled since it was picked. */
+const runnerDisabledError = ref(false)
+/** A schema issue with no field of its own (none today), shown beside the other refusals. */
+const submitAlert = ref('')
+watch(pendingTicketText, (text) => { if (!text.trim()) pendingTicketError.value = false })
+watch([placementMode, () => values.pinnedRunnerId], () => { runnerDisabledError.value = false })
+// The picker is hidden for REVIEW/FIX: uncommitted ticket text is gone with it.
+watch(() => values.command, (command) => {
+  if (command !== 'RUN' && command !== 'PLAN') {
+    pendingTicketText.value = ''
+    pendingTicketError.value = false
+  }
+})
+/** The pinned runner as the runner list knows it now, or undefined when it is not listed. */
+function pinnedRunnerNow(runnerId: string | undefined | null): FleetRunnerSummary | undefined {
+  if (!runnerId) return undefined
+  return options.runners.value.find(runner => runner.id === runnerId)
+}
+
 const selectedRepo = computed(() => options.repos.value.find(r => r.id === values.repoId) ?? null)
 const profilesRecommended = computed(() => {
   const chosen = values.profiles ?? []
@@ -161,7 +194,7 @@ function runnerOptionLabel(runner: FleetRunnerSummary): string {
   if (!runner.enabled) return `${runner.name} (${t('fleet.dispatch.runnerDisabled')})`
   return runner.online ? runner.name : `${runner.name} (${t('fleet.dispatch.runnerOffline')})`
 }
-const pinOptions = computed(() => options.runners.value.map(r => ({ value: r.id, label: runnerOptionLabel(r) })))
+const pinOptions = computed(() => options.runners.value.map(r => ({ value: r.id, label: runnerOptionLabel(r), disabled: !r.enabled })))
 const result = ref<DispatchResponse | null>(null)
 const resultCommand = ref('')
 const activeJob = ref<FleetJobDto | null>(null)
@@ -177,9 +210,9 @@ const dispatchFingerprints = computed(() => [
   requestFingerprint(toDispatchBody(liveValues.value, { acknowledgeOpenPr: true })),
 ])
 const dispatchHeld = computed(() => dispatchFingerprints.value.some(fingerprint => heldRequests.isHeld(dispatchHoldKey, fingerprint)))
-function isDispatchBodyHeld(body: ReturnType<typeof toDispatchBody>): boolean {
+function isDispatchBodyHeld(body: ReturnType<typeof toDispatchBody>, formValues: DispatchFormValues): boolean {
   const fingerprint = requestFingerprint(body)
-  const acknowledgedFingerprint = requestFingerprint(toDispatchBody(liveValues.value, { acknowledgeOpenPr: true }))
+  const acknowledgedFingerprint = requestFingerprint(toDispatchBody(formValues, { acknowledgeOpenPr: true }))
   return heldRequests.isHeld(dispatchHoldKey, fingerprint) || heldRequests.isHeld(dispatchHoldKey, acknowledgedFingerprint)
 }
 const unverifiedConflict = ref<{ values: DispatchFormValues; revision: number; error: unknown } | null>(null)
@@ -187,7 +220,9 @@ const lastSubmittedCommand = computed(() => commandOptions.value.find(option => 
 
 let formRevision = 0
 const sending = ref(false)
-const busy = computed(() => isSubmitting.value || sending.value)
+/** US-011 (05-07): a submission's snapshot is being validated; the form is busy until it answers. */
+const validating = ref(false)
+const busy = computed(() => validating.value || sending.value)
 async function lookupDispatchConflict(formValues: DispatchFormValues, revision: number, error: unknown): Promise<void> {
   try {
     const active = await jobsApi.findActiveJob(formValues.repoId, dispatchFeatureOf(formValues))
@@ -221,7 +256,7 @@ async function retryConflictLookup(): Promise<void> {
 
 async function submitDispatch(formValues: DispatchFormValues, opts: { acknowledgeOpenPr?: boolean } = {}): Promise<void> {
   const body = toDispatchBody(formValues, opts)
-  if (sending.value || !canDispatch.value || isDispatchBodyHeld(body)) return
+  if (sending.value || !canDispatch.value || isDispatchBodyHeld(body, formValues)) return
   sending.value = true
   const revision = formRevision
   activeJob.value = null
@@ -267,23 +302,75 @@ const placementSummary = computed(() => {
   if (placementMode.value === 'labels') return values.selectorLabels?.join(', ') || t('fleet.dispatch.placementLabels')
   return t('fleet.dispatch.placementAuto')
 })
-const onSubmit = handleSubmit((formValues) => {
-  if (placementMode.value === 'pin' && !formValues.pinnedRunnerId) {
+/**
+ * US-011 (05-07): one explicit submit validates one immutable snapshot of the form taken here,
+ * before the first await, and dispatches that same snapshot — never the live reactive values a
+ * validation awaiting elsewhere could have seen. A refused submission therefore needs a second
+ * explicit submit after the correction.
+ */
+async function onSubmit(event: Event): Promise<void> {
+  event.preventDefault()
+  if (busy.value) return
+  const snapshot = dispatchSnapshot(values as Partial<DispatchFormValues>)
+  const placement = placementMode.value
+  const pendingText = pendingTicketText.value.trim()
+  pendingTicketError.value = false
+  runnerDisabledError.value = false
+  submitAlert.value = ''
+  validating.value = true
+  let parsed: Awaited<ReturnType<typeof dispatchSchema.parse>>
+  try {
+    parsed = await dispatchSchema.parse(snapshot)
+  }
+  finally {
+    validating.value = false
+  }
+  if (parsed.errors.length > 0) {
+    await showSnapshotErrors(parsed.errors)
+    return
+  }
+  const formValues = parsed.value as DispatchFormValues
+  if (placement === 'pin' && !formValues.pinnedRunnerId) {
     advanced.value = true
     setFieldError('pinnedRunnerId', t('fleet.schedules.validation.pinRequired'))
     return
   }
-  if (placementMode.value === 'labels' && !formValues.selectorLabels.length) {
+  if (placement === 'labels' && formValues.selectorLabels.length === 0) {
     advanced.value = true
     setFieldError('selectorLabels', t('fleet.schedules.validation.labelsRequired'))
     return
   }
+  // US-011 (05-05): rechecked on submit — the runner may have been disabled after it was picked.
+  if (placement === 'pin' && pinnedRunnerNow(formValues.pinnedRunnerId)?.enabled === false) {
+    runnerDisabledError.value = true
+    return
+  }
+  // US-011 (05-04): the typed, uncommitted ticket ref would be silently dropped by this request.
+  if (pendingText) {
+    pendingTicketError.value = true
+    return
+  }
   return submitDispatch(formValues)
-}, async ({ errors }) => {
-  if (errors.profiles || errors.selectorLabels || errors.pinnedRunnerId) advanced.value = true
+}
+
+/**
+ * US-003 (AC-10): the snapshot's issues go on the form's own error bag (a form-level issue goes
+ * to the alert row), the advanced section they belong to opens, and focus lands on the first
+ * invalid control once that has rendered.
+ */
+async function showSnapshotErrors(issues: ReadonlyArray<{ path?: string; errors: string[] }>): Promise<void> {
+  for (const issue of issues) {
+    const message = issue.errors[0] ?? ''
+    // A zod issue path is the field name it was added under (`buildDispatchSchema` names every one).
+    if (issue.path) setFieldError(issue.path as DispatchIssuePath, message)
+    else if (!submitAlert.value) submitAlert.value = message
+  }
+  if (issues.some(issue => issue.path === 'profiles' || issue.path === 'selectorLabels' || issue.path === 'pinnedRunnerId')) {
+    advanced.value = true
+  }
   await nextTick()
   focusFirstInvalid(formRef.value)
-})
+}
 
 async function confirmPrConflict(): Promise<void> {
   const pending = prConflict.value
@@ -414,6 +501,7 @@ async function confirmPrConflict(): Promise<void> {
                   :model-value="values.ticketRefs ?? []"
                   test-id="dispatch-tickets"
                   @update:model-value="setFieldValue('ticketRefs', $event)"
+                  @update:pending="pendingTicketText = $event"
                 />
                 <p class="text-xs text-muted-foreground">{{ t('fleet.dispatch.ticketsHint') }}</p>
                 <FormMessage />
@@ -514,6 +602,11 @@ async function confirmPrConflict(): Promise<void> {
 
             </div>
           </section>
+          <div v-if="pendingTicketError || runnerDisabledError || submitAlert" class="rounded-md border border-destructive/50 bg-destructive/5 p-3 text-sm" role="alert" data-testid="dispatch-refusals">
+            <p v-if="pendingTicketError" data-testid="dispatch-pending-ticket">{{ t('fleet.dispatch.pendingTicketText') }}</p>
+            <p v-if="runnerDisabledError" data-testid="dispatch-runner-disabled">{{ t('fleet.dispatch.runnerDisabledError') }}</p>
+            <p v-if="submitAlert" data-testid="dispatch-submit-alert">{{ submitAlert }}</p>
+          </div>
           <div class="flex flex-wrap items-center justify-end gap-2">
             <template v-if="canSchedule">
               <p v-if="values.ticketRefs?.length" class="text-xs text-muted-foreground">{{ t('fleet.dispatch.scheduleTickets') }}</p>

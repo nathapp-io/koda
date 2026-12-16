@@ -58,8 +58,12 @@ describe('US-003 field accessible names and validation focus', () => {
   test('AC-10: invalid dispatch submission reveals advanced fields, waits for rendering and focuses its form', () => {
     const page = source('pages/[project]/fleet/dispatch.vue')
     expect(page).toContain('ref="formRef"')
+    // US-011: the submission validates its own snapshot, so the invalid path is its own function
+    // instead of handleSubmit's `async ({ errors })` callback — it still reveals the advanced
+    // section an issue belongs to, waits for that render and focuses the first invalid control.
+    expect(page).toContain('async function showSnapshotErrors(')
+    expect(page).toContain("issue.path === 'profiles' || issue.path === 'selectorLabels' || issue.path === 'pinnedRunnerId'")
     expect(page).toContain('await nextTick()\n  focusFirstInvalid(formRef.value)')
-    expect(page).toContain('async ({ errors }) => {')
     expect(focusFirstInvalid).not.toHaveBeenCalled()
   })
 })
