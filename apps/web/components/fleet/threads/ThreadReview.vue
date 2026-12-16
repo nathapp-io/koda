@@ -17,6 +17,7 @@ const { now } = useApprovalCountdown()
 const selected = ref('')
 const panel = ref<HTMLElement | null>(null)
 const heading = ref<HTMLElement | null>(null)
+const held = ref(new Set<string>())
 const queued = ref(new Set<string>())
 const completed = ref(new Set<string>())
 const sending = ref(false)
@@ -58,7 +59,7 @@ const rejected = computed(() => requests.value.filter(row => row.kind === 'runne
 type RequestRow = (typeof requests)['value'][number]
 const current = computed(() => Math.max(0, requests.value.findIndex(row => row.key === selected.value)))
 const eligible = computed(() => requests.value.filter(row =>
-  row.allowed && !queued.value.has(row.key) && Date.parse(row.item.expiresAt) > now.value.getTime(),
+  row.allowed && !held.value.has(row.key) && !queued.value.has(row.key) && Date.parse(row.item.expiresAt) > now.value.getTime(),
 ))
 // Only one-time requests are supplied here. Standing flow pre-approval is a separate setting.
 const snapshot = computed(() => eligible.value.map(row => JSON.stringify([row.key, row.item])))
@@ -167,6 +168,7 @@ async function approveAll() {
         :decide="decide"
         :preview-only="!!confirmation"
         @queued="value => markQueued(row.key, value)"
+        @held="value => value ? held.add(row.key) : held.delete(row.key)"
       />
     </div>
     <div v-if="confirmation || eligible.length > 1" class="flex flex-wrap justify-end gap-2 border-t border-border p-3">

@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test';
-import { resolve } from 'node:path';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
 
 const repoRoot = resolve(import.meta.dir, '../../../..');
 
-async function rootTest(args: string[], marker: string) {
+async function rootTest(args: string[], marker: string, cwd = repoRoot) {
   const child = Bun.spawn([process.execPath, 'run', 'test', ...args], {
-    cwd: repoRoot,
+    cwd,
     env: { ...process.env, NAX_SANDBOXED: marker, TURBO_TELEMETRY_DISABLED: '1' },
     stdout: 'pipe', stderr: 'pipe', timeout: 20_000,
   });
@@ -17,14 +19,28 @@ async function rootTest(args: string[], marker: string) {
 }
 
 test('root test command delivers the sandbox marker to host-only tests', async () => {
-  // Select only the receiver case: the nested root test must not run this test again.
-  // Force execution so a cached skip cannot conceal a missing environment variable.
-  const { stdout, stderr } = await rootTest([
-    '--filter=@nathapp/koda-runner', '--force', '--env-mode=strict', '--output-logs=full',
-    '--', '--test-name-pattern', 'binds 127\\.0\\.0\\.1',
-  ], '1');
-  expect(stdout + stderr).toMatch(/\(skip\).*binds 127\.0\.0\.1/);
-  expect(stdout + stderr).not.toMatch(/\(pass\).*binds 127\.0\.0\.1/);
+  // The nested task writes .turbo/turbo-test.log too. Give it a private checkout of the receiver case.
+  const root = mkdtempSync(resolve(tmpdir(), 'koda-turbo-receiver-'));
+  try {
+    for (const file of [
+      'package.json', 'bun.lock', 'turbo.json', 'test/helpers/test-environment.ts',
+      'apps/runner/package.json', 'apps/runner/test/helpers/test-environment.ts',
+      'apps/runner/src/approvals/approval-receiver.spec.ts',
+      'apps/runner/src/approvals/approval-receiver.ts', 'apps/runner/src/approvals/nax-callback.ts',
+    ]) {
+      const destination = resolve(root, file);
+      mkdirSync(dirname(destination), { recursive: true });
+      copyFileSync(resolve(repoRoot, file), destination);
+    }
+    const { stdout, stderr } = await rootTest([
+      '--filter=@nathapp/koda-runner', '--force', '--env-mode=strict', '--output-logs=full',
+      '--', '--test-name-pattern', 'binds 127\\.0\\.0\\.1',
+    ], '1', root);
+    expect(stdout + stderr).toMatch(/\(skip\).*binds 127\.0\.0\.1/);
+    expect(stdout + stderr).not.toMatch(/\(pass\).*binds 127\.0\.0\.1/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }, 25_000);
 
 interface DryRun {

@@ -279,6 +279,19 @@ describe('thread review', () => {
     app.unmount()
   })
 
+  test('a policy-held runner request is excluded from approve all', async () => {
+    const answer = jest.fn(async (id: string) => id === 'r1'
+      ? { ok: false, pendingApproval: 'held-1' }
+      : { ok: true })
+    const { app, click } = setup({ decide: answer, approvals: [approval, { ...approval, requestId: 'r2' }] })
+    await click('review-next')
+    await click('thread-approval-approve')
+    await click('review-all')
+    await click('review-confirm')
+    expect(answer.mock.calls).toEqual([['r1', 'allow'], ['r2', 'allow']])
+    app.unmount()
+  })
+
   test('a queued runner request is never sent again by approve all', async () => {
     const { app, click, decide } = setup({ approvals: [approval, { ...approval, requestId: 'r2' }] })
     await click('review-next')

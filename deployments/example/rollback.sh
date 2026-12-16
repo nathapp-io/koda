@@ -51,13 +51,15 @@ mv "$stage/original" "$previous"
 cd /data
 for entry in ./* ./.[!.]* ./..?*; do
   case "$entry" in
-    ./.koda-restore-staging|./.koda-restore-previous) continue ;;
+    ./fleet-artifacts|./.koda-restore-staging|./.koda-restore-previous) continue ;;
   esac
   if exists "$entry"; then mv "$entry" "$previous/entries/"; fi
 done
 : > "$previous/installing"
 cd "$stage/tree"
 for entry in ./* ./.[!.]* ./..?*; do
+  # Job records stay in PostgreSQL. Never replace current artifacts with an older snapshot.
+  [ "$entry" = ./fleet-artifacts ] && continue
   if exists "$entry"; then mv "$entry" /data/; fi
 done
 cd /data

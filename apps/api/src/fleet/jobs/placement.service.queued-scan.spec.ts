@@ -210,6 +210,16 @@ describe('US-004: the fill scan reads bounded keyset pages of takeable candidate
       expect(assigned).toEqual([]);
     });
 
+    it('continues past a full misfit page on the next idle poll and wraps after finding pressure', async () => {
+      const jobs = misfitPage(0).map(job => ({ ...job, command: 'THREAD' as const }));
+      const { service, repo } = fixture([...jobs, { id: 'compatible', command: 'THREAD' }]);
+      full(repo);
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toBeUndefined();
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toEqual({ jobId: 'compatible', capacity: 2 });
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toBeUndefined();
+      expect(repo.findQueuedPage).toHaveBeenCalledTimes(3);
+    });
+
     it('reads at most one page while looking for pressure', async () => {
       const misfits = [0, 1].flatMap((page) => misfitPage(page).map((job) => ({ ...job, command: 'THREAD' as const })));
       const { service, repo } = fixture(misfits);

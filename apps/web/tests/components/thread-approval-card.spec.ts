@@ -669,7 +669,16 @@ describe('thread-web-trust US-007: review and trust', () => {
     const m = mountCard({ approval: reviewed(), workspace, postAnswer: { id: 'apr-9', permissionKey: 'thread.answer', status: 'pending' } })
     await m.click('thread-approval-trust')
     await settle()
+    for (const action of ['approve', 'deny', 'trust']) {
+      expect(m.disabled('thread-approval-' + action)).toBe(true)
+      await m.click('thread-approval-' + action)
+    }
+    expect(m.post).toHaveBeenCalledTimes(1)
     expect(m.textOf('thread-approval-policy-pending')).toContain('apr-9')
+    m.app.setProps({ approval: reviewed(review(), { delivery: { decision: 'allow', result: 'rejected', detail: 'expired', at: '2026-01-01T00:00:00Z' } }) })
+    await settle()
+    expect(m.byId('thread-approval-policy-pending')).toBeUndefined()
+    expect(m.disabled('thread-approval-deny')).toBe(false)
     expect(m.byId('thread-approval-queued')).toBeUndefined()
     m.app.unmount()
   })
