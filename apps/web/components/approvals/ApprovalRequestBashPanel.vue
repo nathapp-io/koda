@@ -71,7 +71,8 @@
         </Button>
       </div>
     </template>
-    <p v-else-if="pending && !canDecide" class="text-muted-foreground" data-testid="approval-request-bash-readonly">
+    <!-- US-009: an expired ask is not read-only — the panel that renders it says its status is being checked. -->
+    <p v-else-if="pending && !canDecide && !expired" class="text-muted-foreground" data-testid="approval-request-bash-readonly">
       {{ t('approvals.fleet.bash.readOnly') }}
     </p>
   </div>
@@ -99,6 +100,8 @@ const props = defineProps<{
   busy: boolean
   /** The inbox's 1-second clock, so the countdown does not need a timer of its own. */
   now: Date
+  /** US-009: the request is past its deadline — the panel around this one says so, so nothing is said here. */
+  expired?: boolean
   /** The project the request belongs to, when the surface showing it knows the slug. */
   projectSlug: string | null
 }>()

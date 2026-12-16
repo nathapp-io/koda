@@ -6,6 +6,7 @@ import {
   buildRequestQuery,
   inboxHref,
   pendingApproval,
+  requestExpired,
   requestKeyLabel,
   sortPendingRequests,
   viewerActions,
@@ -142,6 +143,67 @@ describe('US-001 AC-4..AC-7: viewerActions reads the row', () => {
     const row = summary({ actorType: 'USER', actorId: 'u1', requiredMode: 'self' })
 
     expect(viewerActions(row, null)).toEqual({ decide: true, cancel: false })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-009 (02-01) — a pending request past its deadline is no longer a decision
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The browser moment the expired cases are read at: 2026-11-01T00:00:00Z, in epoch milliseconds. */
+const NOW_MS = Date.parse('2026-11-01T00:00:00Z')
+
+describe('US-009 AC-1: viewerActions withholds both controls for an expired pending request', () => {
+  test('AC-1: another user\'s agent request, expired before now, shows nothing', () => {
+    const row = summary({ actorType: 'AGENT', actorId: 'a1', requiredMode: 'human', expiresAt: '2026-10-31T23:59:59Z' })
+
+    expect(viewerActions(row, 'u1', NOW_MS)).toEqual({ decide: false, cancel: false })
+  })
+
+  test('AC-1: my own self-mode request expiring exactly at now shows nothing either', () => {
+    const row = summary({ actorType: 'USER', actorId: 'u1', requiredMode: 'self', expiresAt: '2026-11-01T00:00:00Z' })
+
+    expect(viewerActions(row, 'u1', NOW_MS)).toEqual({ decide: false, cancel: false })
+  })
+
+  test('AC-1: another user\'s self-mode request, expired, shows nothing', () => {
+    const row = summary({ actorType: 'USER', actorId: 'u2', requiredMode: 'self', expiresAt: '2026-10-31T23:00:00Z' })
+
+    expect(viewerActions(row, 'u1', NOW_MS)).toEqual({ decide: false, cancel: false })
+  })
+})
+
+describe('US-009 AC-2: a live, undated or unparsable expiry keeps the decide controls', () => {
+  test('AC-2: another user\'s pending request expiring after now is still decidable', () => {
+    const row = summary({ expiresAt: '2026-11-01T00:00:01Z' })
+
+    expect(viewerActions(row, 'u1', NOW_MS)).toEqual({ decide: true, cancel: false })
+  })
+
+  test('AC-2: a null expiry, and one that does not parse, are not expired', () => {
+    expect(viewerActions(summary({ expiresAt: null }), 'u1', NOW_MS)).toEqual({ decide: true, cancel: false })
+    expect(viewerActions(summary({ expiresAt: 'not-a-date' }), 'u1', NOW_MS)).toEqual({ decide: true, cancel: false })
+  })
+
+  test('AC-2 (compatibility): called without nowMs, an already-expired row answers as before', () => {
+    const other = summary({ actorType: 'USER', actorId: 'u2', expiresAt: '2020-01-01T00:00:00Z' })
+    const own = summary({ actorType: 'USER', actorId: 'u1', requiredMode: 'self', expiresAt: '2020-01-01T00:00:00Z' })
+    const settled = summary({ status: 'executed', expiresAt: '2020-01-01T00:00:00Z' })
+
+    expect(viewerActions(other, 'u1')).toEqual({ decide: true, cancel: false })
+    expect(viewerActions(own, 'u1')).toEqual({ decide: true, cancel: true })
+    expect(viewerActions(settled, 'u1')).toEqual({ decide: false, cancel: false })
+  })
+})
+
+describe('US-009: requestExpired reads a row against a clock', () => {
+  test('only a pending row whose known instant has passed is expired', () => {
+    expect(requestExpired(summary({ expiresAt: '2026-10-31T23:59:59Z' }), NOW_MS)).toBe(true)
+    expect(requestExpired(summary({ expiresAt: '2026-11-01T00:00:00Z' }), NOW_MS)).toBe(true)
+    expect(requestExpired(summary({ expiresAt: '2026-11-01T00:00:01Z' }), NOW_MS)).toBe(false)
+    expect(requestExpired(summary({ expiresAt: null }), NOW_MS)).toBe(false)
+    expect(requestExpired(summary({ expiresAt: 'garbage' }), NOW_MS)).toBe(false)
+    expect(requestExpired(summary({ status: 'expired', expiresAt: '2026-10-31T23:59:59Z' }), NOW_MS)).toBe(false)
   })
 })
 

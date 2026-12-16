@@ -4325,7 +4325,8 @@
       "commentPlaceholder": "Optional comment or reason",
       "approve": "Approve",
       "reject": "Reject",
-      "cancel": "Cancel request"
+      "cancel": "Cancel request",
+      "expiryChecking": "Checking request status"
     },
     "preview": {
       "creation": {

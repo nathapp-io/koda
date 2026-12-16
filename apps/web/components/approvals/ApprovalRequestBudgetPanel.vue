@@ -54,7 +54,8 @@
         </Button>
       </div>
     </template>
-    <p v-else-if="pending && !canDecide" class="text-muted-foreground" data-testid="approval-request-budget-readonly">
+    <!-- US-009: an expired stop is not read-only — the panel that renders it says its status is being checked. -->
+    <p v-else-if="pending && !canDecide && !expired" class="text-muted-foreground" data-testid="approval-request-budget-readonly">
       {{ t('approvals.fleet.budget.readOnly') }}
     </p>
   </div>
@@ -80,6 +81,8 @@ const props = defineProps<{
   request: ApprovalRequestDetail
   canDecide: boolean
   busy: boolean
+  /** US-009: the request is past its deadline — the panel around this one says so, so nothing is said here. */
+  expired?: boolean
 }>()
 
 const emit = defineEmits<{ (event: 'decide', body: DecideRequestBody): void }>()

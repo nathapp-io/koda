@@ -96,7 +96,14 @@
               :project-slug="projectSlug ?? detail.projectSlug ?? null"
               @decide="decide(row.id, $event)"
               @cancel="cancel(row.id)"
+              @expired="onExpired(row.id)"
             />
+            <!-- US-009 (02-01): the one re-read did not settle it. Repeating it is the reader's call. -->
+            <div v-if="expiryRetry === detail?.id" class="mt-3">
+              <Button variant="outline" size="sm" data-testid="approval-request-expiry-retry" @click="retryExpired(row.id)">
+                {{ t('common.retry') }}
+              </Button>
+            </div>
           </div>
         </li>
       </ul>
@@ -141,7 +148,7 @@ import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import type { DecideRequestBody } from '~/lib/approval-requests'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
-import { APPROVAL_STATUS_DOT, REQUEST_TABS, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
+import { APPROVAL_STATUS_DOT, REQUEST_TABS, requestExpired, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
 import { useLocalDates } from '~/lib/local-dates'
 import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestTab } from '~/lib/approval-requests'
 import { createDebouncer } from '~/lib/debounce'
@@ -201,6 +208,24 @@ const detailLoading = ref(false)
  * and on All it keeps the status it already had — so the miss is remembered and retried on its own.
  */
 const detailNeedsEnrichment = ref<string | null>(null)
+/**
+ * US-009 (02-01): the open request whose expiry has already been re-read. The panel reports a
+ * deadline that has run out once, but a second report for the same request — a re-mounted panel, a
+ * late re-read — must never become a second automatic read.
+ */
+const expiryReread = ref<string | null>(null)
+/**
+ * US-009: the open request the one re-read has not settled — still pending and still expired, or the
+ * read failed and kept the detail it had. Its Retry button is on screen while that is true; the
+ * answer of any later read (a retry, a refresh) moves this without a flag of its own to keep in step.
+ */
+const expiryRetry = computed<string | null>(() => {
+  const id = openId.value
+  if (id === null || expiryReread.value !== id || verifying.value) return null
+  const shown = detail.value
+  if (shown?.id !== id) return null
+  return requestExpired(shown, now.value.getTime()) ? id : null
+})
 
 const projectId = props.base.kind === 'project' ? props.base.projectId : undefined
 /** Prefer the resolved project route. Global detail can also supply the job’s project slug. */
@@ -254,6 +279,7 @@ let latestDetail = 0
 async function loadDetail(id: string): Promise<void> {
   const call = ++latestDetail
   verifying.value = false
+  expiryReread.value = null
   detailLoading.value = true
   try {
     const fetched = await get(id)
@@ -282,6 +308,7 @@ function closeRow(): void {
   openId.value = null
   detail.value = null
   detailNeedsEnrichment.value = null
+  expiryReread.value = null
   writeQuery(null)
 }
 
@@ -313,6 +340,46 @@ async function refreshedDetail(id: string, fallback: ApprovalRequestDetail | nul
     if (fallback !== null) detail.value = fallback
     detailNeedsEnrichment.value = id
   }
+}
+
+/**
+ * US-009 (02-01): re-read one request whose deadline the panel's countdown has run past.
+ *
+ * The answer decides what is left to do, with no state of its own: a settled request renders as
+ * settled with nothing to decide, and one the engine still answers as pending and expired keeps the
+ * panel's checking copy and puts the Retry button on screen (see `expiryRetry`). The read is made
+ * once per `expiryReread` id; Retry is the reader's own repeat and is never triggered by the clock.
+ *
+ * A failed read keeps the detail that is already on screen: the panel still shows a real request,
+ * and the miss is stated by that Retry button rather than by a toast of its own.
+ */
+async function rereadExpired(id: string): Promise<void> {
+  if (id !== openId.value || detail.value?.id !== id) return
+  const call = ++latestDetail
+  verifying.value = true
+  try {
+    const fetched = await get(id)
+    if (call !== latestDetail || openId.value !== id) return
+    detail.value = fetched
+    detailNeedsEnrichment.value = null
+  } catch {
+    // Intentional: a failed re-read keeps the detail that is on screen — the last one that answered,
+    // whose expired guard still withholds every decision. Retry is how the reader asks again.
+  } finally {
+    if (call === latestDetail) verifying.value = false
+  }
+}
+
+/** The panel saw the open request run out of time: the one automatic re-read per opened request. */
+async function onExpired(id: string): Promise<void> {
+  if (expiryReread.value === id) return
+  expiryReread.value = id
+  await rereadExpired(id)
+}
+
+/** Retry below an expired request: repeat the read the reader asked to see again. */
+function retryExpired(id: string): void {
+  void rereadExpired(id)
 }
 
 /**
@@ -470,6 +537,7 @@ watch(queryId, (id) => {
   openId.value = id
   detail.value = null
   detailNeedsEnrichment.value = null
+  expiryReread.value = null
   if (id !== null) void loadDetail(id)
 })
 

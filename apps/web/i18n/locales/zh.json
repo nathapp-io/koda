@@ -4325,7 +4325,8 @@
       "commentPlaceholder": "可选评论或原因",
       "approve": "批准",
       "reject": "拒绝",
-      "cancel": "取消请求"
+      "cancel": "取消请求",
+      "expiryChecking": "正在检查请求状态"
     },
     "preview": {
       "creation": {

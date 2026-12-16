@@ -1350,3 +1350,121 @@ describe('ApprovalRequestInbox — US-004: reviewing a frozen input', () => {
     chinese.app.unmount()
   })
 })
+
+/**
+ * US-009 (02-01): the inbox's half of the expired-request seam.
+ *
+ * The panel mounted here is the real one: it is the only thing that knows the countdown has run past
+ * the request's `expiresAt`, so these cases assert what its `expired` event makes the inbox do.
+ */
+describe('ApprovalRequestInbox — US-009: an expired pending request', () => {
+  const BUDGET_INPUT = {
+    policyId: 'pol1', scopeType: 'project', scopeId: 'p1', windowKind: 'calendar_month_utc',
+    windowStart: '2026-10-01T00:00:00.000Z', spentUsd: '10.0000', amountUsd: '20.0000',
+    requestedAt: '2026-10-03T10:00:00.000Z',
+  }
+
+  /** A pending fleet.budget.override row whose expiry is before the countdown at NOW (23:59 the day before). */
+  const expiredRow = (id = 'r1'): ApprovalRequestSummary =>
+    row(id, { permissionKey: 'fleet.budget.override', expiresAt: '2026-10-31T23:59:00.000Z' })
+
+  const budgetDetail = (over: Partial<ApprovalRequestDetail> = {}): ApprovalRequestDetail => ({
+    ...detailOf(expiredRow()),
+    input: BUDGET_INPUT,
+    details: {
+      kind: 'budget', policyId: 'pol1', resolvedBy: null, outcome: null,
+      requeueCandidates: [], requeueCandidatesTruncated: false,
+    },
+    ...over,
+  })
+
+  const readsOf = (get: jest.Mock, path = '/approvals/r1'): number =>
+    get.mock.calls.filter(([requested]) => requested === path).length
+
+  test('AC-4: the expired request is re-read exactly once and renders the settled answer', async () => {
+    const pending = budgetDetail()
+    const settled = budgetDetail({ status: 'executed', settledAt: '2026-11-01T00:00:00.000Z' })
+    let answered = 0
+    const get = jest.fn(async (path: string) => {
+      if (path === '/approvals') return pageOf([expiredRow()])
+      answered += 1
+      return answered === 1 ? pending : settled
+    })
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('r1')
+
+    // Opening the row is one read; the panel's expiry event is exactly one more, never a loop.
+    expect(readsOf(get)).toBe(2)
+    expect(m.byId('approval-request-expiry-checking')).toHaveLength(0)
+    expect(m.byId('approval-request-budget-raise')).toHaveLength(0)
+    expect(m.byId('approval-request-expiry-retry')).toHaveLength(0)
+    expect(m.app.textOf(m.byId('approval-request-outcome-status')[0])).toContain(T.t('approvals.inbox.status.executed'))
+    m.app.unmount()
+  })
+
+  test('AC-5: a failed re-read keeps the detail, offers common.retry, and clicking it reads again', async () => {
+    const pending = budgetDetail()
+    const settled = budgetDetail({ status: 'executed', settledAt: '2026-11-01T00:00:00.000Z' })
+    let answered = 0
+    const get = jest.fn(async (path: string) => {
+      if (path === '/approvals') return pageOf([expiredRow()])
+      answered += 1
+      if (answered === 1) return pending
+      if (answered === 2) throw new ApiError(500, 'boom')
+      return settled
+    })
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('r1')
+
+    expect(readsOf(get)).toBe(2)
+    // The detail the row opened with is still on screen: no decide controls, the checking copy stays,
+    // and a background re-read that failed raises no toast of its own.
+    expect(m.byId('approval-request-expiry-checking')).toHaveLength(1)
+    expect(m.byId('approval-request-budget-raise')).toHaveLength(0)
+    expect(m.byId('approval-request-budget-keep')).toHaveLength(0)
+    expect(m.toast.errors).toEqual([])
+    const retry = m.byId('approval-request-expiry-retry')
+    expect(retry).toHaveLength(1)
+    expect(m.app.textOf(retry[0] as never)).toBe(T.t('common.retry'))
+
+    ;(retry[0]?.props.onClick as () => void)()
+    await m.settle()
+
+    expect(readsOf(get)).toBe(3)
+    // The retry answered settled: nothing left to check, retry or decide.
+    expect(m.byId('approval-request-expiry-retry')).toHaveLength(0)
+    expect(m.byId('approval-request-expiry-checking')).toHaveLength(0)
+    expect(m.app.textOf(m.byId('approval-request-outcome-status')[0])).toContain(T.t('approvals.inbox.status.executed'))
+    m.app.unmount()
+  })
+
+  test('AC-5: an answer still pending and expired keeps checking, offers common.retry and does not re-read itself', async () => {
+    const pending = budgetDetail()
+    const get = jest.fn(async (path: string) => (path === '/approvals' ? pageOf([expiredRow()]) : pending))
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('r1')
+
+    expect(readsOf(get)).toBe(2)
+    expect(m.byId('approval-request-expiry-checking')).toHaveLength(1)
+    expect(m.byId('approval-request-budget-raise')).toHaveLength(0)
+    const retry = m.byId('approval-request-expiry-retry')
+    expect(retry).toHaveLength(1)
+    expect(m.app.textOf(retry[0] as never)).toBe(T.t('common.retry'))
+
+    // The re-read replaced the panel's `request` prop with the same expired request: no second read.
+    await m.settle()
+    expect(readsOf(get)).toBe(2)
+
+    ;(retry[0]?.props.onClick as () => void)()
+    await m.settle()
+
+    expect(readsOf(get)).toBe(3)
+    expect(m.byId('approval-request-expiry-checking')).toHaveLength(1)
+    expect(m.byId('approval-request-expiry-retry')).toHaveLength(1)
+    expect(m.byId('approval-request-budget-raise')).toHaveLength(0)
+    m.app.unmount()
+  })
+})

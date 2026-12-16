@@ -37,6 +37,7 @@
       :can-decide="actions.decide"
       :busy="busy"
       :now="now"
+      :expired="expired"
       :project-slug="projectSlug ?? null"
       @decide="emit('decide', $event)"
     />
@@ -45,6 +46,7 @@
       :request="request"
       :can-decide="actions.decide"
       :busy="busy"
+      :expired="expired"
       @decide="emit('decide', $event)"
     />
     <form v-else-if="actions.decide" class="space-y-2" @submit.prevent="approve">
@@ -60,6 +62,10 @@
         <Button type="button" variant="outline" :disabled="busy" data-testid="approval-request-reject" @click="reject">{{ t('approvals.panel.reject') }}</Button>
       </div>
     </form>
+    <!-- US-009 (02-01): a pending request past its deadline offers no decision until it is re-read. -->
+    <p v-if="expired" class="text-muted-foreground" data-testid="approval-request-expiry-checking">
+      {{ t('approvals.panel.expiryChecking') }}
+    </p>
     <Button v-if="actions.cancel" type="button" variant="outline" :disabled="busy" data-testid="approval-request-cancel" @click="emit('cancel')">{{ t('approvals.panel.cancel') }}</Button>
     <!-- US-004: a settled fleet request shows what became of it, and nothing left to answer. -->
     <ApprovalsApprovalRequestOutcome v-if="settled && kind !== 'generic'" :request="request" />
@@ -74,13 +80,17 @@
  * payload the generic form cannot word — a bash ask offers nax's own choices, a budget stop asks for a
  * raised limit — so `requestPanelKind` picks their panel, and a settled fleet request shows its
  * outcome. This panel never posts: it emits the engine body and the inbox sends it.
+ *
+ * US-009 (02-01) adds the deadline: a pending request the countdown has run past offers no decision —
+ * generic, bash and budget surfaces alike, and no Cancel — says its status is being checked instead,
+ * and asks the inbox once (`expired`) to re-read it.
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { decodeApprovalPreview } from '~/lib/approval-preview'
 import type { CreationPreview } from '~/lib/approval-preview'
 import { requestPanelKind } from '~/lib/approval-request-fleet'
-import { buildCommentSchema, viewerActions } from '~/lib/approval-requests'
+import { buildCommentSchema, requestExpired, viewerActions } from '~/lib/approval-requests'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
 import { useLocalDates } from '~/lib/local-dates'
 import type { ApprovalRequestDetail, DecideRequestBody } from '~/lib/approval-requests'
@@ -92,14 +102,22 @@ const props = defineProps<{
   /** The request's project slug, when the surface knows it: what a bash ask links its job with. */
   projectSlug?: string | null
 }>()
-const emit = defineEmits<{ (event: 'decide', body: DecideRequestBody): void; (event: 'cancel'): void }>()
+const emit = defineEmits<{
+  (event: 'decide', body: DecideRequestBody): void
+  (event: 'cancel'): void
+  /** US-009: this pending request has run out of time; the inbox re-reads it once. */
+  (event: 'expired', id: string): void
+}>()
 const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
 const { now } = useApprovalCountdown()
 const comment = ref('')
 const commentError = ref('')
-const actions = computed(() => viewerActions(props.request, props.userId))
+/** US-009: the countdown's own moment decides expiry, so the panel keeps no second clock. */
+const nowMs = computed(() => now.value.getTime())
+const expired = computed(() => requestExpired(props.request, nowMs.value))
+const actions = computed(() => viewerActions(props.request, props.userId, nowMs.value))
 const kind = computed(() => requestPanelKind(props.request))
 const settled = computed(() => props.request.status !== 'pending')
 const inputText = computed(() => JSON.stringify(props.request.input, null, 2) ?? 'undefined')
@@ -145,4 +163,23 @@ function body(decision: 'approve' | 'reject'): void {
 }
 function approve(): void { body('approve') }
 function reject(): void { body('reject') }
+
+/**
+ * US-009: ask the inbox to re-read the request, once per request id.
+ *
+ * The event is the inbox's cue to make one `GET /approvals/:id` — the panel owns no request of its
+ * own. Every countdown tick after the deadline sees the same expired row, and a re-read that hands
+ * the panel a new `request` prop for the same id is still the one request, so the id is remembered
+ * and the inbox is never drawn into a loop by a request the engine still answers as pending.
+ */
+const announced = new Set<string>()
+function announceExpired(): void {
+  if (!expired.value) return
+  const id = props.request.id
+  if (announced.has(id)) return
+  announced.add(id)
+  emit('expired', id)
+}
+onMounted(announceExpired)
+watch([expired, () => props.request.id], announceExpired)
 </script>
