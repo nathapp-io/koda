@@ -214,3 +214,58 @@ describe('web-ux-p1-fixes US-003: a pending outbox retry is held per event', () 
     second.app.unmount()
   })
 })
+
+describe('web-ux-p1-fixes F1: a row retry already on the wire is not sent twice', () => {
+  test('F1: two rapid retries of the same row race into one request and the control is disabled while in flight', async () => {
+    let release: ((value: unknown) => void) | undefined
+    const post = jest.fn(() => new Promise<unknown>((resolve) => { release = resolve }))
+    const get = jest.fn(async () => ({ items: [row()], total: 1 }))
+    const { app, toast } = mountOutbox(get, post)
+    await tick()
+
+    const button = retryButtons(app)[0]
+    if (button === undefined) throw new Error('Retry button not found')
+    const click = button.props.onClick as () => Promise<void>
+    const first = click()
+    const second = click()
+    await tick()
+
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(retryButtons(app)[0]?.props.disabled).toBe(true)
+
+    release?.(pendingRequest)
+    await first
+    await second
+    await tick()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(toast.successes).toContain(enI18n().t('outbox.retry.pending'))
+    app.unmount()
+  })
+
+  test('F1: the in-flight guard clears after a rejected retry so the row can be retried again', async () => {
+    let reject: ((reason: unknown) => void) | undefined
+    const post = jest.fn(() => new Promise<unknown>((_resolve, rejectPromise) => { reject = rejectPromise }))
+    const get = jest.fn(async () => ({ items: [row()], total: 1 }))
+    const { app, toast } = mountOutbox(get, post)
+    await tick()
+
+    const button = retryButtons(app)[0]
+    if (button === undefined) throw new Error('Retry button not found')
+    const first = (button.props.onClick as () => Promise<void>)()
+    await tick()
+    expect(retryButtons(app)[0]?.props.disabled).toBe(true)
+
+    reject?.(new ApiError(409, 'Outbox event is processing; only dead or pending events can be retried'))
+    await first
+    await tick()
+
+    expect(toast.errors).toContain('Outbox event is processing; only dead or pending events can be retried')
+    const after = retryButtons(app)[0]
+    expect(after?.props.disabled).toBe(false)
+    // The guard is cleared, so a second click reaches the API again.
+    void (after?.props.onClick as () => Promise<void>)()
+    await tick()
+    expect(post).toHaveBeenCalledTimes(2)
+    app.unmount()
+  })
+})
