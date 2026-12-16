@@ -1,0 +1,875 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 35,
+      "url": "/notifications",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notifications",
+        "GET /live",
+        "GET /me/notifications"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/me/notifications?current=1&size=20",
+        "/me/notifications?current=1&size=20&unread=true"
+      ],
+      "path": "/notifications",
+      "text": "Inbox Notification settings Notifications 0 Approvals 0 All Unread Mark all read You're all caught up.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Inbox"
+        ],
+        "buttons": [
+          "notifications-filter-all",
+          "notifications-filter-unread",
+          "notifications-mark-all"
+        ]
+      },
+      "axe": [],
+      "action": "@notifications-filter-unread",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "notifications-filter-unread",
+        "Unread"
+      ],
+      "after": "Inbox Notification settings Notifications 0 Approvals 0 All Unread Mark all read No unread notifications.",
+      "afterPath": "/notifications",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        354,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/notifications",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notifications",
+        "GET /live",
+        "GET /me/notifications"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/me/notifications?current=1&size=20",
+        "/me/notifications?current=1&size=20&unread=true"
+      ],
+      "path": "/notifications",
+      "text": "收件箱 通知设置 通知 0 审批 0 全部 未读 全部标为已读 没有新通知。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "收件箱"
+        ],
+        "buttons": [
+          "notifications-filter-all",
+          "notifications-filter-unread",
+          "notifications-mark-all"
+        ]
+      },
+      "axe": [],
+      "action": "@notifications-filter-unread",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "notifications-filter-unread",
+        "未读"
+      ],
+      "after": "收件箱 通知设置 通知 0 审批 0 全部 未读 全部标为已读 没有未读通知。",
+      "afterPath": "/notifications",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        354,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/notifications",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notifications",
+        "GET /live",
+        "GET /me/notifications"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/me/notifications?current=1&size=20",
+        "/me/notifications?current=1&size=20&unread=true"
+      ],
+      "path": "/notifications",
+      "text": "Inbox Notification settings Notifications 0 Approvals 0 All Unread Mark all read You're all caught up.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Inbox"
+        ],
+        "buttons": [
+          "notifications-filter-all",
+          "notifications-filter-unread",
+          "notifications-mark-all"
+        ]
+      },
+      "axe": [],
+      "action": "@notifications-filter-unread",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "notifications-filter-unread",
+        "Unread"
+      ],
+      "after": "Inbox Notification settings Notifications 0 Approvals 0 All Unread Mark all read No unread notifications.",
+      "afterPath": "/notifications",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        350,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/notifications",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notifications",
+        "GET /live",
+        "GET /me/notifications"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/me/notifications?current=1&size=20",
+        "/me/notifications?current=1&size=20&unread=true"
+      ],
+      "path": "/notifications",
+      "text": "收件箱 通知设置 通知 0 审批 0 全部 未读 全部标为已读 没有新通知。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "收件箱"
+        ],
+        "buttons": [
+          "notifications-filter-all",
+          "notifications-filter-unread",
+          "notifications-mark-all"
+        ]
+      },
+      "axe": [],
+      "action": "@notifications-filter-unread",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "notifications-filter-unread",
+        "未读"
+      ],
+      "after": "收件箱 通知设置 通知 0 审批 0 全部 未读 全部标为已读 没有未读通知。",
+      "afterPath": "/notifications",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        350,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/notifications",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notifications",
+        "GET /live",
+        "GET /me/notifications"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/me/notifications?current=1&size=20",
+        "/me/notifications?current=1&size=20&unread=true"
+      ],
+      "path": "/notifications",
+      "text": "Inbox Notification settings Notifications 0 Approvals 0 All Unread Mark all read You're all caught up.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Inbox"
+        ],
+        "buttons": [
+          "notifications-filter-all",
+          "notifications-filter-unread",
+          "notifications-mark-all"
+        ]
+      },
+      "axe": [],
+      "action": "@notifications-filter-unread",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "notifications-filter-unread",
+        "Unread"
+      ],
+      "after": "Inbox Notification settings Notifications 0 Approvals 0 All Unread Mark all read No unread notifications.",
+      "afterPath": "/notifications",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        350,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/settings/notifications",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notification-preferences",
+        "GET /live",
+        "PUT /me/notification-preferences"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/notifications",
+      "text": "Notification settings Choose which notifications reach your inbox. Email notifications are unavailable Email notifications Assigned to me A ticket is assigned to you. In-app Email Mentions Someone mentions you in a ticket or comment. In-app Email Watched tickets Comments and status changes on tickets you watch. In-app Email Fleet needs you Your fleet jobs finish badly or open a PR; approval asks (admins). In-app Email Fleet health Budget alerts, offline runners and expiring credentials (admins). In-app Email Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Notification settings",
+          "Browser notifications"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "original": true,
+      "toggled": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "INPUT",
+        "notification-pref-ASSIGNED",
+        "notification-pref-ASSIGNED",
+        ""
+      ],
+      "after": "Notification settings Choose which notifications reach your inbox. Email notifications are unavailable Email notifications Assigned to me A ticket is assigned to you. In-app Email Mentions Someone mentions you in a ticket or comment. In-app Email Watched tickets Comments and status changes on tickets you watch. In-app Email Fleet needs you Your fleet jobs finish badly or open a PR; approval asks (admins). In-app Email Fleet health Budget alerts, offline runners and expiring credentials (admins). In-app Email Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "afterPath": "/settings/notifications",
+      "fields": [
+        [
+          "notification-email-master",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-ASSIGNED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-ASSIGNED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-MENTIONED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-MENTIONED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-WATCHED_ACTIVITY",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-WATCHED_ACTIVITY",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_NEEDS_YOU",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_NEEDS_YOU",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_HEALTH",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_HEALTH",
+          "checkbox",
+          1
+        ],
+        [
+          "settings-browser-approvals",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        927,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/settings/notifications",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notification-preferences",
+        "GET /live",
+        "PUT /me/notification-preferences"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/notifications",
+      "text": "通知设置 选择哪些通知进入你的收件箱。 邮件通知不可用 邮件通知 分配给我 有工单分配给你。 站内 邮件 提及 有人在工单或评论中提到你。 站内 邮件 关注的工单 你关注的工单有新评论或状态变化。 站内 邮件 集群需要你 你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。 站内 邮件 集群健康 预算告警、Runner 离线和凭据即将过期（管理员）。 站内 邮件 浏览器通知 有待我处理的审批时显示浏览器通知 此网站的通知已被阻止。请在浏览器的网站设置中允许。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "通知设置",
+          "浏览器通知"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "original": true,
+      "toggled": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "INPUT",
+        "notification-pref-ASSIGNED",
+        "notification-pref-ASSIGNED",
+        ""
+      ],
+      "after": "通知设置 选择哪些通知进入你的收件箱。 邮件通知不可用 邮件通知 分配给我 有工单分配给你。 站内 邮件 提及 有人在工单或评论中提到你。 站内 邮件 关注的工单 你关注的工单有新评论或状态变化。 站内 邮件 集群需要你 你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。 站内 邮件 集群健康 预算告警、Runner 离线和凭据即将过期（管理员）。 站内 邮件 浏览器通知 有待我处理的审批时显示浏览器通知 此网站的通知已被阻止。请在浏览器的网站设置中允许。",
+      "afterPath": "/settings/notifications",
+      "fields": [
+        [
+          "notification-email-master",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-ASSIGNED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-ASSIGNED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-MENTIONED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-MENTIONED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-WATCHED_ACTIVITY",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-WATCHED_ACTIVITY",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_NEEDS_YOU",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_NEEDS_YOU",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_HEALTH",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_HEALTH",
+          "checkbox",
+          1
+        ],
+        [
+          "settings-browser-approvals",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        927,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/settings/notifications",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notification-preferences",
+        "GET /live",
+        "PUT /me/notification-preferences"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/notifications",
+      "text": "Notification settings Choose which notifications reach your inbox. Email notifications are unavailable Email notifications Assigned to me A ticket is assigned to you. In-app Email Mentions Someone mentions you in a ticket or comment. In-app Email Watched tickets Comments and status changes on tickets you watch. In-app Email Fleet needs you Your fleet jobs finish badly or open a PR; approval asks (admins). In-app Email Fleet health Budget alerts, offline runners and expiring credentials (admins). In-app Email Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Notification settings",
+          "Browser notifications"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "original": true,
+      "toggled": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "INPUT",
+        "notification-pref-ASSIGNED",
+        "notification-pref-ASSIGNED",
+        ""
+      ],
+      "after": "Notification settings Choose which notifications reach your inbox. Email notifications are unavailable Email notifications Assigned to me A ticket is assigned to you. In-app Email Mentions Someone mentions you in a ticket or comment. In-app Email Watched tickets Comments and status changes on tickets you watch. In-app Email Fleet needs you Your fleet jobs finish badly or open a PR; approval asks (admins). In-app Email Fleet health Budget alerts, offline runners and expiring credentials (admins). In-app Email Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "afterPath": "/settings/notifications",
+      "fields": [
+        [
+          "notification-email-master",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-ASSIGNED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-ASSIGNED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-MENTIONED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-MENTIONED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-WATCHED_ACTIVITY",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-WATCHED_ACTIVITY",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_NEEDS_YOU",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_NEEDS_YOU",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_HEALTH",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_HEALTH",
+          "checkbox",
+          1
+        ],
+        [
+          "settings-browser-approvals",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        763,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/settings/notifications",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notification-preferences",
+        "GET /live",
+        "PUT /me/notification-preferences"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/notifications",
+      "text": "通知设置 选择哪些通知进入你的收件箱。 邮件通知不可用 邮件通知 分配给我 有工单分配给你。 站内 邮件 提及 有人在工单或评论中提到你。 站内 邮件 关注的工单 你关注的工单有新评论或状态变化。 站内 邮件 集群需要你 你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。 站内 邮件 集群健康 预算告警、Runner 离线和凭据即将过期（管理员）。 站内 邮件 浏览器通知 有待我处理的审批时显示浏览器通知 此网站的通知已被阻止。请在浏览器的网站设置中允许。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "通知设置",
+          "浏览器通知"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "original": true,
+      "toggled": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "INPUT",
+        "notification-pref-ASSIGNED",
+        "notification-pref-ASSIGNED",
+        ""
+      ],
+      "after": "通知设置 选择哪些通知进入你的收件箱。 邮件通知不可用 邮件通知 分配给我 有工单分配给你。 站内 邮件 提及 有人在工单或评论中提到你。 站内 邮件 关注的工单 你关注的工单有新评论或状态变化。 站内 邮件 集群需要你 你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。 站内 邮件 集群健康 预算告警、Runner 离线和凭据即将过期（管理员）。 站内 邮件 浏览器通知 有待我处理的审批时显示浏览器通知 此网站的通知已被阻止。请在浏览器的网站设置中允许。",
+      "afterPath": "/settings/notifications",
+      "fields": [
+        [
+          "notification-email-master",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-ASSIGNED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-ASSIGNED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-MENTIONED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-MENTIONED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-WATCHED_ACTIVITY",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-WATCHED_ACTIVITY",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_NEEDS_YOU",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_NEEDS_YOU",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_HEALTH",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_HEALTH",
+          "checkbox",
+          1
+        ],
+        [
+          "settings-browser-approvals",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        763,
+        0
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/settings/notifications",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notification-preferences",
+        "GET /live",
+        "PUT /me/notification-preferences"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/notifications",
+      "text": "Notification settings Choose which notifications reach your inbox. Email notifications are unavailable Email notifications Assigned to me A ticket is assigned to you. In-app Email Mentions Someone mentions you in a ticket or comment. In-app Email Watched tickets Comments and status changes on tickets you watch. In-app Email Fleet needs you Your fleet jobs finish badly or open a PR; approval asks (admins). In-app Email Fleet health Budget alerts, offline runners and expiring credentials (admins). In-app Email Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Notification settings",
+          "Browser notifications"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "original": true,
+      "toggled": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "INPUT",
+        "notification-pref-ASSIGNED",
+        "notification-pref-ASSIGNED",
+        ""
+      ],
+      "after": "Notification settings Choose which notifications reach your inbox. Email notifications are unavailable Email notifications Assigned to me A ticket is assigned to you. In-app Email Mentions Someone mentions you in a ticket or comment. In-app Email Watched tickets Comments and status changes on tickets you watch. In-app Email Fleet needs you Your fleet jobs finish badly or open a PR; approval asks (admins). In-app Email Fleet health Budget alerts, offline runners and expiring credentials (admins). In-app Email Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "afterPath": "/settings/notifications",
+      "fields": [
+        [
+          "notification-email-master",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-ASSIGNED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-ASSIGNED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-MENTIONED",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-MENTIONED",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-WATCHED_ACTIVITY",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-WATCHED_ACTIVITY",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_NEEDS_YOU",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_NEEDS_YOU",
+          "checkbox",
+          1
+        ],
+        [
+          "notification-pref-FLEET_HEALTH",
+          "checkbox",
+          2
+        ],
+        [
+          "notification-pref-email-FLEET_HEALTH",
+          "checkbox",
+          1
+        ],
+        [
+          "settings-browser-approvals",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        763,
+        0
+      ]
+    }
+  ]
+}

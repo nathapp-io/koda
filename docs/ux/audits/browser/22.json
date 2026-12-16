@@ -1,0 +1,1145 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 22,
+      "url": "/admin/fleet/budgets",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/budgets",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/budgets",
+      "text": "Fleet budgets Spending caps for the whole fleet and for single runners. Add policy No budget policies yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add budget policy Scope Whole fleet Runner Window Calendar month (UTC) Lifetime Limit (USD) Up to 4 decimals, at most 1,000,000. Enter an amount above 0 with at most 4 decimals, up to 1,000,000. Warn at (% of the limit) A whole number from 1 to 99. Leave blank for no warning. At the limit Pause the scope at the limit Only warn, never pause Running jobs at a hard stop Let running jobs finish Cancel running jobs Cancel Save",
+      "afterPath": "/admin/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        48,
+        796,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/admin/fleet/budgets",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/budgets",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/budgets",
+      "text": "集群预算 整个集群以及单台执行机的支出上限。 添加策略 暂无预算策略。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群预算"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "添加预算策略 范围 整个集群 执行机 周期 自然月（UTC） 累计 上限（USD） 最多 4 位小数，不超过 1,000,000。 请输入大于 0、最多 4 位小数且不超过 1,000,000 的金额。 预警阈值（占上限的百分比） 1 到 99 的整数，留空表示不预警。 达到上限时 达到上限时暂停该范围 仅预警，不暂停 硬性暂停时对运行中的任务 让运行中的任务完成 取消运行中的任务 取消 保存",
+      "afterPath": "/admin/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        48,
+        796,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/admin/fleet/budgets",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/budgets",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/budgets",
+      "text": "Fleet budgets Spending caps for the whole fleet and for single runners. Add policy No budget policies yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add budget policy Scope Whole fleet Runner Window Calendar month (UTC) Lifetime Limit (USD) Up to 4 decimals, at most 1,000,000. Enter an amount above 0 with at most 4 decimals, up to 1,000,000. Warn at (% of the limit) A whole number from 1 to 99. Leave blank for no warning. At the limit Pause the scope at the limit Only warn, never pause Running jobs at a hard stop Let running jobs finish Cancel running jobs Cancel Save",
+      "afterPath": "/admin/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        124,
+        644,
+        86,
+        814,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/admin/fleet/budgets",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/budgets",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/budgets",
+      "text": "集群预算 整个集群以及单台执行机的支出上限。 添加策略 暂无预算策略。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群预算"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "添加预算策略 范围 整个集群 执行机 周期 自然月（UTC） 累计 上限（USD） 最多 4 位小数，不超过 1,000,000。 请输入大于 0、最多 4 位小数且不超过 1,000,000 的金额。 预警阈值（占上限的百分比） 1 到 99 的整数，留空表示不预警。 达到上限时 达到上限时暂停该范围 仅预警，不暂停 硬性暂停时对运行中的任务 让运行中的任务完成 取消运行中的任务 取消 保存",
+      "afterPath": "/admin/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        380,
+        900,
+        86,
+        814,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/admin/fleet/budgets",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/budgets",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/budgets",
+      "text": "Fleet budgets Spending caps for the whole fleet and for single runners. Add policy No budget policies yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Add budget policy Scope Whole fleet Runner Window Calendar month (UTC) Lifetime Limit (USD) Up to 4 decimals, at most 1,000,000. Enter an amount above 0 with at most 4 decimals, up to 1,000,000. Warn at (% of the limit) A whole number from 1 to 99. Leave blank for no warning. At the limit Pause the scope at the limit Only warn, never pause Running jobs at a hard stop Let running jobs finish Cancel running jobs Cancel Save",
+      "afterPath": "/admin/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        460,
+        980,
+        86,
+        814,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/pulse/fleet/budgets",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/budgets",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/fleet/budgets",
+      "text": "Fleet budgets Spending caps for this project and its repos. Fleet-wide caps are shown read-only. Add policy Project and repo policies No budget policies yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets",
+          "Project and repo policies"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add budget policy Scope Project Repo Window Calendar month (UTC) Lifetime Limit (USD) Up to 4 decimals, at most 1,000,000. Enter an amount above 0 with at most 4 decimals, up to 1,000,000. Warn at (% of the limit) A whole number from 1 to 99. Leave blank for no warning. At the limit Pause the scope at the limit Only warn, never pause Running jobs at a hard stop Let running jobs finish Cancel running jobs Cancel Save",
+      "afterPath": "/pulse/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        48,
+        796,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/pulse/fleet/budgets",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/budgets",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/fleet/budgets",
+      "text": "集群预算 此项目及其仓库的支出上限。集群全局上限仅供查看。 添加策略 项目与仓库策略 暂无预算策略。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群预算",
+          "项目与仓库策略"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "添加预算策略 范围 项目 仓库 周期 自然月（UTC） 累计 上限（USD） 最多 4 位小数，不超过 1,000,000。 请输入大于 0、最多 4 位小数且不超过 1,000,000 的金额。 预警阈值（占上限的百分比） 1 到 99 的整数，留空表示不预警。 达到上限时 达到上限时暂停该范围 仅预警，不暂停 硬性暂停时对运行中的任务 让运行中的任务完成 取消运行中的任务 取消 保存",
+      "afterPath": "/pulse/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        48,
+        796,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/pulse/fleet/budgets",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/budgets",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/fleet/budgets",
+      "text": "Fleet budgets Spending caps for this project and its repos. Fleet-wide caps are shown read-only. Add policy Project and repo policies No budget policies yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets",
+          "Project and repo policies"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add budget policy Scope Project Repo Window Calendar month (UTC) Lifetime Limit (USD) Up to 4 decimals, at most 1,000,000. Enter an amount above 0 with at most 4 decimals, up to 1,000,000. Warn at (% of the limit) A whole number from 1 to 99. Leave blank for no warning. At the limit Pause the scope at the limit Only warn, never pause Running jobs at a hard stop Let running jobs finish Cancel running jobs Cancel Save",
+      "afterPath": "/pulse/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        124,
+        644,
+        86,
+        814,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/pulse/fleet/budgets",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/budgets",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/fleet/budgets",
+      "text": "集群预算 此项目及其仓库的支出上限。集群全局上限仅供查看。 添加策略 项目与仓库策略 暂无预算策略。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群预算",
+          "项目与仓库策略"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "添加预算策略 范围 项目 仓库 周期 自然月（UTC） 累计 上限（USD） 最多 4 位小数，不超过 1,000,000。 请输入大于 0、最多 4 位小数且不超过 1,000,000 的金额。 预警阈值（占上限的百分比） 1 到 99 的整数，留空表示不预警。 达到上限时 达到上限时暂停该范围 仅预警，不暂停 硬性暂停时对运行中的任务 让运行中的任务完成 取消运行中的任务 取消 保存",
+      "afterPath": "/pulse/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        380,
+        900,
+        86,
+        814,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/pulse/fleet/budgets",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/budgets",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/fleet/budgets",
+      "text": "Fleet budgets Spending caps for this project and its repos. Fleet-wide caps are shown read-only. Add policy Project and repo policies No budget policies yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets",
+          "Project and repo policies"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-budget-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Add budget policy Scope Project Repo Window Calendar month (UTC) Lifetime Limit (USD) Up to 4 decimals, at most 1,000,000. Enter an amount above 0 with at most 4 decimals, up to 1,000,000. Warn at (% of the limit) A whole number from 1 to 99. Leave blank for no warning. At the limit Pause the scope at the limit Only warn, never pause Running jobs at a hard stop Let running jobs finish Cancel running jobs Cancel Save",
+      "afterPath": "/pulse/fleet/budgets",
+      "fields": [
+        [
+          "fleet-budget-scope-type",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-window",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-amount",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-warn",
+          "text",
+          false
+        ],
+        [
+          "fleet-budget-hard-stop",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-budget-running-jobs",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        460,
+        980,
+        86,
+        814,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[inputmode=\"decimal\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-budget-scope-type\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-budget-create"
+      ]
+    }
+  ]
+}

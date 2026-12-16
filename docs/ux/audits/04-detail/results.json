@@ -1,0 +1,725 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "theme": "light",
+      "lang": "en",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "Ticket updated successfully",
+          "Ticket updated successfully",
+          "Comment added"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "lang": "zh",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "工单已更新",
+          "工单已更新",
+          "评论已添加"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "lang": "en",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "Ticket updated successfully",
+          "Ticket updated successfully",
+          "Comment added"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "lang": "zh",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "工单已更新",
+          "工单已更新",
+          "评论已添加"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 768,
+      "theme": "light",
+      "lang": "en",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "Ticket updated successfully",
+          "Ticket updated successfully",
+          "Comment added"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 768,
+      "theme": "dark",
+      "lang": "zh",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "工单已更新",
+          "工单已更新",
+          "评论已添加"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 1280,
+      "theme": "light",
+      "lang": "en",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "Ticket updated successfully",
+          "Ticket updated successfully",
+          "Comment added"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 1280,
+      "theme": "dark",
+      "lang": "zh",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "工单已更新",
+          "工单已更新",
+          "评论已添加"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "lang": "en",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "Ticket updated successfully",
+          "Ticket updated successfully",
+          "Comment added"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "lang": "zh",
+      "run": "/pulse/fleet/jobs/job1",
+      "dispatch": "/pulse/fleet/dispatch?command=PLAN&tickets=PULSE-42&feature=pulse-42-restore-the-session-after-reconnect",
+      "overflow": 0,
+      "retryReason": "",
+      "pendingStatus": "CREATED",
+      "pendingTitle": "Restore the session after reconnect",
+      "commentAfter": "",
+      "pending": {
+        "messages": [
+          "工单已更新",
+          "工单已更新",
+          "评论已添加"
+        ],
+        "calls": [
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/verify",
+            "values": {
+              "body": "Reproduced after reconnect"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42",
+            "values": {
+              "title": "New title awaiting approval",
+              "description": "Keep the current draft when a connection drops.",
+              "priority": "HIGH",
+              "type": "BUG"
+            }
+          },
+          {
+            "path": "/projects/pulse/tickets/PULSE-42/comments",
+            "values": {
+              "body": "Keep this comment until confirmed",
+              "type": "GENERAL"
+            }
+          }
+        ],
+        "errors": [
+          "Request refused"
+        ]
+      },
+      "commentCount": 0,
+      "concurrent": {
+        "latest": "Newer text from another reviewer",
+        "submitted": "Keep the current draft when a connection drops."
+      },
+      "editAfterError": "Updated title",
+      "compositionSaves": 1,
+      "editSurvivedEscape": false,
+      "restricted": {
+        "dispatch": 0,
+        "run": 0,
+        "edit": 1,
+        "comment": 1,
+        "shortcut": true
+      },
+      "deleted": {
+        "edit": 1,
+        "comment": 1,
+        "watch": 1
+      }
+    }
+  ]
+}

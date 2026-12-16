@@ -1,0 +1,1053 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 14,
+      "url": "/pulse/repos",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/vcs/repo-imports",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/pulse/repos",
+      "text": "Repositories Add repository No repositories in this project yet. Add repository",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repositories"
+        ],
+        "buttons": [
+          "Add repository",
+          "Add repository"
+        ]
+      },
+      "axe": [],
+      "action": "Add repository",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add repo koda checks that it can broker git access before it saves the repo. Provider GitHub GitLab The repository list is unavailable. Enter the owner and the repository name. Owner or group Use letters, digits, . _ - and / for groups Repository name Use letters, digits, . _ - Cancel Add repo",
+      "afterPath": "/pulse/repos",
+      "fields": [
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        144,
+        700,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          1,
+          [
+            "select"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/pulse/repos",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/vcs/repo-imports",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/pulse/repos",
+      "text": "代码仓库 添加仓库 此项目尚无代码仓库。 添加仓库",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代码仓库"
+        ],
+        "buttons": [
+          "添加仓库",
+          "添加仓库"
+        ]
+      },
+      "axe": [],
+      "action": "Add repository",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "添加仓库 保存前，koda 会检查是否能代理该仓库的 git 访问。 平台 GitHub GitLab 仓库列表不可用。请填写所有者与仓库名称。 所有者或分组 只能使用字母、数字、. _ - 以及表示分组的 / 仓库名称 只能使用字母、数字和 . _ - 取消 添加仓库",
+      "afterPath": "/pulse/repos",
+      "fields": [
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        144,
+        700,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          1,
+          [
+            "select"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/pulse/repos",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/vcs/repo-imports",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/pulse/repos",
+      "text": "Repositories Add repository No repositories in this project yet. Add repository",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repositories"
+        ],
+        "buttons": [
+          "Add repository",
+          "Add repository"
+        ]
+      },
+      "axe": [],
+      "action": "Add repository",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add repo koda checks that it can broker git access before it saves the repo. Provider GitHub GitLab The repository list is unavailable. Enter the owner and the repository name. Owner or group Use letters, digits, . _ - and / for groups Repository name Use letters, digits, . _ - Cancel Add repo",
+      "afterPath": "/pulse/repos",
+      "fields": [
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        134,
+        634,
+        182,
+        718,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          1,
+          [
+            "select"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/pulse/repos",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/vcs/repo-imports",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/pulse/repos",
+      "text": "代码仓库 添加仓库 此项目尚无代码仓库。 添加仓库",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代码仓库"
+        ],
+        "buttons": [
+          "添加仓库",
+          "添加仓库"
+        ]
+      },
+      "axe": [],
+      "action": "Add repository",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "添加仓库 保存前，koda 会检查是否能代理该仓库的 git 访问。 平台 GitHub GitLab 仓库列表不可用。请填写所有者与仓库名称。 所有者或分组 只能使用字母、数字、. _ - 以及表示分组的 / 仓库名称 只能使用字母、数字和 . _ - 取消 添加仓库",
+      "afterPath": "/pulse/repos",
+      "fields": [
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        390,
+        890,
+        192,
+        708,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          1,
+          [
+            "select"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/pulse/repos",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/vcs/repo-imports",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/pulse/repos",
+      "text": "Repositories Add repository No repositories in this project yet. Add repository",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repositories"
+        ],
+        "buttons": [
+          "Add repository",
+          "Add repository"
+        ]
+      },
+      "axe": [],
+      "action": "Add repository",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Add repo koda checks that it can broker git access before it saves the repo. Provider GitHub GitLab The repository list is unavailable. Enter the owner and the repository name. Owner or group Use letters, digits, . _ - and / for groups Repository name Use letters, digits, . _ - Cancel Add repo",
+      "afterPath": "/pulse/repos",
+      "fields": [
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        470,
+        970,
+        182,
+        718,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          1,
+          [
+            "select"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/admin/fleet/repos",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/repos",
+        "GET /live",
+        "GET /fleet/review-settings",
+        "GET /projects",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/admin/fleet/repos",
+      "text": "Repos Repositories koda can clone and push for fleet jobs. Check all Add repo Review timing Review timing Every minutes Instant Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events Save No repos registered.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repos",
+          "Review timing"
+        ],
+        "buttons": [
+          "Check all",
+          "Add repo",
+          "Save"
+        ]
+      },
+      "axe": [],
+      "action": "Add repo",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add repo koda checks that it can broker git access before it saves the repo. Project Choose a project Pulse (pulse) Required Provider GitHub GitLab The repository list is unavailable. Enter the owner and the repository name. Owner or group Use letters, digits, . _ - and / for groups Repository name Use letters, digits, . _ - Cancel Add repo",
+      "afterPath": "/admin/fleet/repos",
+      "fields": [
+        [
+          "fleet-repo-project",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        86,
+        758,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          2,
+          [
+            "select[data-testid=\"fleet-repo-project\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/admin/fleet/repos",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/repos",
+        "GET /live",
+        "GET /fleet/review-settings",
+        "GET /projects",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/admin/fleet/repos",
+      "text": "仓库 koda 可为执行机任务克隆和推送的仓库。 检查全部 添加仓库 审查频率 审查频率 每隔 分钟 即时 设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件 保存 还没有注册仓库。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "仓库",
+          "审查频率"
+        ],
+        "buttons": [
+          "检查全部",
+          "添加仓库",
+          "保存"
+        ]
+      },
+      "axe": [],
+      "action": "Add repo",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "添加仓库 保存前，koda 会检查是否能代理该仓库的 git 访问。 项目 选择项目 Pulse (pulse) 必填 平台 GitHub GitLab 仓库列表不可用。请填写所有者与仓库名称。 所有者或分组 只能使用字母、数字、. _ - 以及表示分组的 / 仓库名称 只能使用字母、数字和 . _ - 取消 添加仓库",
+      "afterPath": "/admin/fleet/repos",
+      "fields": [
+        [
+          "fleet-repo-project",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        86,
+        758,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          2,
+          [
+            "select[data-testid=\"fleet-repo-project\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/admin/fleet/repos",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/repos",
+        "GET /live",
+        "GET /fleet/review-settings",
+        "GET /projects",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/admin/fleet/repos",
+      "text": "Repos Repositories koda can clone and push for fleet jobs. Check all Add repo Review timing Review timing Every minutes Instant Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events Save No repos registered.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repos",
+          "Review timing"
+        ],
+        "buttons": [
+          "Check all",
+          "Add repo",
+          "Save"
+        ]
+      },
+      "axe": [],
+      "action": "Add repo",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add repo koda checks that it can broker git access before it saves the repo. Project Choose a project Pulse (pulse) Required Provider GitHub GitLab The repository list is unavailable. Enter the owner and the repository name. Owner or group Use letters, digits, . _ - and / for groups Repository name Use letters, digits, . _ - Cancel Add repo",
+      "afterPath": "/admin/fleet/repos",
+      "fields": [
+        [
+          "fleet-repo-project",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        134,
+        634,
+        124,
+        776,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          2,
+          [
+            "select[data-testid=\"fleet-repo-project\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/admin/fleet/repos",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/repos",
+        "GET /live",
+        "GET /fleet/review-settings",
+        "GET /projects",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/admin/fleet/repos",
+      "text": "仓库 koda 可为执行机任务克隆和推送的仓库。 检查全部 添加仓库 审查频率 审查频率 每隔 分钟 即时 设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件 保存 还没有注册仓库。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "仓库",
+          "审查频率"
+        ],
+        "buttons": [
+          "检查全部",
+          "添加仓库",
+          "保存"
+        ]
+      },
+      "axe": [],
+      "action": "Add repo",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "添加仓库 保存前，koda 会检查是否能代理该仓库的 git 访问。 项目 选择项目 Pulse (pulse) 必填 平台 GitHub GitLab 仓库列表不可用。请填写所有者与仓库名称。 所有者或分组 只能使用字母、数字、. _ - 以及表示分组的 / 仓库名称 只能使用字母、数字和 . _ - 取消 添加仓库",
+      "afterPath": "/admin/fleet/repos",
+      "fields": [
+        [
+          "fleet-repo-project",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        390,
+        890,
+        134,
+        766,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          2,
+          [
+            "select[data-testid=\"fleet-repo-project\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 14,
+      "url": "/admin/fleet/repos",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/repos",
+        "GET /live",
+        "GET /fleet/review-settings",
+        "GET /projects",
+        "GET /fleet/repos/available",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/repos?size=100",
+        "/fleet/repos/available?provider=github"
+      ],
+      "path": "/admin/fleet/repos",
+      "text": "Repos Repositories koda can clone and push for fleet jobs. Check all Add repo Review timing Review timing Every minutes Instant Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events Save No repos registered.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repos",
+          "Review timing"
+        ],
+        "buttons": [
+          "Check all",
+          "Add repo",
+          "Save"
+        ]
+      },
+      "axe": [],
+      "action": "Add repo",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Add repo koda checks that it can broker git access before it saves the repo. Project Choose a project Pulse (pulse) Required Provider GitHub GitLab The repository list is unavailable. Enter the owner and the repository name. Owner or group Use letters, digits, . _ - and / for groups Repository name Use letters, digits, . _ - Cancel Add repo",
+      "afterPath": "/admin/fleet/repos",
+      "fields": [
+        [
+          "fleet-repo-project",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-provider",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-repo-owner",
+          "text",
+          false
+        ],
+        [
+          "fleet-repo-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        470,
+        970,
+        124,
+        776,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          2,
+          [
+            "input[data-testid=\"fleet-repo-owner\"]"
+          ]
+        ],
+        [
+          "select-name",
+          2,
+          [
+            "select[data-testid=\"fleet-repo-project\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    }
+  ]
+}

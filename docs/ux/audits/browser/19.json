@@ -1,0 +1,355 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 19,
+      "url": "/admin/fleet/runners",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /fleet/enrollments",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/runners",
+      "text": "Runners Machines that run nax jobs for koda. Model access Enrollment token No runners yet. Create an enrollment token and run koda-runner enroll on a machine.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Runners"
+        ],
+        "buttons": [
+          "Enrollment token"
+        ]
+      },
+      "axe": [],
+      "action": "Enrollment token",
+      "clicked": true,
+      "token": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New enrollment token Copy the token now. It is shown once and expires Dec 17, 2026, 02:00 PM. Token Copy Enroll command Copy koda-runner enroll --server https://audit.invalid --token demo-only-not-usable Run it as the runner's service user. Replace the server URL if the runner reaches koda at another address. The runner requires https unless the server is loopback or you add --insecure-http. Done",
+      "afterPath": "/admin/fleet/runners",
+      "fields": [
+        [
+          "enrollment-token-value",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        16,
+        374,
+        121,
+        723,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        true,
+        "BODY",
+        null
+      ]
+    },
+    {
+      "id": 19,
+      "url": "/admin/fleet/runners",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /fleet/enrollments",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/runners",
+      "text": "执行机 为 koda 运行 nax 任务的机器。 模型访问 注册令牌 还没有执行机。请创建注册令牌，并在机器上运行 koda-runner enroll。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "执行机"
+        ],
+        "buttons": [
+          "注册令牌"
+        ]
+      },
+      "axe": [],
+      "action": "Enrollment token",
+      "clicked": true,
+      "token": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建注册令牌 请立即复制令牌。它只显示一次，将于 2026年12月17日 14:00 过期。 令牌 复制 注册命令 复制 koda-runner enroll --server https://audit.invalid --token demo-only-not-usable 请以执行机的服务用户身份运行。如果执行机通过其他地址访问 koda，请替换服务器 URL。除非服务器是本机回环地址或添加 --insecure-http，执行机要求使用 https。 完成",
+      "afterPath": "/admin/fleet/runners",
+      "fields": [
+        [
+          "enrollment-token-value",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        16,
+        304,
+        113,
+        731,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        true,
+        "BODY",
+        null
+      ]
+    },
+    {
+      "id": 19,
+      "url": "/admin/fleet/runners",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /fleet/enrollments",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/runners",
+      "text": "Runners Machines that run nax jobs for koda. Model access Enrollment token No runners yet. Create an enrollment token and run koda-runner enroll on a machine.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Runners"
+        ],
+        "buttons": [
+          "Enrollment token"
+        ]
+      },
+      "axe": [],
+      "action": "Enrollment token",
+      "clicked": true,
+      "token": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New enrollment token Copy the token now. It is shown once and expires Dec 17, 2026, 02:00 PM. Token Copy Enroll command Copy koda-runner enroll --server https://audit.invalid --token demo-only-not-usable Run it as the runner's service user. Replace the server URL if the runner reaches koda at another address. The runner requires https unless the server is loopback or you add --insecure-http. Done",
+      "afterPath": "/admin/fleet/runners",
+      "fields": [
+        [
+          "enrollment-token-value",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        84,
+        684,
+        175,
+        725,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        true,
+        "BODY",
+        null
+      ]
+    },
+    {
+      "id": 19,
+      "url": "/admin/fleet/runners",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /fleet/enrollments",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/runners",
+      "text": "执行机 为 koda 运行 nax 任务的机器。 模型访问 注册令牌 还没有执行机。请创建注册令牌，并在机器上运行 koda-runner enroll。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "执行机"
+        ],
+        "buttons": [
+          "注册令牌"
+        ]
+      },
+      "axe": [],
+      "action": "Enrollment token",
+      "clicked": true,
+      "token": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "新建注册令牌 请立即复制令牌。它只显示一次，将于 2026年12月17日 14:00 过期。 令牌 复制 注册命令 复制 koda-runner enroll --server https://audit.invalid --token demo-only-not-usable 请以执行机的服务用户身份运行。如果执行机通过其他地址访问 koda，请替换服务器 URL。除非服务器是本机回环地址或添加 --insecure-http，执行机要求使用 https。 完成",
+      "afterPath": "/admin/fleet/runners",
+      "fields": [
+        [
+          "enrollment-token-value",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        340,
+        940,
+        175,
+        725,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        true,
+        "BODY",
+        null
+      ]
+    },
+    {
+      "id": 19,
+      "url": "/admin/fleet/runners",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/runners",
+        "GET /live",
+        "POST /fleet/enrollments",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/runners",
+      "text": "Runners Machines that run nax jobs for koda. Model access Enrollment token No runners yet. Create an enrollment token and run koda-runner enroll on a machine.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Runners"
+        ],
+        "buttons": [
+          "Enrollment token"
+        ]
+      },
+      "axe": [],
+      "action": "Enrollment token",
+      "clicked": true,
+      "token": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New enrollment token Copy the token now. It is shown once and expires Dec 17, 2026, 02:00 PM. Token Copy Enroll command Copy koda-runner enroll --server https://audit.invalid --token demo-only-not-usable Run it as the runner's service user. Replace the server URL if the runner reaches koda at another address. The runner requires https unless the server is loopback or you add --insecure-http. Done",
+      "afterPath": "/admin/fleet/runners",
+      "fields": [
+        [
+          "enrollment-token-value",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        420,
+        1020,
+        175,
+        725,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        true,
+        "BODY",
+        null
+      ]
+    }
+  ]
+}

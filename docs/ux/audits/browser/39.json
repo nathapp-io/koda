@@ -1,0 +1,375 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 39,
+      "url": "/settings/account",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /auth/2fa",
+        "GET /auth/sessions",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/account",
+      "text": "Account Profile Password 2FA Sessions Profile Email: alex@example.invalid Display name Save profile",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Account",
+          "Profile",
+          "Two-factor authentication",
+          "Sessions"
+        ],
+        "buttons": [
+          "Profile",
+          "Password",
+          "2FA",
+          "Sessions",
+          "Save profile"
+        ]
+      },
+      "axe": [],
+      "sections": [
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Change password Current password New password Password rules At least 8 characters Not met A lowe"
+        ],
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Two-factor authentication Two-factor authentication is unavailable"
+        ],
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Sessions"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-sessions",
+        null,
+        "Sessions"
+      ],
+      "after": "Account Profile Password 2FA Sessions Sessions",
+      "afterPath": "/settings/account",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        321,
+        0
+      ]
+    },
+    {
+      "id": 39,
+      "url": "/settings/account",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /auth/2fa",
+        "GET /auth/sessions",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/account",
+      "text": "账户 个人资料 密码 两步验证 会话 个人资料 邮箱: alex@example.invalid 显示名称 保存个人资料",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "账户",
+          "个人资料",
+          "两步验证",
+          "会话"
+        ],
+        "buttons": [
+          "个人资料",
+          "密码",
+          "两步验证",
+          "会话",
+          "保存个人资料"
+        ]
+      },
+      "axe": [],
+      "sections": [
+        [
+          "/settings/account",
+          "账户 个人资料 密码 两步验证 会话 修改密码 当前密码 新密码 密码规则 至少 8 个字符 未满足 包含一个小写字母 未满足 包含一个大写字母 未满足 包含一个数字 未满足 包含一个符号 未满足 确认新密码 修改密码"
+        ],
+        [
+          "/settings/account",
+          "账户 个人资料 密码 两步验证 会话 两步验证 两步验证暂不可用"
+        ],
+        [
+          "/settings/account",
+          "账户 个人资料 密码 两步验证 会话 会话"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-sessions",
+        null,
+        "会话"
+      ],
+      "after": "账户 个人资料 密码 两步验证 会话 会话",
+      "afterPath": "/settings/account",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        321,
+        0
+      ]
+    },
+    {
+      "id": 39,
+      "url": "/settings/account",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /auth/2fa",
+        "GET /auth/sessions",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/account",
+      "text": "Account Profile Password 2FA Sessions Profile Email: alex@example.invalid Display name Save profile",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Account",
+          "Profile",
+          "Two-factor authentication",
+          "Sessions"
+        ],
+        "buttons": [
+          "Profile",
+          "Password",
+          "2FA",
+          "Sessions",
+          "Save profile"
+        ]
+      },
+      "axe": [],
+      "sections": [
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Change password Current password New password Password rules At least 8 characters Not met A lowe"
+        ],
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Two-factor authentication Two-factor authentication is unavailable"
+        ],
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Sessions"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-sessions",
+        null,
+        "Sessions"
+      ],
+      "after": "Account Profile Password 2FA Sessions Sessions",
+      "afterPath": "/settings/account",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        321,
+        0
+      ]
+    },
+    {
+      "id": 39,
+      "url": "/settings/account",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /auth/2fa",
+        "GET /auth/sessions",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/account",
+      "text": "账户 个人资料 密码 两步验证 会话 个人资料 邮箱: alex@example.invalid 显示名称 保存个人资料",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "账户",
+          "个人资料",
+          "两步验证",
+          "会话"
+        ],
+        "buttons": [
+          "个人资料",
+          "密码",
+          "两步验证",
+          "会话",
+          "保存个人资料"
+        ]
+      },
+      "axe": [],
+      "sections": [
+        [
+          "/settings/account",
+          "账户 个人资料 密码 两步验证 会话 修改密码 当前密码 新密码 密码规则 至少 8 个字符 未满足 包含一个小写字母 未满足 包含一个大写字母 未满足 包含一个数字 未满足 包含一个符号 未满足 确认新密码 修改密码"
+        ],
+        [
+          "/settings/account",
+          "账户 个人资料 密码 两步验证 会话 两步验证 两步验证暂不可用"
+        ],
+        [
+          "/settings/account",
+          "账户 个人资料 密码 两步验证 会话 会话"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-sessions",
+        null,
+        "会话"
+      ],
+      "after": "账户 个人资料 密码 两步验证 会话 会话",
+      "afterPath": "/settings/account",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        321,
+        0
+      ]
+    },
+    {
+      "id": 39,
+      "url": "/settings/account",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /auth/2fa",
+        "GET /auth/sessions",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/account",
+      "text": "Account Profile Password 2FA Sessions Profile Email: alex@example.invalid Display name Save profile",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Account",
+          "Profile",
+          "Two-factor authentication",
+          "Sessions"
+        ],
+        "buttons": [
+          "Profile",
+          "Password",
+          "2FA",
+          "Sessions",
+          "Save profile"
+        ]
+      },
+      "axe": [],
+      "sections": [
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Change password Current password New password Password rules At least 8 characters Not met A lowe"
+        ],
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Two-factor authentication Two-factor authentication is unavailable"
+        ],
+        [
+          "/settings/account",
+          "Account Profile Password 2FA Sessions Sessions"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-sessions",
+        null,
+        "Sessions"
+      ],
+      "after": "Account Profile Password 2FA Sessions Sessions",
+      "afterPath": "/settings/account",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        321,
+        0
+      ]
+    }
+  ]
+}

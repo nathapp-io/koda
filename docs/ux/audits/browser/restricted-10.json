@@ -1,0 +1,81 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 10,
+      "url": "/",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /home",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/",
+      "text": "Dashboard What needs you across your projects Failed to load data Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Dashboard"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "Retry"
+      ],
+      "disabled": []
+    },
+    {
+      "id": 10,
+      "url": "/projects",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /home"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/",
+      "text": "Dashboard What needs you across your projects Failed to load data Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Dashboard"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "Retry"
+      ],
+      "disabled": []
+    }
+  ]
+}

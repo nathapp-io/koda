@@ -1,0 +1,182 @@
+[
+  {
+    "width": 320,
+    "theme": "light",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 320,
+    "theme": "dark",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 390,
+    "theme": "light",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 390,
+    "theme": "dark",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 768,
+    "theme": "light",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 768,
+    "theme": "dark",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 1280,
+    "theme": "light",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 1280,
+    "theme": "dark",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 1440,
+    "theme": "light",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "edit": "a\nbcdX",
+    "popup": [
+      null,
+      "thread-composer-mcp-option-prompt%3A%2Fdocs%3Arevise%20"
+    ],
+    "retained": "Retry this",
+    "resendEnabled": true,
+    "focus": "BODY",
+    "overflow": 0,
+    "sent": [
+      "Retry this",
+      "Retry this",
+      "Retry this"
+    ]
+  }
+]

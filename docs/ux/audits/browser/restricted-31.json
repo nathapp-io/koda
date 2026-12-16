@@ -1,0 +1,47 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 31,
+      "url": "/pulse/timeline",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/agents",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/timeline",
+      "text": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. Failed to load timeline events.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Timeline"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

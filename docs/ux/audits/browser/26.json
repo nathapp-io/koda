@@ -1,0 +1,436 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 26,
+      "url": "/pulse/search",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /projects"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/search",
+      "text": "Project search Search the sources you can access in this project. Search Documents Knowledge base documents and manual entries Repository docs Indexed documentation across project repositories Memory Active project decisions and notes Code Symbol names in indexed code Tickets Ticket titles or an exact reference such as APP-42",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search",
+          "Documents",
+          "Repository docs",
+          "Memory",
+          "Code",
+          "Tickets"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "axe": [],
+      "drawerFocus": [
+        "BUTTON",
+        "",
+        "project-switcher-toggle",
+        "Switch project:\nPulse"
+      ],
+      "drawerReturn": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "Toggle sidebar"
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Command palette Search pages, projects and tickets, then press Enter to open. Dashboard Account Agent accounts All threads SLOs Roles Security Audit log Skills Inbox Approvals Model access Board pulse Threads pulse Project search pulse Dispatch pulse Run history pulse Repositories pulse Labels pulse Agent accounts pulse Knowledge Base pulse Timeline pulse Memory pulse Code Intel pulse Flows pulse Fleet overview pulse Fleet analytics pulse Schedules pulse Budgets pulse Settings pulse Pulse Project Toggle light/dark theme",
+      "afterPath": "/pulse/search",
+      "fields": [
+        [
+          "Type a page, project or ticket…",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        169,
+        540,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 26,
+      "url": "/pulse/search",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live",
+        "GET /projects"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/search",
+      "text": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 文档 知识库文档和手动录入的内容 仓库文档 项目仓库中已索引的文档 记忆 当前有效的项目决策与笔记 代码 已索引代码中的符号名称 工单 工单标题或完整编号，例如 APP-42",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目搜索",
+          "文档",
+          "仓库文档",
+          "记忆",
+          "代码",
+          "工单"
+        ],
+        "buttons": [
+          "搜索"
+        ]
+      },
+      "axe": [],
+      "drawerFocus": [
+        "BUTTON",
+        "",
+        "project-switcher-toggle",
+        "切换项目:\nPulse"
+      ],
+      "drawerReturn": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "切换侧栏"
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "命令面板 搜索页面、项目和工单，按回车打开。 仪表盘 账户 代理账号 所有线程 SLO 指标 角色 安全 审计日志 技能 收件箱 审批 模型访问 看板 pulse 线程 pulse 项目搜索 pulse 派发 pulse 运行历史 pulse 代码仓库 pulse 标签 pulse 代理账号 pulse 知识库 pulse 时间线 pulse 记忆 pulse 代码智能 pulse 流程 pulse 集群概览 pulse 集群分析 pulse 计划任务 pulse 预算 pulse 设置 pulse Pulse 项目 切换浅色/深色主题",
+      "afterPath": "/pulse/search",
+      "fields": [
+        [
+          "输入页面、项目或工单…",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        169,
+        540,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 26,
+      "url": "/pulse/search",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /projects"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/search",
+      "text": "Project search Search the sources you can access in this project. Search Documents Knowledge base documents and manual entries Repository docs Indexed documentation across project repositories Memory Active project decisions and notes Code Symbol names in indexed code Tickets Ticket titles or an exact reference such as APP-42",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search",
+          "Documents",
+          "Repository docs",
+          "Memory",
+          "Code",
+          "Tickets"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "axe": [],
+      "drawerFocus": [
+        "BUTTON",
+        "",
+        "project-switcher-toggle",
+        "Switch project:\nPulse"
+      ],
+      "drawerReturn": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "Toggle sidebar"
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Command palette Search pages, projects and tickets, then press Enter to open. Dashboard Account Agent accounts All threads SLOs Roles Security Audit log Skills Inbox Approvals Model access Board pulse Threads pulse Project search pulse Dispatch pulse Run history pulse Repositories pulse Labels pulse Agent accounts pulse Knowledge Base pulse Timeline pulse Memory pulse Code Intel pulse Flows pulse Fleet overview pulse Fleet analytics pulse Schedules pulse Budgets pulse Settings pulse Pulse Project Toggle light/dark theme",
+      "afterPath": "/pulse/search",
+      "fields": [
+        [
+          "Type a page, project or ticket…",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        96,
+        672,
+        180,
+        551,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 26,
+      "url": "/pulse/search",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /projects",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/search",
+      "text": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 文档 知识库文档和手动录入的内容 仓库文档 项目仓库中已索引的文档 记忆 当前有效的项目决策与笔记 代码 已索引代码中的符号名称 工单 工单标题或完整编号，例如 APP-42",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目搜索",
+          "文档",
+          "仓库文档",
+          "记忆",
+          "代码",
+          "工单"
+        ],
+        "buttons": [
+          "搜索"
+        ]
+      },
+      "axe": [],
+      "drawerFocus": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "切换侧栏"
+      ],
+      "drawerReturn": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "切换侧栏"
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "命令面板 搜索页面、项目和工单，按回车打开。 仪表盘 账户 代理账号 所有线程 SLO 指标 角色 安全 审计日志 技能 收件箱 审批 模型访问 看板 pulse 线程 pulse 项目搜索 pulse 派发 pulse 运行历史 pulse 代码仓库 pulse 标签 pulse 代理账号 pulse 知识库 pulse 时间线 pulse 记忆 pulse 代码智能 pulse 流程 pulse 集群概览 pulse 集群分析 pulse 计划任务 pulse 预算 pulse 设置 pulse Pulse 项目 切换浅色/深色主题",
+      "afterPath": "/pulse/search",
+      "fields": [
+        [
+          "输入页面、项目或工单…",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        352,
+        928,
+        180,
+        551,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 26,
+      "url": "/pulse/search",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /projects"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/search",
+      "text": "Project search Search the sources you can access in this project. Search Documents Knowledge base documents and manual entries Repository docs Indexed documentation across project repositories Memory Active project decisions and notes Code Symbol names in indexed code Tickets Ticket titles or an exact reference such as APP-42",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search",
+          "Documents",
+          "Repository docs",
+          "Memory",
+          "Code",
+          "Tickets"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "axe": [],
+      "drawerFocus": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "Toggle sidebar"
+      ],
+      "drawerReturn": [
+        "BUTTON",
+        "sidebar-toggle",
+        null,
+        "Toggle sidebar"
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Command palette Search pages, projects and tickets, then press Enter to open. Dashboard Account Agent accounts All threads SLOs Roles Security Audit log Skills Inbox Approvals Model access Board pulse Threads pulse Project search pulse Dispatch pulse Run history pulse Repositories pulse Labels pulse Agent accounts pulse Knowledge Base pulse Timeline pulse Memory pulse Code Intel pulse Flows pulse Fleet overview pulse Fleet analytics pulse Schedules pulse Budgets pulse Settings pulse Pulse Project Toggle light/dark theme",
+      "afterPath": "/pulse/search",
+      "fields": [
+        [
+          "Type a page, project or ticket…",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        432,
+        1008,
+        180,
+        551,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    }
+  ]
+}

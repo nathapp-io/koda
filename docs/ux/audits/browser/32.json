@@ -1,0 +1,755 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 32,
+      "url": "/admin/skills",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/skills/sources",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/skills",
+      "text": "Skill catalog Skill sources registered from GitHub and the skills they provide. Add source No skill sources yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Skill catalog"
+        ],
+        "buttons": [
+          "Add source"
+        ]
+      },
+      "axe": [],
+      "action": "Add source",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add skill source Register a public GitHub repository that holds skills. The commit is pinned when the source is added. Repository URL Enter a URL like https://github.com/owner/repo Ref Enter a branch, tag or commit Path Cancel Add source",
+      "afterPath": "/admin/skills",
+      "fields": [
+        [
+          "skill-source-git-url",
+          "text",
+          false
+        ],
+        [
+          "skill-source-ref",
+          "text",
+          false
+        ],
+        [
+          "skill-source-path",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        172,
+        672,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          1,
+          [
+            "input[data-testid=\"skill-source-ref\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/admin/skills",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/skills/sources",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/skills",
+      "text": "技能目录 从 GitHub 登记的技能来源及其提供的技能。 添加来源 暂无技能来源。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "技能目录"
+        ],
+        "buttons": [
+          "添加来源"
+        ]
+      },
+      "axe": [],
+      "action": "Add source",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "添加技能来源 登记一个包含技能的公开 GitHub 仓库。添加时会固定其提交。 仓库 URL 请输入形如 https://github.com/owner/repo 的地址 引用 请输入分支、标签或提交 路径 取消 添加来源",
+      "afterPath": "/admin/skills",
+      "fields": [
+        [
+          "skill-source-git-url",
+          "text",
+          false
+        ],
+        [
+          "skill-source-ref",
+          "text",
+          false
+        ],
+        [
+          "skill-source-path",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        162,
+        682,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          1,
+          [
+            "input[data-testid=\"skill-source-ref\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/admin/skills",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/skills/sources",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/skills",
+      "text": "Skill catalog Skill sources registered from GitHub and the skills they provide. Add source No skill sources yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Skill catalog"
+        ],
+        "buttons": [
+          "Add source"
+        ]
+      },
+      "axe": [],
+      "action": "Add source",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Add skill source Register a public GitHub repository that holds skills. The commit is pinned when the source is added. Repository URL Enter a URL like https://github.com/owner/repo Ref Enter a branch, tag or commit Path Cancel Add source",
+      "afterPath": "/admin/skills",
+      "fields": [
+        [
+          "skill-source-git-url",
+          "text",
+          false
+        ],
+        [
+          "skill-source-ref",
+          "text",
+          false
+        ],
+        [
+          "skill-source-path",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        134,
+        634,
+        200,
+        700,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          1,
+          [
+            "input[data-testid=\"skill-source-ref\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/admin/skills",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/skills/sources",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/skills",
+      "text": "技能目录 从 GitHub 登记的技能来源及其提供的技能。 添加来源 暂无技能来源。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "技能目录"
+        ],
+        "buttons": [
+          "添加来源"
+        ]
+      },
+      "axe": [],
+      "action": "Add source",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "添加技能来源 登记一个包含技能的公开 GitHub 仓库。添加时会固定其提交。 仓库 URL 请输入形如 https://github.com/owner/repo 的地址 引用 请输入分支、标签或提交 路径 取消 添加来源",
+      "afterPath": "/admin/skills",
+      "fields": [
+        [
+          "skill-source-git-url",
+          "text",
+          false
+        ],
+        [
+          "skill-source-ref",
+          "text",
+          false
+        ],
+        [
+          "skill-source-path",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        390,
+        890,
+        210,
+        690,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          1,
+          [
+            "input[data-testid=\"skill-source-ref\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/admin/skills",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/skills/sources",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/skills",
+      "text": "Skill catalog Skill sources registered from GitHub and the skills they provide. Add source No skill sources yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Skill catalog"
+        ],
+        "buttons": [
+          "Add source"
+        ]
+      },
+      "axe": [],
+      "action": "Add source",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Add skill source Register a public GitHub repository that holds skills. The commit is pinned when the source is added. Repository URL Enter a URL like https://github.com/owner/repo Ref Enter a branch, tag or commit Path Cancel Add source",
+      "afterPath": "/admin/skills",
+      "fields": [
+        [
+          "skill-source-git-url",
+          "text",
+          false
+        ],
+        [
+          "skill-source-ref",
+          "text",
+          false
+        ],
+        [
+          "skill-source-path",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        470,
+        970,
+        200,
+        700,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          1,
+          [
+            "input[data-testid=\"skill-source-ref\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        null
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/pulse/settings?tab=skills",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/skills",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=skills",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Skills Enable catalog skills for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Skills"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Skills Enable catalog skills for this project.",
+      "afterPath": "/pulse/settings?tab=skills",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        439,
+        0
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/pulse/settings?tab=skills",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/skills",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=skills",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 技能 为此项目启用目录中的技能。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "技能"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 技能 为此项目启用目录中的技能。",
+      "afterPath": "/pulse/settings?tab=skills",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        439,
+        0
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/pulse/settings?tab=skills",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/skills",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=skills",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Skills Enable catalog skills for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Skills"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Skills Enable catalog skills for this project.",
+      "afterPath": "/pulse/settings?tab=skills",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        403,
+        0
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/pulse/settings?tab=skills",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/skills",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=skills",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 技能 为此项目启用目录中的技能。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "技能"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 技能 为此项目启用目录中的技能。",
+      "afterPath": "/pulse/settings?tab=skills",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        371,
+        0
+      ]
+    },
+    {
+      "id": 32,
+      "url": "/pulse/settings?tab=skills",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/skills",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=skills",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Skills Enable catalog skills for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Skills"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Skills Enable catalog skills for this project.",
+      "afterPath": "/pulse/settings?tab=skills",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        371,
+        0
+      ]
+    }
+  ]
+}

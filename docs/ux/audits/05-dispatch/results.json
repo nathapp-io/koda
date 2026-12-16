@@ -1,0 +1,1835 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "theme": "light",
+      "lang": "en",
+      "repos": [
+        "Select a repo",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        638
+      ],
+      "beforePin": 0,
+      "runners": [
+        "Select a runner",
+        "ready",
+        "offline (offline)",
+        "disabled (disabled)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 807,
+        "bottom": 825,
+        "viewport": 844,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "lang": "zh",
+      "repos": [
+        "选择仓库",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        638
+      ],
+      "beforePin": 0,
+      "runners": [
+        "选择执行机",
+        "ready",
+        "offline (离线)",
+        "disabled (已停用)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 807,
+        "bottom": 825,
+        "viewport": 844,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "lang": "en",
+      "repos": [
+        "Select a repo",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        638
+      ],
+      "beforePin": 0,
+      "runners": [
+        "Select a runner",
+        "ready",
+        "offline (offline)",
+        "disabled (disabled)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 807,
+        "bottom": 825,
+        "viewport": 844,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "lang": "zh",
+      "repos": [
+        "选择仓库",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        654
+      ],
+      "beforePin": 0,
+      "runners": [
+        "选择执行机",
+        "ready",
+        "offline (离线)",
+        "disabled (已停用)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 807,
+        "bottom": 825,
+        "viewport": 844,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 768,
+      "theme": "light",
+      "lang": "en",
+      "repos": [
+        "Select a repo",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        710
+      ],
+      "beforePin": 0,
+      "runners": [
+        "Select a runner",
+        "ready",
+        "offline (offline)",
+        "disabled (disabled)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 863,
+        "bottom": 881,
+        "viewport": 900,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 768,
+      "theme": "dark",
+      "lang": "zh",
+      "repos": [
+        "选择仓库",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        710
+      ],
+      "beforePin": 0,
+      "runners": [
+        "选择执行机",
+        "ready",
+        "offline (离线)",
+        "disabled (已停用)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 863,
+        "bottom": 881,
+        "viewport": 900,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 1280,
+      "theme": "light",
+      "lang": "en",
+      "repos": [
+        "Select a repo",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        327
+      ],
+      "beforePin": 0,
+      "runners": [
+        "Select a runner",
+        "ready",
+        "offline (offline)",
+        "disabled (disabled)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 795,
+        "bottom": 813,
+        "viewport": 900,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 1280,
+      "theme": "dark",
+      "lang": "zh",
+      "repos": [
+        "选择仓库",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        327
+      ],
+      "beforePin": 0,
+      "runners": [
+        "选择执行机",
+        "ready",
+        "offline (离线)",
+        "disabled (已停用)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 795,
+        "bottom": 813,
+        "viewport": 900,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "lang": "en",
+      "repos": [
+        "Select a repo",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        327
+      ],
+      "beforePin": 0,
+      "runners": [
+        "Select a runner",
+        "ready",
+        "offline (offline)",
+        "disabled (disabled)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 795,
+        "bottom": 813,
+        "viewport": 900,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "lang": "zh",
+      "repos": [
+        "选择仓库",
+        "demo/web (east.example)",
+        "demo/web (west.example)"
+      ],
+      "overflow": 0,
+      "invalidFocus": [
+        "BODY",
+        null,
+        327
+      ],
+      "beforePin": 0,
+      "runners": [
+        "选择执行机",
+        "ready",
+        "offline (离线)",
+        "disabled (已停用)"
+      ],
+      "draft": {
+        "typed": "PULSE-43",
+        "sent": [
+          "PULSE-42"
+        ]
+      },
+      "firstPending": "/pulse/approvals?id=hold-2",
+      "pendingVisible": {
+        "top": 795,
+        "bottom": 813,
+        "viewport": 900,
+        "focus": "INPUT"
+      },
+      "canRepeat": true,
+      "secondPending": "/pulse/approvals?id=hold-3",
+      "previousApprovalOnReview": 1,
+      "previousJobOnFix": 1,
+      "failedLookupPrompt": true,
+      "seed": "reconnect-v2",
+      "resultAfterLoss": 1,
+      "calls": [
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "pinnedRunnerId": "disabled",
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "PLAN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "planFrom": "docs/reconnect.md",
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "REVIEW",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "FIX",
+            "prNumber": 73,
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "pulse-42-restore-the-session-after-reconnect",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ]
+          }
+        },
+        {
+          "path": "/projects/pulse/fleet/jobs",
+          "body": {
+            "repoId": "west",
+            "command": "RUN",
+            "feature": "reconnect-v2",
+            "maxCostUsd": 3.25,
+            "profiles": [
+              "web"
+            ],
+            "ticketRefs": [
+              "PULSE-42"
+            ],
+            "acknowledgeOpenPr": true
+          }
+        }
+      ],
+      "errors": [
+        "Dispatch refused",
+        "Conflict"
+      ]
+    }
+  ]
+}

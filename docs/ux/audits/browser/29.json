@@ -1,0 +1,408 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 29,
+      "url": "/pulse/memory",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/memory",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?excludePredicate=status",
+        "/projects/pulse/memory?text=restoreSession&excludePredicate=status"
+      ],
+      "path": "/pulse/memory",
+      "text": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors No memory items yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Memory"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors No memory items yet.",
+      "afterPath": "/pulse/memory",
+      "fields": [
+        [
+          "memory-kind-filter",
+          "select-one",
+          1
+        ],
+        [
+          "memory-status-filter",
+          "select-one",
+          1
+        ],
+        [
+          "Search memory...",
+          "search",
+          false
+        ],
+        [
+          "memory-show-status-mirrors",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        619,
+        0
+      ]
+    },
+    {
+      "id": 29,
+      "url": "/pulse/memory",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/memory",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?excludePredicate=status",
+        "/projects/pulse/memory?text=restoreSession&excludePredicate=status"
+      ],
+      "path": "/pulse/memory",
+      "text": "记忆 类型 全部 事实 决策 偏好 约束 事件模式 笔记 状态 全部 有效 已取代 已拒绝 搜索 显示工单状态镜像 暂无记忆项。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "记忆"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "记忆 类型 全部 事实 决策 偏好 约束 事件模式 笔记 状态 全部 有效 已取代 已拒绝 搜索 显示工单状态镜像 暂无记忆项。",
+      "afterPath": "/pulse/memory",
+      "fields": [
+        [
+          "memory-kind-filter",
+          "select-one",
+          1
+        ],
+        [
+          "memory-status-filter",
+          "select-one",
+          1
+        ],
+        [
+          "搜索记忆...",
+          "search",
+          false
+        ],
+        [
+          "memory-show-status-mirrors",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        619,
+        0
+      ]
+    },
+    {
+      "id": 29,
+      "url": "/pulse/memory",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/memory",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?excludePredicate=status",
+        "/projects/pulse/memory?text=restoreSession&excludePredicate=status"
+      ],
+      "path": "/pulse/memory",
+      "text": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors No memory items yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Memory"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors No memory items yet.",
+      "afterPath": "/pulse/memory",
+      "fields": [
+        [
+          "memory-kind-filter",
+          "select-one",
+          1
+        ],
+        [
+          "memory-status-filter",
+          "select-one",
+          1
+        ],
+        [
+          "Search memory...",
+          "search",
+          false
+        ],
+        [
+          "memory-show-status-mirrors",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        443,
+        0
+      ]
+    },
+    {
+      "id": 29,
+      "url": "/pulse/memory",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/memory",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?excludePredicate=status",
+        "/projects/pulse/memory?text=restoreSession&excludePredicate=status"
+      ],
+      "path": "/pulse/memory",
+      "text": "记忆 类型 全部 事实 决策 偏好 约束 事件模式 笔记 状态 全部 有效 已取代 已拒绝 搜索 显示工单状态镜像 暂无记忆项。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "记忆"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "记忆 类型 全部 事实 决策 偏好 约束 事件模式 笔记 状态 全部 有效 已取代 已拒绝 搜索 显示工单状态镜像 暂无记忆项。",
+      "afterPath": "/pulse/memory",
+      "fields": [
+        [
+          "memory-kind-filter",
+          "select-one",
+          1
+        ],
+        [
+          "memory-status-filter",
+          "select-one",
+          1
+        ],
+        [
+          "搜索记忆...",
+          "search",
+          false
+        ],
+        [
+          "memory-show-status-mirrors",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        443,
+        0
+      ]
+    },
+    {
+      "id": 29,
+      "url": "/pulse/memory",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/memory",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?excludePredicate=status",
+        "/projects/pulse/memory?text=restoreSession&excludePredicate=status"
+      ],
+      "path": "/pulse/memory",
+      "text": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors No memory items yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Memory"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors No memory items yet.",
+      "afterPath": "/pulse/memory",
+      "fields": [
+        [
+          "memory-kind-filter",
+          "select-one",
+          1
+        ],
+        [
+          "memory-status-filter",
+          "select-one",
+          1
+        ],
+        [
+          "Search memory...",
+          "search",
+          false
+        ],
+        [
+          "memory-show-status-mirrors",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        443,
+        0
+      ]
+    }
+  ]
+}

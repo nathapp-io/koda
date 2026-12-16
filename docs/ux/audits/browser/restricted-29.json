@@ -1,0 +1,45 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 29,
+      "url": "/pulse/memory",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory",
+        "GET /projects/pulse/agents",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?excludePredicate=status"
+      ],
+      "path": "/pulse/memory",
+      "text": "Memory Kind All Fact Decision Preference Constraint Incident pattern Note Status All Active Superseded Rejected Search Show ticket status mirrors Failed to load memory items.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Memory"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

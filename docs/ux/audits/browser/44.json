@@ -1,0 +1,322 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 44,
+      "url": "/admin/outbox",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/outbox",
+        "GET /live",
+        "POST /admin/outbox/e1/retry"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/outbox?status=dead"
+      ],
+      "path": "/admin/outbox",
+      "text": "Outbox Status Dead Pending Processing Published Showing 1 of 1 Type Event ID Attempts Last error ticket.created evt1 5 Service unavailable Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Outbox"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "axe": [],
+      "action": "Retry",
+      "clicked": true,
+      "retryEnabled": true,
+      "feedback": [
+        "Retry request submitted for approval."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Retry"
+      ],
+      "after": "Outbox Status Dead Pending Processing Published Showing 1 of 1 Type Event ID Attempts Last error ticket.created evt1 5 Service unavailable Retry",
+      "afterPath": "/admin/outbox",
+      "fields": [
+        [
+          "outbox-status",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        464,
+        0
+      ]
+    },
+    {
+      "id": 44,
+      "url": "/admin/outbox",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/outbox",
+        "GET /live",
+        "POST /admin/outbox/e1/retry"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/outbox?status=dead"
+      ],
+      "path": "/admin/outbox",
+      "text": "发件箱 状态 已终止 待处理 处理中 已发布 显示 1 / 1 类型 事件 ID 尝试次数 上次错误 ticket.created evt1 5 Service unavailable 重试",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "发件箱"
+        ],
+        "buttons": [
+          "重试"
+        ]
+      },
+      "axe": [],
+      "action": "Retry",
+      "clicked": true,
+      "retryEnabled": true,
+      "feedback": [
+        "重试申请已提交审批。"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "重试"
+      ],
+      "after": "发件箱 状态 已终止 待处理 处理中 已发布 显示 1 / 1 类型 事件 ID 尝试次数 上次错误 ticket.created evt1 5 Service unavailable 重试",
+      "afterPath": "/admin/outbox",
+      "fields": [
+        [
+          "outbox-status",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        504,
+        0
+      ]
+    },
+    {
+      "id": 44,
+      "url": "/admin/outbox",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/outbox",
+        "GET /live",
+        "POST /admin/outbox/e1/retry"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/outbox?status=dead"
+      ],
+      "path": "/admin/outbox",
+      "text": "Outbox Status Dead Pending Processing Published Showing 1 of 1 Type Event ID Attempts Last error ticket.created evt1 5 Service unavailable Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Outbox"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "axe": [],
+      "action": "Retry",
+      "clicked": true,
+      "retryEnabled": true,
+      "feedback": [
+        "Retry request submitted for approval."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Retry"
+      ],
+      "after": "Outbox Status Dead Pending Processing Published Showing 1 of 1 Type Event ID Attempts Last error ticket.created evt1 5 Service unavailable Retry",
+      "afterPath": "/admin/outbox",
+      "fields": [
+        [
+          "outbox-status",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        420,
+        0
+      ]
+    },
+    {
+      "id": 44,
+      "url": "/admin/outbox",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/outbox",
+        "GET /live",
+        "POST /admin/outbox/e1/retry"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/outbox?status=dead"
+      ],
+      "path": "/admin/outbox",
+      "text": "发件箱 状态 已终止 待处理 处理中 已发布 显示 1 / 1 类型 事件 ID 尝试次数 上次错误 ticket.created evt1 5 Service unavailable 重试",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "发件箱"
+        ],
+        "buttons": [
+          "重试"
+        ]
+      },
+      "axe": [],
+      "action": "Retry",
+      "clicked": true,
+      "retryEnabled": true,
+      "feedback": [
+        "重试申请已提交审批。"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "重试"
+      ],
+      "after": "发件箱 状态 已终止 待处理 处理中 已发布 显示 1 / 1 类型 事件 ID 尝试次数 上次错误 ticket.created evt1 5 Service unavailable 重试",
+      "afterPath": "/admin/outbox",
+      "fields": [
+        [
+          "outbox-status",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        420,
+        0
+      ]
+    },
+    {
+      "id": 44,
+      "url": "/admin/outbox",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/outbox",
+        "GET /live",
+        "POST /admin/outbox/e1/retry",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/outbox?status=dead"
+      ],
+      "path": "/admin/outbox",
+      "text": "Outbox Status Dead Pending Processing Published Showing 1 of 1 Type Event ID Attempts Last error ticket.created evt1 5 Service unavailable Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Outbox"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "axe": [],
+      "action": "Retry",
+      "clicked": true,
+      "retryEnabled": true,
+      "feedback": [
+        "Retry request submitted for approval."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Retry"
+      ],
+      "after": "Outbox Status Dead Pending Processing Published Showing 1 of 1 Type Event ID Attempts Last error ticket.created evt1 5 Service unavailable Retry",
+      "afterPath": "/admin/outbox",
+      "fields": [
+        [
+          "outbox-status",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        420,
+        0
+      ]
+    }
+  ]
+}

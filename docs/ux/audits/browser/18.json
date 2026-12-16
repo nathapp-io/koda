@@ -1,0 +1,1075 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 18,
+      "url": "/admin/fleet/provider-keys",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live",
+        "GET /fleet/provider-credentials",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/provider-credentials?size=100"
+      ],
+      "path": "/admin/fleet/model-access?tab=keys",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. Refresh Provider id Name Key Add key The key is stored encrypted and never shown again. No provider keys stored",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles",
+          "provider-keys-refresh",
+          "provider-key-add-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@provider-key-add-submit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "provider-key-add-submit",
+        "Add key"
+      ],
+      "after": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. Refresh Provider id Use lowercase letters, digits, dots, dashes or underscores (up to 48 characters). Name Enter a name of 1 to 64 characters. Key A key is 16 to 8192 characters. Add key The key is stored encrypted and never shown again. No provider keys stored",
+      "afterPath": "/admin/fleet/model-access?tab=keys",
+      "fields": [
+        [
+          "provider-key-add-provider",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-key",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        1171,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/admin/fleet/provider-keys",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live",
+        "GET /fleet/provider-credentials"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/provider-credentials?size=100"
+      ],
+      "path": "/admin/fleet/model-access?tab=keys",
+      "text": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档 目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。 刷新 提供商 ID 名称 密钥 添加密钥 密钥加密保存，之后不再显示。 尚未保存任何提供商密钥",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "模型访问"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles",
+          "provider-keys-refresh",
+          "provider-key-add-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@provider-key-add-submit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "provider-key-add-submit",
+        "添加密钥"
+      ],
+      "after": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档 目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。 刷新 提供商 ID 请使用小写字母、数字、点、短横线或下划线（最多 48 个字符）。 名称 名称长度为 1 到 64 个字符。 密钥 密钥长度为 16 到 8192 个字符。 添加密钥 密钥加密保存，之后不再显示。 尚未保存任何提供商密钥",
+      "afterPath": "/admin/fleet/model-access?tab=keys",
+      "fields": [
+        [
+          "provider-key-add-provider",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-key",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        1195,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/admin/fleet/provider-keys",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live",
+        "GET /fleet/provider-credentials"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/provider-credentials?size=100"
+      ],
+      "path": "/admin/fleet/model-access?tab=keys",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. Refresh Provider id Name Key Add key The key is stored encrypted and never shown again. No provider keys stored",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles",
+          "provider-keys-refresh",
+          "provider-key-add-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@provider-key-add-submit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "provider-key-add-submit",
+        "Add key"
+      ],
+      "after": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. Refresh Provider id Use lowercase letters, digits, dots, dashes or underscores (up to 48 characters). Name Enter a name of 1 to 64 characters. Key A key is 16 to 8192 characters. Add key The key is stored encrypted and never shown again. No provider keys stored",
+      "afterPath": "/admin/fleet/model-access?tab=keys",
+      "fields": [
+        [
+          "provider-key-add-provider",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-key",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        839,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/admin/fleet/provider-keys",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live",
+        "GET /fleet/provider-credentials"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/provider-credentials?size=100"
+      ],
+      "path": "/admin/fleet/model-access?tab=keys",
+      "text": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档 目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。 刷新 提供商 ID 名称 密钥 添加密钥 密钥加密保存，之后不再显示。 尚未保存任何提供商密钥",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "模型访问"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles",
+          "provider-keys-refresh",
+          "provider-key-add-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@provider-key-add-submit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "provider-key-add-submit",
+        "添加密钥"
+      ],
+      "after": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档 目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。 刷新 提供商 ID 请使用小写字母、数字、点、短横线或下划线（最多 48 个字符）。 名称 名称长度为 1 到 64 个字符。 密钥 密钥长度为 16 到 8192 个字符。 添加密钥 密钥加密保存，之后不再显示。 尚未保存任何提供商密钥",
+      "afterPath": "/admin/fleet/model-access?tab=keys",
+      "fields": [
+        [
+          "provider-key-add-provider",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-key",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        819,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/admin/fleet/provider-keys",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live",
+        "GET /fleet/provider-credentials",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/provider-credentials?size=100"
+      ],
+      "path": "/admin/fleet/model-access?tab=keys",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. Refresh Provider id Name Key Add key The key is stored encrypted and never shown again. No provider keys stored",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles",
+          "provider-keys-refresh",
+          "provider-key-add-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@provider-key-add-submit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "provider-key-add-submit",
+        "Add key"
+      ],
+      "after": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. Refresh Provider id Use lowercase letters, digits, dots, dashes or underscores (up to 48 characters). Name Enter a name of 1 to 64 characters. Key A key is 16 to 8192 characters. Add key The key is stored encrypted and never shown again. No provider keys stored",
+      "afterPath": "/admin/fleet/model-access?tab=keys",
+      "fields": [
+        [
+          "provider-key-add-provider",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-add-key",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        819,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/pulse/settings?tab=provider-keys",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/provider-credentials",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/model-providers",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/provider-credentials?size=100",
+        "/projects/pulse/fleet/repos?size=100"
+      ],
+      "path": "/pulse/settings?tab=provider-keys",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Provider keys Manage provider credentials for this project. Key values are never shown after saving. Model keys Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. Add provider key Scope Project Repository Provider Other Name Key Add key The key is stored encrypted and never shown again. Tool tokens Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. Add provider key Scope Project Repository Tool tavily brave exa Name Key Add key The key is stored encrypted and never shown again.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Provider keys"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "provider-key-scope-project",
+          "provider-key-scope-repo",
+          "",
+          "provider-key-add",
+          "tool-token-scope-project",
+          "tool-token-scope-repo",
+          "",
+          "tool-token-add"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "button-name",
+          "n": 2,
+          "sample": [
+            [
+              [
+                "form[data-testid=\"model-key-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ],
+            [
+              [
+                "form[data-testid=\"tool-token-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ]
+          ]
+        }
+      ],
+      "action": "@provider-key-scope-repo",
+      "clicked": true,
+      "expanded": "false",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Choose a repository"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Provider keys Manage provider credentials for this project. Key values are never shown after saving. Model keys Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. Add provider key Scope Project Repository Repository Choose a repository Provider Other Name Key Add key The key is stored encrypted and never shown again. Tool tokens Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. Add provider key Scope Project Repository Tool tavily brave exa Name Key Add key The key is stored encrypted and never shown again.",
+      "afterPath": "/pulse/settings?tab=provider-keys",
+      "fields": [
+        [
+          "model-key-repo",
+          "select-one",
+          false
+        ],
+        [
+          "model-key-provider",
+          "select-one",
+          false
+        ],
+        [
+          "provider-key-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-secret",
+          "password",
+          false
+        ],
+        [
+          "tool-token-provider",
+          "select-one",
+          false
+        ],
+        [
+          "tool-token-name",
+          "text",
+          false
+        ],
+        [
+          "tool-token-secret",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        1707,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/pulse/settings?tab=provider-keys",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/provider-credentials",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/model-providers",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/provider-credentials?size=100",
+        "/projects/pulse/fleet/repos?size=100"
+      ],
+      "path": "/pulse/settings?tab=provider-keys",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 项目提供商密钥 管理此项目的提供商凭据。保存后不会再次显示密钥。 模型密钥 可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。 添加提供商密钥 范围 项目 代码库 提供商 其他 名称 密钥 添加密钥 密钥加密保存，之后不再显示。 工具令牌 MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。 添加提供商密钥 范围 项目 代码库 工具 tavily brave exa 名称 密钥 添加密钥 密钥加密保存，之后不再显示。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "项目提供商密钥"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "provider-key-scope-project",
+          "provider-key-scope-repo",
+          "",
+          "provider-key-add",
+          "tool-token-scope-project",
+          "tool-token-scope-repo",
+          "",
+          "tool-token-add"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "button-name",
+          "n": 2,
+          "sample": [
+            [
+              [
+                "form[data-testid=\"model-key-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ],
+            [
+              [
+                "form[data-testid=\"tool-token-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ]
+          ]
+        }
+      ],
+      "action": "@provider-key-scope-repo",
+      "clicked": true,
+      "expanded": "false",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "选择代码库"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 项目提供商密钥 管理此项目的提供商凭据。保存后不会再次显示密钥。 模型密钥 可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。 添加提供商密钥 范围 项目 代码库 代码库 选择代码库 提供商 其他 名称 密钥 添加密钥 密钥加密保存，之后不再显示。 工具令牌 MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。 添加提供商密钥 范围 项目 代码库 工具 tavily brave exa 名称 密钥 添加密钥 密钥加密保存，之后不再显示。",
+      "afterPath": "/pulse/settings?tab=provider-keys",
+      "fields": [
+        [
+          "model-key-repo",
+          "select-one",
+          false
+        ],
+        [
+          "model-key-provider",
+          "select-one",
+          false
+        ],
+        [
+          "provider-key-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-secret",
+          "password",
+          false
+        ],
+        [
+          "tool-token-provider",
+          "select-one",
+          false
+        ],
+        [
+          "tool-token-name",
+          "text",
+          false
+        ],
+        [
+          "tool-token-secret",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        1707,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/pulse/settings?tab=provider-keys",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/provider-credentials",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/model-providers",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/provider-credentials?size=100",
+        "/projects/pulse/fleet/repos?size=100"
+      ],
+      "path": "/pulse/settings?tab=provider-keys",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Provider keys Manage provider credentials for this project. Key values are never shown after saving. Model keys Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. Add provider key Scope Project Repository Provider Other Name Key Add key The key is stored encrypted and never shown again. Tool tokens Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. Add provider key Scope Project Repository Tool tavily brave exa Name Key Add key The key is stored encrypted and never shown again.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Provider keys"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "provider-key-scope-project",
+          "provider-key-scope-repo",
+          "",
+          "provider-key-add",
+          "tool-token-scope-project",
+          "tool-token-scope-repo",
+          "",
+          "tool-token-add"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "button-name",
+          "n": 2,
+          "sample": [
+            [
+              [
+                "form[data-testid=\"model-key-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ],
+            [
+              [
+                "form[data-testid=\"tool-token-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ]
+          ]
+        }
+      ],
+      "action": "@provider-key-scope-repo",
+      "clicked": true,
+      "expanded": "false",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Choose a repository"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Provider keys Manage provider credentials for this project. Key values are never shown after saving. Model keys Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. Add provider key Scope Project Repository Repository Choose a repository Provider Other Name Key Add key The key is stored encrypted and never shown again. Tool tokens Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. Add provider key Scope Project Repository Tool tavily brave exa Name Key Add key The key is stored encrypted and never shown again.",
+      "afterPath": "/pulse/settings?tab=provider-keys",
+      "fields": [
+        [
+          "model-key-repo",
+          "select-one",
+          false
+        ],
+        [
+          "model-key-provider",
+          "select-one",
+          false
+        ],
+        [
+          "provider-key-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-secret",
+          "password",
+          false
+        ],
+        [
+          "tool-token-provider",
+          "select-one",
+          false
+        ],
+        [
+          "tool-token-name",
+          "text",
+          false
+        ],
+        [
+          "tool-token-secret",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        1555,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/pulse/settings?tab=provider-keys",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/provider-credentials",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/model-providers",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/provider-credentials?size=100",
+        "/projects/pulse/fleet/repos?size=100"
+      ],
+      "path": "/pulse/settings?tab=provider-keys",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 项目提供商密钥 管理此项目的提供商凭据。保存后不会再次显示密钥。 模型密钥 可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。 添加提供商密钥 范围 项目 代码库 提供商 其他 名称 密钥 添加密钥 密钥加密保存，之后不再显示。 工具令牌 MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。 添加提供商密钥 范围 项目 代码库 工具 tavily brave exa 名称 密钥 添加密钥 密钥加密保存，之后不再显示。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "项目提供商密钥"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "provider-key-scope-project",
+          "provider-key-scope-repo",
+          "",
+          "provider-key-add",
+          "tool-token-scope-project",
+          "tool-token-scope-repo",
+          "",
+          "tool-token-add"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "button-name",
+          "n": 2,
+          "sample": [
+            [
+              [
+                "form[data-testid=\"model-key-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ],
+            [
+              [
+                "form[data-testid=\"tool-token-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ]
+          ]
+        }
+      ],
+      "action": "@provider-key-scope-repo",
+      "clicked": true,
+      "expanded": "false",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "选择代码库"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 项目提供商密钥 管理此项目的提供商凭据。保存后不会再次显示密钥。 模型密钥 可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。 添加提供商密钥 范围 项目 代码库 代码库 选择代码库 提供商 其他 名称 密钥 添加密钥 密钥加密保存，之后不再显示。 工具令牌 MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。 添加提供商密钥 范围 项目 代码库 工具 tavily brave exa 名称 密钥 添加密钥 密钥加密保存，之后不再显示。",
+      "afterPath": "/pulse/settings?tab=provider-keys",
+      "fields": [
+        [
+          "model-key-repo",
+          "select-one",
+          false
+        ],
+        [
+          "model-key-provider",
+          "select-one",
+          false
+        ],
+        [
+          "provider-key-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-secret",
+          "password",
+          false
+        ],
+        [
+          "tool-token-provider",
+          "select-one",
+          false
+        ],
+        [
+          "tool-token-name",
+          "text",
+          false
+        ],
+        [
+          "tool-token-secret",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        1483,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "url": "/pulse/settings?tab=provider-keys",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/provider-credentials",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/model-providers",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/provider-credentials?size=100",
+        "/projects/pulse/fleet/repos?size=100"
+      ],
+      "path": "/pulse/settings?tab=provider-keys",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Provider keys Manage provider credentials for this project. Key values are never shown after saving. Model keys Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. Add provider key Scope Project Repository Provider Other Name Key Add key The key is stored encrypted and never shown again. Tool tokens Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. Add provider key Scope Project Repository Tool tavily brave exa Name Key Add key The key is stored encrypted and never shown again.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Provider keys"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "provider-key-scope-project",
+          "provider-key-scope-repo",
+          "",
+          "provider-key-add",
+          "tool-token-scope-project",
+          "tool-token-scope-repo",
+          "",
+          "tool-token-add"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "button-name",
+          "n": 2,
+          "sample": [
+            [
+              [
+                "form[data-testid=\"model-key-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ],
+            [
+              [
+                "form[data-testid=\"tool-token-add-form\"] > .space-y-2:nth-child(3) > .focus\\:outline-none.focus\\:ring-2.focus\\:ring-ring"
+              ],
+              "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, r"
+            ]
+          ]
+        }
+      ],
+      "action": "@provider-key-scope-repo",
+      "clicked": true,
+      "expanded": "false",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Choose a repository"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Provider keys Manage provider credentials for this project. Key values are never shown after saving. Model keys Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. Add provider key Scope Project Repository Repository Choose a repository Provider Other Name Key Add key The key is stored encrypted and never shown again. Tool tokens Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. Add provider key Scope Project Repository Tool tavily brave exa Name Key Add key The key is stored encrypted and never shown again.",
+      "afterPath": "/pulse/settings?tab=provider-keys",
+      "fields": [
+        [
+          "model-key-repo",
+          "select-one",
+          false
+        ],
+        [
+          "model-key-provider",
+          "select-one",
+          false
+        ],
+        [
+          "provider-key-name",
+          "text",
+          false
+        ],
+        [
+          "provider-key-secret",
+          "password",
+          false
+        ],
+        [
+          "tool-token-provider",
+          "select-one",
+          false
+        ],
+        [
+          "tool-token-name",
+          "text",
+          false
+        ],
+        [
+          "tool-token-secret",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        1483,
+        0
+      ]
+    }
+  ]
+}

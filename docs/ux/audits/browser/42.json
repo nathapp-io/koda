@@ -1,0 +1,310 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 42,
+      "url": "/admin/security",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/security",
+        "GET /admin/security/mcp-hosts",
+        "GET /live",
+        "PATCH /admin/security"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/security",
+      "text": "Security Instance-wide sign-in rules that apply to every account, whatever its roles. Authentication MCP hosts Require two-factor authentication Everyone confirms a code from an authenticator app when they sign in. Sessions that are already signed in keep working until they end.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Security"
+        ],
+        "buttons": [
+          "Authentication",
+          "MCP hosts",
+          "security-require-two-factor"
+        ]
+      },
+      "axe": [],
+      "action": "@security-require-two-factor",
+      "clicked": true,
+      "switch": "false",
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Security Instance-wide sign-in rules that apply to every account, whatever its roles. Authentication MCP hosts Require two-factor authentication Everyone confirms a code from an authenticator app when they sign in. Sessions that are already signed in keep working until they end.",
+      "afterPath": "/admin/security",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        455,
+        0
+      ]
+    },
+    {
+      "id": 42,
+      "url": "/admin/security",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/security",
+        "GET /admin/security/mcp-hosts",
+        "GET /live",
+        "PATCH /admin/security"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/security",
+      "text": "安全 适用于全部账号（无论角色）的实例级登录规则。 身份验证 MCP 主机 要求双重认证 所有人在登录时都要输入身份验证器应用生成的一次性验证码。已经登录的会话在结束前仍然有效。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "安全"
+        ],
+        "buttons": [
+          "身份验证",
+          "MCP 主机",
+          "security-require-two-factor"
+        ]
+      },
+      "axe": [],
+      "action": "@security-require-two-factor",
+      "clicked": true,
+      "switch": "false",
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "安全 适用于全部账号（无论角色）的实例级登录规则。 身份验证 MCP 主机 要求双重认证 所有人在登录时都要输入身份验证器应用生成的一次性验证码。已经登录的会话在结束前仍然有效。",
+      "afterPath": "/admin/security",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        439,
+        0
+      ]
+    },
+    {
+      "id": 42,
+      "url": "/admin/security",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/security",
+        "GET /admin/security/mcp-hosts",
+        "GET /live",
+        "PATCH /admin/security"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/security",
+      "text": "Security Instance-wide sign-in rules that apply to every account, whatever its roles. Authentication MCP hosts Require two-factor authentication Everyone confirms a code from an authenticator app when they sign in. Sessions that are already signed in keep working until they end.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Security"
+        ],
+        "buttons": [
+          "Authentication",
+          "MCP hosts",
+          "security-require-two-factor"
+        ]
+      },
+      "axe": [],
+      "action": "@security-require-two-factor",
+      "clicked": true,
+      "switch": "false",
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Security Instance-wide sign-in rules that apply to every account, whatever its roles. Authentication MCP hosts Require two-factor authentication Everyone confirms a code from an authenticator app when they sign in. Sessions that are already signed in keep working until they end.",
+      "afterPath": "/admin/security",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        383,
+        0
+      ]
+    },
+    {
+      "id": 42,
+      "url": "/admin/security",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/security",
+        "GET /admin/security/mcp-hosts",
+        "GET /live",
+        "PATCH /admin/security"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/security",
+      "text": "安全 适用于全部账号（无论角色）的实例级登录规则。 身份验证 MCP 主机 要求双重认证 所有人在登录时都要输入身份验证器应用生成的一次性验证码。已经登录的会话在结束前仍然有效。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "安全"
+        ],
+        "buttons": [
+          "身份验证",
+          "MCP 主机",
+          "security-require-two-factor"
+        ]
+      },
+      "axe": [],
+      "action": "@security-require-two-factor",
+      "clicked": true,
+      "switch": "false",
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "安全 适用于全部账号（无论角色）的实例级登录规则。 身份验证 MCP 主机 要求双重认证 所有人在登录时都要输入身份验证器应用生成的一次性验证码。已经登录的会话在结束前仍然有效。",
+      "afterPath": "/admin/security",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        367,
+        0
+      ]
+    },
+    {
+      "id": 42,
+      "url": "/admin/security",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/security",
+        "GET /admin/security/mcp-hosts",
+        "GET /live",
+        "PATCH /admin/security"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/security",
+      "text": "Security Instance-wide sign-in rules that apply to every account, whatever its roles. Authentication MCP hosts Require two-factor authentication Everyone confirms a code from an authenticator app when they sign in. Sessions that are already signed in keep working until they end.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Security"
+        ],
+        "buttons": [
+          "Authentication",
+          "MCP hosts",
+          "security-require-two-factor"
+        ]
+      },
+      "axe": [],
+      "action": "@security-require-two-factor",
+      "clicked": true,
+      "switch": "false",
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Security Instance-wide sign-in rules that apply to every account, whatever its roles. Authentication MCP hosts Require two-factor authentication Everyone confirms a code from an authenticator app when they sign in. Sessions that are already signed in keep working until they end.",
+      "afterPath": "/admin/security",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        367,
+        0
+      ]
+    }
+  ]
+}

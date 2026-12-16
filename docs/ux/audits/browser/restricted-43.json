@@ -1,0 +1,46 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 43,
+      "url": "/admin/audit",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /audit",
+        "GET /audit/keys",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/audit?current=1&size=50"
+      ],
+      "path": "/admin/audit",
+      "text": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys Actor type All actor types User Agent Runner System From (local) To (local) Refresh The audit log is available to administrators only.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Audit log"
+        ],
+        "buttons": [
+          "audit-refresh"
+        ]
+      },
+      "enabled": [
+        "audit-refresh"
+      ],
+      "disabled": []
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 35,
+      "url": "/notifications",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notifications",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/me/notifications?current=1&size=20"
+      ],
+      "path": "/notifications",
+      "text": "Inbox Notification settings Notifications 0 All Unread Mark all read You're all caught up.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Inbox"
+        ],
+        "buttons": [
+          "notifications-filter-all",
+          "notifications-filter-unread",
+          "notifications-mark-all"
+        ]
+      },
+      "enabled": [
+        "notifications-filter-all",
+        "notifications-filter-unread"
+      ],
+      "disabled": [
+        "notifications-mark-all"
+      ]
+    },
+    {
+      "id": 35,
+      "url": "/settings/notifications",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /me/notification-preferences",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/notifications",
+      "text": "Notification settings Choose which notifications reach your inbox. Failed to load data Retry Browser notifications Show a browser notification when an approval is waiting for me Notifications are blocked for this site. Allow them in your browser's site settings.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Notification settings",
+          "Browser notifications"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "Retry"
+      ],
+      "disabled": []
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 34,
+      "url": "/admin/approval-policies",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/approval-policies",
+      "text": "Approval policies Which actions wait for a decision, and who may give it. You do not have permission to manage approval policies.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Approval policies"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    },
+    {
+      "id": 34,
+      "url": "/pulse/approval-policies",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/approval-policies",
+      "text": "Project approval policies Which actions wait for a decision, and who may give it. You do not have permission to manage approval policies.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project approval policies"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

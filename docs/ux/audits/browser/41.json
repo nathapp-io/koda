@@ -1,0 +1,450 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 41,
+      "url": "/admin/roles",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /roles",
+        "GET /live",
+        "GET /permissions/catalog",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/roles",
+      "text": "Roles Create roles and choose which permissions each one grants. New role Name Key Scope Members ",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Roles"
+        ],
+        "buttons": [
+          "role-create"
+        ]
+      },
+      "axe": [],
+      "action": "@role-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New role Key Lowercase letters, digits and hyphens, 2 to 49 characters. Cannot change later. Use lowercase letters, digits and hyphens, starting with a letter (2 to 49 characters) Name Name is required Description Scope Project Global Permissions Wildcards and exclusions Entries such as *.read, prefix.* or !ticket.delete are kept as written, in this order. Add Cancel Save role",
+      "afterPath": "/admin/roles",
+      "fields": [
+        [
+          "role-key",
+          "text",
+          1
+        ],
+        [
+          "role-name",
+          "text",
+          1
+        ],
+        [
+          "role-description",
+          "textarea",
+          1
+        ],
+        [
+          "role-scope",
+          "select-one",
+          1
+        ],
+        [
+          "entry-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "role-create"
+      ]
+    },
+    {
+      "id": 41,
+      "url": "/admin/roles",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /roles",
+        "GET /live",
+        "GET /permissions/catalog",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/roles",
+      "text": "角色 创建角色并选择每个角色授予的权限。 新建角色 名称 标识 范围 成员数 ",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "角色"
+        ],
+        "buttons": [
+          "role-create"
+        ]
+      },
+      "axe": [],
+      "action": "@role-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建角色 标识 小写字母、数字和连字符，2 至 49 个字符，创建后不可更改。 请使用小写字母、数字和连字符，并以字母开头（2 至 49 个字符） 名称 名称为必填项 描述 范围 项目 全局 权限 通配符与排除项 *.read、prefix.* 或 !ticket.delete 这类条目会按原样、按此顺序保存。 添加 取消 保存角色",
+      "afterPath": "/admin/roles",
+      "fields": [
+        [
+          "role-key",
+          "text",
+          1
+        ],
+        [
+          "role-name",
+          "text",
+          1
+        ],
+        [
+          "role-description",
+          "textarea",
+          1
+        ],
+        [
+          "role-scope",
+          "select-one",
+          1
+        ],
+        [
+          "entry-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "role-create"
+      ]
+    },
+    {
+      "id": 41,
+      "url": "/admin/roles",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /roles",
+        "GET /live",
+        "GET /permissions/catalog",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/roles",
+      "text": "Roles Create roles and choose which permissions each one grants. New role Name Key Scope Members ",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Roles"
+        ],
+        "buttons": [
+          "role-create"
+        ]
+      },
+      "axe": [],
+      "action": "@role-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New role Key Lowercase letters, digits and hyphens, 2 to 49 characters. Cannot change later. Use lowercase letters, digits and hyphens, starting with a letter (2 to 49 characters) Name Name is required Description Scope Project Global Permissions Wildcards and exclusions Entries such as *.read, prefix.* or !ticket.delete are kept as written, in this order. Add Cancel Save role",
+      "afterPath": "/admin/roles",
+      "fields": [
+        [
+          "role-key",
+          "text",
+          1
+        ],
+        [
+          "role-name",
+          "text",
+          1
+        ],
+        [
+          "role-description",
+          "textarea",
+          1
+        ],
+        [
+          "role-scope",
+          "select-one",
+          1
+        ],
+        [
+          "entry-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        24,
+        744,
+        90,
+        810,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "role-create"
+      ]
+    },
+    {
+      "id": 41,
+      "url": "/admin/roles",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /roles",
+        "GET /live",
+        "GET /permissions/catalog",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/roles",
+      "text": "角色 创建角色并选择每个角色授予的权限。 新建角色 名称 标识 范围 成员数 ",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "角色"
+        ],
+        "buttons": [
+          "role-create"
+        ]
+      },
+      "axe": [],
+      "action": "@role-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "新建角色 标识 小写字母、数字和连字符，2 至 49 个字符，创建后不可更改。 请使用小写字母、数字和连字符，并以字母开头（2 至 49 个字符） 名称 名称为必填项 描述 范围 项目 全局 权限 通配符与排除项 *.read、prefix.* 或 !ticket.delete 这类条目会按原样、按此顺序保存。 添加 取消 保存角色",
+      "afterPath": "/admin/roles",
+      "fields": [
+        [
+          "role-key",
+          "text",
+          1
+        ],
+        [
+          "role-name",
+          "text",
+          1
+        ],
+        [
+          "role-description",
+          "textarea",
+          1
+        ],
+        [
+          "role-scope",
+          "select-one",
+          1
+        ],
+        [
+          "entry-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        280,
+        1000,
+        90,
+        810,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "role-create"
+      ]
+    },
+    {
+      "id": 41,
+      "url": "/admin/roles",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /roles",
+        "GET /live",
+        "GET /permissions/catalog",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/roles",
+      "text": "Roles Create roles and choose which permissions each one grants. New role Name Key Scope Members ",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Roles"
+        ],
+        "buttons": [
+          "role-create"
+        ]
+      },
+      "axe": [],
+      "action": "@role-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New role Key Lowercase letters, digits and hyphens, 2 to 49 characters. Cannot change later. Use lowercase letters, digits and hyphens, starting with a letter (2 to 49 characters) Name Name is required Description Scope Project Global Permissions Wildcards and exclusions Entries such as *.read, prefix.* or !ticket.delete are kept as written, in this order. Add Cancel Save role",
+      "afterPath": "/admin/roles",
+      "fields": [
+        [
+          "role-key",
+          "text",
+          1
+        ],
+        [
+          "role-name",
+          "text",
+          1
+        ],
+        [
+          "role-description",
+          "textarea",
+          1
+        ],
+        [
+          "role-scope",
+          "select-one",
+          1
+        ],
+        [
+          "entry-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        360,
+        1080,
+        90,
+        810,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "role-create"
+      ]
+    }
+  ]
+}

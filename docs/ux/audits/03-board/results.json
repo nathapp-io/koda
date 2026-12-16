@@ -1,0 +1,457 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "lang": "en",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1450,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 322,
+      "dialog": {
+        "titleTop": 167,
+        "submitBottom": 743,
+        "height": 844
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "Ticket pending approval: demo-2",
+        "Ticket pending approval: demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "Showing 0 of 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "lang": "zh",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1402,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 322,
+      "dialog": {
+        "titleTop": 167,
+        "submitBottom": 743,
+        "height": 844
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "工单等待审批：demo-2",
+        "工单等待审批：demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "显示 0 / 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "theme": "light",
+      "lang": "en",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1450,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 392,
+      "dialog": {
+        "titleTop": 29,
+        "submitBottom": 605,
+        "height": 568
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "smallAfterScroll": {
+        "titleTop": 29,
+        "submitBottom": 605,
+        "height": 568
+      },
+      "smallActionable": true,
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "Ticket pending approval: demo-2",
+        "Ticket pending approval: demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "Showing 0 of 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "theme": "dark",
+      "lang": "zh",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1450,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 392,
+      "dialog": {
+        "titleTop": 29,
+        "submitBottom": 605,
+        "height": 568
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "smallAfterScroll": {
+        "titleTop": 29,
+        "submitBottom": 605,
+        "height": 568
+      },
+      "smallActionable": true,
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "工单等待审批：demo-2",
+        "工单等待审批：demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "显示 0 / 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 768,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1354,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 0,
+      "dialog": {
+        "titleTop": 195,
+        "submitBottom": 771,
+        "height": 900
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "Ticket pending approval: demo-2",
+        "Ticket pending approval: demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "Showing 0 of 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 768,
+      "height": 900,
+      "theme": "dark",
+      "lang": "zh",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1354,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 0,
+      "dialog": {
+        "titleTop": 195,
+        "submitBottom": 771,
+        "height": 900
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "工单等待审批：demo-2",
+        "工单等待审批：demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "显示 0 / 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 1280,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1306,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 0,
+      "dialog": {
+        "titleTop": 195,
+        "submitBottom": 771,
+        "height": 900
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "Ticket pending approval: demo-2",
+        "Ticket pending approval: demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "Showing 0 of 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 1280,
+      "height": 900,
+      "theme": "dark",
+      "lang": "zh",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1306,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 0,
+      "dialog": {
+        "titleTop": 195,
+        "submitBottom": 771,
+        "height": 900
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "工单等待审批：demo-2",
+        "工单等待审批：demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "显示 0 / 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "lang": "en",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1306,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 0,
+      "dialog": {
+        "titleTop": 195,
+        "submitBottom": 771,
+        "height": 900
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "Ticket pending approval: demo-2",
+        "Ticket pending approval: demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "Showing 0 of 100"
+      },
+      "restored": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "lang": "zh",
+      "layout": {
+        "overflow": 0,
+        "arrowTop": 1306,
+        "cards": 100
+      },
+      "clearFocus": "BODY",
+      "longNameOverflow": 0,
+      "dialog": {
+        "titleTop": 195,
+        "submitBottom": 771,
+        "height": 900
+      },
+      "tabs": [
+        "Write",
+        "Preview"
+      ],
+      "short": {
+        "titleTop": -55,
+        "submitBottom": 521,
+        "height": 400
+      },
+      "shortActionable": false,
+      "pendingEnabled": true,
+      "held": [
+        "工单等待审批：demo-2",
+        "工单等待审批：demo-3"
+      ],
+      "after": {
+        "posts": 4,
+        "errors": [
+          "offline",
+          "offline"
+        ],
+        "query": "PULSE-101",
+        "matches": 0,
+        "status": "显示 0 / 100"
+      },
+      "restored": true
+    }
+  ]
+}

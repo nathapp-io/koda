@@ -1,0 +1,1451 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules",
+      "text": "Schedules Cron schedules that run one nax feature until it is done New schedule Name Repo and feature Cron Next fire Status Owner Nightly r1 restore 0 3 * * * Asia/Kuala_Lumpur Dec 17, 2026, 3:00 AM Enabled Alex DisableEditDelete",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Schedules"
+        ],
+        "buttons": [
+          "fleet-schedule-create",
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New schedule Name Use 1 to 80 characters Repo Choose a repo Choose a repo Feature Letters, digits, dot, dash or underscore; it starts with a letter or digit Cron Hourly Daily 09:00 Weekdays 09:00 Mondays 09:00 Custom expression: the five fields are checked when you save. A cron has exactly five fields Timezone Asia/Kuala_Lumpur (this browser) UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney Other zone... Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart. The IANA zone the cron is read in, for example Asia/Singapore. Git ref Blank uses the repo default branch. Profile chain Add Later profiles override earlier ones. Type to search, or show all profiles. Budget per run (USD) Runs without progress before it stops The sche",
+      "afterPath": "/pulse/fleet/schedules",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-repo",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-feature",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          6,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-schedule-repo\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-create"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules",
+      "text": "定时计划 按 cron 运行同一个 nax 功能直到完成的定时计划 新建定时计划 名称 仓库与功能 Cron 下次触发 状态 创建者 Nightly r1 restore 0 3 * * * Asia/Kuala_Lumpur 2026年12月17日 03:00 已启用 Alex 停用编辑删除",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "定时计划"
+        ],
+        "buttons": [
+          "fleet-schedule-create",
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建定时计划 名称 长度为 1 到 80 个字符 仓库 选择仓库 请选择仓库 功能 只能包含字母、数字、点、连字符或下划线，并以字母或数字开头 Cron 每小时 每天 09:00 工作日 09:00 每周一 09:00 自定义表达式：保存时检查五个字段。 cron 必须恰好有五个字段 时区 Asia/Kuala_Lumpur（本浏览器） UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney 其他时区... 五个字段：分、时、日、月、星期。例如 0 9 * * 1-5。两次触发至少间隔 15 分钟。 解读 cron 所用的 IANA 时区，例如 Asia/Singapore。 Git 引用 留空则使用仓库默认分支。 配置链 添加 后面的配置覆盖前面的。输入以搜索，或显示全部配置。 每次运行预算（美元） 无进展运行次数上限 连续这么多次运行都没有新通过的故事时，计划会自动停用（1 到 20）。 调度方式 任意合适的执行器 带指定标签的执行器 指定一个执行器 Shell 命令审批 关闭 受控 升级审批 受控模式只在仓库的 ask 规则命中时询问；升级审批模式对阶段授权之外的任何命令也会询问。两者都需要仓库 nax 配置中的 Bash(...) 允许规则，以及带审批中继的 runner。 取消 保存",
+      "afterPath": "/pulse/fleet/schedules",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-repo",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-feature",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          6,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-schedule-repo\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-create"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules",
+      "text": "Schedules Cron schedules that run one nax feature until it is done New schedule Name Repo and feature Cron Next fire Status Owner Nightly r1 restore 0 3 * * * Asia/Kuala_Lumpur Dec 17, 2026, 3:00 AM Enabled Alex DisableEditDelete",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Schedules"
+        ],
+        "buttons": [
+          "fleet-schedule-create",
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New schedule Name Use 1 to 80 characters Repo Choose a repo Choose a repo Feature Letters, digits, dot, dash or underscore; it starts with a letter or digit Cron Hourly Daily 09:00 Weekdays 09:00 Mondays 09:00 Custom expression: the five fields are checked when you save. A cron has exactly five fields Timezone Asia/Kuala_Lumpur (this browser) UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney Other zone... Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart. The IANA zone the cron is read in, for example Asia/Singapore. Git ref Blank uses the repo default branch. Profile chain Add Later profiles override earlier ones. Type to search, or show all profiles. Budget per run (USD) Runs without progress before it stops The sche",
+      "afterPath": "/pulse/fleet/schedules",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-repo",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-feature",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        104,
+        664,
+        45,
+        855,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          6,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-schedule-repo\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-create"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules",
+      "text": "定时计划 按 cron 运行同一个 nax 功能直到完成的定时计划 新建定时计划 名称 仓库与功能 Cron 下次触发 状态 创建者 Nightly r1 restore 0 3 * * * Asia/Kuala_Lumpur 2026年12月17日 03:00 已启用 Alex 停用编辑删除",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "定时计划"
+        ],
+        "buttons": [
+          "fleet-schedule-create",
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "新建定时计划 名称 长度为 1 到 80 个字符 仓库 选择仓库 请选择仓库 功能 只能包含字母、数字、点、连字符或下划线，并以字母或数字开头 Cron 每小时 每天 09:00 工作日 09:00 每周一 09:00 自定义表达式：保存时检查五个字段。 cron 必须恰好有五个字段 时区 Asia/Kuala_Lumpur（本浏览器） UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney 其他时区... 五个字段：分、时、日、月、星期。例如 0 9 * * 1-5。两次触发至少间隔 15 分钟。 解读 cron 所用的 IANA 时区，例如 Asia/Singapore。 Git 引用 留空则使用仓库默认分支。 配置链 添加 后面的配置覆盖前面的。输入以搜索，或显示全部配置。 每次运行预算（美元） 无进展运行次数上限 连续这么多次运行都没有新通过的故事时，计划会自动停用（1 到 20）。 调度方式 任意合适的执行器 带指定标签的执行器 指定一个执行器 Shell 命令审批 关闭 受控 升级审批 受控模式只在仓库的 ask 规则命中时询问；升级审批模式对阶段授权之外的任何命令也会询问。两者都需要仓库 nax 配置中的 Bash(...) 允许规则，以及带审批中继的 runner。 取消 保存",
+      "afterPath": "/pulse/fleet/schedules",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-repo",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-feature",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        360,
+        920,
+        45,
+        855,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          6,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-schedule-repo\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-create"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules",
+      "text": "Schedules Cron schedules that run one nax feature until it is done New schedule Name Repo and feature Cron Next fire Status Owner Nightly r1 restore 0 3 * * * Asia/Kuala_Lumpur Dec 17, 2026, 3:00 AM Enabled Alex DisableEditDelete",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Schedules"
+        ],
+        "buttons": [
+          "fleet-schedule-create",
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New schedule Name Use 1 to 80 characters Repo Choose a repo Choose a repo Feature Letters, digits, dot, dash or underscore; it starts with a letter or digit Cron Hourly Daily 09:00 Weekdays 09:00 Mondays 09:00 Custom expression: the five fields are checked when you save. A cron has exactly five fields Timezone Asia/Kuala_Lumpur (this browser) UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney Other zone... Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart. The IANA zone the cron is read in, for example Asia/Singapore. Git ref Blank uses the repo default branch. Profile chain Add Later profiles override earlier ones. Type to search, or show all profiles. Budget per run (USD) Runs without progress before it stops The sche",
+      "afterPath": "/pulse/fleet/schedules",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-repo",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-feature",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        440,
+        1000,
+        45,
+        855,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          6,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          4,
+          [
+            "select[data-testid=\"fleet-schedule-repo\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-create"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules/s1",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules/s1",
+        "GET /projects/pulse/fleet/jobs",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/fleet/schedules/preview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/jobs?scheduleId=s1&size=20",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules/s1",
+      "text": "Nightly 0 3 * * * in Asia/Kuala_Lumpur Disable Edit Delete Enabled Configuration Run history Template Repo r1 Feature restore Git ref main Profile chain - Budget per run $5.00 Placement Any fitting runner Shell approvals Off Cron 0 3 * * * Next fire Dec 17, 2026, 3:00 AM (Asia/Kuala_Lumpur) Last fired - Progress 2 stories passed. 0 of 3 runs without progress. Owner Alex Cost so far $1.00",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Nightly",
+          "Template"
+        ],
+        "buttons": [
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete",
+          "Configuration",
+          "Run history"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-edit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "fleet-schedule-name",
+        ""
+      ],
+      "after": "Edit schedule Name The repo and the feature are fixed after create. Cron Hourly Daily 09:00 Weekdays 09:00 Mondays 09:00 Custom expression: the five fields are checked when you save. Timezone Asia/Kuala_Lumpur (this browser) UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney Other zone... Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart. The IANA zone the cron is read in, for example Asia/Singapore. Git ref The ref each run checks out. Profile chain Add Later profiles override earlier ones. Type to search, or show all profiles. Budget per run (USD) Runs without progress before it stops The schedule disables itself after this many runs in a row without a newly passed story (1 to 20). Placement Any fitting runner Runners",
+      "afterPath": "/pulse/fleet/schedules/s1",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          5,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          3,
+          [
+            "select[data-testid=\"fleet-schedule-timezone\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-edit"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules/s1",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules/s1",
+        "GET /projects/pulse/fleet/jobs",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/fleet/schedules/preview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/jobs?scheduleId=s1&size=20",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules/s1",
+      "text": "Nightly 0 3 * * *，时区 Asia/Kuala_Lumpur 停用 编辑 删除 已启用 配置 运行历史 模板 仓库 r1 功能 restore Git 引用 main 配置链 - 每次运行预算 $5.00 调度方式 任意合适的执行器 Shell 审批 关闭 Cron 0 3 * * * 下次触发 2026年12月17日 03:00（Asia/Kuala_Lumpur） 上次触发 - 进展 已通过 2 个故事。连续无进展 0 / 3 次。 创建者 Alex 累计费用 $1.00",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Nightly",
+          "模板"
+        ],
+        "buttons": [
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete",
+          "配置",
+          "运行历史"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-edit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "fleet-schedule-name",
+        ""
+      ],
+      "after": "编辑定时计划 名称 创建后仓库和功能不可更改。 Cron 每小时 每天 09:00 工作日 09:00 每周一 09:00 自定义表达式：保存时检查五个字段。 时区 Asia/Kuala_Lumpur（本浏览器） UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney 其他时区... 五个字段：分、时、日、月、星期。例如 0 9 * * 1-5。两次触发至少间隔 15 分钟。 解读 cron 所用的 IANA 时区，例如 Asia/Singapore。 Git 引用 每次运行检出的引用。 配置链 添加 后面的配置覆盖前面的。输入以搜索，或显示全部配置。 每次运行预算（美元） 无进展运行次数上限 连续这么多次运行都没有新通过的故事时，计划会自动停用（1 到 20）。 调度方式 任意合适的执行器 带指定标签的执行器 指定一个执行器 Shell 命令审批 关闭 受控 升级审批 受控模式只在仓库的 ask 规则命中时询问；升级审批模式对阶段授权之外的任何命令也会询问。两者都需要仓库 nax 配置中的 Bash(...) 允许规则，以及带审批中继的 runner。 取消 保存",
+      "afterPath": "/pulse/fleet/schedules/s1",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          5,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          3,
+          [
+            "select[data-testid=\"fleet-schedule-timezone\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-edit"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules/s1",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules/s1",
+        "GET /projects/pulse/fleet/jobs",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/fleet/schedules/preview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/jobs?scheduleId=s1&size=20",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules/s1",
+      "text": "Nightly 0 3 * * * in Asia/Kuala_Lumpur Disable Edit Delete Enabled Configuration Run history Template Repo r1 Feature restore Git ref main Profile chain - Budget per run $5.00 Placement Any fitting runner Shell approvals Off Cron 0 3 * * * Next fire Dec 17, 2026, 3:00 AM (Asia/Kuala_Lumpur) Last fired - Progress 2 stories passed. 0 of 3 runs without progress. Owner Alex Cost so far $1.00",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Nightly",
+          "Template"
+        ],
+        "buttons": [
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete",
+          "Configuration",
+          "Run history"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-edit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "fleet-schedule-name",
+        ""
+      ],
+      "after": "Edit schedule Name The repo and the feature are fixed after create. Cron Hourly Daily 09:00 Weekdays 09:00 Mondays 09:00 Custom expression: the five fields are checked when you save. Timezone Asia/Kuala_Lumpur (this browser) UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney Other zone... Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart. The IANA zone the cron is read in, for example Asia/Singapore. Git ref The ref each run checks out. Profile chain Add Later profiles override earlier ones. Type to search, or show all profiles. Budget per run (USD) Runs without progress before it stops The schedule disables itself after this many runs in a row without a newly passed story (1 to 20). Placement Any fitting runner Runners",
+      "afterPath": "/pulse/fleet/schedules/s1",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        104,
+        664,
+        45,
+        855,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          5,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          3,
+          [
+            "select[data-testid=\"fleet-schedule-timezone\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-edit"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules/s1",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules/s1",
+        "GET /projects/pulse/fleet/jobs",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/fleet/schedules/preview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/jobs?scheduleId=s1&size=20",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules/s1",
+      "text": "Nightly 0 3 * * *，时区 Asia/Kuala_Lumpur 停用 编辑 删除 已启用 配置 运行历史 模板 仓库 r1 功能 restore Git 引用 main 配置链 - 每次运行预算 $5.00 调度方式 任意合适的执行器 Shell 审批 关闭 Cron 0 3 * * * 下次触发 2026年12月17日 03:00（Asia/Kuala_Lumpur） 上次触发 - 进展 已通过 2 个故事。连续无进展 0 / 3 次。 创建者 Alex 累计费用 $1.00",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Nightly",
+          "模板"
+        ],
+        "buttons": [
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete",
+          "配置",
+          "运行历史"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-edit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "fleet-schedule-name",
+        ""
+      ],
+      "after": "编辑定时计划 名称 创建后仓库和功能不可更改。 Cron 每小时 每天 09:00 工作日 09:00 每周一 09:00 自定义表达式：保存时检查五个字段。 时区 Asia/Kuala_Lumpur（本浏览器） UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney 其他时区... 五个字段：分、时、日、月、星期。例如 0 9 * * 1-5。两次触发至少间隔 15 分钟。 解读 cron 所用的 IANA 时区，例如 Asia/Singapore。 Git 引用 每次运行检出的引用。 配置链 添加 后面的配置覆盖前面的。输入以搜索，或显示全部配置。 每次运行预算（美元） 无进展运行次数上限 连续这么多次运行都没有新通过的故事时，计划会自动停用（1 到 20）。 调度方式 任意合适的执行器 带指定标签的执行器 指定一个执行器 Shell 命令审批 关闭 受控 升级审批 受控模式只在仓库的 ask 规则命中时询问；升级审批模式对阶段授权之外的任何命令也会询问。两者都需要仓库 nax 配置中的 Bash(...) 允许规则，以及带审批中继的 runner。 取消 保存",
+      "afterPath": "/pulse/fleet/schedules/s1",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        360,
+        920,
+        45,
+        855,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          5,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          3,
+          [
+            "select[data-testid=\"fleet-schedule-timezone\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-edit"
+      ]
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules/s1",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules/s1",
+        "GET /projects/pulse/fleet/jobs",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/fleet/schedules/preview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/jobs?scheduleId=s1&size=20",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules/s1",
+      "text": "Nightly 0 3 * * * in Asia/Kuala_Lumpur Disable Edit Delete Enabled Configuration Run history Template Repo r1 Feature restore Git ref main Profile chain - Budget per run $5.00 Placement Any fitting runner Shell approvals Off Cron 0 3 * * * Next fire Dec 17, 2026, 3:00 AM (Asia/Kuala_Lumpur) Last fired - Progress 2 stories passed. 0 of 3 runs without progress. Owner Alex Cost so far $1.00",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Nightly",
+          "Template"
+        ],
+        "buttons": [
+          "fleet-schedule-disable",
+          "fleet-schedule-edit",
+          "fleet-schedule-delete",
+          "Configuration",
+          "Run history"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-schedule-edit",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "fleet-schedule-name",
+        ""
+      ],
+      "after": "Edit schedule Name The repo and the feature are fixed after create. Cron Hourly Daily 09:00 Weekdays 09:00 Mondays 09:00 Custom expression: the five fields are checked when you save. Timezone Asia/Kuala_Lumpur (this browser) UTC Asia/Singapore Asia/Hong_Kong Asia/Shanghai Asia/Tokyo Asia/Kolkata Europe/London Europe/Berlin America/New_York America/Los_Angeles Australia/Sydney Other zone... Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart. The IANA zone the cron is read in, for example Asia/Singapore. Git ref The ref each run checks out. Profile chain Add Later profiles override earlier ones. Type to search, or show all profiles. Budget per run (USD) Runs without progress before it stops The schedule disables itself after this many runs in a row without a newly passed story (1 to 20). Placement Any fitting runner Runners",
+      "afterPath": "/pulse/fleet/schedules/s1",
+      "fields": [
+        [
+          "fleet-schedule-name",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-cron",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-timezone",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-ref",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-profiles-input",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-max-cost",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-no-progress-limit",
+          "text",
+          false
+        ],
+        [
+          "fleet-schedule-placement",
+          "select-one",
+          false
+        ],
+        [
+          "fleet-schedule-bash-mode",
+          "select-one",
+          false
+        ]
+      ],
+      "bounds": [
+        440,
+        1000,
+        45,
+        855,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          5,
+          [
+            "input[data-testid=\"fleet-schedule-name\"]"
+          ]
+        ],
+        [
+          "select-name",
+          3,
+          [
+            "select[data-testid=\"fleet-schedule-timezone\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "fleet-schedule-edit"
+      ]
+    }
+  ]
+}

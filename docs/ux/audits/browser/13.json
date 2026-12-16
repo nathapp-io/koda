@@ -1,0 +1,518 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 13,
+      "url": "/pulse/settings?tab=members",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/invites",
+        "GET /projects/pulse/roles",
+        "GET /agents",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/invites",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?principals=all"
+      ],
+      "path": "/pulse/settings?tab=members",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. Choose a role Member Add member Every agent is already a member of this project. No members yet. Invites Invite someone by email, or share a one-time link when email is unavailable. Choose a role Member Send invite No pending invites.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Members (0)",
+          "Invites"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "member-add-submit",
+          "Send invite"
+        ]
+      },
+      "axe": [],
+      "action": "Send invite",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. Choose a role Member Add member Every agent is already a member of this project. No members yet. Invites Invite someone by email, or share a one-time link when email is unavailable. Choose a role Member Send invite No pending invites.",
+      "afterPath": "/pulse/settings?tab=members",
+      "fields": [
+        [
+          "member-add-email",
+          "email",
+          false
+        ],
+        [
+          "member-add-role",
+          "select-one",
+          "Role"
+        ],
+        [
+          "email",
+          "email",
+          false
+        ],
+        [
+          "role",
+          "select-one",
+          "Role"
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        873,
+        0
+      ]
+    },
+    {
+      "id": 13,
+      "url": "/pulse/settings?tab=members",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/invites",
+        "GET /projects/pulse/roles",
+        "GET /agents",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/invites",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?principals=all"
+      ],
+      "path": "/pulse/settings?tab=members",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 成员 (0) 可以查看和参与此项目的人员。 选择角色 Member 添加成员 所有代理都已是此项目的成员。 暂无成员。 邀请 通过邮箱邀请他人；邮件不可用时也可分享一次性链接。 选择角色 Member 发送邀请 暂无待处理的邀请。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "成员 (0)",
+          "邀请"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "member-add-submit",
+          "发送邀请"
+        ]
+      },
+      "axe": [],
+      "action": "Send invite",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 成员 (0) 可以查看和参与此项目的人员。 选择角色 Member 添加成员 所有代理都已是此项目的成员。 暂无成员。 邀请 通过邮箱邀请他人；邮件不可用时也可分享一次性链接。 选择角色 Member 发送邀请 暂无待处理的邀请。",
+      "afterPath": "/pulse/settings?tab=members",
+      "fields": [
+        [
+          "member-add-email",
+          "email",
+          false
+        ],
+        [
+          "member-add-role",
+          "select-one",
+          "角色"
+        ],
+        [
+          "email",
+          "email",
+          false
+        ],
+        [
+          "role",
+          "select-one",
+          "角色"
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        873,
+        0
+      ]
+    },
+    {
+      "id": 13,
+      "url": "/pulse/settings?tab=members",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/invites",
+        "GET /projects/pulse/roles",
+        "GET /agents",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/invites",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?principals=all"
+      ],
+      "path": "/pulse/settings?tab=members",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. Choose a role Member Add member Every agent is already a member of this project. No members yet. Invites Invite someone by email, or share a one-time link when email is unavailable. Choose a role Member Send invite No pending invites.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Members (0)",
+          "Invites"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "member-add-submit",
+          "Send invite"
+        ]
+      },
+      "axe": [],
+      "action": "Send invite",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. Choose a role Member Add member Every agent is already a member of this project. No members yet. Invites Invite someone by email, or share a one-time link when email is unavailable. Choose a role Member Send invite No pending invites.",
+      "afterPath": "/pulse/settings?tab=members",
+      "fields": [
+        [
+          "member-add-email",
+          "email",
+          false
+        ],
+        [
+          "member-add-role",
+          "select-one",
+          "Role"
+        ],
+        [
+          "email",
+          "email",
+          false
+        ],
+        [
+          "role",
+          "select-one",
+          "Role"
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        721,
+        0
+      ]
+    },
+    {
+      "id": 13,
+      "url": "/pulse/settings?tab=members",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/invites",
+        "GET /projects/pulse/roles",
+        "GET /agents",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/invites"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?principals=all"
+      ],
+      "path": "/pulse/settings?tab=members",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 成员 (0) 可以查看和参与此项目的人员。 选择角色 Member 添加成员 所有代理都已是此项目的成员。 暂无成员。 邀请 通过邮箱邀请他人；邮件不可用时也可分享一次性链接。 选择角色 Member 发送邀请 暂无待处理的邀请。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "成员 (0)",
+          "邀请"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "member-add-submit",
+          "发送邀请"
+        ]
+      },
+      "axe": [],
+      "action": "Send invite",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 成员 (0) 可以查看和参与此项目的人员。 选择角色 Member 添加成员 所有代理都已是此项目的成员。 暂无成员。 邀请 通过邮箱邀请他人；邮件不可用时也可分享一次性链接。 选择角色 Member 发送邀请 暂无待处理的邀请。",
+      "afterPath": "/pulse/settings?tab=members",
+      "fields": [
+        [
+          "member-add-email",
+          "email",
+          false
+        ],
+        [
+          "member-add-role",
+          "select-one",
+          "角色"
+        ],
+        [
+          "email",
+          "email",
+          false
+        ],
+        [
+          "role",
+          "select-one",
+          "角色"
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        689,
+        0
+      ]
+    },
+    {
+      "id": 13,
+      "url": "/pulse/settings?tab=members",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/invites",
+        "GET /projects/pulse/roles",
+        "GET /agents",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/invites",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?principals=all"
+      ],
+      "path": "/pulse/settings?tab=members",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. Choose a role Member Add member Every agent is already a member of this project. No members yet. Invites Invite someone by email, or share a one-time link when email is unavailable. Choose a role Member Send invite No pending invites.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Members (0)",
+          "Invites"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "member-add-submit",
+          "Send invite"
+        ]
+      },
+      "axe": [],
+      "action": "Send invite",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. Choose a role Member Add member Every agent is already a member of this project. No members yet. Invites Invite someone by email, or share a one-time link when email is unavailable. Choose a role Member Send invite No pending invites.",
+      "afterPath": "/pulse/settings?tab=members",
+      "fields": [
+        [
+          "member-add-email",
+          "email",
+          false
+        ],
+        [
+          "member-add-role",
+          "select-one",
+          "Role"
+        ],
+        [
+          "email",
+          "email",
+          false
+        ],
+        [
+          "role",
+          "select-one",
+          "Role"
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        689,
+        0
+      ]
+    }
+  ]
+}

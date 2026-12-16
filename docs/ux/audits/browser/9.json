@@ -1,0 +1,631 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 9,
+      "url": "/pulse/flows",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/flows?current=1&size=20"
+      ],
+      "path": "/pulse/flows",
+      "text": "Flows State Features Spend / cap Created Running restore $2.50 / $10.00 Dec 16, 2026, 01:12 PM Previous Page 1 Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Flows"
+        ],
+        "buttons": [
+          "flows-prev",
+          "flows-next"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Flows State Features Spend / cap Created Running restore $2.50 / $10.00 Dec 16, 2026, 01:12 PM Previous Page 1 Next",
+      "afterPath": "/pulse/flows",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        358,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/flows?current=1&size=20"
+      ],
+      "path": "/pulse/flows",
+      "text": "流程 状态 功能 花费 / 上限 创建时间 运行中 restore $2.50 / $10.00 2026年12月16日 13:12 上一页 第 1 页 下一页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "流程"
+        ],
+        "buttons": [
+          "flows-prev",
+          "flows-next"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "流程 状态 功能 花费 / 上限 创建时间 运行中 restore $2.50 / $10.00 2026年12月16日 13:12 上一页 第 1 页 下一页",
+      "afterPath": "/pulse/flows",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        358,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/flows?current=1&size=20"
+      ],
+      "path": "/pulse/flows",
+      "text": "Flows State Features Spend / cap Created Running restore $2.50 / $10.00 Dec 16, 2026, 01:12 PM Previous Page 1 Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Flows"
+        ],
+        "buttons": [
+          "flows-prev",
+          "flows-next"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Flows State Features Spend / cap Created Running restore $2.50 / $10.00 Dec 16, 2026, 01:12 PM Previous Page 1 Next",
+      "afterPath": "/pulse/flows",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        332,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/flows?current=1&size=20"
+      ],
+      "path": "/pulse/flows",
+      "text": "流程 状态 功能 花费 / 上限 创建时间 运行中 restore $2.50 / $10.00 2026年12月16日 13:12 上一页 第 1 页 下一页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "流程"
+        ],
+        "buttons": [
+          "flows-prev",
+          "flows-next"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "流程 状态 功能 花费 / 上限 创建时间 运行中 restore $2.50 / $10.00 2026年12月16日 13:12 上一页 第 1 页 下一页",
+      "afterPath": "/pulse/flows",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        332,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/flows?current=1&size=20"
+      ],
+      "path": "/pulse/flows",
+      "text": "Flows State Features Spend / cap Created Running restore $2.50 / $10.00 Dec 16, 2026, 01:12 PM Previous Page 1 Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Flows"
+        ],
+        "buttons": [
+          "flows-prev",
+          "flows-next"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Flows State Features Spend / cap Created Running restore $2.50 / $10.00 Dec 16, 2026, 01:12 PM Previous Page 1 Next",
+      "afterPath": "/pulse/flows",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        332,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows/f1",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/flows/f1/stop",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/flows/f1",
+      "text": "restore feature/restore Running Stop flow Flow details ID f1 Entry Thread Branch feature/restore Reviewer role Reviews the feature output before it is accepted. review-model Supervisor role Coordinates the feature steps and decides the next one. supervisor-model Created Dec 16, 2026, 01:12 PM Spend / cap $2.50 / $10.00 restore Waiting for answers · Branch feature/restore",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "restore",
+          "Flow details",
+          "restore"
+        ],
+        "buttons": [
+          "Stop flow"
+        ]
+      },
+      "axe": [],
+      "action": "Stop flow",
+      "clicked": true,
+      "enabledAgain": true,
+      "duplicateConfirmation": true,
+      "feedback": [
+        "Approval requested"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Stop flow"
+      ],
+      "after": "restore feature/restore Running Stop flow Approval requested Open approvals Flow details ID f1 Entry Thread Branch feature/restore Reviewer role Reviews the feature output before it is accepted. review-model Supervisor role Coordinates the feature steps and decides the next one. supervisor-model Created Dec 16, 2026, 01:12 PM Spend / cap $2.50 / $10.00 restore Waiting for answers · Branch feature/restore",
+      "afterPath": "/pulse/flows/f1",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        839,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows/f1",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/flows/f1/stop",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/flows/f1",
+      "text": "restore feature/restore 运行中 停止流程 流程详情 ID f1 入口 线程 分支 feature/restore 评审角色 在接受功能输出前进行审阅。 review-model 监督角色 协调功能的各个步骤并决定下一步。 supervisor-model 创建时间 2026年12月16日 13:12 已花费 / 上限 $2.50 / $10.00 restore 等待回答 · 分支 feature/restore",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "restore",
+          "流程详情",
+          "restore"
+        ],
+        "buttons": [
+          "停止流程"
+        ]
+      },
+      "axe": [],
+      "action": "Stop flow",
+      "clicked": true,
+      "enabledAgain": true,
+      "duplicateConfirmation": true,
+      "feedback": [
+        "已请求审批"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "停止流程"
+      ],
+      "after": "restore feature/restore 运行中 停止流程 已请求审批 查看审批 流程详情 ID f1 入口 线程 分支 feature/restore 评审角色 在接受功能输出前进行审阅。 review-model 监督角色 协调功能的各个步骤并决定下一步。 supervisor-model 创建时间 2026年12月16日 13:12 已花费 / 上限 $2.50 / $10.00 restore 等待回答 · 分支 feature/restore",
+      "afterPath": "/pulse/flows/f1",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        819,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows/f1",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/flows/f1/stop",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/flows/f1",
+      "text": "restore feature/restore Running Stop flow Flow details ID f1 Entry Thread Branch feature/restore Reviewer role Reviews the feature output before it is accepted. review-model Supervisor role Coordinates the feature steps and decides the next one. supervisor-model Created Dec 16, 2026, 01:12 PM Spend / cap $2.50 / $10.00 restore Waiting for answers · Branch feature/restore",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "restore",
+          "Flow details",
+          "restore"
+        ],
+        "buttons": [
+          "Stop flow"
+        ]
+      },
+      "axe": [],
+      "action": "Stop flow",
+      "clicked": true,
+      "enabledAgain": true,
+      "duplicateConfirmation": true,
+      "feedback": [
+        "Approval requested"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Stop flow"
+      ],
+      "after": "restore feature/restore Running Stop flow Approval requested Open approvals Flow details ID f1 Entry Thread Branch feature/restore Reviewer role Reviews the feature output before it is accepted. review-model Supervisor role Coordinates the feature steps and decides the next one. supervisor-model Created Dec 16, 2026, 01:12 PM Spend / cap $2.50 / $10.00 restore Waiting for answers · Branch feature/restore",
+      "afterPath": "/pulse/flows/f1",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        683,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows/f1",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/flows/f1/stop",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/flows/f1",
+      "text": "restore feature/restore 运行中 停止流程 流程详情 ID f1 入口 线程 分支 feature/restore 评审角色 在接受功能输出前进行审阅。 review-model 监督角色 协调功能的各个步骤并决定下一步。 supervisor-model 创建时间 2026年12月16日 13:12 已花费 / 上限 $2.50 / $10.00 restore 等待回答 · 分支 feature/restore",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "restore",
+          "流程详情",
+          "restore"
+        ],
+        "buttons": [
+          "停止流程"
+        ]
+      },
+      "axe": [],
+      "action": "Stop flow",
+      "clicked": true,
+      "enabledAgain": true,
+      "duplicateConfirmation": true,
+      "feedback": [
+        "已请求审批"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "停止流程"
+      ],
+      "after": "restore feature/restore 运行中 停止流程 已请求审批 查看审批 流程详情 ID f1 入口 线程 分支 feature/restore 评审角色 在接受功能输出前进行审阅。 review-model 监督角色 协调功能的各个步骤并决定下一步。 supervisor-model 创建时间 2026年12月16日 13:12 已花费 / 上限 $2.50 / $10.00 restore 等待回答 · 分支 feature/restore",
+      "afterPath": "/pulse/flows/f1",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        663,
+        0
+      ]
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows/f1",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "GET /projects/pulse/members",
+        "GET /live",
+        "POST /projects/pulse/flows/f1/stop",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/flows/f1",
+      "text": "restore feature/restore Running Stop flow Flow details ID f1 Entry Thread Branch feature/restore Reviewer role Reviews the feature output before it is accepted. review-model Supervisor role Coordinates the feature steps and decides the next one. supervisor-model Created Dec 16, 2026, 01:12 PM Spend / cap $2.50 / $10.00 restore Waiting for answers · Branch feature/restore",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "restore",
+          "Flow details",
+          "restore"
+        ],
+        "buttons": [
+          "Stop flow"
+        ]
+      },
+      "axe": [],
+      "action": "Stop flow",
+      "clicked": true,
+      "enabledAgain": true,
+      "duplicateConfirmation": true,
+      "feedback": [
+        "Approval requested"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Stop flow"
+      ],
+      "after": "restore feature/restore Running Stop flow Approval requested Open approvals Flow details ID f1 Entry Thread Branch feature/restore Reviewer role Reviews the feature output before it is accepted. review-model Supervisor role Coordinates the feature steps and decides the next one. supervisor-model Created Dec 16, 2026, 01:12 PM Spend / cap $2.50 / $10.00 restore Waiting for answers · Branch feature/restore",
+      "afterPath": "/pulse/flows/f1",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        663,
+        0
+      ]
+    }
+  ]
+}

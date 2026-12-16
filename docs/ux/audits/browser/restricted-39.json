@@ -1,0 +1,59 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 39,
+      "url": "/settings/account",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /auth/2fa",
+        "GET /auth/sessions",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/settings/account",
+      "text": "Account Profile Password 2FA Sessions Profile Email: alex@example.invalid Display name Save profile",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Account",
+          "Profile",
+          "Two-factor authentication",
+          "Sessions"
+        ],
+        "buttons": [
+          "Profile",
+          "Password",
+          "2FA",
+          "Sessions",
+          "Save profile",
+          "Retry",
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "Profile",
+        "Password",
+        "2FA",
+        "Sessions"
+      ],
+      "disabled": [
+        "Save profile"
+      ]
+    }
+  ]
+}

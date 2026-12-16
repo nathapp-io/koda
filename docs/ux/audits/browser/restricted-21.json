@@ -1,0 +1,76 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 21,
+      "url": "/admin/fleet",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet",
+      "text": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Only global administrators can manage the fleet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    },
+    {
+      "id": 21,
+      "url": "/pulse/fleet/overview",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/fleet/overview",
+      "text": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. You do not have access to this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

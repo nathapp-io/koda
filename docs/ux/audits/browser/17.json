@@ -1,0 +1,285 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 17,
+      "url": "/admin/fleet/model-access",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet/model-access",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runners enrolled",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-credentials-tab-profiles",
+      "clicked": true,
+      "panelText": "",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-profiles",
+        "fleet-credentials-tab-profiles",
+        "Profiles"
+      ],
+      "after": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles",
+      "afterPath": "/admin/fleet/model-access?tab=profiles",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        369,
+        0
+      ]
+    },
+    {
+      "id": 17,
+      "url": "/admin/fleet/model-access",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet/model-access",
+      "text": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档 尚未注册运行器",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "模型访问"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-credentials-tab-profiles",
+      "clicked": true,
+      "panelText": "",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-profiles",
+        "fleet-credentials-tab-profiles",
+        "配置档"
+      ],
+      "after": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档",
+      "afterPath": "/admin/fleet/model-access?tab=profiles",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        393,
+        0
+      ]
+    },
+    {
+      "id": 17,
+      "url": "/admin/fleet/model-access",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet/model-access",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runners enrolled",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-credentials-tab-profiles",
+      "clicked": true,
+      "panelText": "",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-profiles",
+        "fleet-credentials-tab-profiles",
+        "Profiles"
+      ],
+      "after": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles",
+      "afterPath": "/admin/fleet/model-access?tab=profiles",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        289,
+        0
+      ]
+    },
+    {
+      "id": 17,
+      "url": "/admin/fleet/model-access",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet/model-access",
+      "text": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档 尚未注册运行器",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "模型访问"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-credentials-tab-profiles",
+      "clicked": true,
+      "panelText": "",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-profiles",
+        "fleet-credentials-tab-profiles",
+        "配置档"
+      ],
+      "after": "模型访问 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 刷新 访问 已存储密钥 配置档",
+      "afterPath": "/admin/fleet/model-access?tab=profiles",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        289,
+        0
+      ]
+    },
+    {
+      "id": 17,
+      "url": "/admin/fleet/model-access",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet/model-access",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles No runners enrolled",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh",
+          "fleet-credentials-tab-grid",
+          "model-access-tab-keys",
+          "fleet-credentials-tab-profiles"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-credentials-tab-profiles",
+      "clicked": true,
+      "panelText": "",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "radix-vue-tabs-v-0-0-trigger-profiles",
+        "fleet-credentials-tab-profiles",
+        "Profiles"
+      ],
+      "after": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Access Stored keys Profiles",
+      "afterPath": "/admin/fleet/model-access?tab=profiles",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        289,
+        0
+      ]
+    }
+  ]
+}

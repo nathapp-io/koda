@@ -1,0 +1,398 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 46,
+      "url": "/pulse/labels",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/labels",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/labels",
+      "text": "Labels Create Label Name Color … Create Label Color Name Actions Needs review Edit Delete",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Labels",
+          "Create Label"
+        ],
+        "buttons": [
+          "Create Label",
+          "Edit",
+          "Delete"
+        ]
+      },
+      "axe": [],
+      "action": "Create Label",
+      "clicked": true,
+      "escapeText": "Urgent",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "label-name",
+        null,
+        ""
+      ],
+      "after": "Labels Create Label Name Color Urgent Create Label Color Name Actions Needs review Edit Delete",
+      "afterPath": "/pulse/labels",
+      "fields": [
+        [
+          "label-name",
+          "text",
+          1
+        ],
+        [
+          "",
+          "color",
+          "Color"
+        ],
+        [
+          "#FFFFFF",
+          "text",
+          "Color"
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        680,
+        0
+      ]
+    },
+    {
+      "id": 46,
+      "url": "/pulse/labels",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/labels",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/labels",
+      "text": "标签 创建标签 名称 颜色 … 创建标签 颜色 名称 操作 Needs review 编辑 删除",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "标签",
+          "创建标签"
+        ],
+        "buttons": [
+          "创建标签",
+          "编辑",
+          "删除"
+        ]
+      },
+      "axe": [],
+      "action": "Create Label",
+      "clicked": true,
+      "escapeText": "Urgent",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "label-name",
+        null,
+        ""
+      ],
+      "after": "标签 创建标签 名称 颜色 Urgent 创建标签 颜色 名称 操作 Needs review 编辑 删除",
+      "afterPath": "/pulse/labels",
+      "fields": [
+        [
+          "label-name",
+          "text",
+          1
+        ],
+        [
+          "",
+          "color",
+          "颜色"
+        ],
+        [
+          "#FFFFFF",
+          "text",
+          "颜色"
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        684,
+        0
+      ]
+    },
+    {
+      "id": 46,
+      "url": "/pulse/labels",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/labels",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/labels",
+      "text": "Labels Create Label Name Color … Create Label Color Name Actions Needs review Edit Delete",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Labels",
+          "Create Label"
+        ],
+        "buttons": [
+          "Create Label",
+          "Edit",
+          "Delete"
+        ]
+      },
+      "axe": [],
+      "action": "Create Label",
+      "clicked": true,
+      "escapeText": "Urgent",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "label-name",
+        null,
+        ""
+      ],
+      "after": "Labels Create Label Name Color Urgent Create Label Color Name Actions Needs review Edit Delete",
+      "afterPath": "/pulse/labels",
+      "fields": [
+        [
+          "label-name",
+          "text",
+          1
+        ],
+        [
+          "",
+          "color",
+          "Color"
+        ],
+        [
+          "#FFFFFF",
+          "text",
+          "Color"
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        532,
+        0
+      ]
+    },
+    {
+      "id": 46,
+      "url": "/pulse/labels",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/labels",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/labels",
+      "text": "标签 创建标签 名称 颜色 … 创建标签 颜色 名称 操作 Needs review 编辑 删除",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "标签",
+          "创建标签"
+        ],
+        "buttons": [
+          "创建标签",
+          "编辑",
+          "删除"
+        ]
+      },
+      "axe": [],
+      "action": "Create Label",
+      "clicked": true,
+      "escapeText": "Urgent",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "label-name",
+        null,
+        ""
+      ],
+      "after": "标签 创建标签 名称 颜色 Urgent 创建标签 颜色 名称 操作 Needs review 编辑 删除",
+      "afterPath": "/pulse/labels",
+      "fields": [
+        [
+          "label-name",
+          "text",
+          1
+        ],
+        [
+          "",
+          "color",
+          "颜色"
+        ],
+        [
+          "#FFFFFF",
+          "text",
+          "颜色"
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        532,
+        0
+      ]
+    },
+    {
+      "id": 46,
+      "url": "/pulse/labels",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/labels",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/labels",
+      "text": "Labels Create Label Name Color … Create Label Color Name Actions Needs review Edit Delete",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Labels",
+          "Create Label"
+        ],
+        "buttons": [
+          "Create Label",
+          "Edit",
+          "Delete"
+        ]
+      },
+      "axe": [],
+      "action": "Create Label",
+      "clicked": true,
+      "escapeText": "Urgent",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "label-name",
+        null,
+        ""
+      ],
+      "after": "Labels Create Label Name Color Urgent Create Label Color Name Actions Needs review Edit Delete",
+      "afterPath": "/pulse/labels",
+      "fields": [
+        [
+          "label-name",
+          "text",
+          1
+        ],
+        [
+          "",
+          "color",
+          "Color"
+        ],
+        [
+          "#FFFFFF",
+          "text",
+          "Color"
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        532,
+        0
+      ]
+    }
+  ]
+}

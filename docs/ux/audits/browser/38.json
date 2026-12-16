@@ -1,0 +1,510 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 38,
+      "url": "/forgot-password",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/forgot-password",
+      "text": "K Forgot password? Email Send reset link Back to sign in",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Forgot password?"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 1,
+      "feedback": [
+        "Email is required"
+      ],
+      "focus": [
+        "INPUT",
+        "email",
+        null,
+        ""
+      ],
+      "after": "K Forgot password? Email Email is required Send reset link Back to sign in",
+      "afterPath": "/forgot-password",
+      "fields": [
+        [
+          "email",
+          "email",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/forgot-password",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/forgot-password",
+      "text": "K 忘记密码？ 电子邮箱 发送重置链接 返回登录",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "忘记密码？"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 1,
+      "feedback": [
+        "请输入邮箱"
+      ],
+      "focus": [
+        "INPUT",
+        "email",
+        null,
+        ""
+      ],
+      "after": "K 忘记密码？ 电子邮箱 请输入邮箱 发送重置链接 返回登录",
+      "afterPath": "/forgot-password",
+      "fields": [
+        [
+          "email",
+          "email",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/forgot-password",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/forgot-password",
+      "text": "K Forgot password? Email Send reset link Back to sign in",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Forgot password?"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 1,
+      "feedback": [
+        "Email is required"
+      ],
+      "focus": [
+        "INPUT",
+        "email",
+        null,
+        ""
+      ],
+      "after": "K Forgot password? Email Email is required Send reset link Back to sign in",
+      "afterPath": "/forgot-password",
+      "fields": [
+        [
+          "email",
+          "email",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/forgot-password",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/forgot-password",
+      "text": "K 忘记密码？ 电子邮箱 发送重置链接 返回登录",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "忘记密码？"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 1,
+      "feedback": [
+        "请输入邮箱"
+      ],
+      "focus": [
+        "INPUT",
+        "email",
+        null,
+        ""
+      ],
+      "after": "K 忘记密码？ 电子邮箱 请输入邮箱 发送重置链接 返回登录",
+      "afterPath": "/forgot-password",
+      "fields": [
+        [
+          "email",
+          "email",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1280,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/forgot-password",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/forgot-password",
+      "text": "K Forgot password? Email Send reset link Back to sign in",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Forgot password?"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 1,
+      "feedback": [
+        "Email is required"
+      ],
+      "focus": [
+        "INPUT",
+        "email",
+        null,
+        ""
+      ],
+      "after": "K Forgot password? Email Email is required Send reset link Back to sign in",
+      "afterPath": "/forgot-password",
+      "fields": [
+        [
+          "email",
+          "email",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1440,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/reset-password/test-reset",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/reset-password/test-reset",
+      "text": "K Reset password New password Confirm new password Reset password",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Reset password"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nReset password\nNew password\n"
+      ],
+      "after": "K Reset password New password Password must be at least 8 characters Confirm new password Reset password",
+      "afterPath": "/reset-password/test-reset",
+      "fields": [
+        [
+          "newPassword",
+          "password",
+          1
+        ],
+        [
+          "confirmNewPassword",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/reset-password/test-reset",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/reset-password/test-reset",
+      "text": "K 重置密码 新密码 确认新密码 重置密码",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "重置密码"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\n重置密码\n新密码\n\n密码至少需要 8 个字符\n\n确认新密"
+      ],
+      "after": "K 重置密码 新密码 密码至少需要 8 个字符 确认新密码 重置密码",
+      "afterPath": "/reset-password/test-reset",
+      "fields": [
+        [
+          "newPassword",
+          "password",
+          1
+        ],
+        [
+          "confirmNewPassword",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/reset-password/test-reset",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/reset-password/test-reset",
+      "text": "K Reset password New password Confirm new password Reset password",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Reset password"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nReset password\nNew password\n"
+      ],
+      "after": "K Reset password New password Password must be at least 8 characters Confirm new password Reset password",
+      "afterPath": "/reset-password/test-reset",
+      "fields": [
+        [
+          "newPassword",
+          "password",
+          1
+        ],
+        [
+          "confirmNewPassword",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/reset-password/test-reset",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/reset-password/test-reset",
+      "text": "K 重置密码 新密码 确认新密码 重置密码",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "重置密码"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\n重置密码\n新密码\n\n密码至少需要 8 个字符\n\n确认新密"
+      ],
+      "after": "K 重置密码 新密码 密码至少需要 8 个字符 确认新密码 重置密码",
+      "afterPath": "/reset-password/test-reset",
+      "fields": [
+        [
+          "newPassword",
+          "password",
+          1
+        ],
+        [
+          "confirmNewPassword",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1280,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 38,
+      "url": "/reset-password/test-reset",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/reset-password/test-reset",
+      "text": "K Reset password New password Confirm new password Reset password",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Reset password"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nReset password\nNew password\n"
+      ],
+      "after": "K Reset password New password Password must be at least 8 characters Confirm new password Reset password",
+      "afterPath": "/reset-password/test-reset",
+      "fields": [
+        [
+          "newPassword",
+          "password",
+          1
+        ],
+        [
+          "confirmNewPassword",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1440,
+        0,
+        900,
+        0
+      ]
+    }
+  ]
+}
