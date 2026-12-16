@@ -3,7 +3,7 @@
   "feature": "web-ux-p1-fixes",
   "branchName": "feat/web-ux-p1-fixes",
   "createdAt": "2026-12-16T08:47:36.451Z",
-  "updatedAt": "2026-12-16T10:01:46.115Z",
+  "updatedAt": "2026-12-16T10:31:50.587Z",
   "userStories": [
     {
       "id": "US-001",
@@ -370,14 +370,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Combines asynchronous approval reconciliation with newest-answer semantics across three pages; permission-sensitive cancel/requeue paths require security-isolated TDD."
+        "reasoning": "Combines asynchronous approval reconciliation with newest-answer semantics across three pages; permission-sensitive cancel/requeue paths require security-isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
@@ -416,7 +419,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8363e8e32a7ec1557e17aa2539206e58c4f30dcf"
     },
     {
       "id": "US-006",
