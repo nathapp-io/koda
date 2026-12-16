@@ -311,6 +311,33 @@ describe('parseThreadLine approval_requested fields (US-007)', () => {
     expect(parsed).toMatchObject({ type: 'approval_requested', tool: 'bash' });
     expect(parsed).not.toHaveProperty('webExposure');
   });
+
+  const rd = (seq: number, over: Record<string, unknown> = {}) => ({ seq, title: 'Guide', url: 'https://example.org/guide', ...over });
+  const rv = (over: Record<string, unknown> = {}) => ({ readCount: 5, incomplete: true, reads: [rd(5), rd(5, { title: 'FAQ', url: 'https://example.org/faq' })], ...over });
+
+  it('US-004 AC-1: keeps a valid webReview with webExposure', () => {
+    expect(parseThreadLine(completeApproval({ webExposure: true, webReview: rv() }))).toMatchObject({ webExposure: true, webReview: rv() });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['absent webExposure', { webReview: rv() }],
+    ['extra field', { webExposure: true, webReview: rv({ x: 1 }) }],
+    ['unsafe readCount', { webExposure: true, webReview: rv({ readCount: 2 ** 53 }) }],
+    ['non-boolean incomplete', { webExposure: true, webReview: rv({ incomplete: 1 }) }],
+    ['51 reads', { webExposure: true, webReview: rv({ readCount: 60, reads: Array.from({ length: 51 }, () => rd(1)) }) }],
+    ['decreasing seq', { webExposure: true, webReview: rv({ reads: [rd(5), rd(4)] }) }],
+    ['fractional seq', { webExposure: true, webReview: rv({ reads: [rd(1.5)] }) }],
+    ['non-string url', { webExposure: true, webReview: rv({ reads: [rd(1, { url: 3 })] }) }],
+    ['complete with zero entries', { webExposure: true, webReview: rv({ incomplete: false, reads: [] }) }],
+    ['complete with a gap', { webExposure: true, webReview: rv({ readCount: 3, incomplete: false, reads: [rd(1), rd(3)] }) }],
+    ['complete with 50 entries', { webExposure: true, webReview: rv({ readCount: 50, incomplete: false, reads: Array.from({ length: 50 }, () => rd(50)) }) }],
+    ['complete with wrong final seq', { webExposure: true, webReview: rv({ readCount: 4, incomplete: false, reads: [rd(1), rd(2)] }) }],
+    ['credentialed url', { webExposure: true, webReview: rv({ reads: [rd(1, { url: 'https://u:p@e.org/' })] }) }],
+  ])('US-004 AC-4/5: discards only webReview on %s', (_name, over) => {
+    const parsed = parseThreadLine(completeApproval(over));
+    expect(parsed).toMatchObject({ type: 'approval_requested', tool: 'bash', summary: 'Run the test suite' });
+    expect(parsed).not.toHaveProperty('webReview');
+  });
 });
 
 describe('parseThreadLine session_started mode (US-007)', () => {

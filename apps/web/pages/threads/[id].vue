@@ -4,7 +4,7 @@ import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { moveConfirmCopy } from '~/lib/thread-move'
-import type { ThreadApprovalDecision } from '~/lib/thread-types'
+import type { ThreadApprovalDecision, ThreadWebTrust } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
@@ -147,8 +147,8 @@ const onMove = async (): Promise<void> => {
   if (!result.ok) toast.error(extractApiError(result.error))
 }
 const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
-const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> =>
-  controller.decideApproval(requestId, decision)
+const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
+  webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
 /**

@@ -20,6 +20,18 @@ export class ThreadApprovalDeliveryDto {
   @ApiProperty({ description: 'When the runner acknowledged the decision' }) at: string;
 }
 
+export class ThreadWebReviewReadDto {
+  @ApiProperty({ description: 'The read this result belongs to; several results may share one' }) seq: number;
+  @ApiProperty() title: string;
+  @ApiProperty() url: string;
+}
+
+export class ThreadWebReviewDto {
+  @ApiProperty({ description: 'Number of web reads the review covers, including omitted results' }) readCount: number;
+  @ApiProperty({ description: 'True when the listed reads do not cover every read' }) incomplete: boolean;
+  @ApiProperty({ type: [ThreadWebReviewReadDto] }) reads: ThreadWebReviewReadDto[];
+}
+
 /**
  * thread-agents-modes US-007: one answerable session approval the thread waits on. `command` and `unsandboxed` are
  * absent when the request did not carry them; `reason` is the runner's own explanation of why it asks; `delivery` is
@@ -34,6 +46,7 @@ export class ThreadPendingApprovalDto {
   @ApiProperty({ description: 'When the runner stops waiting for the decision' }) expiresAt: string;
   @ApiProperty({ required: false, description: 'Set when the request would leave the session sandbox' }) unsandboxed?: true;
   @ApiProperty({ required: false, description: 'Set when the request is for a web-exposure guard action' }) webExposure?: true;
+  @ApiProperty({ required: false, type: ThreadWebReviewDto, description: 'The web reads the person reviews before trusting; only with webExposure' }) webReview?: ThreadWebReviewDto;
   @ApiProperty({ required: false, type: ThreadApprovalDeliveryDto, description: 'The runner\'s outcome for the last decision sent for this request' }) delivery?: ThreadApprovalDeliveryDto;
 }
 
@@ -277,6 +290,10 @@ export class AnswerQuestionDto {
  */
 export class DecideThreadApprovalDto {
   @Allow() @ApiProperty({ enum: ['allow', 'deny'], description: 'allow runs the pending tool, deny refuses it' }) decision: string;
+  @Allow() @ApiPropertyOptional({
+    type: 'object', additionalProperties: true,
+    description: 'Optional until-next-read web trust grant, allow only: {grant, throughReadCount, confirmOmitted?}',
+  }) webTrust?: unknown;
 }
 
 export class CreateThreadDto {

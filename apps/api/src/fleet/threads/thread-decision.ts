@@ -36,7 +36,33 @@ export function validateApprovalDecision(value: unknown): ThreadApprovalDecision
   return decision;
 }
 
+/** The raw grant a client sends with an allow decision (thread-web-trust US-005). */
+export interface ThreadWebTrustInput {
+  grant: 'until-next-read';
+  throughReadCount: number;
+  confirmOmitted?: true;
+}
+
+/**
+ * The grant `value` carries, or undefined when absent. Anything malformed, or a grant on a deny, is a 400
+ * `threads.input`: `null`, extra fields, another grant, a bad count, a `confirmOmitted` other than literal true.
+ */
+export function validateWebTrust(decision: ThreadApprovalDecision, value: unknown): ThreadWebTrustInput | undefined {
+  if (value === undefined) return undefined;
+  const bad = () => new ValidationAppException({ reason: 'webTrust' }, 'threads.input');
+  if (decision !== 'allow' || typeof value !== 'object' || value === null || Array.isArray(value)) throw bad();
+  const row = value as Record<string, unknown>;
+  const keys = Object.keys(row);
+  if (keys.some((key) => key !== 'grant' && key !== 'throughReadCount' && key !== 'confirmOmitted')) throw bad();
+  if (row.grant !== 'until-next-read') throw bad();
+  const count = row.throughReadCount;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1) throw bad();
+  if (Object.hasOwn(row, 'confirmOmitted') && row.confirmOmitted !== true) throw bad();
+  return { grant: 'until-next-read', throughReadCount: count, ...(row.confirmOmitted === true ? { confirmOmitted: true as const } : {}) };
+}
+
 /** The payload a decision sends; the shape `pendingApprovals` is checked against in `command()`. */
-export function decisionPayload(requestId: string, decision: ThreadApprovalDecision): ThreadDecisionPayload {
+export function decisionPayload(requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrustInput): ThreadDecisionPayload {
+  if (webTrust !== undefined && decision === 'allow') return { requestId, decision, webTrust };
   return { requestId, decision };
 }

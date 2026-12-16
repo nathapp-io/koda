@@ -1,6 +1,8 @@
 import { MODEL_ID_RE, THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
+import { decodeWebReview } from '../domain/web-review';
+import type { ThreadWebReview } from '../domain/web-review';
 
 export interface InputConsumedThreadLine {
   type: 'input_consumed';
@@ -111,6 +113,7 @@ export interface ApprovalRequestedThreadLine {
   expiresAt?: string;
   unsandboxed?: true;
   webExposure?: true;
+  webReview?: ThreadWebReview;
   /** Absent on a minimal line; `false` marks a request the person cannot answer from the thread. */
   answerable?: boolean;
 }
@@ -376,7 +379,11 @@ function withApprovalFields(line: ApprovalRequestedThreadLine, value: Record<str
   if (isNonEmptyString(value.command, APPROVAL_COMMAND_MAX)) complete.command = value.command;
   if (isNonEmptyString(value.reason, APPROVAL_REASON_MAX)) complete.reason = value.reason;
   if (value.unsandboxed === true) complete.unsandboxed = true;
-  if (value.webExposure === true) complete.webExposure = true;
+  if (value.webExposure === true) {
+    complete.webExposure = true;
+    const webReview = decodeWebReview(value.webReview, true);
+    if (webReview) complete.webReview = webReview;
+  }
   return complete;
 }
 

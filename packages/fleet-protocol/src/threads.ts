@@ -212,8 +212,27 @@ export const THREAD_IMAGE_LIMITS = {
   maxUnattachedPerUser: 20,
   mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
 } as const;
-/** thread-agents-modes US-008: a text answer to a pending question, or a decision on a pending approval. */
-export type ThreadAnswerPayload = { requestId: string; text: string } | { requestId: string; decision: 'allow' | 'deny' };
+/** thread-web-trust: the retained reads an approval review shows (ordered by read). */
+export interface ThreadWebReview {
+  readCount: number;
+  incomplete: boolean;
+  /** Ordered by read; one read event's results share one seq. */
+  reads: Array<{ seq: number; title: string; url: string }>;
+}
+
+/** thread-web-trust: the grant a reviewer sends with an allow answer. */
+export interface ThreadWebTrust {
+  grant: 'until-next-read';
+  throughReadCount: number;
+  /** Present and literally `true` only when the reviewer confirmed omitted history. */
+  confirmOmitted?: true;
+}
+
+/** `webTrust` exists only on the allow variant: deny and text answers cannot carry a grant. */
+export type ThreadAnswerPayload =
+  | { requestId: string; text: string; decision?: never; webTrust?: never }
+  | { requestId: string; decision: 'deny'; text?: never; webTrust?: never }
+  | { requestId: string; decision: 'allow'; text?: never; webTrust?: ThreadWebTrust };
 
 export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
 

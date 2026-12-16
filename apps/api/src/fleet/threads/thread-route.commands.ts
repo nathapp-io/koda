@@ -1,4 +1,5 @@
 import { validateThreadMode } from './thread-mode';
+import { validateApprovalDecision, validateWebTrust } from './thread-decision';
 import type { ThreadMode } from '../common/thread-jobs';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ForbiddenAppException } from '@nathapp/nestjs-common';
@@ -243,12 +244,20 @@ export class ThreadRouteCommands implements OnModuleInit {
       parse: (input) => {
         const route = parseRouteInput(input, ['slug', 'projectId', 'id', 'requestId']);
         const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
-        return { ...route, approval: parseBody(DecideThreadApprovalDto, value.approval ?? {}) };
+        // The raw nested grant is validated before parseBody's transformation can strip or interpret its keys.
+        // Refused before any policy hold and again on replay (the engine re-runs parse on the frozen input).
+        const isPlain = typeof value.approval === 'object' && value.approval !== null && !Array.isArray(value.approval);
+        const rawApproval = isPlain ? value.approval as Record<string, unknown> : {};
+        const rawTrust = Object.hasOwn(rawApproval, 'webTrust') ? rawApproval.webTrust : undefined;
+        const trust = rawTrust === undefined ? undefined : validateWebTrust(validateApprovalDecision(rawApproval.decision), rawTrust);
+        const approval = parseBody(DecideThreadApprovalDto, isPlain ? { ...rawApproval, webTrust: undefined } : value.approval ?? {});
+        if (trust !== undefined) approval.webTrust = trust;
+        return { ...route, approval };
       },
       // The same key and authority as the text answer: an approval decision steers the live turn too.
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.answer', { projectId: input.projectId })).allowed;
-        await this.threads.decide(input.projectId, input.id, principal.id, input.requestId, input.approval.decision, canOperate);
+        await this.threads.decide(input.projectId, input.id, principal.id, input.requestId, input.approval.decision, canOperate, input.approval.webTrust);
         return {};
       },
       toResult: (result) => result,

@@ -39,6 +39,8 @@ import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies'
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
+import { WebReviewBindings, enrichApproval, readWebTrust, refuseGrant } from './web/web-review';
+import type { WebExposure } from '@nathapp/nax-agent/web';
 import { buildJobMcpInput, type RepoMcpReader } from './mcp/job-mcp-input';
 import { expandMcpMentions, prepareMcpPrompt } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpInput } from './mcp/session-mcp';
@@ -365,6 +367,9 @@ export class ThreadJobRun {
   private trackedWeb: TrackedThreadWeb | null = null;
   /** US-011: the flush `stopTrackedWeb` started, kept so a synchronous halt's caller can still await it. */
   private trackedWebStop: Promise<void> | null = null;
+  /** thread-web-trust US-002: the active native exposure and the approval reviews bound to this session's requests. */
+  private nativeExposure: WebExposure | null = null;
+  private readonly reviewBindings = new WebReviewBindings();
   /**
    * thread-mcp US-015: the pool the opened session's MCP providers run on. The session owns it, so the run takes it
    * over as soon as the open answers and closes it on every path that ends the session — `startSessionClose` does the
@@ -905,6 +910,7 @@ export class ThreadJobRun {
    */
   private trackWeb(thread: ThreadAssign, opened: ThreadWebOpened | undefined): void {
     if (opened === undefined) return;
+    if (thread.backend.kind === 'native') this.nativeExposure = opened.exposure;
     this.trackedWeb = trackThreadWeb({
       threadId: thread.threadId,
       backend: thread.web?.search?.backend,
@@ -927,6 +933,8 @@ export class ThreadJobRun {
   private stopTrackedWeb(): Promise<void> {
     const tracked = this.trackedWeb;
     this.trackedWeb = null;
+    this.nativeExposure = null;
+    this.reviewBindings.clear();
     if (tracked !== null) {
       this.trackedWebStop = tracked.stop();
       return this.trackedWebStop;
@@ -1473,8 +1481,15 @@ export class ThreadJobRun {
     }
   }
 
-  private consume(event: SessionEvent, writer: ThreadEventWriter): void {
+  private consume(raw: SessionEvent, writer: ThreadEventWriter): void {
     if (!this.accepting()) return;
+    let event = raw;
+    if (typeof event === 'object' && event !== null) {
+      if (event.type === 'approval_resolved') this.reviewBindings.release(event.requestId);
+      else if (event.type === 'approval_requested') {
+        event = enrichApproval(event, this.nativeExposure, this.reviewBindings, this.deps.now().getTime());
+      }
+    }
     let estimatedCostUsd: number | undefined;
     if (typeof event === 'object' && event !== null && event.type === 'usage' && event.costSource === 'unpriced' && this.estimateRates !== null) {
       const estimate = estimateUsageCost(this.estimateRates, event);
@@ -1508,6 +1523,11 @@ export class ThreadJobRun {
     const done = this.turnDone;
     this.turnDone = null;
     done?.();
+  }
+
+  /** thread-web-trust: how many approval reviews are bound right now (observed by specs). */
+  get webReviewBindingCount(): number {
+    return this.reviewBindings.size;
   }
 
   get isClosing(): boolean {
@@ -1842,10 +1862,16 @@ export class ThreadJobRun {
 
   /** nax-agent decides whether the ask is still answerable; its status is the ack's detail when it is not. */
   private applyAnswer(payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
+    // thread-web-trust US-003: a grant-bearing answer is validated against its binding before the ordinary decoder.
+    const trust = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+      ? readWebTrust(payload as Record<string, unknown>)
+      : undefined;
+    if (trust === null) return { result: 'rejected', detail: 'invalid payload' };
     const answer = readAnswer(payload);
     if (answer === null) return { result: 'rejected', detail: 'invalid payload' };
     const session = this.session;
     if (session === null) return { result: 'rejected', detail: 'session_not_ready' };
+    if (trust !== undefined) return this.applyGrantAnswer(session, answer.requestId, trust);
     try {
       const status: unknown = session.answer(answer.requestId, answer.reply);
       if (status instanceof Promise) {
@@ -1863,6 +1889,40 @@ export class ThreadJobRun {
       this.deps.log.warn('thread session answer failed', { jobId: this.jobId, error: errorMessage(error) });
       return { result: 'rejected', detail: 'unknown' };
     }
+  }
+
+  /**
+   * thread-web-trust US-003: an allow that vouches for the bound review. Every check runs before `session.answer`; the
+   * grant is applied only on a synchronous `accepted`, before the resumed tool continuation, and through exactly the
+   * bound count (a later read stays unvouched). The binding is consumed first, so a replay finds none. A
+   * promise-returning answer is forwarded as before but never grants.
+   */
+  private applyGrantAnswer(session: AgentSession, requestId: string, trust: NonNullable<ReturnType<typeof readWebTrust>>): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
+    const exposure = this.nativeExposure;
+    const binding = this.reviewBindings.get(requestId);
+    const refusal = refuseGrant(trust, binding, exposure, this.deps.now().getTime());
+    if (refusal !== null || binding === undefined || exposure === null) {
+      return { result: 'rejected', detail: `web trust refused: ${refusal ?? 'no review'}` };
+    }
+    this.reviewBindings.release(requestId);
+    let status: unknown;
+    try {
+      status = session.answer(requestId, { decision: 'allow' });
+    } catch (error) {
+      this.deps.log.warn('thread session answer failed', { jobId: this.jobId, error: errorMessage(error) });
+      return { result: 'rejected', detail: 'unknown' };
+    }
+    if (status instanceof Promise) {
+      // Not native: the answer still stands, but trust is never applied after the continuation may have resumed.
+      return status.then((value: string) => value === 'accepted' ? { result: 'ok' as const } : { result: 'rejected' as const, detail: String(value) })
+        .catch((error: unknown) => {
+          this.deps.log.warn('thread session answer failed', { jobId: this.jobId, error: errorMessage(error) });
+          return { result: 'rejected' as const, detail: 'unknown' };
+        });
+    }
+    if (status !== 'accepted') return { result: 'rejected', detail: String(status) };
+    exposure.grant('until-next-read', binding.readCount);
+    return { result: 'ok' };
   }
 
   /**

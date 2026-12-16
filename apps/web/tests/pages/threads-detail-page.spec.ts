@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n'
 import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, enI18n } from '../helpers/fleet-harness'
+import { createThreadController } from '~/lib/thread-controller'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
@@ -225,6 +226,8 @@ function mountPage(over: {
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
   confirmResult?: boolean
+  /** B7: when set, decideApproval is the real controller's, posting through this mocked transport. */
+  apiPost?: jest.Mock
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -246,7 +249,12 @@ function mountPage(over: {
   const refreshJob = jest.fn(async () => undefined)
   // thread-agents-modes US-012: the page binds the mode control and the approval cards to these two controller actions.
   const changeMode = jest.fn(async () => ({ ok: true }))
-  const decideApproval = jest.fn(async () => ({ ok: true }))
+  const stubDecide = jest.fn(async () => ({ ok: true }))
+  const decideApproval = over.apiPost === undefined ? stubDecide : jest.fn(createThreadController({
+    api: { get: jest.fn(async () => ({})), post: over.apiPost, patch: jest.fn() },
+    slug: 'web', threadId: 'th1',
+    openStream: () => ({ close: () => undefined }), setTimer: () => null, clearTimer: () => undefined, now: () => 0,
+  }).decideApproval)
   // thread-steer US-007: the transcript's Discard control runs this controller action.
   const discardMessage = jest.fn(async () => over.discardResult ?? { ok: true })
   // The page surfaces every answer through the toast: a refusal as an error, a held discard as the request it names.
@@ -916,6 +924,53 @@ describe('US-012 AC-5, AC-10: pages/[project]/threads/[id].vue — mode control 
     await m.settle()
 
     expect(m.decideApproval).toHaveBeenCalledWith('req-9', 'allow')
+    m.app.unmount()
+  })
+
+  test('B7: Trust on a complete review reaches the controller with the request id and the exact grant', async () => {
+    const webReview = { readCount: 2, incomplete: false, reads: [{ seq: 1, title: 'A', url: 'https://example.com/1' }, { seq: 2, title: 'B', url: 'https://example.com/2' }] }
+    const m = mountPage({ thread: threadDetail({ activeJob: { id: 'j1', state: 'RUNNING', requesterUserId: 'u1' }, pendingApprovals: [approval({ requestId: 'req-t', tool: 'web_fetch', webExposure: true, webReview })] }), permissions: MODE_KEYS })
+    await m.settle()
+
+    const trust = m.app.one('[data-testid="thread-approval-trust"]')
+    expect(trust).toBeDefined()
+    if (trust !== undefined) (trust.props.onClick as () => void)()
+    await m.settle()
+
+    expect(m.decideApproval).toHaveBeenCalledWith('req-t', 'allow', { grant: 'until-next-read', throughReadCount: 2 })
+    m.app.unmount()
+  })
+
+  test('B7: Trust posts the exact grant to the encoded project approval URL', async () => {
+    const apiPost = jest.fn(async () => ({}))
+    const webReview = { readCount: 2, incomplete: false, reads: [{ seq: 1, title: 'A', url: 'https://example.com/1' }, { seq: 2, title: 'B', url: 'https://example.com/2' }] }
+    const m = mountPage({ apiPost, thread: threadDetail({ activeJob: { id: 'j1', state: 'RUNNING', requesterUserId: 'u1' }, pendingApprovals: [approval({ requestId: 'req/t 1', tool: 'web_fetch', webExposure: true, webReview })] }), permissions: MODE_KEYS })
+    await m.settle()
+
+    const trust = m.app.one('[data-testid="thread-approval-trust"]')
+    if (trust !== undefined) (trust.props.onClick as () => void)()
+    await m.settle()
+
+    expect(apiPost).toHaveBeenCalledWith('/projects/web/threads/th1/approvals/req%2Ft%201', { decision: 'allow', webTrust: { grant: 'until-next-read', throughReadCount: 2 } })
+    m.app.unmount()
+  })
+
+  test('B7: bulk approval through ThreadReview posts decision-only bodies', async () => {
+    const apiPost = jest.fn(async () => ({}))
+    const m = mountPage({ apiPost, thread: threadDetail({ activeJob: { id: 'j1', state: 'RUNNING', requesterUserId: 'u1' }, pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2' })] }), permissions: MODE_KEYS })
+    await m.settle()
+
+    const all = m.app.one('[data-testid="review-all"]')
+    expect(all).toBeDefined()
+    if (all !== undefined) (all.props.onClick as () => void)()
+    await m.settle()
+    const confirm = m.app.one('[data-testid="review-confirm"]')
+    expect(confirm).toBeDefined()
+    if (confirm !== undefined) (confirm.props.onClick as () => void)()
+    await m.settle()
+
+    expect(apiPost).toHaveBeenCalledWith('/projects/web/threads/th1/approvals/a1', { decision: 'allow' })
+    expect(apiPost).toHaveBeenCalledWith('/projects/web/threads/th1/approvals/a2', { decision: 'allow' })
     m.app.unmount()
   })
 

@@ -107,6 +107,49 @@ describeIntegration('fleet thread pending approvals (PG, US-007)', () => {
     expect(thread.pendingApprovals[0]).not.toHaveProperty('webExposure');
   });
 
+  const REVIEW = {
+    readCount: 5, incomplete: true,
+    reads: [{ seq: 5, title: 'Guide', url: 'https://example.org/guide' }, { seq: 5, title: 'FAQ', url: 'https://example.org/faq' }],
+  };
+  const detail = async (s: ThreadJobSeed): Promise<{ pendingApprovals: Array<PendingApproval & { webReview?: unknown }> }> =>
+    data(await request(server).get(`/api/projects/web/threads/${s.threadId}`)
+      .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200));
+
+  it('US-004 AC-1: ingests webReview and returns it exactly in thread detail', async () => {
+    const s = await fresh('approvals-review');
+    await put(s, [approval({ webExposure: true, webReview: REVIEW })]);
+    expect((await detail(s)).pendingApprovals[0]?.webReview).toEqual(REVIEW);
+  });
+
+  it('US-004 AC-2: a delivery update preserves webReview', async () => {
+    const s = await fresh('approvals-review-delivery');
+    await put(s, [approval({ webExposure: true, webReview: REVIEW })]);
+    await prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: [{
+      ...((await pendingOf(s)) as Array<Record<string, unknown>>)[0],
+      delivery: { decision: 'allow', result: 'rejected', detail: null, at: EXPIRES_AT },
+    }] } });
+    const entry = (await detail(s)).pendingApprovals[0];
+    expect(entry?.webReview).toEqual(REVIEW);
+    expect(entry).toHaveProperty('delivery');
+  });
+
+  it('US-004 AC-3: approval_resolved removes the review', async () => {
+    const s = await fresh('approvals-review-resolved');
+    const size = await put(s, [approval({ webExposure: true, webReview: REVIEW })]);
+    await put(s, [{ type: 'approval_resolved', requestId: 'r1', decision: 'allow', decidedBy: 'user' }], size);
+    expect((await detail(s)).pendingApprovals).toEqual([]);
+  });
+
+  it('US-004 AC-8: another thread exposes none of the first thread\'s review; legacy rows read without one', async () => {
+    const a = await fresh('approvals-review-a');
+    const b = await fresh('approvals-review-b');
+    await put(a, [approval({ webExposure: true, webReview: REVIEW })]);
+    await put(b, [approval({ requestId: 'legacy' })]);
+    const other = await detail(b);
+    expect(JSON.stringify(other)).not.toContain('example.org');
+    expect(other.pendingApprovals[0]).not.toHaveProperty('webReview');
+  });
+
   it('US-007 AC-6: an answerable false request leaves pendingApprovals unchanged', async () => {
     const s = await fresh('approvals-ac6');
     const size = await put(s, [approval({ requestId: 'r1' })]);

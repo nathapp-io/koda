@@ -2115,7 +2115,15 @@
         "rejected": "运行器未应用该决定：{detail}",
         "rejectedNoDetail": "运行器未应用该决定。",
         "invisible": "警告：已将 {count} 个不可见或控制字符显示为标记。",
-        "retry": "再次发送"
+        "retry": "再次发送",
+        "reviewCount": "已审阅的网页读取（截至第 {count} 次）",
+        "reviewShown": "显示 {count} 条保留的结果",
+        "trust": "信任至下次读取",
+        "trustExplain": "这将允许当前待处理的调用。信任涵盖截至第 {count} 次的所有读取；未见过的网址仍会询问。",
+        "omittedWarning": "部分结果可能缺失。是否信任截至第 {count} 次的所有读取，包括未显示的？",
+        "confirm": "确认",
+        "cancel": "取消",
+        "policyPending": "此决定正在等待审批（请求 {id}）。尚未发送给运行器。"
       },
       "message": {
         "modelUnavailable": "提供商不支持此模型。请选择其他模型或更新运行器的模型适配器。",

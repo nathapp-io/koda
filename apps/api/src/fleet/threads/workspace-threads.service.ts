@@ -15,7 +15,7 @@ import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domai
 import { CHAT_THREAD_REPOSITORY, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadServeNeed, type ThreadListStatus } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateWorkspaceThread, type CreateWorkspaceThreadInput } from './thread-input';
 import { validateImageIds } from './images/attach-images';
-import { decisionPayload, validateAnswerRequestId, validateApprovalDecision } from './thread-decision';
+import { decisionPayload, validateAnswerRequestId, validateApprovalDecision, validateWebTrust } from './thread-decision';
 import type { AnswerQuestionDto, SendMessageDto } from './dto/thread.dto';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { cancelUnstartedTurn } from './thread-stop';
@@ -226,9 +226,10 @@ export class WorkspaceThreadsService {
   }
 
   /** US-008: the workspace half of the decision route — same fence and key as the text answer, decision payload. */
-  async decide(principal: UserPrincipal | AgentPrincipal, threadId: string, requestId: unknown, decision: unknown): Promise<void> {
+  async decide(principal: UserPrincipal | AgentPrincipal, threadId: string, requestId: unknown, decision: unknown, webTrust?: unknown): Promise<void> {
     const request = validateAnswerRequestId(requestId);
-    const payload = decisionPayload(request, validateApprovalDecision(decision));
+    const verdict = validateApprovalDecision(decision);
+    const payload = decisionPayload(request, verdict, validateWebTrust(verdict, webTrust));
     const thread = await this.requireOwnedThread(principal.id, threadId);
     await this.assertThreadKey(principal, 'thread.answer', thread);
     return this.threads.command({ kind: 'workspace', userId: principal.id }, threadId, principal.id, FleetCommandType.THREAD_ANSWER, payload);

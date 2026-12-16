@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-principal.types';
@@ -300,8 +300,9 @@ export class WorkspaceThreadsController {
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.answer nor created the thread' })
   @ApiResponse({ status: 404, description: 'threads.notFound when the thread is not the caller’s WORKSPACE thread' })
   @ApiResponse({ status: 409, description: 'threads.noApproval, threads.noSession, or threads.sessionOtherPrincipal' })
+  @ApiBody({ type: DecideThreadApprovalDto })
   @ApprovalGated()
-  async decideApproval(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: DecideThreadApprovalDto, @Principal() principal: UserPrincipal | AgentPrincipal) {
+  async decideApproval(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: Record<string, unknown>, @Principal() principal: UserPrincipal | AgentPrincipal) {
     // The row names the home project the key is checked in, exactly as the text answer does.
     const thread = await this.threads.requireOwnedThread(principal.id, id);
     const outcome = await this.routeGate.run<Record<string, never>>({
