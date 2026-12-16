@@ -319,6 +319,31 @@ describe('US-004 — ApprovalRequestInbox paging', () => {
     m.app.unmount()
   })
 
+  test('AC-3 (failure): a pager reload that fails still lands on the results heading the failure state renders', async () => {
+    let calls = 0
+    const get = jest.fn(async () => {
+      calls += 1
+      if (calls === 1) return inboxPage([inboxRow('r1')], { hasNext: true, size: 20 })
+      throw new Error('offline')
+    })
+    const m = mountInbox({ get, base: { kind: 'all' } })
+    await m.settle()
+    m.focusById.mockClear()
+    ;(m.byId('approvals-inbox-next')[0].props.onClick as () => void)()
+    await m.settle()
+
+    // The reload failed, so the failure state is what the reader is left with: the target the intent
+    // names has to be on screen there, or the focus call finds nothing.
+    expect(m.byId('approvals-inbox-load-failed')).toHaveLength(1)
+    expect(m.focusById).toHaveBeenCalledWith('approval-inbox-results-heading')
+    const heading = m.app.one('[id="approval-inbox-results-heading"]')
+    expect(heading).toBeDefined()
+    expect(heading?.tag).toBe('h2')
+    expect(heading?.props.tabindex).toBe('-1')
+    expect(m.app.textOf(heading as FakeNode)).toBe(T.t('approvals.inbox.resultsHeading'))
+    m.app.unmount()
+  })
+
   test('AC-4: a background refresh of the inbox never calls focusById', async () => {
     const get = jest.fn(async () => inboxPage([inboxRow('r1')], { hasNext: true, size: 20 }))
     const m = mountInbox({ get })

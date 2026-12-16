@@ -18,6 +18,11 @@
       </label>
     </div>
 
+    <!-- US-004: the named focus successor for a pager click or a decision that removes its row.
+         Rendered in every state — the pending, failed and forbidden branches are all reachable after
+         an action that took the reader's control away, and the heading must be there when focus lands. -->
+    <h2 id="approval-inbox-results-heading" tabindex="-1" class="text-sm font-medium text-muted-foreground">{{ t('approvals.inbox.resultsHeading') }}</h2>
+
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="approvals-inbox-forbidden">
       {{ t('approvals.inbox.forbidden') }}
     </p>
@@ -27,8 +32,6 @@
       <Button variant="outline" size="sm" data-testid="approvals-inbox-retry" @click="retry()">{{ t('common.retry') }}</Button>
     </div>
     <template v-else>
-      <!-- US-004: the named focus successor for a pager click or a decision that removes its row. -->
-      <h2 id="approval-inbox-results-heading" tabindex="-1" class="text-sm font-medium text-muted-foreground">{{ t('approvals.inbox.resultsHeading') }}</h2>
       <p v-if="stale" class="text-sm text-muted-foreground" data-testid="approvals-inbox-stale">{{ t('approvals.inbox.stale') }}</p>
       <EmptyState v-if="rows.length === 0" :message="t(`approvals.inbox.empty.${tab}`)" />
       <ul v-else class="divide-y divide-border rounded-lg border bg-card" data-testid="approvals-inbox-list">
