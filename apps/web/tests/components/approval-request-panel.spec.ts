@@ -152,7 +152,7 @@ describe('ApprovalRequestPanel', () => {
     app.unmount()
   })
 
-  test('AC-4, AC-5, AC-6: emits normalized bodies and refuses comments over 2000 chars', () => {
+  test('AC-4, AC-5, AC-6: emits normalized bodies and refuses comments over 2000 chars', async () => {
     const app = mount(request())
     const textarea = required(app.one('[data-testid="approval-request-comment"]'))
     const update = textarea.props['onUpdate:modelValue'] as (value: string) => void
@@ -164,12 +164,15 @@ describe('ApprovalRequestPanel', () => {
     ;(required(app.one('[data-testid="approval-request-reject"]')).props.onClick as () => void)()
     expect(app.emitted('decide')).toEqual([[{ decision: 'approve', comment: 'ok' }], [{ decision: 'reject' }]])
     update('x'.repeat(2001))
+    await nextTick()
     ;(required(app.one('[data-testid="approval-request-reject"]')).props.onClick as () => void)()
+    await nextTick()
     expect(app.emitted('decide')).toHaveLength(2)
     expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-invalid']).toBe('true')
     expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-describedby']).toBe('approval-request-comment-error')
     expect(app.one('[data-testid="approval-request-comment-error"]')).toBeDefined()
     update('x'.repeat(10))
+    await nextTick()
     expect(app.one('[data-testid="approval-request-comment-error"]')).toBeUndefined()
     expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-invalid']).toBeUndefined()
     update(` ${'x'.repeat(2000)} `)
