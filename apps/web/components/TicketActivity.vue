@@ -12,16 +12,22 @@ interface Ticket {
   [key: string]: unknown
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   ticket: Ticket
   projectSlug: string
   ticketRef: string
   editing: boolean
   editDescription: string
+  /** US-006: the description draft an edit held when the ticket was deleted; shown read-only. */
+  readOnlyDescription?: string | null
+  /** US-006: `comment.create`; false withdraws the new-comment composer. */
+  canComment?: boolean
+  /** US-006: a deleted ticket accepts no writes at all (comments included). */
+  readOnly?: boolean
   /** R3-16: the ticket's history and links, shown in the Activity feed between the comments. */
   history?: TicketHistoryEntry[]
   links?: FeedLink[]
-}>()
+}>(), { readOnlyDescription: null, canComment: true, readOnly: false })
 
 const feedEvents = computed(() => ticketFeedEvents(props.history ?? [], props.links ?? []))
 
@@ -34,9 +40,12 @@ const { t } = useI18n()
 const memberNames = useProjectMemberNames(props.projectSlug)
 onMounted(() => { void memberNames.load().catch(() => undefined) })
 
+/** What the description shows: a deleted-ticket draft wins over the stored body, and is never lost. */
+const shownDescription = computed(() => props.readOnlyDescription ?? props.ticket.description ?? '')
+
 const renderedDescription = computed(() =>
-  props.ticket.description
-    ? renderMarkdownOrEscape(withMentionChips(props.ticket.description, id => memberNames.nameOf(id)))
+  shownDescription.value
+    ? renderMarkdownOrEscape(withMentionChips(shownDescription.value, id => memberNames.nameOf(id)))
     : '',
 )
 
@@ -45,7 +54,7 @@ const sectionHeadingClass = 'text-xs font-medium text-muted-foreground'
 
 <template>
   <div class="min-w-0 space-y-8">
-    <section v-if="ticket.description || editing" class="space-y-2" aria-label="Description">
+    <section v-if="ticket.description || editing || readOnlyDescription != null" class="space-y-2" aria-label="Description">
       <h2 :class="sectionHeadingClass">{{ t('tickets.detail.description') }}</h2>
       <MarkdownEditor
         v-if="editing"
@@ -68,6 +77,8 @@ const sectionHeadingClass = 'text-xs font-medium text-muted-foreground'
         :project-slug="projectSlug"
         :ticket-ref="ticketRef"
         :events="feedEvents"
+        :can-comment="canComment"
+        :read-only="readOnly"
       />
     </section>
   </div>

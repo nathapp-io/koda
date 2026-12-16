@@ -2,6 +2,7 @@ import { describe, expect, test } from '@jest/globals'
 import { computed, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 
 function mountKb() {
   return mountSfc(webFile('pages', '[project]', 'kb.vue'), {
@@ -13,6 +14,8 @@ function mountKb() {
       useAsyncData: () => ({ data: ref({ items: [] }), pending: ref(false), error: ref(null), refresh: async () => undefined }),
       apiPath: (parts: TemplateStringsArray, ...values: string[]) => parts.reduce((s, p, i) => s + p + (values[i] ?? ''), ''),
       computed, ref, definePageMeta: () => undefined,
+      // US-006: the page reads kb.optimize for its Optimize buttons.
+      useProjectPermissions: () => projectPermissionsStub(['kb.optimize']),
     },
   })
 }

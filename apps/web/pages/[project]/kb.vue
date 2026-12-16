@@ -14,6 +14,13 @@ const dates = useLocalDates(i18n)
 const toast = useAppToast()
 const { confirm } = useConfirm()
 
+/**
+ * US-006: KB Optimize needs `kb.optimize` — the key the optimize route requires. The gate only
+ * disables the button and says why; a refusal that still reaches the API is toasted as before.
+ */
+const { permissions: kbPermissions } = useProjectPermissions(slug)
+const canOptimize = computed(() => kbPermissions.value.has('kb.optimize'))
+
 // ─── Search ──────────────────────────────────────────────────────────────────
 
 interface KbSearchResult {
@@ -159,6 +166,11 @@ async function deleteDocument(sourceId: string) {
         <TabsTrigger value="documents">{{ t('kb.tabs.documents') }}</TabsTrigger>
       </TabsList>
 
+      <!-- US-006: both Optimize buttons need kb.optimize; the reason is visible, not only a tooltip. -->
+      <p v-if="!canOptimize" class="text-xs text-muted-foreground" data-testid="kb-optimize-no-permission">
+        {{ t('common.noPermission') }}
+      </p>
+
       <!-- ── Search Tab ──────────────────────────────────────────────────── -->
       <TabsContent value="search" class="space-y-4">
         <div class="flex gap-2">
@@ -171,7 +183,7 @@ async function deleteDocument(sourceId: string) {
           <Button :disabled="isSearching || !searchQuery.trim()" @click="handleSearch">
             {{ isSearching ? t('common.loading') : t('kb.search.button') }}
           </Button>
-          <Button variant="outline" :disabled="optimizing" :title="t('kb.documents.optimizeHint')" @click="optimizeKb">
+          <Button variant="outline" :disabled="optimizing || !canOptimize" :title="canOptimize ? t('kb.documents.optimizeHint') : t('common.noPermission')" @click="optimizeKb">
             {{ optimizing ? t('common.loading') : t('kb.documents.optimize') }}
           </Button>
         </div>
@@ -243,7 +255,7 @@ async function deleteDocument(sourceId: string) {
           <div class="flex items-center justify-between">
             <p class="text-sm text-muted-foreground">{{ t('kb.documents.indexed', { count: docs.length }) }}</p>
             <div class="flex items-center gap-2">
-              <Button variant="outline" :disabled="optimizing" :title="t('kb.documents.optimizeHint')" @click="optimizeKb">
+              <Button variant="outline" :disabled="optimizing || !canOptimize" :title="canOptimize ? t('kb.documents.optimizeHint') : t('common.noPermission')" @click="optimizeKb">
                 {{ optimizing ? t('common.loading') : t('kb.documents.optimize') }}
               </Button>
               <KbAddDocumentDialog :project-slug="slug" @added="onDocumentAdded" />

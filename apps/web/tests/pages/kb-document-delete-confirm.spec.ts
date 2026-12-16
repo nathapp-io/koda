@@ -3,6 +3,7 @@ import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 
 const source = webFile('pages', '[project]', 'kb.vue')
 const document = { id: 'd1', source: 'DOC', sourceId: 'doc-1', content: 'Indexed content', createdAt: '2026-01-01T00:00:00.000Z' }
@@ -26,6 +27,8 @@ function mountPage(confirmAnswer = true) {
       useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
       useConfirm: () => ({ confirm }),
       useAsyncData: () => ({ data: Vue.ref({ items: [document] }), pending: Vue.ref(false), error: Vue.ref(null), refresh }),
+      // US-006: the page reads kb.optimize for its Optimize buttons.
+      useProjectPermissions: () => projectPermissionsStub(['kb.optimize']),
     },
   })
   return { app, api, confirm }

@@ -27,9 +27,10 @@ const project = (over: Record<string, unknown> = {}): Record<string, unknown> =>
   ...over,
 })
 
-function mountCard(over: Record<string, unknown> = {}): Mounted {
+function mountCard(over: Record<string, unknown> = {}, canUpdate?: boolean): Mounted {
   return mountSfc(cardFile, {
-    props: { project: project(over) },
+    // US-006: `canUpdate` (project.update) is optional; an omitted prop must keep the prior path.
+    props: { project: project(over), ...(canUpdate === undefined ? {} : { canUpdate }) },
     components: uiStubs,
     alias: { '~/composables/useApi': apiModule },
     globals: {
@@ -162,6 +163,35 @@ describe('US-006 AC10-AC13: the project brief field of SettingsProjectCard', () 
     await save(app)
 
     expect(patch).not.toHaveBeenCalled()
+
+    app.unmount()
+  })
+})
+
+describe('US-006: the General Save follows project.update', () => {
+  test('without canUpdate the Save button is disabled, the reason is shown and nothing is sent', async () => {
+    const app = mountCard({}, false)
+
+    const saveButton = app.find('[data-stub="button"]').find((button) => app.textOf(button) === 'projects.settings.save')
+    expect(saveButton).toBeDefined()
+    expect(saveButton?.props.disabled).toBe(true)
+    expect(app.find('[data-testid="project-settings-read-only"]')[0]).toBeDefined()
+    expect(app.text()).toContain('common.noPermission')
+
+    await type(app, 'project-brief', 'New')
+    await save(app)
+    expect(patch).not.toHaveBeenCalled()
+
+    app.unmount()
+  })
+
+  test('with canUpdate the Save button is enabled and no reason is shown', () => {
+    const app = mountCard({}, true)
+
+    const saveButton = app.find('[data-stub="button"]').find((button) => app.textOf(button) === 'projects.settings.save')
+    expect(saveButton?.props.disabled).toBe(false)
+    expect(app.find('[data-testid="project-settings-read-only"]')).toHaveLength(0)
+    expect(app.text()).not.toContain('common.noPermission')
 
     app.unmount()
   })

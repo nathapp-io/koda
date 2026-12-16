@@ -81,6 +81,7 @@
     "viewBoard": "查看看板",
     "details": "详情",
     "noCommentsYet": "暂无评论。",
+    "noPermission": "你没有修改此项的权限",
     "loadingComments": "正在加载评论...",
     "failedLoadComments": "加载评论失败。",
     "loadingTicket": "正在加载工单...",
@@ -574,6 +575,7 @@
     "wizard": {
       "title": "设置项目",
       "noPermission": "你没有创建项目的权限。",
+      "stepLocked": "请先创建项目",
       "description": "描述",
       "slugHint": "项目 URL 标识符。创建项目之前可以修改。",
       "keyHint": "工单编号示例：{key}-12。",
@@ -859,7 +861,9 @@
       "scrollLeft": "显示前面的列"
     },
     "live": {
-      "deleted": "此工单已被删除。"
+      "deleted": "此工单已被删除。",
+      "deletedReadOnly": "此工单已删除，当前为只读副本。",
+      "backToBoard": "返回看板"
     },
     "status": {
       "CREATED": "已创建",

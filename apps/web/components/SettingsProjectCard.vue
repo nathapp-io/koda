@@ -12,9 +12,11 @@ interface ProjectDetails {
   brief?: string | null
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   project: ProjectDetails
-}>()
+  /** US-006: `project.update`, the key the project PATCH route requires; false disables Save. */
+  canUpdate?: boolean
+}>(), { canUpdate: true })
 
 const emit = defineEmits<{
   (e: 'saved'): void
@@ -44,6 +46,8 @@ watch(() => props.project, (project) => {
 })
 
 async function saveProject() {
+  // US-006: without project.update the control is disabled, so no write is attempted at all.
+  if (!props.canUpdate) return
   const payload: Record<string, unknown> = {}
   if (projectForm.name !== props.project.name) payload.name = projectForm.name
   if (projectForm.key !== props.project.key) payload.key = projectForm.key
@@ -102,9 +106,13 @@ async function saveProject() {
     </div>
 
     <div class="flex flex-wrap gap-3">
-      <Button type="submit" :disabled="savingProject">
+      <Button type="submit" :disabled="savingProject || !canUpdate">
         {{ savingProject ? t('common.loading') : t('projects.settings.save') }}
       </Button>
     </div>
+    <!-- US-006: the save is disabled rather than removed, and says why; an API refusal is still toasted. -->
+    <p v-if="!canUpdate" class="text-xs text-muted-foreground" data-testid="project-settings-read-only">
+      {{ t('common.noPermission') }}
+    </p>
   </form>
 </template>

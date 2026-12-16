@@ -40,7 +40,9 @@ describe('#144 → US-007 ticket page visibility follows the permission keys', (
 
   test('delete ticket follows ticket.delete', () => {
     expect(page()).toContain("has('ticket.delete')")
-    expect(page()).toMatch(/v-if="canDelete"[\s\S]{0,200}deleteTicket/)
+    // US-006: the delete flag is still the ticket.delete key; the template's effective flag adds the
+    // read-only snapshot layer on top of it (canDelete && !readOnly).
+    expect(page()).toMatch(/v-if="canDeleteNow"[\s\S]{0,200}deleteTicket/)
   })
 
   test('assignee type carries kind and id', () => {

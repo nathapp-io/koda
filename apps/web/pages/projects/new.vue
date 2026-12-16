@@ -6,9 +6,26 @@
       <ol data-testid="project-wizard-steps" class="flex flex-wrap gap-4">
         <li v-for="step in WIZARD_STEPS" :key="step">
           <span v-if="step === 'basics'" :aria-current="step === currentStep ? 'step' : undefined">{{ t(`projects.wizard.steps.${step}`) }}</span>
-          <button v-else type="button" :aria-current="step === currentStep ? 'step' : undefined" @click="goToStep(step)">{{ t(`projects.wizard.steps.${step}`) }}</button>
+          <!-- US-006: a later step needs the project that Basics creates. Until it exists the step is an
+               inert item that says why, never a button that does nothing. -->
+          <button v-else-if="projectSlug" type="button" :aria-current="step === currentStep ? 'step' : undefined" @click="goToStep(step)">{{ t(`projects.wizard.steps.${step}`) }}</button>
+          <span
+            v-else
+            aria-disabled="true"
+            :title="t('projects.wizard.stepLocked')"
+            :aria-describedby="stepLockedReasonId"
+            data-testid="project-wizard-step-locked"
+          >{{ t(`projects.wizard.steps.${step}`) }}</span>
         </li>
       </ol>
+      <p
+        v-if="!projectSlug"
+        :id="stepLockedReasonId"
+        class="mt-2 text-xs text-muted-foreground"
+        data-testid="project-wizard-step-locked-reason"
+      >
+        {{ t('projects.wizard.stepLocked') }}
+      </p>
     </nav>
 
     <div v-if="currentStep !== 'basics' && loadFailed" data-testid="project-wizard-load-failed">
@@ -147,6 +164,8 @@ const projectSlug = computed(() => {
   return Array.isArray(query) ? (typeof query[0] === 'string' ? query[0] : '') : (typeof query === 'string' ? query : '')
 })
 const currentStep = computed(() => wizardStep(route.query.step, hasProject.value))
+/** US-006: the id every locked step points at with `aria-describedby`. */
+const stepLockedReasonId = 'project-wizard-step-locked-reason'
 // `name` belongs to the slug it was read for: it reads null while the URL names another project (or
 // none), so the header never keeps a project the wizard is no longer showing.
 const { name: projectName, id: projectId, load } = useProjectRef(() => projectSlug.value)

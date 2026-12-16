@@ -81,6 +81,7 @@
     "viewBoard": "View Board",
     "details": "Details",
     "noCommentsYet": "No comments yet.",
+    "noPermission": "You do not have permission to change this",
     "loadingComments": "Loading comments...",
     "failedLoadComments": "Failed to load comments.",
     "loadingTicket": "Loading ticket...",
@@ -574,6 +575,7 @@
     "wizard": {
       "title": "Set up your project",
       "noPermission": "You do not have permission to create a project.",
+      "stepLocked": "Create the project first",
       "description": "Description",
       "slugHint": "The project URL identifier. You can edit it before creating the project.",
       "keyHint": "Ticket references will look like {key}-12.",
@@ -859,7 +861,9 @@
       "scrollLeft": "Show earlier columns"
     },
     "live": {
-      "deleted": "This ticket was deleted."
+      "deleted": "This ticket was deleted.",
+      "deletedReadOnly": "This ticket was deleted. You are viewing a read-only copy.",
+      "backToBoard": "Back to board"
     },
     "status": {
       "CREATED": "Created",

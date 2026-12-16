@@ -64,6 +64,8 @@ interface Ticket {
 
 const props = defineProps<{
   hasWorkAction?: boolean
+  /** US-006: a deleted ticket is a read-only snapshot — every write control here is withdrawn. */
+  readOnly?: boolean
   ticket: Ticket
   projectSlug: string
   ticketRef: string
@@ -84,6 +86,17 @@ const props = defineProps<{
   canLink: boolean
   canDelete: boolean
 }>()
+
+/**
+ * US-006: the effective write flags. A read-only snapshot withdraws every mutation this rail
+ * offers (assignment, labels, links, delete and the status transitions) without touching the
+ * permission keys the page passes in.
+ */
+const canAssignNow = computed(() => props.canAssign && props.readOnly !== true)
+const canLabelNow = computed(() => props.canLabel && props.readOnly !== true)
+const canUnlabelNow = computed(() => props.canUnlabel && props.readOnly !== true)
+const canLinkNow = computed(() => props.canLink && props.readOnly !== true)
+const canDeleteNow = computed(() => props.canDelete && props.readOnly !== true)
 
 const emit = defineEmits<{
   (e: 'transition'): void
@@ -310,8 +323,9 @@ async function removeLink(linkId: string) {
     <section id="ticket-next-step" :class="panelClass" :aria-label="t('tickets.detail.nextStep')">
       <h3 :class="panelHeadingClass">{{ t('tickets.detail.nextStep') }}</h3>
       <div :class="panelBodyClass">
-        <p v-if="ticket.allowedActions?.length" class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
-        <p v-else-if="!prHint" class="text-sm text-muted-foreground" data-testid="ticket-no-actions">
+        <!-- US-006: a read-only snapshot offers no transition, so it makes no promise about one. -->
+        <p v-if="readOnly !== true && ticket.allowedActions?.length" class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
+        <p v-else-if="readOnly !== true && !prHint" class="text-sm text-muted-foreground" data-testid="ticket-no-actions">
           {{ t(ticket.status === 'REJECTED' ? 'tickets.detail.rejectedHint'
             : ticket.status === 'CLOSED' ? 'tickets.detail.closedHint' : 'tickets.detail.noActionsHint') }}
         </p>
@@ -322,6 +336,7 @@ async function removeLink(linkId: string) {
         >{{ prHintText }}</p>
         <TicketActionPanel
           :secondary="hasWorkAction"
+          :read-only="readOnly === true"
           :ticket="ticket"
           :project-slug="projectSlug"
           @transition="emit('transition')"
@@ -347,7 +362,7 @@ async function removeLink(linkId: string) {
           </div>
           <span v-else class="text-sm text-muted-foreground">{{ t('common.unassigned') }}</span>
         </div>
-        <div v-if="canAssign" class="space-y-2 border-t pt-2.5">
+        <div v-if="canAssignNow" class="space-y-2 border-t pt-2.5">
           <AssigneePicker v-if="pickerOpen" :project-slug="projectSlug" :disabled="assigning" @select="onAssigneeSelect" @cancel="closePicker" />
           <div class="flex items-center gap-2">
             <Button v-if="pickerOpen" size="sm" variant="ghost" data-testid="assignee-cancel" @click="pickerOpen = false">
@@ -409,22 +424,22 @@ async function removeLink(linkId: string) {
             :key="label.id"
             type="button"
             class="inline-flex h-[22px] items-center rounded-full border px-2.5 text-xs font-medium"
-            :class="canUnlabel ? 'cursor-pointer' : 'cursor-default'"
+            :class="canUnlabelNow ? 'cursor-pointer' : 'cursor-default'"
             :style="{ borderColor: label.color, color: label.color }"
-            :disabled="!canUnlabel"
-            @click="canUnlabel && removeLabel(label.id)"
+            :disabled="!canUnlabelNow"
+            @click="canUnlabelNow && removeLabel(label.id)"
           >
             {{ label.name }}
           </button>
           <span v-if="!ticket.labels || ticket.labels.length === 0" class="text-xs text-muted-foreground">{{ t('labels.empty') }}</span>
         </div>
-        <p v-if="canLabel && allLabels.length === 0" class="border-t pt-2.5 text-xs text-muted-foreground" data-testid="ticket-labels-none">
+        <p v-if="canLabelNow && allLabels.length === 0" class="border-t pt-2.5 text-xs text-muted-foreground" data-testid="ticket-labels-none">
           {{ t('tickets.labels.noneInProject') }}
           <NuxtLink :to="`/${projectSlug}/labels`" class="text-accent-foreground underline underline-offset-2">
             {{ t('tickets.labels.manage') }}
           </NuxtLink>
         </p>
-        <div v-else-if="canLabel" class="flex items-center gap-2 border-t pt-2.5">
+        <div v-else-if="canLabelNow" class="flex items-center gap-2 border-t pt-2.5">
           <Select v-model="selectedLabelId">
             <SelectTrigger class="w-[150px]" :aria-label="t('tickets.labels.select')">
               <SelectValue :placeholder="t('tickets.labels.select')" />
@@ -440,7 +455,7 @@ async function removeLink(linkId: string) {
       </div>
     </details>
 
-    <details v-if="hasLinkedSection || canLink" :class="panelClass" open>
+    <details v-if="hasLinkedSection || canLinkNow" :class="panelClass" open>
       <summary :class="[panelHeadingClass, 'cursor-pointer list-none lg:pointer-events-none']">
         {{ t('tickets.detail.linked') }}
         <ChevronDown :class="summaryChevronClass" aria-hidden="true" />
@@ -465,7 +480,7 @@ async function removeLink(linkId: string) {
             >{{ t('fleet.tickets.viaFleet') }}</NuxtLink>
             <span v-else-if="link.source === 'fleet'" :class="[chipClass, 'text-muted-foreground']" data-testid="ticket-link-via-fleet">{{ t('fleet.tickets.viaFleet') }}</span>
           </span>
-          <Button size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
+          <Button v-if="readOnly !== true" size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
             {{ t('common.delete') }}
           </Button>
         </div>
@@ -479,7 +494,7 @@ async function removeLink(linkId: string) {
           >
             {{ extractBranchName(link.url) }}
           </a>
-          <Button size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
+          <Button v-if="readOnly !== true" size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
             {{ t('common.delete') }}
           </Button>
         </div>
@@ -496,7 +511,7 @@ async function removeLink(linkId: string) {
             </a>
             <span v-if="link.title" class="truncate text-xs text-muted-foreground">{{ link.title }}</span>
           </span>
-          <Button size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
+          <Button v-if="readOnly !== true" size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
             {{ t('common.delete') }}
           </Button>
         </div>
@@ -505,12 +520,12 @@ async function removeLink(linkId: string) {
           <a :href="safeHref(link.url)" target="_blank" rel="noopener noreferrer" class="truncate text-accent-foreground underline-offset-2 hover:underline">
             {{ link.url }}
           </a>
-          <Button size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
+          <Button v-if="readOnly !== true" size="sm" variant="ghost" class="text-status-rejected" @click="removeLink(link.id)">
             {{ t('common.delete') }}
           </Button>
         </div>
 
-        <div v-if="canLink" class="flex items-center gap-2 border-t pt-2.5">
+        <div v-if="canLinkNow" class="flex items-center gap-2 border-t pt-2.5">
           <Input v-model="newLinkUrl" :placeholder="t('tickets.links.placeholder')" />
           <Select v-model="newLinkType">
             <SelectTrigger class="w-[110px]" :aria-label="t('tickets.links.type')">
@@ -534,7 +549,7 @@ async function removeLink(linkId: string) {
     </details>
 
     <!-- R3-19: a quiet danger link at the end of the rail; the confirmation dialog carries the weight. -->
-    <div v-if="canDelete" class="flex justify-end px-1">
+    <div v-if="canDeleteNow" class="flex justify-end px-1">
       <Button variant="ghost" size="sm" class="text-status-rejected" :disabled="deletingTicket" @click="deleteTicket">
         {{ deletingTicket ? t('common.loading') : t('tickets.delete.button') }}
       </Button>

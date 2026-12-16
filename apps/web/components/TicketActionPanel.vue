@@ -19,6 +19,8 @@ interface Ticket {
 
 const props = defineProps<{
   secondary?: boolean
+  /** US-006: a deleted ticket takes no transitions — every action and its dialog is withdrawn. */
+  readOnly?: boolean
   ticket: Ticket
   projectSlug: string
 }>()
@@ -186,7 +188,7 @@ async function handleDialogSubmit() {
 </script>
 
 <template>
-  <div class="space-y-2">
+  <div v-if="readOnly !== true" class="space-y-2">
     <Button v-if="primaryAction" :variant="secondary ? 'outline' : 'default'" class="w-full" @click="primaryRun()">
       {{ actionLabel(primaryAction) }}
     </Button>

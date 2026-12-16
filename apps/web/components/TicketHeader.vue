@@ -19,16 +19,20 @@ interface Ticket {
   [key: string]: unknown
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   ticket: Ticket
   editing: boolean
   editTitle: string
   editPriority: TicketPriority
   editType: TicketType
+  /** US-006: `ticket.update`; false withdraws the Edit button (the page also blocks the E shortcut). */
+  canEdit?: boolean
+  /** US-006: the draft an edit held when the ticket was deleted, shown as read-only text instead of the stored title. */
+  readOnlyTitle?: string | null
   /** C9 D461: where Dispatch leads; null hides it (no permission, no fleet repo, or a closed ticket). */
   dispatchHref?: { path: string; query: Record<string, string> } | null
   nextStep?: { hintKey?: string; labelKey: string; href: { path: string; query?: Record<string, string> }; fixHref?: { path: string; query: Record<string, string> } } | null
-}>()
+}>(), { canEdit: true, readOnlyTitle: null })
 
 const emit = defineEmits<{
   (e: 'update:editTitle', value: string): void
@@ -97,7 +101,7 @@ function onTitleInput(value: string | number): void {
 
     <div class="mt-1 flex items-start justify-between gap-3">
       <h1 v-if="!editing" class="min-w-0 break-words text-2xl font-semibold leading-tight tracking-tight">
-        {{ ticket.title }}
+        {{ readOnlyTitle ?? ticket.title }}
       </h1>
       <!-- R3-18: a wrapping textarea, so a long title is fully visible while editing. -->
       <Textarea
@@ -112,10 +116,10 @@ function onTitleInput(value: string | number): void {
         @update:model-value="onTitleInput"
       />
       <div class="flex shrink-0 gap-2">
-        <Button v-if="!editing" variant="outline" size="sm" @click="emit('start-edit')">
+        <Button v-if="!editing && canEdit" variant="outline" size="sm" @click="emit('start-edit')">
           {{ t('common.edit') }}
         </Button>
-        <template v-else>
+        <template v-else-if="editing">
           <Button variant="outline" size="sm" @click="emit('cancel-edit')">
             {{ t('common.cancel') }}
           </Button>
