@@ -33,6 +33,8 @@ describe('decodeWebReview', () => {
     ['credentials', review({ reads: [read(1, { url: 'https://u:p@e.org/' })] }), true],
     ['query', review({ reads: [read(1, { url: 'https://e.org/?q=1' })] }), true],
     ['fragment', review({ reads: [read(1, { url: 'https://e.org/#x' })] }), true],
+    ['NUL in url', review({ reads: [read(1, { url: 'https://e.org/a\u0000b' })] }), true],
+    ['lone surrogate in url', review({ reads: [read(1, { url: 'https://e.org/a\ud800b' })] }), true],
     ['ftp scheme', review({ reads: [read(1, { url: 'ftp://e.org/' })] }), true],
     ['complete with zero entries', review({ incomplete: false, reads: [] }), true],
     ['complete with a gap', review({ readCount: 3, incomplete: false, reads: [read(1), read(3)] }), true],

@@ -46,7 +46,7 @@ function storableText(value: string): string {
 const codePoints = (value: string): number => [...value].length;
 
 function isPlainWebUrl(value: string): boolean {
-  if (value.includes('?') || value.includes('#')) return false;
+  if (value.includes('?') || value.includes('#') || storableText(value) !== value) return false;
   try {
     const url = new URL(value);
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.username === '' && url.password === '';
