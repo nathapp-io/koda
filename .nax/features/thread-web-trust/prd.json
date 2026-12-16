@@ -3,7 +3,7 @@
   "feature": "thread-web-trust",
   "branchName": "feat/thread-web-trust-666",
   "createdAt": "2026-12-16T04:26:11.063Z",
-  "updatedAt": "2026-12-16T04:58:59.419Z",
+  "updatedAt": "2026-12-16T05:08:42.226Z",
   "userStories": [
     {
       "id": "US-001",
@@ -303,14 +303,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Security-critical: authorization and permission boundaries on two routes (403/404/409 rows), policy-hold replay semantics, a transactional command payload and audit rollback. The security override mandates strict test-implementation isolation."
+        "reasoning": "Security-critical: authorization and permission boundaries on two routes (403/404/409 rows), policy-hold replay semantics, a transactional command payload and audit rollback. The security override mandates strict test-implementation isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/thread-route.commands.ts",
@@ -346,6 +349,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "61fd8940c7b539229b44559ad029bb14bd44cc7c",
       "outOfScope": [
         "No new permission key, independent trust endpoint or automatic approval policy.",
         "No `openapi.json` regeneration (US-006) and no web client change (US-007).",
