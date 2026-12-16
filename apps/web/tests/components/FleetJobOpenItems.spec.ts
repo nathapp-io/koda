@@ -197,6 +197,35 @@ describe('draft RUN open items', () => {
     expect(m.create).toHaveBeenLastCalledWith('j1', { itemId: 'D-1', text: 'verify' })
     m.app.unmount()
   })
+  test('US-007: a typed ruling reason survives a background reload returning unchanged items', async () => {
+    const m = mount(); await settle()
+    fire(m.byId('ruling-reason-D-1'), 'onUpdate:modelValue', 'waive: checked manually')
+    await settle()
+    m.app.setProps({ job: { ...job } }); await settle()
+    expect(m.list).toHaveBeenCalledTimes(2)
+    expect(m.byId('ruling-form-D-1')).toBeDefined()
+    expect(m.byId('ruling-reason-D-1').props.modelValue).toBe('waive: checked manually')
+    m.app.unmount()
+  })
+  test('US-007: an applied item holding a typed reason keeps it as settled text with submit disabled; one without a draft renders no form', async () => {
+    const m = mount(undefined, []); await settle()
+    fire(m.byId('ruling-reason-D-1'), 'onUpdate:modelValue', 'waive: checked manually')
+    await settle()
+    m.list.mockResolvedValue([
+      ruling({ id: 'r-d1', itemId: 'D-1', state: 'applied' }),
+      ruling({ id: 'r-b3', itemId: 'B3', state: 'applied' }),
+    ])
+    m.app.setProps({ job: { ...job } }); await settle()
+    const form = m.byId('ruling-form-D-1')
+    const settledReason = m.app.one('[data-testid="ruling-settled-reason"]', form)
+    expect(settledReason).toBeDefined()
+    expect(m.app.textOf(settledReason as FakeNode)).toBe('waive: checked manually')
+    const submit = m.app.one('[data-stub="button"]', form)
+    expect(submit?.props.disabled).toBe(true)
+    // The applied item with no draft keeps the existing read-only row (AC-5 above).
+    expect(m.app.one('[data-testid="ruling-form-B3"]')).toBeUndefined()
+    m.app.unmount()
+  })
   test('Finish remains available for a draft RUN after PR readiness; GitLab has no Finish', async () => {
     const m = mount(); await settle()
     m.app.setProps({ job: { ...job, fixReady: { markedReady: true } } }); await settle()

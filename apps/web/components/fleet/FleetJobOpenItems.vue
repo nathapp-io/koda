@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRulings } from '~/composables/useFleetRulings'
 import { codeLabel } from '~/lib/fleet-i18n'
@@ -19,7 +19,23 @@ const canRule = computed(() => permissions.value.has('fleet.job.rule'))
 const canDispatch = computed(() => permissions.value.has('fleet.job.dispatch'))
 const rulings = ref<FleetPrRulingDto[]>([])
 const loading = ref(true)
+/** True after the first successful read, so a background reload no longer swaps the table for loading. */
+const loaded = ref(false)
+/** Only the first read shows LoadingState: a background reload must not unmount an open ruling form. */
+const initialLoading = computed(() => loading.value && !loaded.value)
 const failed = ref(false)
+/**
+ * web-ux-p2-fixes US-007: unsent ruling reasons, kept per job and item so a background reload does
+ * not lose them. A draft on an applied item keeps its form rendered in settled mode.
+ */
+const drafts = reactive<Record<string, string>>({})
+const draftKey = (itemId: string): string => `${props.job.id}:${itemId}`
+const draftFor = (itemId: string): string => drafts[draftKey(itemId)] ?? ''
+const hasDraft = (itemId: string): boolean => draftFor(itemId).length > 0
+function rememberDraft(itemId: string, reason: string): void {
+  if (reason === '') delete drafts[draftKey(itemId)]
+  else drafts[draftKey(itemId)] = reason
+}
 const finishing = ref(false)
 const finishApproval = ref<string | null>(null)
 let requestId = 0
@@ -37,6 +53,7 @@ async function load(): Promise<void> {
     const rows = await api.list(id)
     if (request !== requestId) return
     rulings.value = rows
+    loaded.value = true
     failed.value = false
   }
   catch (err: unknown) {
@@ -98,7 +115,7 @@ async function finish(): Promise<void> {
 <template>
   <section v-if="prNumber !== null" class="space-y-3 rounded-md border border-border p-4 text-sm" data-testid="fleet-job-open-items">
     <h2 class="font-medium">{{ t('fleet.rulings.title') }}</h2>
-    <LoadingState v-if="loading" />
+    <LoadingState v-if="initialLoading" />
     <ErrorState v-if="failed" @retry="load()" />
     <div class="overflow-x-auto">
       <Table>
@@ -123,7 +140,14 @@ async function finish(): Promise<void> {
               <span v-else>{{ t('fleet.rulings.none') }}</span>
             </TableCell>
             <TableCell v-if="canRule">
-              <FleetJobRulingForm v-if="item.kind !== 'ci' && !loading && !failed && latest.get(item.id)?.state !== 'applied'" :item-id="item.id" :submit="(text) => rule(item.id, text)" />
+              <FleetJobRulingForm
+                v-if="item.kind !== 'ci' && !initialLoading && !failed && (latest.get(item.id)?.state !== 'applied' || hasDraft(item.id))"
+                :item-id="item.id"
+                :initial-reason="draftFor(item.id)"
+                :settled="latest.get(item.id)?.state === 'applied'"
+                :submit="(text) => rule(item.id, text)"
+                @update:reason="rememberDraft(item.id, $event)"
+              />
             </TableCell>
           </TableRow>
         </TableBody>

@@ -100,6 +100,7 @@
               :user-id="userId"
               :busy="mutationBusy || verifying || stale"
               :project-slug="projectSlug ?? detail.projectSlug ?? null"
+              :comment-drafts="commentDrafts"
               @decide="decide(row.id, $event)"
               @cancel="cancel(row.id)"
               @expired="onExpired(row.id)"
@@ -154,10 +155,11 @@ import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import type { DecideRequestBody } from '~/lib/approval-requests'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
+import { createApprovalCommentDrafts } from '~/composables/useApprovalCommentDrafts'
 import { APPROVAL_STATUS_DOT, REQUEST_TABS, requestExpired, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
 import { useLocalDates } from '~/lib/local-dates'
 import { focusById } from '~/lib/focus-target'
-import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestTab } from '~/lib/approval-requests'
+import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestStatus, RequestTab } from '~/lib/approval-requests'
 import { createDebouncer } from '~/lib/debounce'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
 
@@ -187,6 +189,21 @@ const userId = computed(() => user.value?.id ?? null)
 const mutationBusy = ref(false)
 const verifying = ref(false)
 const { now } = useApprovalCountdown()
+/**
+ * web-ux-p2-fixes US-007: the per-request comment drafts of this inbox, handed to the panel so a
+ * comment typed before collapsing a row is still there when it reopens, and gone once it settles.
+ */
+const commentDrafts = createApprovalCommentDrafts()
+
+/** A request that is no longer pending has settled: its draft has nothing left to decide. */
+function forgetSettledDraft(id: string, status: RequestStatus): void {
+  if (status !== 'pending') commentDrafts.clear(id)
+}
+
+/** Every listed request that is no longer pending drops its draft (a failed read never reaches here). */
+function forgetSettledListDrafts(rows: readonly ApprovalRequestSummary[]): void {
+  for (const row of rows) forgetSettledDraft(row.id, row.status)
+}
 
 const tab = ref<RequestTab>('pending')
 const mine = ref(false)
@@ -304,6 +321,7 @@ async function loadDetail(id: string): Promise<void> {
     }
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch (err: unknown) {
     if (call !== latestDetail || openId.value !== id) return
     toast.error(extractApiError(err))
@@ -346,11 +364,15 @@ async function refreshedDetail(id: string, fallback: ApprovalRequestDetail | nul
     if (call !== latestDetail || openId.value !== id) return
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch {
     // Intentional: the write landed; only the enriched block is missing. The write's own answer stays
     // on screen and the miss is remembered, so a later reload re-reads it (see reconcileOpenRow).
     if (call !== latestDetail || openId.value !== id) return
-    if (fallback !== null) detail.value = fallback
+    if (fallback !== null) {
+      detail.value = fallback
+      forgetSettledDraft(id, fallback.status)
+    }
     detailNeedsEnrichment.value = id
   }
 }
@@ -375,6 +397,7 @@ async function rereadExpired(id: string): Promise<void> {
     if (call !== latestDetail || openId.value !== id) return
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch {
     // Intentional: a failed re-read keeps the detail that is on screen — the last one that answered,
     // whose expired guard still withholds every decision. Retry is how the reader asks again.
@@ -423,6 +446,7 @@ async function reconcileOpenRow(): Promise<void> {
     verifying.value = false
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch {
     // A stale panel must not allow another decision while the next refresh retries.
     if (call === latestDetail && openId.value === id) stale.value = true
@@ -440,6 +464,7 @@ async function decide(id: string, body: DecideRequestBody): Promise<void> {
   mutationBusy.value = true
   try {
     const updated = await postDecision(id, body)
+    forgetSettledDraft(id, updated.status)
     if (openId.value === id) await refreshedDetail(id, updated)
     if (!unmounted) {
       focusAfterReload.value = { kind: 'decision', requestId: id }
@@ -457,6 +482,7 @@ async function cancel(id: string): Promise<void> {
   mutationBusy.value = true
   try {
     const updated = await postCancel(id)
+    forgetSettledDraft(id, updated.status)
     if (openId.value === id) await refreshedDetail(id, updated)
     if (!unmounted) liveReload.trigger()
   } catch (error: unknown) {
@@ -484,6 +510,7 @@ async function reload(): Promise<void> {
     loaded.value = true
     loadFailed.value = false
     stale.value = false
+    forgetSettledListDrafts(requests.value)
   } catch (err: unknown) {
     if (id !== latestReloadId || unmounted) return
     failed = true

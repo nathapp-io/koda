@@ -389,8 +389,19 @@ async function onTransition() {
   await refetchAll()
 }
 
+/**
+ * web-ux-p2-fixes US-007: Escape cancels the ticket edit only when the key came from one of the
+ * ticket's own editors (the title or the description, marked `data-ticket-editor`). An Escape in
+ * the comment composer belongs to the composer, not the ticket edit.
+ */
+function isTicketEditorTarget(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => unknown } | null
+  if (element === null || typeof element.closest !== 'function') return false
+  return element.closest('[data-ticket-editor]') !== null
+}
+
 function onPageKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && editState.isEditing) {
+  if (event.key === 'Escape' && editState.isEditing && isTicketEditorTarget(event.target)) {
     cancelEdit()
     return
   }

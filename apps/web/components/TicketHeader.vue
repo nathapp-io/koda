@@ -73,6 +73,8 @@ onBeforeUnmount(() => {
 /** R3-18: a title is one line: Enter saves (Shift+Enter is ignored too), and pasted line breaks become spaces. */
 function onTitleKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter') return
+  // web-ux-p2-fixes US-007: Enter can commit an IME candidate; that is not a save.
+  if (event.isComposing) return
   event.preventDefault()
   emit('save')
 }
@@ -107,6 +109,7 @@ function onTitleInput(value: string | number): void {
       <Textarea
         v-else
         data-testid="ticket-title-input"
+        data-ticket-editor
         :model-value="editTitle"
         rows="2"
         class="min-h-0 resize-y text-2xl font-semibold"

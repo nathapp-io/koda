@@ -58,6 +58,7 @@ const sectionHeadingClass = 'text-xs font-medium text-muted-foreground'
       <h2 :class="sectionHeadingClass">{{ t('tickets.detail.description') }}</h2>
       <MarkdownEditor
         v-if="editing"
+        data-ticket-editor
         :model-value="editDescription"
         :mention-slug="projectSlug"
         :aria-label="t('tickets.detail.description')"
