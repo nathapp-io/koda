@@ -252,7 +252,8 @@ describeIntegration('thread web trust decisions (PG, US-005)', () => {
       await prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: [] } });
       const id = data<{ id: string }>(held).id;
       const res = await request(server).post(`/api/approvals/${id}/decisions`).set(auth(world.tokens.root)).send({ decision: 'approve' });
-      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBe(200);
+      expect(data<{ status: string }>(res).status).toBe('failed');
       expect(spy).not.toHaveBeenCalled();
       expect(await commandsOf(s)).toEqual([]);
     } finally {

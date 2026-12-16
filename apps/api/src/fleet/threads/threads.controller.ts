@@ -287,8 +287,9 @@ export class ThreadsController {
   @ApiResponse({ status: 400, description: 'The decision is not allow or deny' })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.answer nor created the thread' })
   @ApiResponse({ status: 409, description: 'threads.noApproval, threads.noSession, or threads.sessionOtherPrincipal' })
+  @ApiBody({ type: DecideThreadApprovalDto })
   @ApprovalGated()
-  async decideApproval(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: DecideThreadApprovalDto, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+  async decideApproval(@Param('id') id: string, @Param('requestId') requestId: string, @Body() dto: Record<string, unknown>, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const outcome = await this.routeGate.run<void>({
       key: 'thread.answer', variant: THREAD_ROUTE_VARIANTS.approve, projectId: ctx.project.id,
       input: { slug: ctx.project.slug, projectId: ctx.project.id, id, requestId, approval: dto },
