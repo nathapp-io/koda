@@ -1,0 +1,1145 @@
+{
+  "project": "koda",
+  "feature": "web-ux-p2-fixes",
+  "branchName": "feat/web-ux-p2-fixes",
+  "createdAt": "2026-12-16T12:37:47.669Z",
+  "updatedAt": "2026-12-16T12:37:47.669Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Shared form field wiring and focus helpers",
+      "description": "**Goal** — Pair shared labels, controls and errors and focus the first correction in create-user, add-repository, budget, schedule and skill-source forms.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — **Form field wiring (US-001).** The shared form primitives in `apps/web/components/ui/form/` pair nothing today: `FormLabel` renders a bare `<label>`, `FormControl` forwards its slot, and `FormMessage` renders an unidentified `<p>`. `FormField` gains an `id` (the optional `id` prop, else `` `field-${name}-${useId()}` ``) and provides `{ id, errorMessage }` to its descendants through an injection key `FORM_FIELD_CONTEXT` exported from a new `apps/web/components/ui/form/form-field-context.ts`. `FormLabel` renders `for` set to that id. `FormControl` renders its single default-slot child with `cloneVNode`, merging `id`, `aria-invalid=\"true\"` while an error is present, and `aria-describedby` set to `` `${id}-message` `` while an error is present. `FormMessage` renders `id=\"${id}-message\"` and `role=\"alert\"`. Outside a `FormField` every primitive renders as it does today.\n\nPrecedence: an attribute the consumer already sets wins. A child's own `id`, `aria-invalid` or `aria-describedby`, a `FormMessage` given its own `id`, and a `FormLabel` given its own `for` are never overwritten. There is no write-back from the control to the label: a consumer that sets its own control `id` keeps setting its own `FormLabel for`, as `login.vue` and `dispatch.vue` already do, or passes the id to `FormField`'s `id` prop instead. `FormControl` clones only when its default slot yields exactly one vnode and that vnode is a plain element or a component other than the radix-vue `Select` root; it also accepts a `wire` prop (default `true`) and `:wire=\"false\"` renders the slot unchanged. The two `Select` sites in `SettingsProviderKeysCard.vue` (L224, L233) are rendered unchanged and name their trigger directly (see US-003). The string `'errorMessage'` provide stays because existing injectors and `tests/helpers/vee-form-harness.ts` rely on it.\n\n**Focus helpers (US-001).** A new `apps/web/lib/focus-target.ts` exports the interface below.\n\n`doc` defaults to `globalThis.document` and the helper returns false when there is none (SSR). `focusFirstInvalid` returns false for a root without a `querySelector` function (the harness's fake nodes), and `focusById` returns false for a found element without a `focus` function. Component tests replace the module through the harness `alias` option (`'~/lib/focus-target'`) with spies. A form with an invalid submission calls `focusFirstInvalid(formRef.value)` from the second (invalid) callback of vee-validate `handleSubmit` after `nextTick()`, so the attributes are rendered first. Any `focusById` call that targets a control swapped in by `v-if` is made after `nextTick()`. Hand-wired forms (US-002, US-003) set `id`, `aria-invalid` and `aria-describedby` on each input themselves, following `apps/web/pages/forgot-password.vue` (L25, L35-36), and use the same helpers.\n\n**Interface**\n```ts\nexport interface FocusRoot { querySelector(selector: string): { focus(): void } | null }\n/** Focuses the first descendant carrying aria-invalid=\"true\"; returns whether one was focused. */\nexport function focusFirstInvalid(root: FocusRoot | null | undefined): boolean\n/** Focuses the element with this id in the document; returns whether one was found. */\nexport function focusById(id: string, doc?: { getElementById(id: string): { focus(): void } | null }): boolean\n```\n\n**Scope** — In: findings 14-01, 22-01, 23-01, 32-01, 40-01 and the shared-form follow-up under 46-01; the four primitives, new context/helper, and invalid-submit callbacks in CreateUserDialog.vue, fleet/AddRepoDialog.vue, fleet/BudgetEditDialog.vue, fleet/ScheduleEditDialog.vue and AddSkillSourceDialog.vue. Keep skill-source URL, ref and path on API refusal. Out: hand-wired account/admin forms (US-002), settings/inbox names and dispatch focus (US-003), intentional successor focus (US-004).\n\nTest implementation: create tests/lib/focus-target.spec.ts and tests/components/ui-form-field-wiring.spec.ts. Mount CreateUserDialog with real primitives to prove the transitive consumer seam. Consumer invalid-submission tests enter through submit with a helper alias spy. Adapt existing add-repo-dialog-gitlab.spec.ts, add-repo-dialog-picker.spec.ts, fleet-schedule-edit-dialog.spec.ts and add-skill-source-dialog.spec.ts alias options, preserving existing assertions. ticket-form-labels.spec.ts explicit ids/for pairs keep passing unchanged; touch it only to add an implicit-id case. Do not modify the read-only forgot-password reference or the legacy harness contract.",
+      "acceptanceCriteria": [
+        "[unit] Inside a FormField named email, the rendered FormLabel has a for attribute equal to the id of the element rendered by FormControl.",
+        "[unit] A FormField given id=\"user-email\" renders its control with id=\"user-email\".",
+        "[unit] With an error message present, the control rendered by FormControl has aria-invalid=\"true\" and aria-describedby equal to the FormMessage element's id.",
+        "[unit] With no error message, the control has no aria-invalid and no aria-describedby attribute.",
+        "[unit] FormMessage with an error renders role=\"alert\" and id equal to the field id followed by -message.",
+        "[unit] FormLabel, FormControl and FormMessage rendered outside any FormField render without for, id or aria attributes and without throwing.",
+        "[unit] Inside a FormField with an error, a control given its own id=\"x\" and aria-describedby=\"y\" keeps both values, and a FormLabel given for=\"x\" keeps it.",
+        "[unit] focusFirstInvalid given a root whose querySelector('[aria-invalid=\"true\"]') returns an element calls that element's focus once and returns true.",
+        "[unit] focusFirstInvalid given null, a root whose query returns null, or a root without a querySelector function returns false without throwing.",
+        "[unit] focusById('x', doc) calls focus on the element doc.getElementById('x') returns and returns true; it returns false when the element is missing.",
+        "[unit] Submitting CreateUserDialog with all fields blank sends no request and calls focusFirstInvalid with the form element.",
+        "[unit] Submitting CreateUserDialog with all fields blank renders aria-invalid=\"true\" on the email, name and password inputs.",
+        "[unit] Submitting ScheduleEditDialog, BudgetEditDialog (empty amount) or AddRepoDialog blank sends no request and calls focusFirstInvalid with that dialog's form element.",
+        "[unit] AddSkillSourceDialog refused by the API keeps the entered URL, ref and path values in their inputs.",
+        "[unit] A FormControl whose child is the radix-vue Select root, or which is given :wire=\"false\", renders its child without added id or aria attributes and without a Vue extraneous-attrs warning."
+      ],
+      "tags": [
+        "web",
+        "accessibility",
+        "forms",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New shared injection/rendering abstraction affects every FormField consumer; account creation and password inputs trigger the security isolation override."
+      },
+      "contextFiles": [
+        "apps/web/components/ui/form/FormField.vue",
+        "apps/web/components/ui/form/FormMessage.vue",
+        "apps/web/components/CreateUserDialog.vue",
+        "apps/web/pages/forgot-password.vue",
+        "apps/web/tests/helpers/mount-sfc.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/ui/form/form-field-context.ts",
+        "apps/web/lib/focus-target.ts",
+        "apps/web/tests/lib/focus-target.spec.ts",
+        "apps/web/tests/components/ui-form-field-wiring.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "focusById returns false without throwing when no document exists or when the found element has no focus function.",
+        "A control with an explicit aria-invalid attribute retains that value when its FormField has an error.",
+        "A FormMessage with an explicit id retains that id inside a FormField.",
+        "A FormControl whose default slot yields multiple vnodes renders those children without injected field attributes."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/ui/form/FormField.vue",
+          "reason": "Accept an optional `id` prop and provide `{ id, errorMessage }` under `FORM_FIELD_CONTEXT`; keep the existing `'errorMessage'` provide."
+        },
+        {
+          "path": "apps/web/components/ui/form/FormLabel.vue",
+          "reason": "Render `for` set to the field id when inside a `FormField`."
+        },
+        {
+          "path": "apps/web/components/ui/form/FormControl.vue",
+          "reason": "Clone the single child with `id`, `aria-invalid` and `aria-describedby` from the field context."
+        },
+        {
+          "path": "apps/web/components/ui/form/FormMessage.vue",
+          "reason": "Render `id=\"<fieldId>-message\"` and `role=\"alert\"`."
+        },
+        {
+          "path": "apps/web/components/CreateUserDialog.vue",
+          "reason": "Call `focusFirstInvalid` on the form element from the invalid-submit callback."
+        },
+        {
+          "path": "apps/web/components/fleet/AddRepoDialog.vue",
+          "reason": "Call `focusFirstInvalid` from the invalid-submit callback."
+        },
+        {
+          "path": "apps/web/components/fleet/BudgetEditDialog.vue",
+          "reason": "Call `focusFirstInvalid` from the invalid-submit callback."
+        },
+        {
+          "path": "apps/web/components/fleet/ScheduleEditDialog.vue",
+          "reason": "Call `focusFirstInvalid` from the invalid-submit callback."
+        },
+        {
+          "path": "apps/web/components/AddSkillSourceDialog.vue",
+          "reason": "Call `focusFirstInvalid` from the invalid-submit callback; keep URL, ref and path values on refusal."
+        },
+        {
+          "path": "apps/web/tests/components/ticket-form-labels.spec.ts",
+          "reason": "Its explicit ids and label pairings keep passing unchanged, because a child's explicit `id` and a `FormLabel`'s explicit `for` win; touch it only to add a case for an implicit-id field."
+        },
+        {
+          "path": "apps/web/tests/components/add-repo-dialog-gitlab.spec.ts",
+          "reason": "Invalid-submit cases now reach `focusFirstInvalid`; replace the focus-target helper module through the harness `alias` option with a spy so the fake form node is not queried; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/components/add-repo-dialog-picker.spec.ts",
+          "reason": "Invalid-submit cases now reach `focusFirstInvalid`; replace the focus-target helper module through the harness `alias` option with a spy so the fake form node is not queried; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-schedule-edit-dialog.spec.ts",
+          "reason": "Replace the focus-target helper module through the harness `alias` option with a spy for invalid-submit cases; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/components/add-skill-source-dialog.spec.ts",
+          "reason": "Replace the focus-target helper module through the harness `alias` option with a spy for invalid-submit cases; existing assertions keep passing."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Hand-wired account, admin and setup form errors",
+      "description": "**Goal** — Expose account, role, policy, agent-first-step and wizard validation on fields without pristine errors, preserving drafts and focusing corrections.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — Hand-wired forms (US-002, US-003) set `id`, `aria-invalid` and `aria-describedby` on each input themselves, following `apps/web/pages/forgot-password.vue` (L25, L35-36), and use the same helpers. For this story's wizard, call `focusFirstInvalid(formRef.value)` from the second (invalid) callback of vee-validate `handleSubmit` after `nextTick()`, so the attributes are rendered first. The reset-password, role and new-agent forms instead call `focusById` with the pinned first-invalid ids specified below; the policy's empty-pattern guard calls it from the `!saveable` early return. Any `focusById` call that targets a control swapped in by `v-if` is made after `nextTick()`.\n\n`apps/web/components/approvals/ApprovalPolicyDialog.vue` `patternMissing`. Baseline: true for a pattern covering no key when `keys.length > 0` (an empty pattern included, shown while pristine), and deliberately false when the key list did not load (L229-234); `onSubmit` returns early when `!saveable` (L331). Target: a new `patternEmpty` (`patternInput.trim() === ''`) makes Save refuse in both cases. A submit attempt with an empty pattern shows `approvals.policies.validation.patternRequired` (which then replaces `validation.pattern` for the empty case) and calls `focusById('policy-pattern')` from the early-return branch; before any submit attempt an empty pattern shows no error and Save stays enabled. A non-empty, non-covering pattern keeps `validation.pattern`, and a non-empty pattern with an unloaded key list is still let through as documented.\n\nIn reset-password/[token].vue associate newPassword/confirmNewPassword errors with identified role=alert messages; focusById('newPassword') on blank submit and the first invalid field for other cases. Preserve existing token-refusal versus server field-error handling. In RoleEditorDialog.vue link Key/Name errors, focus role-key for the blank new-role submission, give the wildcard input a persistent aria-label and preserve selected permissions on API refusal. In CreateAgentDialog.vue give Name FormField id=\"create-agent-name\", expose invalid Name/Slug and focus the first invalid field when Next is refused without disturbing later project/key steps. In projects/new.vue reveal errors only after blur or submit and call focusFirstInvalid with the form on invalid submit; retain current slug/key derivation and format rules. Saveable refusal and button disabled state must remain distinct so the pristine empty policy can be submitted to reveal its required message.\n\n**Scope** — In: findings 11-02, 16-01, 34-01, 38-01, 41-01 and both locale additions. Out: shared primitive/helper implementation (US-001), wizard step locking (US-006), instance-wide security review (US-013).\n\n**Interface** — Consume focusFirstInvalid(root: FocusRoot | null | undefined): boolean and focusById(id: string, doc?): boolean from ~/lib/focus-target; no new API contract.\n\nLocalization: approvals.policies.validation.patternRequired = en \"Enter a permission pattern\", zh \"请输入权限模式\"; admin.roles.entries.label = en \"Permission pattern\", zh \"权限模式\". Preserve approvals.policies.validation.pattern for non-empty non-covering patterns. Create tests/components/form-errors-account-admin.spec.ts; drive submits/Next/blur through the real components and spy on helpers with harness alias. Update tests/pages/admin-approval-policies.spec.ts so pristine empty means no error and enabled Save; preserve non-empty non-covering cases. Update tests/pages/project-wizard-basics.spec.ts to expect Name/Slug/Key errors only after blur or submit, leaving format assertions unchanged.",
+      "acceptanceCriteria": [
+        "[unit] Submitting the reset password page with both fields empty sends no request and renders aria-invalid=\"true\" on newPassword with aria-describedby naming an element with role=\"alert\".",
+        "[unit] Submitting the reset password page with both fields empty calls focusById with newPassword.",
+        "[unit] On the reset password page a mismatched confirmation renders aria-invalid=\"true\" on confirmNewPassword and no error on newPassword once it is valid.",
+        "[unit] Submitting RoleEditorDialog with Key and Name empty sends no request, marks role-key and role-name invalid and calls focusById with role-key.",
+        "[unit] The RoleEditorDialog wildcard entry input has aria-label equal to admin.roles.entries.label.",
+        "[unit] A RoleEditorDialog submission refused by the API keeps the selected permissions.",
+        "[unit] Submitting a new-policy ApprovalPolicyDialog with an empty pattern string and keys=[] sends no request and shows approvals.policies.validation.patternRequired linked to policy-pattern through aria-describedby.",
+        "[unit] The same empty-pattern submission with keys loaded also sends no request, calls focusById with policy-pattern, and keeps the selected role and mode.",
+        "[unit] A freshly opened new-policy ApprovalPolicyDialog with keys loaded and an empty pattern shows neither validation.pattern nor validation.patternRequired.",
+        "[unit] A non-empty pattern with keys=[] is still sent, as the dialog documents.",
+        "[unit] Activating Next on the CreateAgentDialog first step with Name and Slug empty marks both inputs invalid and calls focusById with create-agent-name, the explicit FormField id of the Name field.",
+        "[unit] The project wizard on first render shows no role=\"alert\" error for Name, Slug or Key.",
+        "[unit] After the wizard Name input is blurred empty, its error is shown and the input has aria-invalid=\"true\".",
+        "[unit] Submitting the wizard with Name empty calls focusFirstInvalid with the form element."
+      ],
+      "tags": [
+        "web",
+        "forms",
+        "accessibility",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Five existing forms need local validation presentation and calls to US-001's helpers, not a new form abstraction; password reset, role and approval-policy changes still require security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/reset-password/[token].vue",
+        "apps/web/components/RoleEditorDialog.vue",
+        "apps/web/components/approvals/ApprovalPolicyDialog.vue",
+        "apps/web/components/CreateAgentDialog.vue",
+        "apps/web/pages/projects/new.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/form-errors-account-admin.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/reset-password/[token].vue",
+          "reason": "Add `aria-invalid`, `aria-describedby`, error ids with `role=\"alert\"` and focus on the first invalid field."
+        },
+        {
+          "path": "apps/web/components/RoleEditorDialog.vue",
+          "reason": "Associate errors with Key and Name, focus Key on invalid submit, give the wildcard entry input a persistent `aria-label`."
+        },
+        {
+          "path": "apps/web/components/approvals/ApprovalPolicyDialog.vue",
+          "reason": "Add `patternEmpty`; refuse an empty pattern whether or not the key list loaded, show `patternRequired` only after a submit attempt, call `focusById('policy-pattern')` from the `!saveable` early return, keep other choices; a non-empty pattern with an unloaded key list is still let through."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-approval-policies.spec.ts",
+          "reason": "Cases expecting `validation.pattern` or a disabled Save on an empty pristine pattern now expect no error and an enabled Save until a submit attempt; non-empty non-covering pattern cases keep passing."
+        },
+        {
+          "path": "apps/web/components/CreateAgentDialog.vue",
+          "reason": "Give the Name `FormField` the explicit id `create-agent-name`; mark and focus the first invalid field of the first step."
+        },
+        {
+          "path": "apps/web/pages/projects/new.vue",
+          "reason": "Hide validation messages until a field is blurred or the form is submitted; focus the first invalid field on submit."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `approvals.policies.validation.patternRequired` (\"Enter a permission pattern\") and `admin.roles.entries.label` (\"Permission pattern\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `approvals.policies.validation.patternRequired` (\"请输入权限模式\") and `admin.roles.entries.label` (\"权限模式\")."
+        },
+        {
+          "path": "apps/web/tests/pages/project-wizard-basics.spec.ts",
+          "reason": "Cases that expect Name, Slug or Key errors on first render now expect them only after blur or submit; the format rules themselves are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Programmatic names and local validation focus",
+      "description": "**Goal** — Name settings and rename controls, repair inbox comment error associations, and focus invalid dispatch submissions.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — Hand-wired forms (US-002, US-003) set `id`, `aria-invalid` and `aria-describedby` on each input themselves, following `apps/web/pages/forgot-password.vue` (L25, L35-36), and use the same helpers. Any `focusById` call that targets a control swapped in by `v-if` is made after `nextTick()`.\n\nSettingsDispatchCard.vue — Give the section heading the id `settings-dispatch-profiles-heading` and pass it to `FleetTokenListInput` as its labelled-by id. FleetTokenListInput.vue — Accept an optional `labelledby` prop and set it as `aria-labelledby` on its text input. SettingsKnowledgeCard.vue — Associate the visible label with the patterns textarea through a stable id and link the syntax guidance with `aria-describedby`. SettingsProviderKeysCard.vue — Give the provider label an id and set `aria-labelledby` to it on the `SelectTrigger` directly (the `Select` root renders no element, so `FormControl` cannot pass it). The two radix Select sites stay un-cloned under US-001; name their triggers directly, never by secret key values.\n\nlabels.vue — Give the inline rename input an `aria-label` built from the label's original name; give each row's Edit button the id `label-edit-<labelId>` and return focus to it after Save or Cancel, after `nextTick()`. ApprovalRequestPanel.vue — Link the comment error to the textarea, mark it invalid, clear the error once the comment is valid, focus the textarea on an invalid decision. Keep `buildCommentSchema`'s trimmed 2,000-character boundary; the panel emits decisions and the inbox posts them. dispatch.vue — Focus the first invalid control after invalid submission. Call focusFirstInvalid(formRef.value) from the invalid handleSubmit callback after revealing advanced invalid fields and nextTick; do not send a request for Max cost 10001.\n\n**Scope** — In: findings 02-03, 05-06, 12-02, 18-01, 27-01; local names, comment validation, dispatch invalid focus and rename focus return. Out: generic form wiring (US-001), inbox post-decision/paging focus (US-004), comment draft storage (US-007), dispatch pending-ticket/runner/snapshot integrity (US-011).\n\n**Interface** — FleetTokenListInput accepts optional labelledby: string. Consume focusFirstInvalid and focusById from ~/lib/focus-target; panel decision event payload and API contracts stay unchanged.\n\nLocalization: labels.form.renameLabel = en \"Rename {name}\", zh \"重命名 {name}\". Create tests/components/field-names-settings.spec.ts; drive rename Save/Cancel, Reject and dispatch submit through user handlers, aliasing ~/lib/focus-target to spies. Render SettingsDispatchCard with the real token input and SettingsProviderKeysCard with the trigger so assertions prove actual accessible-name forwarding.",
+      "acceptanceCriteria": [
+        "[unit] The SettingsDispatchCard profiles text input has aria-labelledby equal to settings-dispatch-profiles-heading, the id of the card's heading.",
+        "[unit] The SettingsKnowledgeCard patterns textarea has an id equal to the for of its visible label and aria-describedby naming the syntax guidance element.",
+        "[unit] The SettingsProviderKeysCard provider SelectTrigger has aria-labelledby naming the element that shows the provider label text, and no key value appears in that element.",
+        "[unit] The labels page inline rename input for a label named bug has aria-label equal to labels.form.renameLabel with name bug.",
+        "[unit] After Save or Cancel of an inline rename of label l1, focusById is called with label-edit-l1.",
+        "[unit] In ApprovalRequestPanel, Reject with a 2,001-character comment emits no decide event (so the owning inbox sends no request), sets aria-invalid=\"true\" on approval-request-comment and links it to the error through aria-describedby.",
+        "[unit] In ApprovalRequestPanel, after that error, replacing the comment with a 10-character reason removes the error element and the aria-invalid attribute without another submission.",
+        "[unit] In ApprovalRequestPanel, an invalid decision calls focusById with approval-request-comment.",
+        "[unit] Regression guard: a 2,000-character comment after trimming is accepted by ApprovalRequestPanel emitting decide with that trimmed comment, and 2,001 is refused without a decide event or an inbox request.",
+        "[unit] Submitting dispatch with Max cost 10001 sends no request and calls focusFirstInvalid with the form element."
+      ],
+      "tags": [
+        "web",
+        "accessibility",
+        "forms",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Localized label/aria forwarding and existing focus-helper calls use standard component patterns without a new state abstraction; provider key naming and approval decisions require the security override."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/FleetTokenListInput.vue",
+        "apps/web/components/SettingsKnowledgeCard.vue",
+        "apps/web/components/SettingsProviderKeysCard.vue",
+        "apps/web/components/approvals/ApprovalRequestPanel.vue",
+        "apps/web/pages/[project]/fleet/dispatch.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/field-names-settings.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/SettingsDispatchCard.vue",
+          "reason": "Give the section heading the id `settings-dispatch-profiles-heading` and pass it to `FleetTokenListInput` as its labelled-by id."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetTokenListInput.vue",
+          "reason": "Accept an optional `labelledby` prop and set it as `aria-labelledby` on its text input."
+        },
+        {
+          "path": "apps/web/components/SettingsKnowledgeCard.vue",
+          "reason": "Associate the visible label with the patterns textarea through a stable id and link the syntax guidance with `aria-describedby`."
+        },
+        {
+          "path": "apps/web/components/SettingsProviderKeysCard.vue",
+          "reason": "Give the provider label an id and set `aria-labelledby` to it on the `SelectTrigger` directly (the `Select` root renders no element, so `FormControl` cannot pass it)."
+        },
+        {
+          "path": "apps/web/pages/[project]/labels.vue",
+          "reason": "Give the inline rename input an `aria-label` built from the label's original name; give each row's Edit button the id `label-edit-<labelId>` and return focus to it after Save or Cancel, after `nextTick()`."
+        },
+        {
+          "path": "apps/web/components/approvals/ApprovalRequestPanel.vue",
+          "reason": "Link the comment error to the textarea, mark it invalid, clear the error once the comment is valid, focus the textarea on an invalid decision."
+        },
+        {
+          "path": "apps/web/pages/[project]/fleet/dispatch.vue",
+          "reason": "Focus the first invalid control after invalid submission."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `labels.form.renameLabel` (\"Rename {name}\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `labels.form.renameLabel` (\"重命名 {name}\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Focus successors after intentional control removal",
+      "description": "**Goal** — Move focus to a predictable named successor after intentional paging, clearing, decisions, confirmations, Latest and enrollment success.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — **Focus after a control disappears (US-004).** When the activated control is removed by the update it caused, focus moves to a named, focusable successor with `tabindex=\"-1\"`: the results heading after paging or clearing filters, the confirmation's non-destructive option when a confirmation opens, the trigger when it closes, the transcript after Latest, and the result heading of the enrollment token dialog. Background refreshes never move focus. Focus targets, each a new or existing element with the pinned id:\n\n| Surface | Target id | Element |\n|---|---|---|\n| Thread Latest | (element ref) | the existing scroll viewport `data-testid=\"thread-timeline\"` in `ThreadTimeline.vue`, keeping `tabindex=\"0\"`, gaining `aria-label` `fleet.threads.timeline.transcriptLabel` |\n| Inbox paging | `approval-inbox-results-heading` | new `<h2 tabindex=\"-1\">` with `approvals.inbox.resultsHeading` |\n| Inbox decision | `approval-request-summary-<requestId>` if the row is still listed after the post-decision reload, else `approval-inbox-results-heading` | the row's existing toggle button (`approval-request-toggle`), given this id; the call is made after the reload settles and `nextTick()` |\n| Board Clear filters | `board-search` | the existing board search input, given this id if it has none |\n| Run history Clear filters and paging | `fleet-jobs-results-heading` | new `<h2 tabindex=\"-1\">` with `fleet.jobs.resultsHeading` |\n| Run inspector cancel confirmation | `fleet-run-inspector-keep-running` on open, `fleet-run-inspector-cancel` on dismiss | in `FleetRunInspector.vue`: the confirmation's existing Back button (`fleet.jobs.history.back`) and the Cancel trigger, which is re-rendered by `v-else-if` on dismiss, so that call is made after `nextTick()` |\n| Enrollment token result | `enrollment-token-result-heading` | new `<h3 tabindex=\"-1\">` with `fleet.runners.enrollment.resultHeading` |\n| Labels inline rename done | `label-edit-<labelId>` | the row's Edit button, focused after `nextTick()` |\n\nThe Labels row is implemented by US-003, not duplicated here. The pinned transcript retains tabindex=0, and toggle buttons/Back/Cancel keep their native focusability; tabindex=-1 applies to the new headings rather than overriding those exceptions. Consumers call focusById from ~/lib/focus-target after nextTick; ThreadTimeline uses the existing viewport ref and its focus method. Keep focus logic on the intentional action path, not generic reload/watch callbacks. On Pending when a decision removes a listed row, focus the results heading even if detail/link state still exists. Never place the created enrollment token in aria-live.\n\n**Scope** — In: findings 01-03, 02-05, 03-06, 06-06, 19-01 and the target table excluding the US-003 label implementation. Out: helper implementation (US-001), label rename focus (US-003), failed refresh presentation (US-005), inbox draft storage (US-007), run history URL state (US-010).\n\n**Interface** — Reuse focusById(id: string, doc?): boolean from ~/lib/focus-target; transcript focus uses its existing element ref.\n\nLocalization: fleet.threads.timeline.transcriptLabel = en \"Conversation transcript\", zh \"对话记录\"; approvals.inbox.resultsHeading = en \"Requests\", zh \"请求\"; fleet.jobs.resultsHeading = en \"Runs\", zh \"运行记录\"; fleet.runners.enrollment.resultHeading = en \"Enrollment token created\", zh \"已创建注册令牌\". Create tests/components/focus-successor.spec.ts, entering through actual clicks with helper alias spies and a focus spy on the fake thread viewport. Update tests/components/fleet-run-inspector.spec.ts to alias the helper while preserving cancel/retry assertions. Prove background refresh/arrival does not call focus.",
+      "acceptanceCriteria": [
+        "[unit] Activating Latest in ThreadTimeline calls focus on the thread-timeline viewport element (the test assigns a focus spy to that fake node), which has aria-label equal to fleet.threads.timeline.transcriptLabel.",
+        "[unit] Regression guard: content arriving while the composer is focused does not call focus on the viewport.",
+        "[unit] Activating Next page in ApprovalRequestInbox calls focusById with approval-inbox-results-heading, an h2 with tabindex=\"-1\".",
+        "[unit] Regression guard: a background refresh of ApprovalRequestInbox does not call focusById.",
+        "[unit] On the All tab, after a decision on request r1 and the reload that follows, focusById is called with approval-request-summary-r1.",
+        "[unit] On the Pending tab, after a decision on r1 and a reload that no longer lists it, focusById is called with approval-inbox-results-heading.",
+        "[unit] Activating Clear filters on the ticket board calls focusById with board-search.",
+        "[unit] Activating Clear filters on run history calls focusById with fleet-jobs-results-heading, an h2 with tabindex=\"-1\".",
+        "[unit] Activating Next page on run history calls focusById with fleet-jobs-results-heading.",
+        "[unit] Opening the cancel confirmation in FleetRunInspector calls focusById with fleet-run-inspector-keep-running; dismissing it calls focusById with fleet-run-inspector-cancel.",
+        "[unit] When EnrollmentTokenDialog shows a created token, focusById is called with enrollment-token-result-heading, and the token value is not inside any element with aria-live."
+      ],
+      "tags": [
+        "web",
+        "accessibility",
+        "focus",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Asynchronous successor selection crosses list/decision/dialog lifecycles and includes one-time enrollment token handling; security override applies."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/components/approvals/ApprovalRequestInbox.vue",
+        "apps/web/components/fleet/FleetRunInspector.vue",
+        "apps/web/pages/[project]/fleet/index.vue",
+        "apps/web/components/fleet/EnrollmentTokenDialog.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/focus-successor.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadTimeline.vue",
+          "reason": "Give the existing scroll viewport (`data-testid=\"thread-timeline\"`, `tabindex=\"0\"`) the `aria-label` `fleet.threads.timeline.transcriptLabel` and focus it after Latest."
+        },
+        {
+          "path": "apps/web/components/approvals/ApprovalRequestInbox.vue",
+          "reason": "Add `<h2 id=\"approval-inbox-results-heading\" tabindex=\"-1\">` with `approvals.inbox.resultsHeading`; give each row's summary button the id `approval-request-summary-<requestId>`; focus the heading after intentional paging and the summary after a decision."
+        },
+        {
+          "path": "apps/web/pages/[project]/index.vue",
+          "reason": "Give the board search input the id `board-search` if it has none and focus it after Clear filters."
+        },
+        {
+          "path": "apps/web/pages/[project]/fleet/index.vue",
+          "reason": "Add `<h2 id=\"fleet-jobs-results-heading\" tabindex=\"-1\">` with `fleet.jobs.resultsHeading` and focus it after Clear filters and paging."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetRunInspector.vue",
+          "reason": "Give the confirmation's existing Back button the id `fleet-run-inspector-keep-running` and the Cancel trigger the id `fleet-run-inspector-cancel`; focus the first when the cancel confirmation opens and the second when it is dismissed."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-run-inspector.spec.ts",
+          "reason": "Replace the focus-target helper module through the harness `alias` option with a spy; existing cancel and retry assertions keep passing."
+        },
+        {
+          "path": "apps/web/components/fleet/EnrollmentTokenDialog.vue",
+          "reason": "Add `<h3 id=\"enrollment-token-result-heading\" tabindex=\"-1\">` with `fleet.runners.enrollment.resultHeading` above the result and focus it when the one-time token appears."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.threads.timeline.transcriptLabel` (\"Conversation transcript\"), `approvals.inbox.resultsHeading` (\"Requests\"), `fleet.jobs.resultsHeading` (\"Runs\"), `fleet.runners.enrollment.resultHeading` (\"Enrollment token created\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `fleet.threads.timeline.transcriptLabel` (\"对话记录\"), `approvals.inbox.resultsHeading` (\"请求\"), `fleet.jobs.resultsHeading` (\"运行记录\"), `fleet.runners.enrollment.resultHeading` (\"已创建注册令牌\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Distinguish failed, refused, filtered and true empty reads",
+      "description": "**Goal** — Make secondary reads and live refreshes honestly distinguish failure, refusal, stale data, filtered emptiness and successful unfiltered emptiness.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — **Failed, refused and filtered emptiness (US-005).** A read that failed or was refused gets its own inline state with a `common.retry` action. The run timeline is presentational: the job page (`pages/[project]/fleet/jobs/[id]/index.vue`, `loadEventsFrom`) owns the read, records its failure, and passes a new `error` prop to `FleetJobTimeline`, which emits a new `retry` event that the page answers by calling `loadEventsFrom` again for the failed page. The existing `ErrorState` path on the model-access page stays for a failed load; the new Profiles copy is for a successful empty inventory only. \"No items yet\" copy is shown only after a successful unfiltered empty answer. A successful empty answer under active filters shows filtered-empty copy with a clear-filters action.\n\nRecord the failed event page, retain merged existing events, and let one Retry click repeat that page exactly once. Show inline timeline error below existing rows; suppress empty copy until an empty successful answer. ProjectMembersPanel tracks local load failure from its own load() catch (useProjectMembers exposes no error state), suppresses count/empty copy on a refused or failed membership read, and distinguishes zero agents in the catalog from all existing agents already assigned. A failed membership read offers common.retry. model-access Profiles displays profilesEmpty only after success without inventory content, preserving existing ErrorState handling. memory.vue uses filteredEmpty plus clearFilters for active text/kind/status/status-mirror filters, and existing onboarding copy only on successful unfiltered emptiness. Run history keeps rows on failed background refresh, displays the last successful refresh time through common.staleSince and persistent Retry, removes the notice on successful retry, and never moves focus. Preserve initial/user-filter load errors and existing stale-request guards; do not restore old-filter rows during a failed user filter change.\n\n**Scope** — In: findings 06-05, 07-05, 13-01, 13-03, 17-01, 29-01 across job page/timeline, membership panel, Profiles, memory and run history. Out: focus successors (US-004), permission/write gating (US-006), layout stacking (US-008), run-history query persistence (US-010). US-005 only: filtered-empty copy on the memory page is pinned for the text filter; the kind, status and status-mirror filters use the same copy but get no separate tests.\n\n**Interface** — FleetJobTimeline gains error prop and retry event; the page handles retry by calling loadEventsFrom for the remembered failed page, not by reloading the whole job or implementing networking in the child.\n\nLocalization in both locales: common.filteredEmpty = \"Nothing matches these filters\" / \"没有符合筛选条件的结果\"; common.staleSince = \"Last updated {time}\" / \"最后更新于 {time}\"; projects.members.unavailable = \"Membership could not be loaded\" / \"无法加载成员\"; projects.members.noAgentsExist = \"No agents exist yet\" / \"还没有智能体\"; fleet.modelAccess.profilesEmpty = \"No profiles yet: enroll a runner or add a provider key\" / \"暂无配置：请注册运行器或添加提供方密钥\"; common.clearFilters = \"Clear filters\" / \"清除筛选\". Reuse common.loadFailed/common.retry; projects.members.noAgents retains its all-assigned meaning.\n\nCreate tests/components/failed-vs-empty-states.spec.ts. Mount the job page with the real FleetJobTimeline, fail the first events read, click its Retry and assert one repeated request; also fail a later page with prior rows. Update tests/pages/fleet-job-detail.spec.ts from toast-only to inline timeline error and tests/pages/fleet-jobs-list.spec.ts with stale notice/Retry, preserving other assertions.",
+      "acceptanceCriteria": [
+        "[unit] The job page whose first event read fails renders FleetJobTimeline with an inline error and a common.retry button and without the empty copy.",
+        "[unit] Activating that Retry repeats the event request once and, when it answers with zero rows, the timeline shows the empty copy.",
+        "[unit] The job page keeps already loaded timeline rows when a later page read fails, and shows the inline error with Retry below them.",
+        "[unit] ProjectMembersPanel whose member read is refused shows projects.members.unavailable and shows neither a member count nor \"No members yet\".",
+        "[unit] ProjectMembersPanel with an empty agent catalog shows projects.members.noAgentsExist and not projects.members.noAgents.",
+        "[unit] ProjectMembersPanel with agents all assigned keeps showing projects.members.noAgents.",
+        "[unit] The model-access page Profiles tab with a successful empty inventory shows fleet.modelAccess.profilesEmpty; a failed load keeps the existing error state.",
+        "[unit] The memory page with an active text filter and an empty successful answer shows common.filteredEmpty and a common.clearFilters button, not the empty-project copy.",
+        "[unit] Activating that clear-filters button resets the text filter and reloads.",
+        "[unit] The memory page with no filters and an empty successful answer shows the existing empty-project copy.",
+        "[unit] A failed background refresh on run history keeps the listed rows and shows common.staleSince with a common.retry button.",
+        "[unit] A successful retry after that failure removes the stale notice and does not call focus on any element."
+      ],
+      "tags": [
+        "web",
+        "error-states",
+        "live-refresh",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Parent-child retry and stale/empty state machines span multiple modules; membership refusals and model-access credential visibility warrant the security isolation override."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+        "apps/web/components/fleet/FleetJobTimeline.vue",
+        "apps/web/components/ProjectMembersPanel.vue",
+        "apps/web/pages/[project]/memory.vue",
+        "apps/web/pages/[project]/fleet/index.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/failed-vs-empty-states.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+          "reason": "Record a failed `loadEventsFrom` read, pass it to `FleetJobTimeline` as `error`, keep loaded rows, and answer `retry` by calling `loadEventsFrom` once for the failed page."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetJobTimeline.vue",
+          "reason": "Accept an `error` prop and emit `retry`; with an error show an inline message and a `common.retry` button instead of the empty copy."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-job-detail.spec.ts",
+          "reason": "A failed event read now shows the inline timeline error instead of only a toast; other assertions keep passing."
+        },
+        {
+          "path": "apps/web/components/ProjectMembersPanel.vue",
+          "reason": "Track a local load failure from its own `load()` catch (`useProjectMembers` exposes no error state) and suppress the count and empty copy when the membership read was refused or failed; distinguish zero agents from all agents assigned."
+        },
+        {
+          "path": "apps/web/pages/admin/fleet/model-access.vue",
+          "reason": "Render an explanation in the Profiles tab when there is no content."
+        },
+        {
+          "path": "apps/web/pages/[project]/memory.vue",
+          "reason": "Show filtered-empty copy with a clear-filters action when filters are active."
+        },
+        {
+          "path": "apps/web/pages/[project]/fleet/index.vue",
+          "reason": "On a failed background refresh keep rows, show the last successful refresh time and a persistent Retry."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-jobs-list.spec.ts",
+          "reason": "The failed-refresh case now also expects the stale notice and Retry; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `common.filteredEmpty` (\"Nothing matches these filters\"), `common.staleSince` (\"Last updated {time}\"), `projects.members.unavailable` (\"Membership could not be loaded\"), `projects.members.noAgentsExist` (\"No agents exist yet\"), `fleet.modelAccess.profilesEmpty` (\"No profiles yet: enroll a runner or add a provider key\"); reuse the existing `common.loadFailed` and `common.retry`; add `common.clearFilters` (\"Clear filters\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `common.filteredEmpty` (\"没有符合筛选条件的结果\"), `common.staleSince` (\"最后更新于 {time}\"), `projects.members.unavailable` (\"无法加载成员\"), `projects.members.noAgentsExist` (\"还没有智能体\"), `fleet.modelAccess.profilesEmpty` (\"暂无配置：请注册运行器或添加提供方密钥\"), and `common.clearFilters` (\"清除筛选\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Permission-aware controls and deleted ticket snapshots",
+      "description": "**Goal** — Withdraw unauthorized writes and make a deleted open ticket a copyable read-only snapshot.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — **Permission gating (US-006).** Follow `.nax/rules/web.md` Permission Gating: gate on the permission key the API route requires, from `useProjectPermissions(slug)`. Keys used here: `ticket.update` (ticket edit and the E shortcut), `comment.create` (new comment), `project.update` (General settings save), `project.delete` (Delete project), `kb.optimize` (KB Optimize).\n\n`apps/web/pages/[project]/tickets/[ref].vue` deleted state. Baseline: `ticketDeleted` (L114, L186-187) shows the `ticket-deleted-notice` block with `tickets.live.deleted` (L405-412) but keeps every control live. Target: the notice keeps its test id and gains the read-only copy and the board link; mutations and shortcuts are withdrawn.\n\nGate Edit and E on ticket.update, the new-comment composer on comment.create, and all mutation paths on not-deleted. TicketHeader accepts canEdit default true and hides Edit when false, protecting existing direct mounts. Thread comment history must stay visible: the composer is nested through TicketActivity into CommentThread, so propagate permissions/read-only state as necessary rather than hiding the entire history surface. After deletion withdraw Watch, property writes, transitions, work actions and comment writes as well as Edit/E; preserve title, description and comment drafts as copyable read-only text. Do not reset drafts or leave Save available. settings.vue passes existing canUpdateProject as canUpdate to SettingsProjectCard and project.delete as canDelete to SettingsDangerZoneCard. Both new props default true. Missing canUpdate disables General Save with common.noPermission; missing canDelete hides Delete project. kb.vue reads project permissions and disables Optimize with a reason when kb.optimize is absent, still surfacing API refusals through extractApiError.\n\n`apps/web/pages/projects/new.vue` `goToStep`. Baseline: returns silently when there is no project slug (L216-219). Target: steps after Basics render as non-interactive items with a reason until the project exists. Use aria-disabled=true and projects.wizard.stepLocked on those items, not clickable buttons that do nothing.\n\n**Scope** — In: findings 04-04, 04-05, 11-01, 12-03, 28-02 and required child prop forwarding. Out: wizard validation presentation (US-002), editor Escape/IME handling (US-007), already-fixed 04-03 transition dialog handling, server authorization/new keys. US-006 only: reacting to a permission downgrade mid-session beyond the existing permission refresh is deferred; gates follow whatever `useProjectPermissions(slug)` currently reports, and API refusals keep surfacing through `extractApiError` as today.\n\n**Interface** — Add optional canEdit=true to TicketHeader, canUpdate=true to SettingsProjectCard and canDelete=true to SettingsDangerZoneCard; permission keys remain API-defined.\n\nLocalization en / zh: tickets.live.deletedReadOnly = \"This ticket was deleted. You are viewing a read-only copy.\" / \"此工单已删除，当前为只读副本。\"; tickets.live.backToBoard = \"Back to board\" / \"返回看板\"; common.noPermission = \"You do not have permission to change this\" / \"你没有修改此项的权限\"; projects.wizard.stepLocked = \"Create the project first\" / \"请先创建项目\".\n\nCreate tests/pages/permission-gating-p2.spec.ts with real permission-key fixtures and deleted live events, including deletion during editing. Existing settings-project-card.spec.ts/settings-danger-zone-card.spec.ts mounts without new props keep their prior paths; add false cases. Grant kb.optimize in kb-optimize-hint, kb-empty-states, kb-search-order and kb-document-delete-confirm specs. Grant ticket.update/comment.create where existing project-permission-gates, ticket-detail-grid and ticket-detail fixtures use Edit/E/composer; grant ticket.update in ticket-type-patch, ticket-detail-priority and ticket-edit-markdown edit fixtures. Preserve all unrelated gate assertions and PATCH expectations. live-wiring retains ticket-deleted-notice but expects deletedReadOnly. project-wizard-frame expects later steps to be noninteractive aria-disabled items rather than buttons.",
+      "acceptanceCriteria": [
+        "[unit] The ticket page without ticket.update does not render Edit, and pressing E does not enter edit mode.",
+        "[unit] The ticket page with ticket.update renders Edit and pressing E enters edit mode.",
+        "[unit] The ticket page without comment.create does not render the new comment composer.",
+        "[unit] After a deleted live event the existing ticket-deleted-notice block shows tickets.live.deletedReadOnly and a link to the board labelled tickets.live.backToBoard.",
+        "[unit] After a deleted live event Edit, the comment composer and the watch control are not rendered and pressing E does not enter edit mode.",
+        "[unit] After a deleted live event during an edit, the unsaved title stays visible as read-only text.",
+        "[unit] The settings page without project.update disables Save in the General card and shows common.noPermission.",
+        "[unit] The settings page without project.delete does not render Delete project.",
+        "[unit] The settings page with both grants renders an enabled Save and Delete project.",
+        "[unit] The KB page without kb.optimize disables Optimize and shows common.noPermission; with it, Optimize is enabled.",
+        "[unit] The project wizard before creation renders steps after Basics as non-interactive items with aria-disabled=\"true\" and the reason projects.wizard.stepLocked.",
+        "[unit] Given project.update is granted and the General card contains a changed name, when its PATCH /projects/<slug> is refused with error err, useAppToast().error receives extractApiError(err)."
+      ],
+      "tags": [
+        "web",
+        "security",
+        "permissions",
+        "deleted-records",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Access-control gates cross nested ticket mutations and settings, and deletion changes the entire write surface while preserving drafts; security override is mandatory."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/tickets/[ref].vue",
+        "apps/web/components/TicketHeader.vue",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/pages/[project]/kb.vue",
+        "apps/web/pages/projects/new.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/permission-gating-p2.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/tickets/[ref].vue",
+          "reason": "Gate the E shortcut on `ticket.update` and the comment composer on `comment.create`; render the deleted ticket as a read-only snapshot."
+        },
+        {
+          "path": "apps/web/components/TicketHeader.vue",
+          "reason": "Accept a `canEdit` prop defaulting to `true` and hide Edit when false; direct-mount specs that omit it keep passing."
+        },
+        {
+          "path": "apps/web/pages/[project]/settings.vue",
+          "reason": "Pass `canUpdate` (the existing `canUpdateProject`, L36) and `canDelete` (`project.delete`) to the General and danger-zone cards."
+        },
+        {
+          "path": "apps/web/components/SettingsProjectCard.vue",
+          "reason": "Accept a `canUpdate` prop defaulting to `true`; when false, disable Save and show `common.noPermission`."
+        },
+        {
+          "path": "apps/web/components/SettingsDangerZoneCard.vue",
+          "reason": "Accept a `canDelete` prop defaulting to `true`; when false, hide Delete project."
+        },
+        {
+          "path": "apps/web/tests/components/settings-project-card.spec.ts",
+          "reason": "Existing mounts omit `canUpdate` and keep passing through the default; add the false case."
+        },
+        {
+          "path": "apps/web/tests/components/settings-danger-zone-card.spec.ts",
+          "reason": "Existing mounts omit `canDelete` and keep passing through the default (L38-87 still click `project-delete`); add the false case."
+        },
+        {
+          "path": "apps/web/pages/[project]/kb.vue",
+          "reason": "Read `useProjectPermissions(slug)` and disable Optimize with a reason when `kb.optimize` is missing."
+        },
+        {
+          "path": "apps/web/tests/pages/kb-optimize-hint.spec.ts",
+          "reason": "Add a `useProjectPermissions` global granting `kb.optimize`; the enabled-button title assertion keeps passing."
+        },
+        {
+          "path": "apps/web/tests/pages/kb-empty-states.spec.ts",
+          "reason": "Add a `useProjectPermissions` global granting `kb.optimize`; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/kb-search-order.spec.ts",
+          "reason": "Add a `useProjectPermissions` global granting `kb.optimize`; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/kb-document-delete-confirm.spec.ts",
+          "reason": "Add a `useProjectPermissions` global granting `kb.optimize`; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/pages/projects/new.vue",
+          "reason": "Render later steps as non-interactive items with a reason until the project exists."
+        },
+        {
+          "path": "apps/web/tests/pages/live-wiring.spec.ts",
+          "reason": "The deleted-ticket notice keeps `data-testid=\"ticket-deleted-notice\"`; its text expectation moves from `tickets.live.deleted` to `tickets.live.deletedReadOnly`."
+        },
+        {
+          "path": "apps/web/tests/pages/project-permission-gates.spec.ts",
+          "reason": "Ticket-page fixtures that use Edit or the comment composer grant `ticket.update` and `comment.create`; the gate assertions for other keys keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-type-patch.spec.ts",
+          "reason": "Its permission fixture grants `ticket.update` so the edit path stays reachable; the PATCH body assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-detail-grid.spec.ts",
+          "reason": "Grant `ticket.update` and `comment.create` in fixtures that render Edit or the composer; layout assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-detail.spec.ts",
+          "reason": "Grant `ticket.update` and `comment.create` in fixtures that render Edit, press E or use the composer; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-detail-priority.spec.ts",
+          "reason": "Grant `ticket.update` in fixtures that edit priority; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-edit-markdown.spec.ts",
+          "reason": "Grant `ticket.update` in fixtures that enter edit mode; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/tests/pages/project-wizard-frame.spec.ts",
+          "reason": "Steps after Basics before creation are now non-interactive items with `aria-disabled=\"true\"` instead of buttons; update the step-count and role expectations accordingly."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `tickets.live.deletedReadOnly` (\"This ticket was deleted. You are viewing a read-only copy.\"), `tickets.live.backToBoard` (\"Back to board\"), `common.noPermission` (\"You do not have permission to change this\"), `projects.wizard.stepLocked` (\"Create the project first\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `tickets.live.deletedReadOnly` (\"此工单已删除，当前为只读副本。\"), `tickets.live.backToBoard` (\"返回看板\"), `common.noPermission` (\"你没有修改此项的权限\"), `projects.wizard.stepLocked` (\"请先创建项目\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Preserve editor drafts and scope keyboard actions",
+      "description": "**Goal** — Preserve tab-local approval/ruling drafts through collapse and refresh while fixing caret, suggestion and ticket keyboard behavior.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — `apps/web/components/fleet/threads/ThreadComposer.vue` key handler. Baseline: Shift+Enter already inserts at `selectionStart`/`selectionEnd` (L175-190) but replaces the draft without restoring the caret, so the browser puts it at the end. Target: after the draft update and `nextTick()`, call `setSelectionRange(start + 1, start + 1)` on the textarea.\n\nThreadComposer.vue — After a Shift+Enter insert, restore the caret with `setSelectionRange(start + 1, start + 1)` after `nextTick()`; give the suggestion listbox a stable id and accessible name and link it with `aria-controls` while open. Escape closes suggestions and removes both aria-controls and aria-activedescendant. Retain existing IME and suggestion selection behavior. ApprovalRequestInbox.vue — Keep each request's unsent comment in memory across collapse and reopen. ApprovalRequestPanel.vue — Read and write the comment draft through an inbox-provided draft store when one is injected, and fall back to local state when mounted standalone. Keep request A separate from B and clear A after it settles, not on collapse or failed read.\n\n`apps/web/components/fleet/FleetJobOpenItems.vue`. Baseline: unmounts `FleetJobRulingForm` while `loading` (L122), losing its reason. Target: drafts are kept per job and item in `FleetJobOpenItems` and passed to `FleetJobRulingForm` as its initial value; a background reload does not unmount the form.\n\nFleetJobOpenItems.vue — Keep each item's unsent ruling per job and item, and stop unmounting the ruling form during a background reload. An `applied` item still renders no form unless it holds a non-empty unsent draft, in which case the form renders with `settled` (text visible, submit disabled); failed reads and missing permission still render no form. FleetJobRulingForm.vue — Accept an initial reason and emit reason changes; with a `settled` prop, keep the text visible and disable submit. Preserve the API-owned ruling grammar and existing CI/no-permission/failed-read restrictions.\n\npages/[project]/tickets/[ref].vue — Cancel editing on Escape only when the event target is inside an element marked `data-ticket-editor` (the title and description editors carry it); ignore other targets. Mark the real editor wrapper in TicketHeader/TicketActivity as needed. TicketHeader.vue — Ignore Enter while `event.isComposing` is true. Non-composing Enter still saves once.\n\n**Scope** — In: findings 01-02, 01-04, 02-02, 04-06, 04-07, 07-04. Out: successor focus (US-004), deleted-ticket/permission gates (US-006), comment naming/validation (US-003). US-007 only: carrying unsent drafts across a full page reload or another tab is deferred; drafts are kept in memory for the browser tab only.\n\n**Interface** — Inbox provides an in-memory request-keyed comment store consumed optionally by ApprovalRequestPanel. FleetJobRulingForm gains initial reason input, reason-change output and settled flag; no backend payload or ruling syntax changes.\n\nLocalization: fleet.threads.composer.suggestionsLabel = en \"Prompt suggestions\", zh \"提示建议\". Create tests/components/editor-drafts-keyboard.spec.ts using actual key/collapse/reload paths. Update thread-composer.spec.ts to assert setSelectionRange on textarea stubs while preserving draft assertions. Extend FleetJobOpenItems.spec.ts with unchanged reload and applied-with-draft cases; retain its AC-5 applied-without-draft case and failed-read/no-permission absence assertions.",
+      "acceptanceCriteria": [
+        "[unit] In ThreadComposer with draft abcd and a textarea stub at selectionStart = selectionEnd = 1, Shift+Enter sets the draft to a\nbcd, sends nothing, and after nextTick calls the stub's setSelectionRange with (2, 2).",
+        "[unit] In ThreadComposer with a textarea stub at selectionStart 1 and selectionEnd 3 in abcd, Shift+Enter sets the draft to a\nd and calls setSelectionRange with (2, 2).",
+        "[unit] In ThreadComposer with the suggestion list open, the textarea has aria-controls equal to the list's id, and the list has role=\"listbox\" and an accessible name fleet.threads.composer.suggestionsLabel.",
+        "[unit] Escape with suggestions open closes the list and removes aria-controls and aria-activedescendant from the textarea.",
+        "[unit] In ApprovalRequestInbox, a comment typed on request A survives collapsing and reopening A.",
+        "[unit] A comment typed on request A is not shown on request B.",
+        "[unit] The kept comment for request A is cleared after A settles.",
+        "[unit] In FleetJobOpenItems, a typed ruling reason for item A survives a background reload that returns unchanged items.",
+        "[unit] When a reload returns item A as applied while A holds a typed reason, the reason stays visible as copyable text and submit is disabled; an applied item with no typed reason renders no form.",
+        "[unit] On the ticket page with the title editor open, an Escape keydown whose target is not inside a data-ticket-editor element (the comment composer) keeps the title editor open.",
+        "[unit] On the ticket page with the title editor open, an Escape keydown whose target is inside the data-ticket-editor title editor closes it.",
+        "[unit] In TicketHeader, Enter with isComposing true does not emit a save.",
+        "[unit] In TicketHeader, Enter with isComposing false emits save once."
+      ],
+      "tags": [
+        "web",
+        "drafts",
+        "keyboard",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Keyed draft ownership and concurrent refresh/settlement cross components; approval and permission-sensitive ruling submission paths use security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/components/approvals/ApprovalRequestInbox.vue",
+        "apps/web/components/fleet/FleetJobRulingForm.vue",
+        "apps/web/pages/[project]/tickets/[ref].vue",
+        "apps/web/components/TicketHeader.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/editor-drafts-keyboard.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadComposer.vue",
+          "reason": "After a Shift+Enter insert, restore the caret with `setSelectionRange(start + 1, start + 1)` after `nextTick()`; give the suggestion listbox a stable id and accessible name and link it with `aria-controls` while open."
+        },
+        {
+          "path": "apps/web/components/approvals/ApprovalRequestInbox.vue",
+          "reason": "Keep each request's unsent comment in memory across collapse and reopen."
+        },
+        {
+          "path": "apps/web/components/approvals/ApprovalRequestPanel.vue",
+          "reason": "Read and write the comment draft through an inbox-provided draft store when one is injected, and fall back to local state when mounted standalone."
+        },
+        {
+          "path": "apps/web/tests/components/thread-composer.spec.ts",
+          "reason": "Shift+Enter cases now also expect the caret restore on the textarea stub; existing draft assertions keep passing."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetJobOpenItems.vue",
+          "reason": "Keep each item's unsent ruling per job and item, and stop unmounting the ruling form during a background reload. An `applied` item still renders no form unless it holds a non-empty unsent draft, in which case the form renders with `settled` (text visible, submit disabled); failed reads and missing permission still render no form."
+        },
+        {
+          "path": "apps/web/tests/components/FleetJobOpenItems.spec.ts",
+          "reason": "Its AC-5 case (L176-180: applied finding renders no `ruling-form-B3`) keeps passing because that item holds no draft; the failure and no-permission cases (L100, L144, L206) keep passing; add the draft cases."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetJobRulingForm.vue",
+          "reason": "Accept an initial reason and emit reason changes; with a `settled` prop, keep the text visible and disable submit."
+        },
+        {
+          "path": "apps/web/pages/[project]/tickets/[ref].vue",
+          "reason": "Cancel editing on Escape only when the event target is inside an element marked `data-ticket-editor` (the title and description editors carry it); ignore other targets."
+        },
+        {
+          "path": "apps/web/components/TicketHeader.vue",
+          "reason": "Ignore Enter while `event.isComposing` is true."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.threads.composer.suggestionsLabel` (\"Prompt suggestions\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `fleet.threads.composer.suggestionsLabel` (\"提示建议\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Constrain long content on narrow screens",
+      "description": "**Goal** — Keep long comments, assignee names, board navigation, timeline rows and followed logs within the visible narrow-screen area.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — ApprovalRequestPanel.vue — Wrap decision history comments anywhere. pages/[project]/index.vue — Give the native `<select id=\"board-filter-assignee\">` the classes `min-w-0 max-w-full` and a `title` equal to the selected assignee's full name. TicketBoard.vue — Position scroll arrows against the visible board area instead of the full column height; the arrows stay siblings of the scroll container, as `TicketBoard.spec` requires. FleetJobTimeline.vue — Stack the step and timestamp line above a full-width event below the `sm` breakpoint. pages/[project]/fleet/jobs/[id]/logs.vue — Size the log pane to the remaining viewport height so the newest followed row is visible.\n\nUse break-all or [overflow-wrap:anywhere] for settled decision comment text without changing its contents. Put board arrows in a sticky container at the top of the visible board, retaining sibling overlays outside its horizontal scroller. Use flex-col sm:flex-row and full-width metadata below sm so event text follows the metadata line. Replace the log pane's max-h-[70vh] with a remaining-height calc/dvh-based bound rather than another fixed height. Keep untrusted text interpolated, preserve semantic tokens and board card/source-pattern expectations, and read docs/ux/redesign/MASTER-PLAN.md before layout/board edits.\n\n**Scope** — In: findings 02-04, 03-04, 03-05, 07-06, 08-03; five local layout surfaces. Out: comment draft/validation behavior (US-003/007), timeline read errors (US-005), log control semantics (US-009), board multi-page refresh (US-010). 03-04: real name-length limits are not changed; only layout constraints. Physical devices and 200% zoom remain manual audit verification.\n\n**Interface** — No new API or shared utility contract; preserve existing component props/events.\n\nCreate tests/components/narrow-layout.spec.ts asserting rendered class/structure and unchanged text, including a 500-character unbroken decision comment as the negative-path fixture. The fixture proves wrapping intent and no data truncation; fake DOM nodes do not provide physical layout measurements. Existing TicketBoard sibling-overlay and card assertions stay intact; these structural assertions do not claim physical viewport usability has been audited.",
+      "acceptanceCriteria": [
+        "[unit] A decision history comment in ApprovalRequestPanel renders in an element whose class list includes break-all or [overflow-wrap:anywhere], and the comment text is unchanged.",
+        "[unit] The board assignee <select id=\"board-filter-assignee\"> has the classes min-w-0 and max-w-full and a title equal to the selected assignee's full name.",
+        "[unit] TicketBoard renders its scroll arrows inside a container positioned with sticky at the top of the visible board, not centred on the column height.",
+        "[unit] FleetJobTimeline rows render the step and timestamp in a line that is full width below the sm breakpoint (flex-col sm:flex-row), with the event text after it.",
+        "[unit] The log viewer pane has a height bound to the remaining viewport (a calc or dvh based class) instead of a fixed height.",
+        "[unit] Given a decision-history comment consisting of 500 unbroken characters, when ApprovalRequestPanel renders it, the complete original text remains inside an element with break-all or [overflow-wrap:anywhere] rather than being truncated."
+      ],
+      "tags": [
+        "web",
+        "responsive",
+        "layout",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Five localized structural styling changes use established Tailwind patterns without changing domain, authorization or networking logic."
+      },
+      "contextFiles": [
+        "apps/web/components/approvals/ApprovalRequestPanel.vue",
+        "apps/web/components/TicketBoard.vue",
+        "apps/web/components/fleet/FleetJobTimeline.vue",
+        "apps/web/pages/[project]/index.vue",
+        "apps/web/pages/[project]/fleet/jobs/[id]/logs.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/narrow-layout.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/approvals/ApprovalRequestPanel.vue",
+          "reason": "Wrap decision history comments anywhere."
+        },
+        {
+          "path": "apps/web/pages/[project]/index.vue",
+          "reason": "Give the native `<select id=\"board-filter-assignee\">` the classes `min-w-0 max-w-full` and a `title` equal to the selected assignee's full name."
+        },
+        {
+          "path": "apps/web/components/TicketBoard.vue",
+          "reason": "Position scroll arrows against the visible board area instead of the full column height; the arrows stay siblings of the scroll container, as `TicketBoard.spec` requires."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetJobTimeline.vue",
+          "reason": "Stack the step and timestamp line above a full-width event below the `sm` breakpoint."
+        },
+        {
+          "path": "apps/web/pages/[project]/fleet/jobs/[id]/logs.vue",
+          "reason": "Size the log pane to the remaining viewport height so the newest followed row is visible."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Log viewer pause, download scope and keyboard tabs",
+      "description": "**Goal** — Preserve deliberate log pause, describe full downloads and search limits honestly, and make stream selection keyboard-operable.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — pages/[project]/fleet/jobs/[id]/logs.vue — Keep the paused (not following) state across level and text filter changes, resetting it only on a stream or attempt change; show `fleet.logs.completed` instead of Following when the selected attempt is not the job's latest attempt or the job is in a terminal state; show Download as \"Download full log\" with a scope note while filters are active; hide Download when the viewer's own entry read answered 410 (`state.expired`), not only when the list summary says expired; distinguish a completed attempt from a live stream; give the stream tablist ArrowLeft and ArrowRight navigation with a single tab stop. FleetLogFilters.vue — Show the 256-character search cap when the value was shortened. fleet-log-query.ts — Add an exported `isSearchTruncated(raw: unknown): boolean` that reports whether a raw `q` value exceeds the cap; `parseLogViewQuery` and its result shape stay unchanged.\n\nTrack follow state across the disposable viewer instance lifecycle keyed by stream/attempt versus filters: changing only filters must not resume scrolling. Jump to latest remains fleet.logs.jumpToLatest and resumes following. Compute Completed from selected attempt versus latest job attempt and terminal job state rather than treating historical logs as live. Download withdrawal must follow entry-level 410 state even when the list summary is stale, and must reset when selecting a valid stream. Keep the current download label when no filter is active, and retain the existing authenticated startLogDownload probe unchanged. MAX_Q is 256 UTF-16 code units; cut may drop a trailing lone surrogate and must stay safe. Use a 257-character ASCII input for the AC requiring an exact 256-character result; Unicode surrogate safety can legitimately yield 255 code units and must not be changed to force that ASCII test's length. Explain truncation from raw input/query while keeping the rendered field, normalized URL and request synchronized. Stream buttons receive ids fleet-log-tab-<stream>, roving tabindex=0 only on selected, and call focusById for the newly selected tab after navigation/render. The shared focus helper is authored only by US-001; keep the binding dependency list unchanged, target its pinned focusById contract and alias it in this story's component tests. Do not create a competing helper or change ownership of US-001's expected files.\n\n**Scope** — In: findings 08-02, 08-04, 08-05, 08-06, 08-07, log control state and copy. Out: log pane height (US-008), shared form primitives and invalid-submit focus (US-001), API/download authentication behavior. 08-04: a filtered log download is deferred (owner decision 2026-12-16); only the label and scope note change.\n\n**Interface**\n```ts\nexport function isSearchTruncated(raw: unknown): boolean\n```\nKeep parseLogViewQuery's public result unchanged. Use focusById(id: string, doc?): boolean for tab successor focus.\n\nLocalization en / zh: fleet.logs.downloadFull = \"Download full log\" / \"下载完整日志\"; fleet.logs.downloadScope = \"Filters are not applied to the download\" / \"下载内容不应用筛选条件\"; fleet.logs.searchTruncated = \"Search is limited to {max} characters\" / \"搜索最多 {max} 个字符\"; fleet.logs.completed = \"Completed\" / \"已完成\".\n\nCreate tests/pages/log-viewer-controls.spec.ts and extend existing fleet-log-query/viewer/page coverage where useful. Drive scroll/pause, filter changes, Jump, attempt selection, 410 and stream ArrowRight through real handlers, aliasing helper spies. Confirm Download reappears on a valid stream and query cap feedback agrees with request and URL.",
+      "acceptanceCriteria": [
+        "[unit] With the log viewer not following, applying a level or text filter keeps it not following and does not show fleet.logs.following.",
+        "[unit] After that filter change the existing fleet.logs.jumpToLatest button is still shown, and activating it resumes following.",
+        "[unit] With attempt 1 selected while attempt 2 is the job's latest running attempt, the viewer shows fleet.logs.completed instead of fleet.logs.following.",
+        "[unit] With an active filter the download control reads fleet.logs.downloadFull and fleet.logs.downloadScope is shown.",
+        "[unit] With no active filter the download control keeps the existing label.",
+        "[unit] When the selected stream answers 410, the download control is not rendered.",
+        "[unit] Selecting a valid stream after a 410 renders the download control again.",
+        "[unit] isSearchTruncated returns true for a 257-character search and false for a 256-character one.",
+        "[unit] A truncated search from a 257-character ASCII input shows fleet.logs.searchTruncated with max 256 in the filters, and the field, URL and request carry the same 256-character value.",
+        "[unit] ArrowRight on the focused stream tab selects the next stream and calls focusById with that tab's id fleet-log-tab-<stream>, and only the selected tab has tabindex=\"0\"."
+      ],
+      "tags": [
+        "web",
+        "logs",
+        "keyboard",
+        "url-state",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Disposable viewer state, attempt lifecycle, query normalization and roving focus interact across modules; existing authenticated download probe remains unchanged."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/jobs/[id]/logs.vue",
+        "apps/web/components/fleet/FleetLogFilters.vue",
+        "apps/web/lib/fleet-log-query.ts",
+        "apps/web/lib/fleet-log-viewer.ts",
+        "apps/web/lib/fleet-log-download.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/log-viewer-controls.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "ArrowLeft on a selected stream tab selects and focuses the preceding stream while leaving exactly one stream tab with tabindex=\"0\".",
+        "A terminal job's selected latest attempt shows fleet.logs.completed instead of fleet.logs.following.",
+        "Truncating a search at a surrogate boundary never sends a trailing unpaired high surrogate in the URL or request."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/jobs/[id]/logs.vue",
+          "reason": "Keep the paused (not following) state across level and text filter changes, resetting it only on a stream or attempt change; show `fleet.logs.completed` instead of Following when the selected attempt is not the job's latest attempt or the job is in a terminal state; show Download as \"Download full log\" with a scope note while filters are active; hide Download when the viewer's own entry read answered 410 (`state.expired`), not only when the list summary says expired; distinguish a completed attempt from a live stream; give the stream tablist ArrowLeft and ArrowRight navigation with a single tab stop."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetLogFilters.vue",
+          "reason": "Show the 256-character search cap when the value was shortened."
+        },
+        {
+          "path": "apps/web/lib/fleet-log-query.ts",
+          "reason": "Add an exported `isSearchTruncated(raw: unknown): boolean` that reports whether a raw `q` value exceeds the cap; `parseLogViewQuery` and its result shape stay unchanged."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.logs.downloadFull` (\"Download full log\"), `fleet.logs.downloadScope` (\"Filters are not applied to the download\"), `fleet.logs.searchTruncated` (\"Search is limited to {max} characters\"), `fleet.logs.completed` (\"Completed\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `fleet.logs.downloadFull` (\"下载完整日志\"), `fleet.logs.downloadScope` (\"下载内容不应用筛选条件\"), `fleet.logs.searchTruncated` (\"搜索最多 {max} 个字符\"), `fleet.logs.completed` (\"已完成\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Restore navigation state and disambiguate repository rows",
+      "description": "**Goal** — Restore run-history and search navigation from URLs, preserve loaded board pages after ticket creation, and disambiguate repository row labels.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — pages/[project]/fleet/index.vue — Read and write state filter and page through the route query. pages/[project]/search.vue — Read and write the selected source through the `source` query parameter. pages/[project]/index.vue — After ticket creation refresh through the loaded page count instead of page one. composables/useFleetDispatchOptions.ts — Use the disambiguated repository label from `fleet-repo-choices` in row text.\n\nRun-history filters and page live in the URL, including restoration on Back/forward. Initialize from validated route state before the first load; FAILED and page 2 must reach useFleetJobs.load as { state: 'FAILED', page: 2 }; the existing buildJobQuery converts page to the HTTP query current=2. Do not pass current as a FleetJobFilters property. Unknown state means unfiltered page 1. Preserve existing active/attention group handling and other valid filters rather than introducing a second contradictory source of truth, and avoid filter watchers resetting a restored page to 1 or triggering duplicate requests. Expanded inspector restoration is best effort only if its row is on the restored page. Search source query is restricted to available readable sources; unknown or unreadable source falls back to all available sources while retaining q. Choosing Tickets writes source=tickets alongside q; direct source URLs show that group. Ticket board already exposes reloadLoaded for silent atomic refresh of all loaded pages; use it after successful creation instead of refresh() collapsing to page one. Reuse repoChoices in fleet-repo-choices to generate row labels through useFleetDispatchOptions.repoName, preserving unique owner/name labels and ids.\n\n**Scope** — In: findings 03-03, 06-04, 06-07, 25-01. Out: run-history focus (US-004) and stale/error presentation (US-005), board responsive constraints (US-008), new search permissions or API filters. US-010 only: restoring the expanded inspector row after Back is best effort; filters and page are required, the inspected row is restored only when it is still on the restored page.\n\n**Interface** — Existing route query entries state, page and source become the UI source of truth; reuse useTicketBoardPages.reloadLoaded and repoChoices without changing API contracts.\n\nCreate tests/pages/navigation-state.spec.ts using reactive route/router mocks to prove writes and remount/Back restoration, inaccessible source fallback, two-page board creation refresh and real disambiguated repository labels. In tests/pages/fleet-jobs-list.spec.ts add query={} to all useRoute mocks and a useRouter stub with replace spy, preserving existing assertions. Keep useTicketBoardPages generation protection and existing page contents on failed reload.",
+      "acceptanceCriteria": [
+        "[unit] On run history, choosing state Failed and page 2 writes state=FAILED and page=2 to the route query.",
+        "[unit] Mounting run history with state=FAILED&page=2 issues the jobs-list HTTP request with query state=FAILED and current=2 (useFleetJobs.load receives page: 2, which buildJobQuery serializes as current=2).",
+        "[unit] Mounting run history with an unknown state value requests the unfiltered first page.",
+        "[unit] On the search page, choosing source Tickets writes source=tickets to the route query alongside q.",
+        "[unit] Mounting the search page with q=x&source=tickets shows only the Tickets group.",
+        "[unit] Mounting the search page with a source the viewer cannot read shows all available sources.",
+        "[unit] After creating a ticket with two board pages loaded, the board refresh requests both pages and keeps the page-two match visible.",
+        "[unit] Run history rows for two repositories both named demo/web on different hosts show distinct labels equal to the fleet-repo-choices labels.",
+        "[unit] A run history row for a uniquely named repository shows the name without a host."
+      ],
+      "tags": [
+        "web",
+        "navigation",
+        "url-state",
+        "security",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "URL/list synchronization and atomic board pagination cross modules; permission-aware restoration of search sources invokes the access-control security override."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/index.vue",
+        "apps/web/pages/[project]/search.vue",
+        "apps/web/composables/useTicketBoardPages.ts",
+        "apps/web/composables/useFleetDispatchOptions.ts",
+        "apps/web/lib/fleet-repo-choices.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/navigation-state.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/index.vue",
+          "reason": "Read and write state filter and page through the route query."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-jobs-list.spec.ts",
+          "reason": "Its `useRoute` mock (L35, L110, L305) gains an empty `query` and a `useRouter` stub with a `replace` spy; existing assertions keep passing."
+        },
+        {
+          "path": "apps/web/pages/[project]/search.vue",
+          "reason": "Read and write the selected source through the `source` query parameter."
+        },
+        {
+          "path": "apps/web/pages/[project]/index.vue",
+          "reason": "After ticket creation refresh through the loaded page count instead of page one."
+        },
+        {
+          "path": "apps/web/composables/useFleetDispatchOptions.ts",
+          "reason": "Use the disambiguated repository label from `fleet-repo-choices` in row text."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Dispatch immutable submissions and committed ticket selection",
+      "description": "**Goal** — Prevent dispatch from silently omitting typed tickets, pinning disabled runners or validating a different form revision from the submitted snapshot.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — pages/[project]/fleet/dispatch.vue — Block submission while ticket text is pending; refuse a disabled pinned runner; validate a snapshot of the form. TicketPicker.vue — Emit `update:pending` with the typed, uncommitted text whenever it changes, and render an Add button (`fleet.dispatch.addTicket`) that commits an exact reference. NativeSelect.vue — Support a per-option `disabled` flag.\n\nCapture an immutable snapshot when the explicit submit begins, before asynchronous validation, including nested arrays and relevant placement data. Validate that snapshot with the existing buildDispatchSchema and derive the payload from that same snapshot; do not validate the live reactive form then read newer values. Invalid Max cost corrected to 3.25 while validation is pending still sends no request until a second explicit submit. Preserve existing form busy state, held approval fingerprints, P1 conflict lookup/acknowledgement and no-repeat submission behavior. TicketPicker emits pending text on typing, commit and clear; parent refuses any unfinished ticket text with pendingTicketText, without dropping the existing committed selection. The visible Add commits an exact normalized ref, clearing its query/pending value; keep existing ticket size/normalization and suggestion semantics. NativeSelect's optional disabled flag is additive to {value,label}; disabled runners carry it in pin options and are rechecked on submit in case they changed after selection. Offline but enabled runners remain selectable. Keep the existing runnerDisabled suffix distinct from the new refusal message.\n\n**Scope** — In: findings 05-04, 05-05, 05-07; parent submission, TicketPicker pending contract, native option disabling and shared dispatch validation where needed. Out: invalid-submit focus (US-003), broader form wiring (US-001), server placement rules or authorization changes, P1 held-request/conflict redesign.\n\n**Interface** — TicketPicker adds update:pending(text: string) alongside existing update:modelValue. NativeSelect options gain disabled?: boolean while retaining value: string and label: string. Existing dispatch payload remains unchanged and comes only from the validated immutable snapshot.\n\nLocalization en / zh: fleet.dispatch.pendingTicketText = \"Add or clear the ticket you typed before submitting\" / \"提交前请添加或清除你输入的工单\"; fleet.dispatch.addTicket = \"Add\" / \"添加\"; fleet.dispatch.runnerDisabledError = \"Disabled runners cannot be pinned. Choose a ready runner or automatic placement.\" / \"已禁用的运行器不能固定。请选择就绪的运行器或自动分配。\". Keep fleet.dispatch.runnerDisabled unchanged.\n\nCreate tests/pages/dispatch-submission-integrity.spec.ts. Use deferred validation to change live Max cost mid-submit and prove that explicit second submit is required. Exercise real TicketPicker pending/Add and NativeSelect disabled option forwarding, including a selected runner becoming disabled, while keeping offline-enabled and existing dispatch approval/conflict regressions.",
+      "acceptanceCriteria": [
+        "[unit] Dispatch with ticket PULSE-42 selected and TicketPicker having emitted update:pending with PULSE-43 sends no request on submit and shows fleet.dispatch.pendingTicketText.",
+        "[unit] Activating fleet.dispatch.addTicket with an exact reference adds it to the selection and clears the text.",
+        "[unit] Given only PULSE-42 is selected, after clearing the typed uncommitted text, an otherwise valid dispatch submission sends ticketRefs containing only PULSE-42.",
+        "[unit] NativeSelect renders an option with disabled: true as a disabled <option>.",
+        "[unit] Dispatch lists a disabled runner as a disabled option in the pin selector.",
+        "[unit] When a pinned runner becomes disabled after selection, dispatch shows fleet.dispatch.runnerDisabledError and sends no request on submit.",
+        "[unit] An offline but enabled runner stays selectable.",
+        "[unit] A submission started with an invalid Max cost that is corrected to 3.25 while validation runs sends no request.",
+        "[unit] A subsequent explicit submit with 3.25 sends one request carrying 3.25."
+      ],
+      "tags": [
+        "web",
+        "dispatch",
+        "forms",
+        "submission-integrity",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Async snapshot validation, mutable placement inventory and child pending selection contracts interact with existing conflict handling; no authorization or credential semantics change."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/dispatch.vue",
+        "apps/web/components/fleet/TicketPicker.vue",
+        "apps/web/components/fleet/NativeSelect.vue",
+        "apps/web/lib/fleet-dispatch.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/dispatch-submission-integrity.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/dispatch.vue",
+          "reason": "Block submission while ticket text is pending; refuse a disabled pinned runner; validate a snapshot of the form."
+        },
+        {
+          "path": "apps/web/components/fleet/TicketPicker.vue",
+          "reason": "Emit `update:pending` with the typed, uncommitted text whenever it changes, and render an Add button (`fleet.dispatch.addTicket`) that commits an exact reference."
+        },
+        {
+          "path": "apps/web/components/fleet/NativeSelect.vue",
+          "reason": "Support a per-option `disabled` flag."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.dispatch.pendingTicketText` (\"Add or clear the ticket you typed before submitting\"), `fleet.dispatch.addTicket` (\"Add\"), `fleet.dispatch.runnerDisabledError` (\"Disabled runners cannot be pinned. Choose a ready runner or automatic placement.\"); keep the existing `fleet.dispatch.runnerDisabled` option suffix."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `fleet.dispatch.pendingTicketText` (\"提交前请添加或清除你输入的工单\"), `fleet.dispatch.addTicket` (\"添加\"), `fleet.dispatch.runnerDisabledError` (\"已禁用的运行器不能固定。请选择就绪的运行器或自动分配。\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Reject reversed date ranges before fetching",
+      "description": "**Goal** — Reject reversed Timeline, Audit log and Service objectives windows before requests while keeping the last valid data visible.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — **Date ranges (US-012).** A new `apps/web/lib/date-range.ts` exports `dateRangeError(from: string, to: string): 'reversed' | null`, comparing ISO `YYYY-MM-DD` strings; an empty bound is never an error. Timeline, Audit log and Service objectives call it before fetching. A reversed range sends no request, keeps the previously loaded rows (on Service objectives: does not clear `metrics`, which `reload` does today before fetching), sets `aria-invalid=\"true\"` on both inputs, and shows the shared `common.dateRange.reversed` message linked to both through `aria-describedby`.\n\npages/[project]/timeline.vue — Refuse a reversed range before fetching in every path that reads the date filters: `applyAndToast`, `loadMoreAndToast` and the event-type filter change. pages/admin/audit.vue — Refuse a reversed range before fetching, including one from the URL. pages/admin/slos.vue — Refuse a reversed range before fetching, without clearing the shown metrics. Correcting the range removes validation and performs the intended single request. RangePicker.vue and fleet-analytics-range.ts rangeWindow are read-only references for existing reversed-range handling; do not modify their behavior. Date validation must run before calling composables that clear rows, increment pages or issue requests, including Audit mount/query/Refresh paths and Timeline Load more.\n\n**Scope** — In: findings 31-01, 43-01, 45-01, one pure helper, three page guards and shared error copy. Out: run-timeline failed/empty reads (US-005), run-history/search URL persistence (US-010), analytics range picker changes, API schema/date semantics. Existing Audit date-query initialization remains in scope so a reversed URL is refused before the entries fetch.\n\n**Interface**\n```ts\nexport function dateRangeError(from: string, to: string): 'reversed' | null\n```\n\nLocalization: common.dateRange.reversed = en \"The start date must be on or before the end date\", zh \"开始日期必须早于或等于结束日期\". Create tests/lib/date-range.spec.ts and tests/pages/reversed-date-ranges.spec.ts. Seed previous valid rows/cards before reversing controls; assert request counts and retained content. Include reversed Audit URL on mount, Timeline event-type/filter/apply/Load more guards, and one request after correction. Do not alter existing forbidden-read handling in the Audit page.",
+      "acceptanceCriteria": [
+        "[unit] dateRangeError('2026-12-15', '2026-12-10') returns 'reversed'.",
+        "[unit] dateRangeError('2026-12-10', '2026-12-10') and dateRangeError('2026-12-10', '2026-12-15') return null.",
+        "[unit] dateRangeError returns null when either bound is empty.",
+        "[unit] The Timeline page with From 2026-12-15 and To 2026-12-10 sends no events request and keeps the previously shown events.",
+        "[unit] The Timeline page with a reversed range marks both date inputs aria-invalid=\"true\", each with aria-describedby naming one element showing common.dateRange.reversed.",
+        "[unit] The Audit log page mounted with a reversed range in the URL sends no request and shows common.dateRange.reversed.",
+        "[unit] The Audit log page with a reversed range keeps the last valid table.",
+        "[unit] The Service objectives page with a reversed range sends no request and keeps the metric cards of the last valid window.",
+        "[unit] Correcting a reversed range on the Timeline page removes the error and sends one request.",
+        "[unit] With a reversed range on the Timeline page, activating Load more sends no request and appends no rows."
+      ],
+      "tags": [
+        "web",
+        "validation",
+        "date-ranges",
+        "accessibility",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small pure ISO-date comparison plus three page guards uses clear existing fetch and field-error patterns, without changing authorization."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/timeline.vue",
+        "apps/web/pages/admin/audit.vue",
+        "apps/web/pages/admin/slos.vue",
+        "apps/web/lib/fleet-analytics-range.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/date-range.ts",
+        "apps/web/tests/lib/date-range.spec.ts",
+        "apps/web/tests/pages/reversed-date-ranges.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/timeline.vue",
+          "reason": "Refuse a reversed range before fetching in every path that reads the date filters: `applyAndToast`, `loadMoreAndToast` and the event-type filter change."
+        },
+        {
+          "path": "apps/web/pages/admin/audit.vue",
+          "reason": "Refuse a reversed range before fetching, including one from the URL."
+        },
+        {
+          "path": "apps/web/pages/admin/slos.vue",
+          "reason": "Refuse a reversed range before fetching, without clearing the shown metrics."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `common.dateRange.reversed` (\"The start date must be on or before the end date\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `common.dateRange.reversed` (\"开始日期必须早于或等于结束日期\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Review broad settings changes and reflect document locale",
+      "description": "**Goal** — Confirm instance-wide two-factor changes, preview effective MCP tools and keep the document language aligned with the active locale.\n\n**Motivation** — P2 means recoverable friction or confusion: no work is blocked, but operators lose drafts, cannot find their place with a keyboard, mistake a failed read for an empty project, or are offered actions that will be refused.\n\n**Approach** — `apps/web/components/SettingsMcpCard.vue` `emptyForm`. Baseline: `allTools: true`. Target: unchanged default; an effective-tools summary is added. `apps/web/nuxt.config.ts`. Baseline: `htmlAttrs: { lang: 'en' }` (L73). Target: unchanged, as the SSR fallback. `apps/web/app.vue`. Baseline: no locale-driven head. Target: calls `useHead` with a reactive `{ htmlAttrs: { lang } }` where `lang` is the active locale code (`en` or `zh`) from `useI18n().locale`.\n\npages/admin/security.vue — Confirm the two-factor switch through `useConfirm` before sending. SettingsMcpCard.vue — Show an effective-tools summary (all, none or the named count) that updates before Save. nuxt.config.ts — Keep `lang: 'en'` only as the SSR fallback. app.vue — Call `useHead` with a reactive `htmlAttrs.lang` from the active locale.\n\nUse useConfirm().confirm({ title, body?, confirmLabel?, destructive? }): Promise<boolean> from an event handler only, never native confirm. Supply admin.security.confirmTitle and admin.security.confirmBody; false retains the prior switch state and sends no PATCH, true sends exactly one PATCH with the requested value. Preserve existing instance.security.update gate, pending-approval/refusal switch restoration and extractApiError behavior. Derive the MCP summary from the existing allowedTools() result, not draft row count: null means all advertised, an empty array means none, and an array of two names means count 2. Match its current filter(name => name.length > 0) exactly: empty rows do not count, a name containing a comma is one entry, and the summary must not trim, split or deduplicate the names or rewrite the saved selection. Keep allTools default true and existing save payload/credential semantics. Reactive locale head must update on locale changes without breaking SSR or the client-only Toaster/color-mode behavior.\n\n**Scope** — In: findings 33-01, 42-01, 46-01; two-factor confirmation, MCP selection preview and root document language. Out: shared form wiring follow-up under 46-01 (US-001), permission gate additions (US-006), backend two-factor/session behavior. 33-01: new MCP servers keep \"all advertised tools\" as the default (owner decision 2026-12-16); only the effective-selection summary changes.\n\n**Interface** — Existing confirmation signature remains useConfirm().confirm({ title, body?, confirmLabel?, destructive? }): Promise<boolean>. Head receives reactive htmlAttrs.lang from useI18n().locale; no new API contract.\n\nLocalization en / zh: admin.security.confirmTitle = \"Change two-factor policy for every account?\" / \"要为所有账户更改双因素策略吗？\"; admin.security.confirmBody = \"This applies to all users. Your current session stays signed in.\" / \"此更改适用于所有用户。你当前的会话将保持登录。\"; projects.settings.mcp.effectiveAll = \"Effective tools: all advertised tools\" / \"生效工具：全部公开的工具\"; projects.settings.mcp.effectiveNone = \"Effective tools: none\" / \"生效工具：无\"; projects.settings.mcp.effectiveNamed = \"Effective tools: {count} named\" / \"生效工具：{count} 个指定工具\".\n\nCreate tests/components/broad-change-review.spec.ts using deferred confirm results and real MCP selection handlers. Update tests/app.spec.ts harness with useI18n and useHead stubs and a reactive locale; existing color-mode, client-only Toaster and confirmation-host assertions keep passing. Existing admin-security approval/refusal tests must retain their behavior with confirmation granted where needed.",
+      "acceptanceCriteria": [
+        "[unit] Activating the two-factor switch on the security page calls useConfirm().confirm with admin.security.confirmTitle and admin.security.confirmBody.",
+        "[unit] When the confirmation resolves false, no PATCH is sent and the switch shows its previous state.",
+        "[unit] When the confirmation resolves true, one PATCH is sent with the new value.",
+        "[unit] A new MCP server form shows projects.settings.mcp.effectiveAll.",
+        "[unit] Clearing all-tools with two named tools selected shows projects.settings.mcp.effectiveNamed with count 2 before Save.",
+        "[unit] Clearing all-tools with no tools selected shows projects.settings.mcp.effectiveNone.",
+        "[unit] app.vue calls useHead with htmlAttrs.lang equal to zh while the zh locale is active, and the value becomes en after the locale switches to en."
+      ],
+      "tags": [
+        "web",
+        "security",
+        "confirmation",
+        "i18n",
+        "mcp",
+        "web-ux-p2-fixes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Three localized changes reuse useConfirm, the existing allowedTools calculation and Nuxt useHead; instance-wide two-factor policy and MCP tool access still mandate security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/security.vue",
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/nuxt.config.ts",
+        "apps/web/app.vue",
+        "apps/web/composables/useConfirm.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/broad-change-review.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/admin/security.vue",
+          "reason": "Confirm the two-factor switch through `useConfirm` before sending."
+        },
+        {
+          "path": "apps/web/components/SettingsMcpCard.vue",
+          "reason": "Show an effective-tools summary (all, none or the named count) that updates before Save."
+        },
+        {
+          "path": "apps/web/nuxt.config.ts",
+          "reason": "Keep `lang: 'en'` only as the SSR fallback."
+        },
+        {
+          "path": "apps/web/app.vue",
+          "reason": "Call `useHead` with a reactive `htmlAttrs.lang` from the active locale."
+        },
+        {
+          "path": "apps/web/tests/app.spec.ts",
+          "reason": "Its harness gains `useI18n` and `useHead` stubs; existing color-mode assertions keep passing."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `admin.security.confirmTitle` (\"Change two-factor policy for every account?\"), `admin.security.confirmBody` (\"This applies to all users. Your current session stays signed in.\"), `projects.settings.mcp.effectiveAll` (\"Effective tools: all advertised tools\"), `projects.settings.mcp.effectiveNone` (\"Effective tools: none\"), `projects.settings.mcp.effectiveNamed` (\"Effective tools: {count} named\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add `admin.security.confirmTitle` (\"要为所有账户更改双因素策略吗？\"), `admin.security.confirmBody` (\"此更改适用于所有用户。你当前的会话将保持登录。\"), `projects.settings.mcp.effectiveAll` (\"生效工具：全部公开的工具\"), `projects.settings.mcp.effectiveNone` (\"生效工具：无\"), `projects.settings.mcp.effectiveNamed` (\"生效工具：{count} 个指定工具\")."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Architecture and scope: this is an enhancement of the existing Nuxt 4 SSR/Vue 3 web client, NOT Next.js despite the detected context label. apps/web/package.json:7-18 defines Nuxt build/typecheck, Jest and Playwright scripts; :30-44 declares vee-validate, radix-vue, Nuxt 4.6.4, Vue 3.5 and zod. Preserve the root-level pages/components/composables architecture, Nuxt-native useApi access, server-owned authorization and business rules. Read .nax/mono/apps/web/context.md and .nax/rules/web.md before implementation. .nax/rules/web.md:28-31 requires permission-key gates, never role-name gates, and extractApiError for API refusals. No graph navigation tools were available in this planning session; findings below were obtained through direct reads and targeted searches. No application code or tests were executed or modified during planning. The only planning output is this PRD.\n\nAudit traceability: docs/ux/audits/MASTER-PLAN.md:1-17 identifies the 2026-12-16 audit, stable per-feature finding IDs and manual ledger ownership. This feature fixes the specified open P2s only; 04-03 is already resolved and must not be reworked. Mapping: US-001=14-01,22-01,23-01,32-01,40-01 plus shared form follow-up under 46-01; US-002=11-02,16-01,34-01,38-01,41-01; US-003=02-03,05-06,12-02,18-01,27-01; US-004=01-03,02-05,03-06,06-06,19-01; US-005=06-05,07-05,13-01,13-03,17-01,29-01; US-006=04-04,04-05,11-01,12-03,28-02; US-007=01-02,01-04,02-02,04-06,04-07,07-04; US-008=02-04,03-04,03-05,07-06,08-03; US-009=08-02,08-04,08-05,08-06,08-07; US-010=03-03,06-04,06-07,25-01; US-011=05-04,05-05,05-07; US-012=31-01,43-01,45-01; US-013=33-01,42-01,46-01. Audit retesting and status/count changes remain manual after the run; do not claim findings verified from unit assertions alone. docs/ux/redesign/MASTER-PLAN.md:33-40 pins layout/source-pattern compatibility, semantic styling and additive board changes; read that plan before layout/navigation/board edits.\n\nUS-001 impact and compatibility: apps/web/components/ui/form/FormField.vue:9-17 currently accepts only name and provides the useField error Ref under the string errorMessage key; :19-23 exposes modelValue/update/blur. FormControl.vue:1-3 is only a slot, FormLabel.vue:2 emits an unpaired label, and FormMessage.vue:2-4,:18 emits an unidentified conditional paragraph via the legacy injection. Introduce the typed FORM_FIELD_CONTEXT without removing that legacy provide. Use stable SSR-safe Vue useId, preserve every explicitly supplied consumer attribute, and do not wire multi-child slots or the non-DOM radix Select root. Consumer-provided control ids cannot be reflected back into labels; existing explicit pairs remain authoritative. All existing FormField consumers are transitively affected, especially login, dispatch and SettingsProviderKeysCard. SettingsProviderKeysCard.vue:224,:233 wraps radix Select roots and needs direct trigger naming from US-003. CreateUserDialog.vue:8-29 is a real three-field consumer with no ids; :72-89 uses handleSubmit and only resets after success. AddRepoDialog, BudgetEditDialog, ScheduleEditDialog and AddSkillSourceDialog need invalid callbacks, form refs and nextTick focus. Keep API-refused skill URL/ref/path drafts. forgot-password.vue:16-25,:33-36 is the read-only reference pattern, not a requested modification. Tests: create-user-dialog, fleet-budget-edit-dialog, add-repo-dialog-gitlab, add-repo-dialog-picker, fleet-schedule-edit-dialog, add-skill-source-dialog and ticket-form-labels. ticket-form-labels.spec.ts:24-45 pins explicit label/id/describedby pairings. New primitive tests must register real primitives and mount CreateUserDialog, not prove only inert stubs.\n\nHarness and test seams: apps/web/tests/helpers/mount-sfc.ts:1-12 documents a node custom renderer compiling real SFCs with globals and alias injection. :24-35 defines fake nodes without querySelector/focus, :37-49 defines alias and fleetComponents, and :131-150 injects Vue helpers and Nuxt globals. Therefore focusFirstInvalid must tolerate non-DOM fake nodes and focusById must be SSR-safe. Replace ~/lib/focus-target through the harness alias option for consumer tests and assert calls entered through actual submit/click/key handlers. Thread viewport and textarea tests attach focus/setSelectionRange spies directly. tests/helpers/vee-form-harness.ts:16-37 still relies on provide('errorMessage') and bypasses real field wiring; do not break it or rely on it alone for wiring assertions. Tests belong in the named existing tests directories. apps/web/package.json:61-73 runs Jest in node and excludes .nax and Playwright specs; generated .nax acceptance remains separate, unedited and run with Bun using the story AC filter prescribed by web context.\n\nUS-002: reset-password/[token].vue:15-44 already differentiates API newPassword field errors from an invalid reset token; preserve that security behavior while adding aria links and invalid-submit focus to the two inputs at :56-64. RoleEditorDialog.vue:14-29 has explicit role-key and role-name ids but unlinked errors; :76-82 has a placeholder-only wildcard entry. Preserve selected permissions on refusal. ApprovalPolicyDialog.vue:229-235 currently treats any empty/non-covering loaded-key pattern as missing, while allowing keys=[]; :331-333 returns silently when !saveable. Distinguish empty versus non-covering, make pristine empty Save enabled, refuse an empty pattern after an attempted submit regardless of key-list availability, and retain non-empty keys=[] submissions. Avoid binding disabled directly to the new empty-pattern refusal condition: Save must be reachable so it can reveal the error and focus policy-pattern. CreateAgentDialog.vue:11-29 has name/slug FormFields; :346-348 preserves values across steps and :558-563 advances only after validation; retain its account creation, pending outcome and one-time key lifecycle. projects/new.vue:86-103 currently exposes schema errors directly; :218-220 silently ignores later-step activation without a slug; :228-255 derives slug/key from name; :257-270 only navigates after confirmed creation. US-002 owns touched/submitted presentation and focus, US-006 owns locked step navigation. Existing project-wizard-basics and admin-approval-policies expectations intentionally change only pristine-error behavior. admin-approval-policies.spec.ts:1-6 mounts real pages/dialogs and real composables over fake APIs, so preserve this integration coverage.\n\nUS-003: SettingsDispatchCard/FleetTokenListInput need heading-to-input aria-labelledby forwarding; SettingsKnowledgeCard.vue:233-245 has a bare FormLabel, syntax guidance and textarea with no pairing. SettingsProviderKeysCard.vue:231-233 must name the provider SelectTrigger from a visible non-secret label; do not accidentally put key values in accessible names. Both radix Select sites remain un-cloned by US-001. labels.vue needs an original-name rename label and nextTick focus return to label-edit-<id>. ApprovalRequestPanel.vue:57-59 has a fixed textarea id and an error with no id or aria link; :119-120 stores local comment/error; :153-164 validates with buildCommentSchema and emits decisions, never posts. Keep the existing trimmed 2,000-character limit in lib/approval-requests, clear validation after correction, and do not change decision payload semantics. dispatch.vue:268-282 currently opens advanced fields in its invalid callback but never focuses them; reveal them then await nextTick before calling focusFirstInvalid.\n\nUS-004: ApprovalRequestInbox.vue:43-49 has row toggle buttons without stable ids, :89-103 conditionally unmounts panels, :115-133 owns paging. Its list contains linked rows as well as listed requests (:232-256), so post-decision focus must follow the completed reload and use the actual listed row membership required by the AC, not assume the pending row still exists because it can be linked. ThreadTimeline gets focus only from intentional Latest, never arrivals. FleetRunInspector.vue:153-161 swaps the Back confirmation and Cancel trigger with v-if/v-else-if; await nextTick before focus on either successor. Preserve its permission/held-request behavior at :17-41 and :103-133. Enrollment token heading focus must never announce the secret through aria-live. Board already has board-search at pages/[project]/index.vue:145-147. Fleet history needs a named heading independent of loading/list/pager branches. Update fleet-run-inspector.spec.ts with alias spies, preserving its cancel/retry behavior.\n\nUS-005: job detail pages/[project]/fleet/jobs/[id]/index.vue:161-173 owns event pagination and merges rows; :190-192 catches first-event failure only as a toast; :528 passes data/loadMore to the presentational FleetJobTimeline. Add remembered failed page/error in the parent, error prop/retry emit in the child and a once-per-click replay of exactly that page. FleetJobTimeline.vue:10-18 currently has no error/retry contract and :75 emits empty copy whenever rows=[] and !loading; suppress that copy on failure, keeping existing rows when a later page fails. ProjectMembersPanel.vue:37 exposes no composable error; :87-96 run swallows errors into a boolean; :261-265 invokes load through it. Capture local member-read failure from that owned operation (do not invent a composable error property), hide misleading count/emptiness, keep Retry, and distinguish empty agent catalog from offerableAgents=[] when all are assigned (:78-82,:103-117). model-access.vue:37 and :46 already has ErrorState paths; :57-59 leaves Profiles blank on empty data; successful-empty copy must not mask those failures. memory.vue uses existing apply/loadMore wrappers (:52-54) and text/kind/status/status-mirror controls (:173-195); active filters use a clearable filtered-empty state, while unfiltered successful emptiness retains existing onboarding copy. Fleet history reload catches errors at fleet/index.vue:85-90 but only marks full-load failure when pending/empty; add persistent staleSince plus Retry for failed live refresh without removing old rows, and clear only after success. Preserve the test in fleet-jobs-list.spec.ts:48-65 that forbids restoring rows from an old filter on a failed user-initiated filter load.\n\nUS-006 nested mutation impact: ticket page pages/[project]/tickets/[ref].vue:114,:187 already tracks deletion, but :375-385 makes Escape global and E unconditional, :406-412 shows only a notice, :413-428 keeps header edit events active, and :501-516 keeps Watch and property mutation grants live. Gate ticket.update and comment.create from the real project permission set. TicketHeader.vue:23-32 needs backward-compatible canEdit=true; :115-124 currently always offers Edit when not editing. The comment composer is NOT directly in the page: TicketActivity.vue:66-70 mounts CommentThread, whose :258-270 always renders its new-comment form and whose :138-175 owns edit/delete mutations. Propagate canComment/read-only state through these existing components as necessary, preserving read-only comment history and drafts; hiding TicketActivity would lose that history. A deleted snapshot must disable all ticket/property/work/comment/watch writes and keyboard shortcuts, not merely hide Edit. Preserve unsaved title, description and comment text for copying rather than resetting form state. settings.vue:35-36 already computes canUpdateProject but :196-203 does not pass the requested card flags; defaults of true protect direct-mount specs. KB Optimize must read kb.optimize, not project.update or a role. Update all permission-sensitive fixtures for ticket editing/comments and the four named KB specs so their previous paths stay reachable. No server permissions or API code change.\n\nUS-007: ThreadComposer.vue:150-175 already protects IME and routes suggestion keyboard events; :179-189 inserts a newline correctly at selectionStart/end but lacks the nextTick caret restore already demonstrated by insertHighlighted at :138-148. Add only the missing caret restoration and stable listbox/control relation, retaining existing composition behavior. ApprovalRequestPanel currently owns comment locally, so inbox collapse loses it; inject a request-keyed in-memory store from ApprovalRequestInbox and keep standalone fallback. Clear only settled request drafts, not another request's text. FleetJobOpenItems.vue:32-49 sets loading on every background list read and :122 guards the ruling form on !loading, causing draft loss. Own reason drafts keyed by job+item, keep forms mounted through background refresh, and pass initial reason/update events to FleetJobRulingForm. That form currently initializes reason='' at FleetJobRulingForm.vue:22-26 and composes submission at :27-32; add settled support without modifying ruling grammar or the API's authority. Keep no form on failed reads, missing permission or CI items; applied-without-draft stays absent as pinned by FleetJobOpenItems.spec.ts:176-180, and failed list/no form behavior at :140-152 remains. Ticket editor Escape handling belongs only to data-ticket-editor ancestors, including wrappers in TicketHeader/TicketActivity as needed; ignore unrelated comment controls. TicketHeader.vue:72-76 currently emits save for every Enter, so add isComposing guard. Tab memory only, no persisted storage or cross-tab synchronization.\n\nUS-008: ApprovalRequestPanel.vue:29 currently interpolates decision comments without wrapping; add wrap-anywhere without changing text or using HTML. TicketBoard.vue:94-103 owns the horizontal scroller and :132-145 deliberately puts arrow overlays beside it; preserve that sibling structure but anchor them in a sticky visible-area container instead of column-height centering. Board assignee is a native select at index.vue:169; constrain width and expose the full selected name in title without changing real name limits. FleetJobTimeline.vue:77-83 fixes step/time widths horizontally; stack metadata before full-width event text below sm. logs.vue:253 currently uses max-h-[70vh]; bind remaining viewport height, not another fixed height, so the followed bottom row is visible. Unit tests assert structural classes; physical viewport/zoom usability remains manual.\n\nUS-009: logs.vue:34-39 parses route state, :70-72 computes downloadHref only from summary expiration, :118-139 disposes/recreates a viewer for each stream/attempt/filter and initializes follow solely from job state. Preserve paused state for same stream+attempt when filters recreate the viewer, resetting only for a real stream/attempt change. Distinguish selected attempt from current job leaseEpoch and terminal status for Completed versus Following. Keep jumpToLatest behavior. :162 watches fullPath, :221-235 renders tabs without roving tabindex, and :246-251 shows Following/Jump; add stable tab ids and ArrowLeft/ArrowRight focus navigation with one tab stop. Preserve existing authenticated download probe at :77-102 and startLogDownload helper; change labels/scope note only, no filtered download. Hide Download on state.expired from an entries 410 even if list summary is not expired, and restore for a valid stream. lib/fleet-log-query.ts:21-34 fixes caps at 128/256 UTF-16 units, trims query values and safely cuts a trailing high surrogate; :44-58 defines the parse result shape. Add isSearchTruncated(raw: unknown): boolean without changing that shape or regressing surrogate safety. Capture truncation feedback before sanitizing raw q and keep field, URL and request aligned; do not silently lose the cap notice when navigation normalizes the URL. Existing lib fleet-log-query/viewer/download and fleet-job-logs-page/components tests cover these seams.\n\nUS-010: fleet/index.vue:20-36 reads route params but stores all filters in local reactive state; :57-69 stores page and sends state/group/linked/repo/runner/requester/page, :105-115 resets paging on filter change. Synchronize run-history filter/page query with Back/forward without watcher loops, duplicate requests or unvalidated states; unknown state resets to unfiltered page 1. Preserve unrelated query state where appropriate; expanded inspector restoration is best effort on the restored page only. search.vue:13-15 derives q from URL but keeps selected source local; :24-29 resets selected on query/allowed changes and :33-41 submit rewrites only q. Make source query-driven, limited to readable allowed sources, and preserve q. useTicketBoardPages.ts:22-29 clears extra pages whenever firstPage changes; :64-87 already has reloadLoaded with sequential fetching, stale-generation protection and atomic multi-page replacement. Board handleCreated currently calls refresh at index.vue:123; reuse reloadLoaded after create rather than collapsing to page 1. useFleetDispatchOptions.ts:48-50 returns plain owner/name today; reuse repoChoices from lib/fleet-repo-choices.ts:47-61, which already adds host only for case-insensitive name collisions and falls back to id when needed. This composable affects other repoName consumers too; preserve ids and unique labels. fleet-jobs-list.spec.ts:35-40 mocks route without query/router, so add query={} and router.replace spies in every fixture.\n\nUS-011: dispatch.vue:70-75 uses async vee-validate submission and mutable live values; :164 maps disabled runners only to label suffixes; :184-186 computes held-request fingerprints and :226-249 dispatches with 409 lookup handling. Preserve P1 approval holds, acknowledgement and conflict attribution while capturing and validating one immutable snapshot at submit initiation; do not repair an invalid submission with a later live value. Reuse buildDispatchSchema/toDispatchBody in lib/fleet-dispatch, not a parallel schema. Distinguish disabled from offline-but-enabled runners in both pin options and submit guard, including a runner disabled after selection. NativeSelect.vue:10,:24-27 defines options without disabled; add optional flag compatibly for all existing consumers. TicketPicker.vue:10-18 only emits selection, owns query locally; :37-46 commits refs and clears query. Add update:pending emission whenever uncommitted text changes plus exact-reference Add, keeping selection normalization, max size and existing Enter/suggestion semantics. Parent submission refuses pending text until committed/discarded. Coordinate with US-003 invalid-focus callback changes in the same dispatch.vue.\n\nUS-012: Timeline at timeline.vue:61-63 wraps load/apply/loadMore without range validation; :83 changes event type through applyAndToast and :92-97 uses date changes through the same path. Gate all filter-consuming reads before invoking composables and preserve existing rows. audit.vue:37-41 derives filters solely from route query, :207-221 reloads from them, so check before load for mount, Refresh, URL changes and paging. Preserve its deliberate forbidden-table behavior and permission error handling (:197-199), not treat a refused read as stale visible data. slos.vue:109-115 currently clears metrics immediately in reload; return on reversed range before that clear or request. Add pure dateRangeError comparing ISO date strings and shared linked validation on both controls; allow empty bounds and equal dates. Existing RangePicker/rangeWindow logic is a read-only reference, not a replacement target.\n\nUS-013: security.vue:26 gates instance.security.update, :121-148 optimistically changes requireTwoFactor then PATCHes and restores on approval/refusal. Await useConfirm before sending, preserving those approval-gated outcomes and the unrelated MCP-host editor. useConfirm.ts:3,:9-13 provides the Promise<boolean> signature and cancels a prior pending confirmation; never use native confirm. SettingsMcpCard.vue:33 defaults allTools=true and :79-80 computes the actual allowedTools payload; :334-335 renders all/named selection. Add an effective summary based on actual all/none/named values before saving, without changing default, credential handling, existing server patch semantics or approval behavior. app.vue:5-8 currently only derives toast theme and :20 mounts the one ConfirmDialogHost; add reactive locale useHead without removing those. nuxt.config.ts:73 remains lang='en' SSR fallback. app.spec.ts:8-13,:25-30 supplies only useColorMode today; add useI18n/useHead stubs and keep toast/color-mode assertions.\n\nImplementation sequencing and migration: retain exactly 13 specified stories, all workdir apps/web. Only US-002/003/004 depend on US-001. There is no data, schema, dependency or API/client-generation migration. Shared primitive changes are additive; explicit attrs, legacy injection, Select escape hatch and default-true card/header props are the backward compatibility path. Independent stories still touch common files: dispatch (003/011), fleet history (004/005/010), ApprovalRequestInbox (004/007), ApprovalRequestPanel (003/007/008), ticket page/Header/Activity (006/007), board page (004/008/010), FleetJobTimeline (005/008), logs (008/009), wizard (002/006), and both locale JSONs (002-007,009,011-013). Reconcile edits without adding undeclared dependency edges or reverting neighboring behavior. Follow the most current source rather than stale baseline line numbers. Keep every named regression anchor; update only expectations intentionally changed by this spec, never weaken existing refusal/security cases. Add all specified new tests as implementation outputs, not test-only stories. Security-related user/password/role/key/token/membership/permission/two-factor paths use three-session-tdd; other complex state integration uses three-session-tdd-lite and standard additive layout/date changes use tdd-simple. Each story's description specifies its test seam and named regression fixtures. All user-facing copy must be in both web locales with existing meanings retained (especially common.loadFailed, projects.members.noAgents, fleet.dispatch.runnerDisabled, approvals.policies.validation.pattern and fleet.logs.jumpToLatest). No raw hex, no new unsafe v-html, no focus stealing on background work, no full reload/cross-tab draft persistence. Completion means the behavioral criteria and existing compatible regressions hold; pipeline lint/typecheck/build are quality gates, never acceptance criteria or substitute manual audit verification.\n\nRefine-pass adversarial audit: manually enumerated and compared all 136 numbered spec ACs with the same story and ordinal in acceptanceCriteria: US-001 spec 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-002 spec 1,2,3,4,5,6,7,8,9,10,11,12,13,14; US-003 spec 1,2,3,4,5,6,7,8,9,10; US-004 spec 1,2,3,4,5,6,7,8,9,10,11; US-005 spec 1,2,3,4,5,6,7,8,9,10,11,12; US-006 spec 1,2,3,4,5,6,7,8,9,10,11; US-007 spec 1,2,3,4,5,6,7,8,9,10,11,12,13; US-008 spec 1,2,3,4,5; US-009 spec 1,2,3,4,5,6,7,8,9,10; US-010 spec 1,2,3,4,5,6,7,8,9; US-011 spec 1,2,3,4,5,6,7,8,9; US-012 spec 1,2,3,4,5,6,7,8,9,10; US-013 spec 1,2,3,4,5,6,7. No numbered spec criterion was deleted, reassigned or replaced by a suggestion. Regression qualifiers retained include FormField's outside-context and explicit-attribute exceptions, keys=[] as documented, create-agent-name's explicit field-id identity, comment trimming and no extra submission, fake viewport focus-spy setup, post-decision reload timing, existing/all-assigned/empty-project copy, existing deleted-notice identity, unchanged items/text, applied-without-draft absence, the existing Jump/Download label, alongside q, the page-two match, offline-but-enabled runners, and last-valid date results. Clarifications make panel acceptance observable through decide events (not a fictitious child HTTP request), jobs pagination observable at the HTTP query boundary, and the exact-length truncation fixture ASCII so it does not conflict with surrogate-safe cut. All 12 feature outOfScope entries remain verbatim and every contextFiles list matches its spec list within the five-file maximum; none names a file this story creates. All binding story ids, dependencies and workdirs remain unchanged.\n\nNegative-path inventory after refinement: US-001 AC9/11/14; US-002 AC1/7/8; US-003 AC6/8/10; US-004 AC2/4; US-005 AC1/3/4/7/11; US-006 AC1/3/5/7/8/10/12; US-007 AC6/9/10/12; US-008 added AC6 for a 500-character unbroken comment; US-009 AC1/3/6/8; US-010 AC3/6; US-011 AC1/6/8; US-012 AC1/4/6/7/8/10; US-013 AC2. The 138 final criteria are the 136 original spec criteria plus US-006's concrete API-refusal criterion derived from the failure-handling table and US-008's negative-path criterion required by this refine pass. Existing backward compatibility is explicitly observable in every story (for example US-001 explicit attributes/Select bypass, US-002 keys=[] and kept permissions, US-003 trimmed comment boundary, US-004 no background focus, US-005 existing copy/retained rows, US-006 permitted controls/deleted draft, US-007 non-composing Enter/applied-without-draft, US-008 unchanged text, US-009 unfiltered Download/Jump, US-010 unique repo label/loaded pages, US-011 offline runner/committed ticket, US-012 equal/empty bounds/retained data, US-013 default all-tools/locale updates).\n\nAdditional codebase checks in this pass: useFleetJobs.ts:13-22 accepts page, and :25-40 serializes it to HTTP current; tests must not assert a fictitious load({current: 2}) interface. FleetLogFilters.vue:18-22 applies text on change and emits an update event; :52-55 currently renders q without cap feedback, so capture raw truncation and normalize at the real page/component seam rather than altering parseLogViewQuery's result. lib/fleet-log-query.ts:25-37 trims route values and cuts at UTF-16 boundaries without a trailing high surrogate. SettingsProjectCard.vue:46-67 PATCHes changed project values and toasts extractApiError on refusal; US-006's table-derived negative criterion uses this real path. SettingsMcpCard.vue:68-80 distinguishes null (all), [] (none) and exact nonempty row names without splitting commas or trimming; its summary must share that calculation. tests/components/fleet-native-select.spec.ts:13-60 already protects modelValue forwarding, onBlur, placeholder and id behavior and should remain unchanged when disabled?: boolean is added. ApprovalRequestInbox.vue:427-438 currently schedules a debounced reload after a decision rather than awaiting one; US-004 must arrange its intentional post-decision focus after that reload settles, without moving focus from unrelated liveReload/poll paths. Harness aliases can validate US-009's focusById call before the shared implementation exists; however full feature module resolution still requires US-001's declared focus-target.ts output. This is a known cross-story integration seam imposed by the binding no-dependency US-009 structure, not permission to invent a second helper or add a dependency. Routing was reduced to medium for US-002, US-003 and US-013 because these reuse existing validation/prop/confirmation/head mechanisms; their security-isolated strategy remains mandatory. New shared abstractions and concurrent state integration remain complex. This was a manual content/code audit using file tools, not a claim that JSON parsing or application tests were executed.",
+  "outOfScope": [
+    "No API, CLI, runner or `openapi.json` change is part of this feature.",
+    "No new permission key and no change to server-side authorization.",
+    "04-03 is already fixed on main and is not reworked.",
+    "33-01: new MCP servers keep \"all advertised tools\" as the default (owner decision 2026-12-16); only the effective-selection summary changes.",
+    "08-04: a filtered log download is deferred (owner decision 2026-12-16); only the label and scope note change.",
+    "03-04: real name-length limits are not changed; only layout constraints.",
+    "Verifying pronunciation, announcements and focus order with a physical screen reader, physical IME composition, physical devices and 200% zoom stays manual audit verification.",
+    "Retesting the findings and updating the audit tracker status rows and counts is a manual step after the run.",
+    "US-007 only: carrying unsent drafts across a full page reload or another tab is deferred; drafts are kept in memory for the browser tab only.",
+    "US-006 only: reacting to a permission downgrade mid-session beyond the existing permission refresh is deferred; gates follow whatever `useProjectPermissions(slug)` currently reports, and API refusals keep surfacing through `extractApiError` as today.",
+    "US-005 only: filtered-empty copy on the memory page is pinned for the text filter; the kind, status and status-mirror filters use the same copy but get no separate tests.",
+    "US-010 only: restoring the expanded inspector row after Back is best effort; filters and page are required, the inspected row is restored only when it is still on the restored page."
+  ],
+  "routingProfile": "native-codex-ds"
+}
