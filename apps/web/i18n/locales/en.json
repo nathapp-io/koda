@@ -998,6 +998,7 @@
       "createPendingApproval": "Ticket pending approval: {id}",
       "createFailed": "Failed to create ticket",
       "updated": "Ticket updated successfully",
+      "updatePendingApproval": "Ticket update pending approval: {id}",
       "updateFailed": "Failed to update ticket",
       "actionFailed": "Action failed",
       "assigned": "Ticket assigned",

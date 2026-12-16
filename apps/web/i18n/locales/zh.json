@@ -998,6 +998,7 @@
       "createPendingApproval": "工单等待审批：{id}",
       "createFailed": "创建工单失败",
       "updated": "工单已更新",
+      "updatePendingApproval": "工单更新等待审批：{id}",
       "updateFailed": "更新工单失败",
       "actionFailed": "操作失败",
       "assigned": "工单已指派",

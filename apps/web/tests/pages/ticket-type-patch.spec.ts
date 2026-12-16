@@ -13,7 +13,7 @@ function mountTicketPage() {
     props: ['ticket', 'editing', 'editType'],
     emits: ['start-edit', 'update:edit-type', 'save'],
     setup(_props, { emit }) {
-      return () => h('div', [
+      return () => h('div', { 'data-editing': String(_props.editing) }, [
         h('button', { 'data-testid': 'edit-ticket', onClick: () => emit('start-edit') }),
         h('button', { 'data-testid': 'choose-question', onClick: () => emit('update:edit-type', 'QUESTION') }),
         h('button', { 'data-testid': 'save-ticket', onClick: () => emit('save') }),
@@ -73,13 +73,14 @@ describe('Ticket type patch', () => {
     }
   })
 
-  test('AC-3: saving without a type change sends the current type', async () => {
+  test('AC-10: saving without changes sends no PATCH and closes the edit form', async () => {
     const { app, patch, restoreWindow } = mountTicketPage()
     try {
       click(app, 'edit-ticket')
       click(app, 'save-ticket')
       await Promise.resolve()
-      expect(patch).toHaveBeenCalledWith('/projects/koda/tickets/KODA-7', expect.objectContaining({ type: 'TASK' }))
+      expect(patch).not.toHaveBeenCalled()
+      expect(app.one('[data-editing="false"]')).toBeDefined()
     }
     finally {
       app.unmount()

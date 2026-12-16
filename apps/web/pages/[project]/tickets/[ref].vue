@@ -13,6 +13,9 @@ import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
 import { isNotFoundError } from '~/lib/not-found'
+import { pendingApproval, inboxHref } from '~/lib/approval-requests'
+import { extractApiError } from '~/composables/useApi'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 
 definePageMeta({ layout: 'default' })
 
@@ -204,6 +207,11 @@ useProjectEvents(slug, {
 const ticketLinks = computed(() => ticketLinksData.value ?? [])
 const allLabels = computed(() => allLabelsData.value ?? [])
 
+const heldRequests = useHeldRequests()
+const editHoldKey = `ticket.update:${slug}/${ref}`
+const editHold = vueRef(heldRequests.held(editHoldKey))
+let editBaseline: Pick<Ticket, 'title' | 'description' | 'priority' | 'type'> | null = null
+
 const editState = reactive({
   isEditing: false,
   title: '',
@@ -218,6 +226,7 @@ function startEdit() {
   editState.description = ticket.value.description ?? ''
   editState.priority = ticket.value.priority
   editState.type = ticket.value.type
+  editBaseline = { title: ticket.value.title, description: ticket.value.description ?? '', priority: ticket.value.priority, type: ticket.value.type }
   editState.isEditing = true
 }
 
@@ -226,19 +235,32 @@ function cancelEdit() {
 }
 
 async function saveEdit() {
-  if (!ticket.value) return
+  if (!ticket.value || !editBaseline) return
+  const body: Partial<Pick<Ticket, 'title' | 'description' | 'priority' | 'type'>> = {}
+  for (const key of ['title', 'description', 'priority', 'type'] as const) {
+    const value = key === 'description' ? editState.description : editState[key]
+    if (value !== editBaseline[key]) body[key] = value as never
+  }
+  if (Object.keys(body).length === 0) {
+    editState.isEditing = false
+    return
+  }
+  const fingerprint = requestFingerprint(body)
+  if (heldRequests.isHeld(editHoldKey, fingerprint)) return
   try {
-    await $api.patch(apiPath`/projects/${slug}/tickets/${ref}`, {
-      title: editState.title,
-      description: editState.description,
-      priority: editState.priority,
-      type: editState.type,
-    })
+    const answer = await $api.patch<unknown>(apiPath`/projects/${slug}/tickets/${ref}`, body)
+    if (pendingApproval(answer, 'ticket.update')) {
+      const hold = { requestId: answer.id, fingerprint }
+      heldRequests.hold(editHoldKey, hold)
+      editHold.value = hold
+      toast.success(t('tickets.toast.updatePendingApproval', { id: answer.id }))
+      return
+    }
     await refresh()
     editState.isEditing = false
     toast.success(t('tickets.toast.updated'))
-  } catch {
-    toast.error(t('tickets.toast.updateFailed'))
+  } catch (error: unknown) {
+    toast.error(extractApiError(error))
   }
 }
 
@@ -403,6 +425,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           @update:edit-priority="editState.priority = $event"
           @update:edit-type="editState.type = $event"
         />
+        <div v-if="editHold" role="status" class="rounded-md border border-border p-3 text-sm">
+          {{ t('tickets.toast.updatePendingApproval', { id: editHold.requestId }) }}
+          <NuxtLink :to="inboxHref(slug, editHold.requestId)" class="text-link underline">{{ t('approvals.inbox.title') }}</NuxtLink>
+        </div>
         <div v-if="workFailed || missingLinks" class="flex flex-wrap items-center gap-2 text-sm" role="status">
           {{ t('fleet.tickets.work.error') }}
           <button type="button" class="text-link underline" :disabled="workLoading" @click="missingLinks ? reloadLinksSilently() : refreshWork()">{{ t('fleet.tickets.work.retry') }}</button>
