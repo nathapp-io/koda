@@ -3,7 +3,7 @@
   "feature": "web-ux-p1-fixes",
   "branchName": "feat/web-ux-p1-fixes",
   "createdAt": "2026-12-16T08:47:36.451Z",
-  "updatedAt": "2026-12-16T10:53:24.354Z",
+  "updatedAt": "2026-12-16T11:05:12.390Z",
   "userStories": [
     {
       "id": "US-001",
@@ -585,14 +585,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two existing mutation surfaces consume the upstream store using standard guards, but exact permission mapping and approval-sensitive transitions require security-isolated TDD."
+        "reasoning": "Two existing mutation surfaces consume the upstream store using standard guards, but exact permission mapping and approval-sensitive transitions require security-isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/TicketActionPanel.vue",
@@ -621,7 +624,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "de987ab48060ecc7ba62d746eb9363cb1b309e4e"
     },
     {
       "id": "US-009",
