@@ -1,6 +1,8 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'default' })
 
+import { nextTick } from 'vue'
+import { focusById } from '~/lib/focus-target'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
@@ -83,10 +85,12 @@ function startEdit(label: Label) {
   editColor.value = normalizeHexColor(label.color || '#6366F1')
 }
 
-function cancelEdit() {
+async function cancelEdit(labelId: string) {
   editingId.value = null
   editName.value = ''
   editColor.value = '#6366F1'
+  await nextTick()
+  focusById(`label-edit-${labelId}`)
 }
 
 async function saveEdit(label: Label) {
@@ -102,14 +106,14 @@ async function saveEdit(label: Label) {
   if (nextColor !== normalizeHexColor(label.color || '#6366F1')) payload.color = nextColor
   if (Object.keys(payload).length === 0) {
     toast.success(t('labels.toast.noChanges'))
-    cancelEdit()
+    await cancelEdit(label.id)
     return
   }
 
   try {
     await $api.patch(apiPath`/projects/${slug}/labels/${label.id}`, payload)
     toast.success(t('labels.toast.updated'))
-    cancelEdit()
+    await cancelEdit(label.id)
     await refresh()
   } catch (err) {
     toast.error(extractApiError(err))
@@ -175,7 +179,7 @@ async function saveEdit(label: Label) {
           </TableCell>
           <TableCell>
             <div v-if="editingId === label.id" class="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-              <Input v-model="editName" class="w-40 sm:max-w-[200px]" />
+              <Input v-model="editName" :aria-label="t('labels.form.renameLabel', { name: label.name })" class="w-40 sm:max-w-[200px]" />
               <ColorPicker v-model="editColor" defaultColor="#6366F1" :label="t('labels.form.color')" />
               <LabelChip :name="editName" :color="editColor" />
             </div>
@@ -185,10 +189,10 @@ async function saveEdit(label: Label) {
             <div class="flex items-center gap-2">
               <template v-if="editingId === label.id">
                 <Button size="sm" @click="saveEdit(label)">{{ t('common.save') }}</Button>
-                <Button size="sm" variant="outline" @click="cancelEdit">{{ t('common.cancel') }}</Button>
+                <Button size="sm" variant="outline" @click="cancelEdit(label.id)">{{ t('common.cancel') }}</Button>
               </template>
               <template v-else>
-                <Button v-if="canUpdate" size="sm" variant="outline" @click="startEdit(label)">
+                <Button v-if="canUpdate" :id="`label-edit-${label.id}`" size="sm" variant="outline" @click="startEdit(label)">
                   {{ t('common.edit') }}
                 </Button>
                 <Button v-if="canDelete" variant="destructive" size="sm" @click="deleteLabel(label.id)">

@@ -230,13 +230,15 @@ const shortSha = (sha: string | null): string => (sha ? sha.slice(0, 7) : '')
       </div>
 
       <form class="space-y-2" @submit.prevent="savePatterns">
-        <FormLabel>{{ t('knowledge.patterns.title') }}</FormLabel>
-        <p class="text-xs text-muted-foreground">
+        <FormLabel for="knowledge-patterns-input">{{ t('knowledge.patterns.title') }}</FormLabel>
+        <p id="knowledge-patterns-guidance" class="text-xs text-muted-foreground">
           {{ t(state.customPatterns ? 'knowledge.patterns.custom' : 'knowledge.patterns.default') }}
           {{ t('knowledge.patterns.hint') }}
         </p>
         <Textarea
           v-model="patternsText"
+          id="knowledge-patterns-input"
+          aria-describedby="knowledge-patterns-guidance"
           data-testid="knowledge-patterns"
           :readonly="!canEditPatterns"
           rows="6"

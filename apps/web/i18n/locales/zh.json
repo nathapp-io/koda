@@ -1398,6 +1398,7 @@
       "create": "创建标签",
       "name": "名称",
       "namePlaceholder": "标签名称",
+      "renameLabel": "重命名 {name}",
       "color": "颜色",
       "submit": "创建标签"
     },

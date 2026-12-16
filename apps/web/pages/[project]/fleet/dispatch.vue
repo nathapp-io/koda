@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { focusFirstInvalid } from '~/lib/focus-target'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -69,6 +70,7 @@ async function loadOptions() {
 }
 onMounted(loadOptions)
 
+const formRef = ref<HTMLFormElement | null>(null)
 const { handleSubmit, isSubmitting, values, setFieldValue, setFieldError, errors } = useForm({
   validationSchema: toTypedSchema(buildDispatchSchema(t)),
   initialValues: { ...DISPATCH_DEFAULTS },
@@ -277,8 +279,10 @@ const onSubmit = handleSubmit((formValues) => {
     return
   }
   return submitDispatch(formValues)
-}, ({ errors }) => {
+}, async ({ errors }) => {
   if (errors.profiles || errors.selectorLabels || errors.pinnedRunnerId) advanced.value = true
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 
 async function confirmPrConflict(): Promise<void> {
@@ -303,7 +307,7 @@ async function confirmPrConflict(): Promise<void> {
         <NuxtLink :to="`/${slug}/repos`" class="text-link underline-offset-4 hover:underline" data-testid="dispatch-no-repos-link">{{ t('fleet.dispatch.addRepoLink') }}</NuxtLink>
       </p>
 
-      <form v-else class="grid items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]" data-testid="dispatch-form" @submit="onSubmit">
+      <form ref="formRef" v-else class="grid items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]" data-testid="dispatch-form" @submit="onSubmit">
         <p v-if="prefilled" class="xl:col-span-2 rounded-md border border-primary/40 bg-primary/5 p-3 text-sm" data-testid="dispatch-prefilled">{{ prefilled === 'review' ? t('fleet.dispatch.prefilledReview') : prefilled === 'ticket' ? t('fleet.dispatch.prefilledTicket') : t('fleet.dispatch.prefilled') }}</p>
         <section class="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
           <FormField v-slot="{ componentField }" name="command">

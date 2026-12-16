@@ -1398,6 +1398,7 @@
       "create": "Create Label",
       "name": "Name",
       "namePlaceholder": "Label name",
+      "renameLabel": "Rename {name}",
       "color": "Color",
       "submit": "Create Label"
     },

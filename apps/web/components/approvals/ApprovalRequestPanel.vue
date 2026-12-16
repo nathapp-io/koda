@@ -55,7 +55,7 @@
         {{ approvalScope }}
       </p>
       <label for="approval-request-comment">{{ t('approvals.panel.comment') }}</label>
-      <Textarea id="approval-request-comment" v-model="comment" :disabled="busy" :placeholder="t('approvals.panel.commentPlaceholder')" data-testid="approval-request-comment" />
+      <Textarea id="approval-request-comment" v-model="comment" :aria-invalid="commentError ? 'true' : undefined" :aria-describedby="commentError ? 'approval-request-comment-error' : undefined" :disabled="busy" :placeholder="t('approvals.panel.commentPlaceholder')" data-testid="approval-request-comment" />
       <p v-if="commentError" class="text-status-rejected" data-testid="approval-request-comment-error">{{ commentError }}</p>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy" data-testid="approval-request-approve">{{ t('approvals.panel.approve') }}</Button>
@@ -85,7 +85,8 @@
  * generic, bash and budget surfaces alike, and no Cancel — says its status is being checked instead,
  * and asks the inbox once (`expired`) to re-read it.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { focusById } from '~/lib/focus-target'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { decodeApprovalPreview } from '~/lib/approval-preview'
 import type { CreationPreview } from '~/lib/approval-preview'
@@ -114,6 +115,9 @@ const dates = useLocalDates(i18n)
 const { now } = useApprovalCountdown()
 const comment = ref('')
 const commentError = ref('')
+watch(comment, (value) => {
+  if (commentError.value !== '' && commentSchema.value.safeParse({ comment: value }).success) commentError.value = ''
+})
 /** US-009: the countdown's own moment decides expiry, so the panel keeps no second clock. */
 const nowMs = computed(() => now.value.getTime())
 const expired = computed(() => requestExpired(props.request, nowMs.value))
@@ -155,6 +159,7 @@ function body(decision: 'approve' | 'reject'): void {
   const result = commentSchema.value.safeParse({ comment: comment.value })
   if (!result.success) {
     commentError.value = result.error.issues[0]?.message ?? ''
+    void nextTick(() => { focusById('approval-request-comment') })
     return
   }
   commentError.value = ''

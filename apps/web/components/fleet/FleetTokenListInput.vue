@@ -13,6 +13,7 @@ const props = defineProps<{
   descriptions?: Record<string, string>
   collapsible?: boolean
   disabled?: boolean
+  labelledby?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 const { t } = useI18n()
@@ -55,7 +56,7 @@ function descriptionFor(name: string): string | undefined {
       </Badge>
     </div>
     <div class="flex gap-2">
-      <Input v-model="draft" :placeholder="placeholder" :data-testid="`${testId}-input`" :disabled="disabled" @keydown.enter.prevent="add(draft)" />
+      <Input v-model="draft" :placeholder="placeholder" :aria-labelledby="labelledby" :data-testid="`${testId}-input`" :disabled="disabled" @keydown.enter.prevent="add(draft)" />
       <Button type="button" variant="outline" :data-testid="`${testId}-add`" :disabled="disabled" @click="add(draft)">{{ t('fleet.dispatch.add') }}</Button>
     </div>
     <Button v-if="showAllVisible" type="button" variant="ghost" size="sm" :data-testid="`${testId}-show-all`" :disabled="disabled" @click="showAll = !showAll">
