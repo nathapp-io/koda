@@ -82,7 +82,7 @@
       <form v-else ref="formRef" class="space-y-5" @submit="onSubmit">
         <div class="space-y-2">
           <label for="project-wizard-name">{{ t('projects.form.name') }}</label>
-          <Input id="project-wizard-name" :model-value="values.name" :aria-invalid="showError('name') ? 'true' : undefined" :aria-describedby="showError('name') ? 'project-wizard-name-error' : undefined" :placeholder="t('projects.form.namePlaceholder')" @blur="touch('name')" @update:model-value="onNameInput" />
+          <Input id="project-wizard-name" :model-value="values.name" :aria-invalid="showError('name') ? 'true' : undefined" :aria-describedby="showError('name') ? 'project-wizard-name-error' : undefined" :placeholder="t('projects.form.namePlaceholder')" @blur="onNameBlur" @update:model-value="onNameInput" />
           <p v-if="showError('name')" id="project-wizard-name-error" role="alert">{{ errors.name }}</p>
         </div>
         <div class="space-y-2">
@@ -235,10 +235,15 @@ const touch = (field: ProjectField) => {
   setFieldTouched(field, true)
 }
 const showError = (field: ProjectField) => shownErrors.value.includes(field) && Boolean(errors.value[field])
-const { handleSubmit, setFieldValue, setFieldTouched, values, errors, isSubmitting } = useForm({
+const { handleSubmit, setFieldValue, setFieldTouched, validateField, values, errors, isSubmitting } = useForm({
   validationSchema: toTypedSchema(createProjectSchema(t)),
   initialValues: { name: '', slug: '', key: '', description: '' },
 })
+
+async function onNameBlur(): Promise<void> {
+  touch('name')
+  await validateField('name')
+}
 
 watch(() => values.name, (name) => {
   if (name === undefined) return

@@ -66,8 +66,8 @@ export function wizardProjectPermissions(keys: readonly string[] = []) {
 export function inputStub() {
   return {
     inheritAttrs: false,
-    props: ['modelValue', 'id', 'placeholder', 'type'],
-    template: '<input v-bind="$attrs" :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+    props: ['modelValue', 'id', 'placeholder', 'type', 'onBlur'],
+    template: '<input v-bind="$attrs" :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" @blur="onBlur" />',
   }
 }
 

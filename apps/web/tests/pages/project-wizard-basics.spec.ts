@@ -151,10 +151,13 @@ describe('Project wizard Basics', () => {
   test('AC-13 blurring an empty Name reveals the linked field error', async () => {
     const mounted = mountWizard()
     const name = input(mounted, 'project-wizard-name')
-    const blur = name?.props.onBlur as (() => void) | undefined
-    blur?.()
+    const blur = name?.props.onBlur as (() => Promise<void>) | undefined
+    await blur?.()
     await nextTick()
-    expect(name?.props['aria-invalid']).toBe('true')
+    await nextTick()
+    await nextTick()
+    const updatedName = input(mounted, 'project-wizard-name')
+    expect(updatedName?.props['aria-invalid']).toBe('true')
     expect(mounted.find('[role="alert"]')).toHaveLength(1)
   })
 
