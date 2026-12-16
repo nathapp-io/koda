@@ -11,6 +11,8 @@ export interface WebReviewBinding {
   readonly incomplete: boolean;
   /** Epoch ms, from the request's `expiresAt`. */
   readonly expiresAtMs: number;
+  /** The live exposure the review was captured from; a grant applies only to that same exposure (US-003). */
+  readonly exposure?: WebExposure;
 }
 
 function lineBytes(event: unknown): number {
@@ -151,6 +153,56 @@ export function enrichApproval<E>(
   if (!bindings.hasRoom(nowMs)) return event;
   const review = buildWebReview(record, exposure);
   if (review === null) return event;
-  bindings.bind(requestId, { readCount: review.readCount, incomplete: review.incomplete, expiresAtMs });
+  bindings.bind(requestId, { readCount: review.readCount, incomplete: review.incomplete, expiresAtMs, ...(exposure === null ? {} : { exposure }) });
   return { ...record, webReview: review } as unknown as E;
+}
+
+/** A validated `webTrust` on an allow answer. */
+export interface WebTrustRequest {
+  readonly throughReadCount: number;
+  readonly confirmOmitted: boolean;
+}
+
+const WEB_TRUST_KEYS: ReadonlySet<string> = new Set(['grant', 'throughReadCount', 'confirmOmitted']);
+
+/**
+ * US-003: the `webTrust` of a THREAD_ANSWER payload. `undefined` when the payload carries none (`webTrust` absent),
+ * `null` when it carries one that is invalid in shape or combination (only an allow with no text may carry one).
+ */
+export function readWebTrust(payload: Record<string, unknown>): WebTrustRequest | null | undefined {
+  if (!('webTrust' in payload)) return undefined;
+  if (payload.decision !== 'allow' || 'text' in payload) return null;
+  const trust = payload.webTrust;
+  if (typeof trust !== 'object' || trust === null || Array.isArray(trust)) return null;
+  if (Object.getPrototypeOf(trust) !== Object.prototype) return null;
+  const record = trust as Record<string, unknown>;
+  if (Object.keys(record).some((key) => !WEB_TRUST_KEYS.has(key))) return null;
+  if (record.grant !== 'until-next-read') return null;
+  const count = record.throughReadCount;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) return null;
+  if ('confirmOmitted' in record && record.confirmOmitted !== true) return null;
+  return { throughReadCount: count, confirmOmitted: record.confirmOmitted === true };
+}
+
+/**
+ * US-003: the reason a grant must be refused before the answer reaches the session, or null when it may proceed.
+ * `exposure` is the run's live native exposure; the binding must have been captured against that same exposure.
+ */
+export function refuseGrant(
+  trust: WebTrustRequest,
+  binding: WebReviewBinding | undefined,
+  exposure: WebExposure | null,
+  nowMs: number,
+): string | null {
+  if (binding === undefined) return 'no review';
+  if (binding.expiresAtMs <= nowMs) return 'review expired';
+  if (exposure === null || binding.exposure !== exposure) return 'foreign session';
+  if (!exposure.isExposed()) return 'unexposed';
+  if (!isCount(binding.readCount) || binding.readCount <= 0) return 'no reads';
+  if (trust.throughReadCount !== binding.readCount) return 'count mismatch';
+  if (binding.incomplete && !trust.confirmOmitted) return 'omitted not confirmed';
+  const { readCount, trustedThrough } = exposure.snapshot();
+  if (!isCount(readCount) || readCount <= 0 || readCount < binding.readCount) return 'stale review';
+  if (trustedThrough !== null && (!isCount(trustedThrough) || trustedThrough > binding.readCount)) return 'stale review';
+  return null;
 }

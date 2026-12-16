@@ -39,7 +39,7 @@ import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies'
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
-import { WebReviewBindings, enrichApproval } from './web/web-review';
+import { WebReviewBindings, enrichApproval, readWebTrust, refuseGrant } from './web/web-review';
 import type { WebExposure } from '@nathapp/nax-agent/web';
 import { buildJobMcpInput, type RepoMcpReader } from './mcp/job-mcp-input';
 import { expandMcpMentions, prepareMcpPrompt } from '@nathapp/nax-agent/mcp';
@@ -1862,10 +1862,16 @@ export class ThreadJobRun {
 
   /** nax-agent decides whether the ask is still answerable; its status is the ack's detail when it is not. */
   private applyAnswer(payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
+    // thread-web-trust US-003: a grant-bearing answer is validated against its binding before the ordinary decoder.
+    const trust = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+      ? readWebTrust(payload as Record<string, unknown>)
+      : undefined;
+    if (trust === null) return { result: 'rejected', detail: 'invalid payload' };
     const answer = readAnswer(payload);
     if (answer === null) return { result: 'rejected', detail: 'invalid payload' };
     const session = this.session;
     if (session === null) return { result: 'rejected', detail: 'session_not_ready' };
+    if (trust !== undefined) return this.applyGrantAnswer(session, answer.requestId, trust);
     try {
       const status: unknown = session.answer(answer.requestId, answer.reply);
       if (status instanceof Promise) {
@@ -1883,6 +1889,40 @@ export class ThreadJobRun {
       this.deps.log.warn('thread session answer failed', { jobId: this.jobId, error: errorMessage(error) });
       return { result: 'rejected', detail: 'unknown' };
     }
+  }
+
+  /**
+   * thread-web-trust US-003: an allow that vouches for the bound review. Every check runs before `session.answer`; the
+   * grant is applied only on a synchronous `accepted`, before the resumed tool continuation, and through exactly the
+   * bound count (a later read stays unvouched). The binding is consumed first, so a replay finds none. A
+   * promise-returning answer is forwarded as before but never grants.
+   */
+  private applyGrantAnswer(session: AgentSession, requestId: string, trust: NonNullable<ReturnType<typeof readWebTrust>>): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
+    const exposure = this.nativeExposure;
+    const binding = this.reviewBindings.get(requestId);
+    const refusal = refuseGrant(trust, binding, exposure, this.deps.now().getTime());
+    if (refusal !== null || binding === undefined || exposure === null) {
+      return { result: 'rejected', detail: `web trust refused: ${refusal ?? 'no review'}` };
+    }
+    this.reviewBindings.release(requestId);
+    let status: unknown;
+    try {
+      status = session.answer(requestId, { decision: 'allow' });
+    } catch (error) {
+      this.deps.log.warn('thread session answer failed', { jobId: this.jobId, error: errorMessage(error) });
+      return { result: 'rejected', detail: 'unknown' };
+    }
+    if (status instanceof Promise) {
+      // Not native: the answer still stands, but trust is never applied after the continuation may have resumed.
+      return status.then((value: string) => value === 'accepted' ? { result: 'ok' as const } : { result: 'rejected' as const, detail: String(value) })
+        .catch((error: unknown) => {
+          this.deps.log.warn('thread session answer failed', { jobId: this.jobId, error: errorMessage(error) });
+          return { result: 'rejected' as const, detail: 'unknown' };
+        });
+    }
+    if (status !== 'accepted') return { result: 'rejected', detail: String(status) };
+    exposure.grant('until-next-read', binding.readCount);
+    return { result: 'ok' };
   }
 
   /**
