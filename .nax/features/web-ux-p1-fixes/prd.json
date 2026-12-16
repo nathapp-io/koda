@@ -3,7 +3,7 @@
   "feature": "web-ux-p1-fixes",
   "branchName": "feat/web-ux-p1-fixes",
   "createdAt": "2026-12-16T08:47:36.451Z",
-  "updatedAt": "2026-12-16T09:10:33.915Z",
+  "updatedAt": "2026-12-16T09:22:50.335Z",
   "userStories": [
     {
       "id": "US-001",
@@ -121,14 +121,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two existing ticket forms reuse the upstream store and standard four-field diffing rather than introduce an abstraction; permission-key-specific gated create/update handling retains security-isolated TDD."
+        "reasoning": "Two existing ticket forms reuse the upstream store and standard four-field diffing rather than introduce an abstraction; permission-key-specific gated create/update handling retains security-isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/CreateTicketDialog.vue",
@@ -164,7 +167,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c9209b6de33c3a4366a9d85465d9e85f1844ade4"
     },
     {
       "id": "US-003",
