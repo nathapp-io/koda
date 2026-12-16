@@ -100,6 +100,11 @@ describe('US-010 run history: the route query the list reads and writes', () => 
     expect(parseFleetJobsRoute({ state: 'CRASHED', page: '3' })).toEqual({ state: 'CRASHED', page: 3 })
     // Unknown state, and pages that are not a positive number, fall back to the unfiltered first page.
     expect(parseFleetJobsRoute({ state: 'nope' })).toEqual({ state: undefined, page: 1 })
+    // An unknown state drops the page it was paired with: that page belongs to a filter that is gone.
+    expect(parseFleetJobsRoute({ state: 'nope', page: '2' })).toEqual({ state: undefined, page: 1 })
+    // No state at all is not an invalid state: paging the unfiltered list keeps its page.
+    expect(parseFleetJobsRoute({ page: '2' })).toEqual({ state: undefined, page: 2 })
+    expect(parseFleetJobsRoute({ state: '', page: '2' })).toEqual({ state: undefined, page: 2 })
     expect(parseFleetJobsRoute({ state: 'FAILED', page: '0' })).toEqual({ state: 'FAILED', page: 1 })
     expect(parseFleetJobsRoute({ state: 'FAILED', page: 'abc' })).toEqual({ state: 'FAILED', page: 1 })
     expect(parseFleetJobsRoute({ state: ['FAILED', 'COMPLETED'], page: ['2'] })).toEqual({ state: 'FAILED', page: 2 })
@@ -159,6 +164,19 @@ describe('US-010 run history: filters and page live in the URL', () => {
       expect(buildJobQuery(m.loads[0])).toEqual({ size: '20' })
       // The invalid value is dropped rather than carried: the All-runs chip is the one pressed.
       expect(m.app.one('[data-testid="fleet-filter-chip-__all__"]')?.props['aria-pressed']).toBe(true)
+    } finally {
+      m.app.unmount()
+    }
+  })
+
+  test('AC-3: an unknown state paired with a later page still requests page 1, not page 2', async () => {
+    const m = mountRunHistory({ query: { state: 'BOGUS', page: '2' } })
+    try {
+      await settle()
+      expect(m.loads).toHaveLength(1)
+      expect(m.loads[0]).toMatchObject({ state: undefined, page: 1 })
+      expect(m.loads[0]).not.toMatchObject({ page: 2 })
+      expect(buildJobQuery(m.loads[0])).toEqual({ size: '20' })
     } finally {
       m.app.unmount()
     }

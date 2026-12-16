@@ -173,7 +173,7 @@ onMounted(reload)
         >
       </div>
     </div>
-    <p v-if="dateError" id="slo-date-error" role="alert" class="text-xs text-destructive">{{ t('common.dateRange.reversed') }}</p>
+    <p v-if="dateError" id="slo-date-error" role="alert" class="text-xs text-status-rejected">{{ t('common.dateRange.reversed') }}</p>
 
     <LoadingState v-if="pending" />
 

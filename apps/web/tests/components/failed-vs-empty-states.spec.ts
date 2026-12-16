@@ -24,6 +24,7 @@ import { useProjectMembers } from '../../composables/useProjectMembers'
 import { useProjectRoles } from '../../composables/useProjectRoles'
 import { useRoleBindings } from '../../composables/useRoleBindings'
 import { useProjectPermissions } from '../../composables/usePermissions'
+import * as memoryModule from '../../composables/useMemory'
 import type { CredentialBoard } from '~/lib/fleet-credential-board'
 import type { FleetJobDto } from '../../lib/fleet-types'
 
@@ -485,6 +486,8 @@ interface MemoryOptions {
   textFilter?: string
   kindFilter?: string
   items?: unknown[]
+  /** Uses the real 300 ms debounce, so a clear that also schedules it is observable. */
+  realDebounce?: boolean
 }
 
 function mountMemory(options: MemoryOptions = {}) {
@@ -511,7 +514,12 @@ function mountMemory(options: MemoryOptions = {}) {
       useProjectAgentNames: () => ({ nameOf: () => null, load: jest.fn(async () => undefined) }),
     },
     alias: {
-      '~/composables/useMemory': { useMemory: () => memory, watchDebouncedMemorySearch: () => undefined },
+      '~/composables/useMemory': {
+        useMemory: () => memory,
+        watchDebouncedMemorySearch: options.realDebounce === true
+          ? memoryModule.watchDebouncedMemorySearch
+          : () => () => undefined,
+      },
       '~/composables/useProjectRef': { useProjectRef: () => ({ load: async () => null }) },
       '~/composables/useApi': { extractApiError: (error: unknown) => String(error) },
     },
@@ -543,6 +551,25 @@ describe('US-005 AC-8..AC-10: a filtered zero result is not an empty project', (
 
       expect(m.memory.textFilter.value).toBe('')
       expect(m.memory.kindFilter.value).toBe('')
+      expect(m.applyFilters).toHaveBeenCalledTimes(1)
+    } finally {
+      m.app.unmount()
+      clearDomConstructors()
+    }
+  })
+
+  test('M1: clearing a non-empty text filter reads once, not twice, with the real debounce', async () => {
+    defineDomConstructors()
+    const m = mountMemory({ textFilter: 'restoreSession', kindFilter: 'FACT', realDebounce: true })
+    try {
+      call(byId(m.app, 'memory-clear-filters'), 'onClick')
+      await nextTick()
+      expect(m.applyFilters).toHaveBeenCalledTimes(1)
+
+      // Wait past the debounce the emptied text field would have scheduled.
+      await new Promise((resolve) => { setTimeout(resolve, 450) })
+      await nextTick()
+      expect(m.memory.textFilter.value).toBe('')
       expect(m.applyFilters).toHaveBeenCalledTimes(1)
     } finally {
       m.app.unmount()

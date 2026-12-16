@@ -447,6 +447,34 @@ describe('US-006 AC-6: a deletion during an edit keeps the draft as read-only te
     expect(page.app.textOf(draft)).toContain('Draft comment')
     page.app.unmount()
   })
+
+  test('a comment edit that was open when the ticket was deleted becomes read-only text with no Save', async () => {
+    const page = mountTicketPage(['ticket.update', 'comment.create'])
+    await settle()
+
+    // The comment row's own Edit button, not the ticket header's.
+    const row = page.app.one(`[data-feed-item="${COMMENT.id}"]`) as FakeNode
+    expect(row).toBeDefined()
+    const edit = buttonByText(page.app, 'Edit', row)
+    expect(edit).toBeDefined()
+    ;(edit?.props.onClick as () => void)()
+    await nextTick()
+
+    // The editor the edit opened is the first of the two 'Comment' editors (the composer follows it).
+    await typeInto(editor(page.app, 'Comment'), 'Unsent comment edit')
+    expect(buttonByText(page.app, 'Save')).toBeDefined()
+
+    page.fire('deleted')
+    await settle()
+
+    // Save and the editor are gone; the draft stays readable and copyable as plain text.
+    expect(page.app.find('[data-stub="markdown-editor"]')).toHaveLength(0)
+    expect(buttonByText(page.app, 'Save')).toBeUndefined()
+    const draft = page.app.one('[data-testid="comment-edit-draft-readonly"]') as FakeNode
+    expect(draft).toBeDefined()
+    expect(page.app.textOf(draft)).toContain('Unsent comment edit')
+    page.app.unmount()
+  })
 })
 
 describe('fix round 1 F1: the fleet-run unlink is a write on the ticket', () => {

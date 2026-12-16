@@ -39,9 +39,15 @@ function pageOf(value: unknown): number {
   return page > 1 ? page : 1
 }
 
-/** The list state a URL asks for. An unknown state means unfiltered page 1, never a failed page. */
+/**
+ * The list state a URL asks for. An unknown state means unfiltered page 1, never a failed page — the
+ * page number it was paired with belongs to a filter that no longer applies, so it is dropped with it.
+ * A URL with no state at all keeps its page: paging without a filter is a real view.
+ */
 export function parseFleetJobsRoute(query: Record<string, unknown> | null | undefined): FleetJobsRoute {
-  return { state: fleetJobsRouteState(query?.state), page: pageOf(query?.page) }
+  const state = fleetJobsRouteState(query?.state)
+  if (state === undefined && firstString(query?.state) !== '') return { state: undefined, page: 1 }
+  return { state, page: pageOf(query?.page) }
 }
 
 /** The query for a list state: only what it takes to restore it, so defaults stay out of the URL. */

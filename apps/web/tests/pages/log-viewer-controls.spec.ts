@@ -238,6 +238,30 @@ describe('Log search cap (08-06)', () => {
     p.app.unmount()
   })
 
+  test('AC-9 (deep link): an over-cap q in the URL is cut on load so the address bar, the field and the request agree', async () => {
+    const capped = 'a'.repeat(256)
+    const p = mountPage({ query: { q: 'a'.repeat(257) }, entries: [page(), page()] })
+    await p.settle()
+
+    // The address bar is rewritten to what is actually in effect — one replace, with the cut search.
+    expect(p.replace).toHaveBeenCalledTimes(1)
+    expect(p.replace).toHaveBeenLastCalledWith({ query: { q: capped } })
+    expect(p.route.query.q).toHaveLength(256)
+    // The field shows the same value, the notice still explains the cut, and the request carries it once.
+    expect(p.byId('fleet-log-filter-text')[0].props['model-value']).toBe(capped)
+    expect(p.text('fleet-log-search-truncated')).toBe('Search is limited to 256 characters')
+    expect(p.entries).toHaveBeenCalledTimes(1)
+    expect(p.entries).toHaveBeenLastCalledWith('run', { direction: 'backward', limit: '200', leaseEpoch: '1', q: capped })
+    p.app.unmount()
+  })
+
+  test('a deep link that is already canonical writes nothing back to the URL', async () => {
+    const p = mountPage({ query: { level: 'error', q: 'started' }, entries: [page()] })
+    await p.settle()
+    expect(p.replace).not.toHaveBeenCalled()
+    p.app.unmount()
+  })
+
   test('changing another filter after a truncated search keeps the cap notice: the search itself did not change', async () => {
     const capped = 'a'.repeat(256)
     const p = mountPage({ entries: [page(), page(), page(), page()] })

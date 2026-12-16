@@ -128,6 +128,8 @@ function onBodyInput(value: string): void {
 const commentDraft = computed(() => bodyDraft.value.trim())
 
 const onSubmit = handleSubmit(async (formValues) => {
+  // US-006: a deleted ticket accepts no comment writes, whatever stays mounted.
+  if (props.readOnly) return
   const key = `comment.create:${props.projectSlug}/${props.ticketRef}`
   const fingerprint = requestFingerprint(formValues.body)
   if (isHeld(key, fingerprint)) return
@@ -155,6 +157,8 @@ const editingId = ref<string | null>(null)
 const editDraft = ref('')
 
 function startEdit(comment: Comment) {
+  // US-006: a deleted ticket accepts no comment writes.
+  if (props.readOnly) return
   editingId.value = comment.id
   editDraft.value = comment.body
 }
@@ -165,6 +169,7 @@ function cancelEdit() {
 }
 
 async function saveEdit(comment: Comment) {
+  if (props.readOnly) return
   if (!editDraft.value.trim()) return
 
   try {
@@ -182,13 +187,16 @@ async function saveEdit(comment: Comment) {
 }
 
 async function deleteComment(comment: Comment) {
+  // US-006: a deleted ticket accepts no comment writes.
+  if (props.readOnly) return
   const confirmed = await confirm({
     title: t('comments.confirmDelete'),
     body: t('comments.deleteBody'),
     confirmLabel: t('common.delete'),
     destructive: true,
   })
-  if (!confirmed) return
+  // US-006: the ticket can be deleted while the confirmation is open — re-check before the DELETE.
+  if (!confirmed || props.readOnly) return
   try {
     await $api.delete(apiPath`/comments/${comment.id}`)
     await refreshComments()
@@ -235,7 +243,8 @@ async function deleteComment(comment: Comment) {
           <time class="text-xs text-muted-foreground" :datetime="item.comment.createdAt" data-testid="comment-time">{{ dates.dateTime(item.comment.createdAt) }}</time>
         </div>
 
-        <div v-if="editingId === item.comment.id" class="space-y-2">
+        <!-- US-006 AC-5: a deleted ticket takes no comment writes, so an open editor is withdrawn. -->
+        <div v-if="editingId === item.comment.id && !readOnly" class="space-y-2">
           <MarkdownEditor v-model="editDraft" :mention-slug="projectSlug" :aria-label="t('comments.label')" />
           <div class="flex gap-2">
             <Button size="sm" @click="saveEdit(item.comment)">
@@ -245,6 +254,11 @@ async function deleteComment(comment: Comment) {
               {{ t('common.cancel') }}
             </Button>
           </div>
+        </div>
+        <!-- US-006: an edit draft typed before the deletion stays readable and copyable. -->
+        <div v-else-if="editingId === item.comment.id && editDraft.trim()" class="space-y-1" data-testid="comment-edit-draft-readonly">
+          <p class="text-xs font-medium text-muted-foreground">{{ t('comments.label') }}</p>
+          <p class="whitespace-pre-wrap rounded-md border bg-muted p-3 text-sm">{{ editDraft }}</p>
         </div>
         <template v-else>
           <!--

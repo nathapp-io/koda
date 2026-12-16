@@ -100,7 +100,7 @@ function formatDate(dateStr: string) {
         <Input id="timeline-to" v-model="toFilter" type="date" :aria-invalid="dateError ? 'true' : undefined" aria-describedby="timeline-date-error" @change="applyAndToast" />
       </div>
     </FilterBar>
-    <p v-if="dateError" id="timeline-date-error" role="alert" class="-mt-4 text-xs text-destructive">{{ t('common.dateRange.reversed') }}</p>
+    <p v-if="dateError" id="timeline-date-error" role="alert" class="-mt-4 text-xs text-status-rejected">{{ t('common.dateRange.reversed') }}</p>
     <p data-testid="timeline-date-hint" class="-mt-4 text-xs text-muted-foreground">{{ t('timeline.filter.dateHint') }}</p>
 
     <LoadingState v-if="isLoading" />

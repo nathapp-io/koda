@@ -175,6 +175,12 @@ describe('ApprovalRequestPanel', () => {
     expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-invalid']).toBe('true')
     expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-describedby']).toBe('approval-request-comment-error')
     expect(app.one('[data-testid="approval-request-comment-error"]')).toBeDefined()
+    // US-003 AC-6: the id the textarea names exists on the alert and carries the validation message.
+    const describedBy = required(app.one('[data-testid="approval-request-comment"]')).props['aria-describedby']
+    const errorNode = required(app.one(`[id="${String(describedBy)}"]`))
+    expect(errorNode.props.role).toBe('alert')
+    expect(app.textOf(errorNode).length).toBeGreaterThan(0)
+    expect(app.textOf(errorNode)).toBe(app.textOf(required(app.one('[data-testid="approval-request-comment-error"]'))))
     expect(focusById).toHaveBeenCalledWith('approval-request-comment')
     update('x'.repeat(10))
     await nextTick()

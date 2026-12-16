@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { computed } from 'vue'
 import { loadSfc, mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
 import { uiStubs, enI18n } from '../helpers/fleet-harness'
-import { byId, call, typeInto } from '../helpers/roles-dom'
+import { allById, byId, call, typeInto } from '../helpers/roles-dom'
 import * as apiModule from '../../composables/useApi'
 import { permissionSet } from '../../lib/permissions'
 
@@ -120,6 +120,23 @@ describe('US-002 account/admin form error acceptance', () => {
     const m = policyDialog(); await settle()
     expect(m.text()).not.toContain('Enter a permission pattern'); expect(m.text()).not.toContain('This pattern covers no approvable permission key.')
     expect(byId(m, 'policy-save').props.disabled).toBeFalsy(); m.unmount()
+  })
+  test('AC-9 a refused empty-pattern submit is forgotten when the dialog closes and reopens', async () => {
+    const m = policyDialog([]); await settle()
+    await submit(m, 'policy-form')
+    expect(m.text()).toContain('Enter a permission pattern')
+    expect(allById(m, 'policy-pattern-error')).toHaveLength(1)
+
+    // Close, then open a new policy: the reopened form is pristine again, with no error and Save enabled.
+    m.setProps({ open: false }); await settle()
+    m.setProps({ open: true }); await settle()
+
+    expect(m.text()).not.toContain('Enter a permission pattern')
+    expect(allById(m, 'policy-pattern-error')).toHaveLength(0)
+    expect(byId(m, 'policy-pattern').props['aria-describedby']).toBeUndefined()
+    expect(byId(m, 'policy-pattern').props['aria-invalid']).toBeUndefined()
+    expect(byId(m, 'policy-save').props.disabled).toBeFalsy()
+    m.unmount()
   })
   test('AC-10 non-empty policy pattern with unloaded keys is submitted', async () => {
     const m = policyDialog([]); await settle(); typeInto(byId(m, 'policy-pattern'), 'ticket.*'); await settle(); await submit(m, 'policy-form')

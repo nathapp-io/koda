@@ -78,17 +78,26 @@ export function buildMemoryQuery(
 
 export function watchDebouncedMemorySearch(search: Ref<string>, onSearch: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Drops the read a pending keystroke-triggered change scheduled, for a caller that reads right now instead. */
+  const cancel = (): void => {
+    if (!timer) return
+    clearTimeout(timer)
+    timer = undefined
+  }
+  // `flush: 'sync'` so the timer is scheduled by the assignment itself: a caller that sets the field
+  // and then cancels (the Clear filters button) does not race a watcher that has not run yet.
   const stop = watch(search, () => {
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = undefined
       onSearch()
     }, 300)
-  })
+  }, { flush: 'sync' })
   onScopeDispose(() => {
     stop()
-    if (timer) clearTimeout(timer)
+    cancel()
   })
+  return cancel
 }
 
 export function useMemory(slug: string) {

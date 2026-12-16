@@ -123,6 +123,25 @@ function navigate(next: LogViewParams): void {
   // 08-06: the URL carries what the request will, so a pasted search over the cap is cut once and not silently.
   void router.replace({ query: logViewQuery(parseLogViewQuery(query)) })
 }
+
+/**
+ * 08-06: a deep link is cut once on load, exactly as a pasted search is, so the address bar, the field
+ * and the request say the same thing from the first render. The raw value that was typed is remembered
+ * first: cutting the URL would otherwise lose the evidence that the search was shortened, and with it
+ * the notice that says so.
+ */
+function canonicaliseQuery(): void {
+  const raw = rawSearchQuery.value
+  if (isSearchTruncated(raw)) typedSearch.value = raw
+  const canonical = logViewQuery(params.value)
+  const current = route.query as Record<string, string | string[] | null | undefined>
+  const differs = [...new Set([...Object.keys(canonical), ...Object.keys(current)])].some((key) => {
+    const value = current[key]
+    const rawValue = Array.isArray(value) ? value[0] ?? '' : value ?? ''
+    return rawValue !== (canonical[key] ?? '')
+  })
+  if (differs) void router.replace({ query: canonical })
+}
 const selectStream = (stream: LogStream): void => navigate({ ...params.value, stream })
 const selectAttempt = (value: string): void => navigate({ ...params.value, epoch: Number(value) })
 function updateFilters(filters: LogFilters): void {
@@ -153,12 +172,18 @@ async function scrollToEnd(): Promise<void> {
 let viewerKey: string | null = null
 /** 08-02: whether the operator wants following; a filter change rebuilds the viewer and must not undo a pause. */
 let followPreference = false
+/** What the open viewer reads: a route change that leaves this alone is not a re-read. */
+let viewerSignature: string | null = null
+const readSignature = computed(() => JSON.stringify([params.value.stream, params.value.epoch, params.value.filters]))
 
 /** One viewer per (stream, attempt, filters): a change disposes the old one, so its late answers are dropped. */
 function startViewer(): void {
-  viewer?.dispose()
   const current = job.value
   if (!current) return
+  // 08-06: cutting the URL on load rewrites `fullPath` without changing what is read, so it opens no second viewer.
+  if (viewer !== null && viewerSignature === readSignature.value) return
+  viewerSignature = readSignature.value
+  viewer?.dispose()
   const p = params.value
   const epoch = p.epoch ?? list.value?.attempts[0]?.leaseEpoch ?? current.leaseEpoch
   activeEpoch.value = epoch
@@ -208,7 +233,10 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  canonicaliseQuery()
+  void load()
+})
 watch(() => route.fullPath, () => { if (job.value) startViewer() })
 
 /** Live (spec §4.1): never flips `pending`; a failure waits for the next event. */

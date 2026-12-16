@@ -56,7 +56,7 @@
       </p>
       <label for="approval-request-comment">{{ t('approvals.panel.comment') }}</label>
       <Textarea id="approval-request-comment" v-model="comment" :aria-invalid="commentError ? 'true' : undefined" :aria-describedby="commentError ? 'approval-request-comment-error' : undefined" :disabled="busy" :placeholder="t('approvals.panel.commentPlaceholder')" data-testid="approval-request-comment" />
-      <p v-if="commentError" class="text-status-rejected" data-testid="approval-request-comment-error">{{ commentError }}</p>
+      <p v-if="commentError" id="approval-request-comment-error" role="alert" class="text-status-rejected" data-testid="approval-request-comment-error">{{ commentError }}</p>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy" data-testid="approval-request-approve">{{ t('approvals.panel.approve') }}</Button>
         <Button type="button" variant="outline" :disabled="busy" data-testid="approval-request-reject" @click="reject">{{ t('approvals.panel.reject') }}</Button>

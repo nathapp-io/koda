@@ -63,6 +63,8 @@ function clearMemoryFilters(): void {
   statusFilter.value = ''
   textFilter.value = ''
   showStatusMirrors.value = false
+  // M1: emptying the text field also schedules the debounced read; this clear reads once, not twice.
+  cancelDebouncedSearch()
   void withToastError(applyFilters)
 }
 
@@ -70,7 +72,7 @@ const loadAndToast = () => withToastError(loadMemory)
 const applyAndToast = () => withToastError(applyFilters)
 const loadMoreAndToast = () => withToastError(loadMore)
 const expandedNotes = reactive(new Set<string>())
-watchDebouncedMemorySearch(textFilter, () => {
+const cancelDebouncedSearch = watchDebouncedMemorySearch(textFilter, () => {
   void withToastError(applyFilters)
 })
 

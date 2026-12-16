@@ -290,7 +290,7 @@ watch(filterKey, () => { void reload() })
         </Button>
       </div>
     </FilterBar>
-    <p v-if="dateRangeError(filters.from, filters.to)" id="audit-date-error" role="alert" class="text-xs text-destructive">{{ t('common.dateRange.reversed') }}</p>
+    <p v-if="dateRangeError(filters.from, filters.to)" id="audit-date-error" role="alert" class="text-xs text-status-rejected">{{ t('common.dateRange.reversed') }}</p>
 
     <div v-if="chips.length > 0" class="flex flex-wrap items-center gap-1.5" data-testid="audit-chips">
       <span

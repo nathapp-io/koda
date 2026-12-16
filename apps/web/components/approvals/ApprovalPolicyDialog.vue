@@ -280,6 +280,8 @@ async function loadRoleChoices(): Promise<void> {
 /** Loads the dialog for the policy it opened with. */
 async function initialise(): Promise<void> {
   resetForm({ values: initialPolicyValues(props.policy) })
+  // US-002 AC-9: a reopened dialog is pristine again — a refused submit in the last session is forgotten.
+  patternAttempted.value = false
   patternInput.value = props.policy?.permissionPattern ?? ''
   subjectKind.value = 'all'
   principalType.value = 'AGENT'
