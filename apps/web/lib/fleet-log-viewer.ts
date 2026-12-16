@@ -143,14 +143,19 @@ export function createLogViewer(deps: LogViewerDeps, initial: { follow: boolean 
       growthPending = true
       return
     }
-    if (!state.view) return
+    if (!state.view) {
+      if (state.error && !state.loading) await open()
+      return
+    }
     await exclusive(followForward)
   }
 
   async function jumpToLatest(): Promise<void> {
     if (state.loading || disposed) return
-    set({ follow: true, view: null })
-    await open()
+    await exclusive(async () => {
+      const result = await request({ direction: 'backward', limit: LOG_PAGE_LIMIT })
+      if (result) set({ view: openedView(result), follow: true })
+    })
   }
 
   return {

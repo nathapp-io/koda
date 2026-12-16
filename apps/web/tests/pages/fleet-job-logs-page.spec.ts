@@ -183,6 +183,24 @@ describe('Job logs page (spec §4.1)', () => {
     p.app.unmount()
   })
 
+  test('AC-6/7/8: log read error is announced, hides Following, and Retry jumps to latest', async () => {
+    const p = mountPage({ entries: [page(), new Error('read failed'), page({ entries: [{ offset: 80, length: 7, text: 'latest!' }] })] })
+    await p.settle()
+    p.fire(logEvent())
+    await p.settle()
+    expect(p.byId('fleet-log-error')).toHaveLength(1)
+    expect(p.byId('fleet-log-error')[0].props.role).toBe('alert')
+    expect(p.app.textOf(p.byId('fleet-log-error')[0])).toBe('read failed')
+    expect(p.byId('fleet-log-retry')).toHaveLength(1)
+    expect(p.byId('fleet-log-following')).toHaveLength(0)
+    p.click('fleet-log-retry')
+    await p.settle()
+    expect(p.entries).toHaveBeenCalledTimes(3)
+    expect(p.app.text()).toContain('latest!')
+    expect(p.byId('fleet-log-following')).toHaveLength(1)
+    p.app.unmount()
+  })
+
   test('scrolling up turns follow off; Jump to latest reopens following', async () => {
     const p = mountPage({ entries: [page(), page()] })
     await p.settle()

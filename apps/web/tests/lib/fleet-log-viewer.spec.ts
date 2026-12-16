@@ -171,6 +171,48 @@ describe('createLogViewer (spec §4.1)', () => {
     expect(h.last().view?.rows.map((r) => r.offset)).toEqual([200, 210])
   })
 
+  test('AC-1: failed Jump to latest keeps the current view and rows and sets an error', async () => {
+    const h = harness([opening, new Error('jump failed')])
+    await h.viewer.open()
+    await h.viewer.jumpToLatest()
+    expect(h.last()).toMatchObject({ error: 'jump failed', follow: true })
+    expect(h.last().view?.rows.map((r) => r.offset)).toEqual([50, 60, 70])
+  })
+
+  test('AC-2: failed Jump to latest after pausing leaves follow off', async () => {
+    const h = harness([opening, new Error('jump failed')])
+    await h.viewer.open()
+    h.viewer.setFollow(false)
+    await h.viewer.jumpToLatest()
+    expect(h.last()).toMatchObject({ error: 'jump failed', follow: false })
+    expect(h.last().view?.rows.map((r) => r.offset)).toEqual([50, 60, 70])
+  })
+
+  test('AC-3: successful Jump to latest replaces the page and enables following', async () => {
+    const latest = page({ entries: lines(20, 22), nextCursor: 200, scannedFrom: 200, scannedTo: 220, atEnd: false, size: 220 })
+    const h = harness([opening, latest], { follow: false })
+    await h.viewer.open()
+    await h.viewer.jumpToLatest()
+    expect(h.last()).toMatchObject({ follow: true, error: null })
+    expect(h.last().view?.rows.map((r) => r.offset)).toEqual([200, 210])
+  })
+
+  test('AC-4: 410 during Jump to latest expires and clears the prior view', async () => {
+    const h = harness([opening, apiError(410)])
+    await h.viewer.open()
+    await h.viewer.jumpToLatest()
+    expect(h.last()).toMatchObject({ expired: true, view: null, follow: false })
+  })
+
+  test('AC-5: growth retries a failed opening while following', async () => {
+    const h = harness([new Error('boom'), opening])
+    await h.viewer.open()
+    await h.viewer.onGrowth()
+    expect(h.calls).toHaveLength(2)
+    expect(h.calls[1]).toEqual({ direction: 'backward', limit: LOG_PAGE_LIMIT })
+    expect(h.last().view?.rows.map((r) => r.offset)).toEqual([50, 60, 70])
+  })
+
   test('after dispose a pending answer changes nothing', async () => {
     const slow = deferred<FleetJobLogEntriesDto>()
     const h = harness([slow.promise])

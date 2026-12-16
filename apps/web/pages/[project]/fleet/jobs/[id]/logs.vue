@@ -238,11 +238,14 @@ useProjectEvents(slug, {
       <FleetLogNotices :notices="notices" :timeline-href="timelineHref" :truncated-at="view?.size ?? summary?.sizeBytes ?? 0" />
 
       <p v-if="state?.rateLimited" class="text-sm text-muted-foreground" data-testid="fleet-log-rate-limited">{{ t('fleet.logs.rateLimited') }}</p>
-      <p v-if="state?.error" class="text-sm text-status-rejected" data-testid="fleet-log-error">{{ state.error }}</p>
+      <div v-if="state?.error" class="flex items-center gap-2 text-sm text-status-rejected">
+        <p role="alert" data-testid="fleet-log-error">{{ state.error }}</p>
+        <Button variant="outline" size="sm" data-testid="fleet-log-retry" @click="viewer?.jumpToLatest()">{{ t('common.retry') }}</Button>
+      </div>
 
       <section v-if="!state?.expired" class="rounded-md border border-border">
         <div class="flex items-center justify-end gap-2 border-b border-border px-2 py-1 text-xs">
-          <span v-if="state?.follow" class="text-muted-foreground" data-testid="fleet-log-following">{{ t('fleet.logs.following') }}</span>
+          <span v-if="state?.follow && !state?.error" class="text-muted-foreground" data-testid="fleet-log-following">{{ t('fleet.logs.following') }}</span>
           <Button v-else variant="ghost" size="sm" :disabled="state?.loading" data-testid="fleet-log-jump" @click="viewer?.jumpToLatest()">
             {{ t('fleet.logs.jumpToLatest') }}
           </Button>
