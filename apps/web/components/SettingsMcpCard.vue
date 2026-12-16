@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { z } from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
@@ -79,6 +79,7 @@ function reset() { form.value = emptyForm(); editing.value = null; original.valu
 function allowedTools(): string[] | null {
   return form.value.allTools ? null : form.value.allowedTools.filter((name) => name.length > 0)
 }
+const effectiveTools = computed(() => allowedTools())
 /** One name of the filter changed: the field is now the person's, not the server's. */
 function setToolName(index: number, value: string) {
   form.value.allowedTools = form.value.allowedTools.map((name, at) => at === index ? value : name)
@@ -332,6 +333,9 @@ async function disconnect(server: McpServer) {
       <div class="space-y-2"><label for="mcp-transport" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.transport') }}</label><select id="mcp-transport" data-testid="mcp-transport" :class="FORM_FIELD_CLASS" :value="form.transport" :disabled="busy" @change="form.transport = ($event.target as HTMLSelectElement).value === 'sse' ? 'sse' : 'http'"><option value="http">{{ t('projects.settings.mcp.transportValues.http') }}</option><option value="sse">{{ t('projects.settings.mcp.transportValues.sse') }}</option></select></div>
       <div class="space-y-2"><label for="mcp-token-scheme" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.tokenScheme') }}</label><select id="mcp-token-scheme" data-testid="mcp-token-scheme" :class="FORM_FIELD_CLASS" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></div>
       <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="setAllTools(($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>
+      <p data-testid="mcp-effective-tools" class="text-xs text-muted-foreground">
+        {{ effectiveTools === null ? t('projects.settings.mcp.effectiveAll') : effectiveTools.length === 0 ? t('projects.settings.mcp.effectiveNone') : t('projects.settings.mcp.effectiveNamed', { count: effectiveTools.length }) }}
+      </p>
       <fieldset class="space-y-2"><legend>{{ t('projects.settings.mcp.allowedTools') }}</legend><div v-for="(toolName, index) in form.allowedTools" :key="index" class="space-y-2"><label :for="`mcp-tool-name-${index}`" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.allowedTools') }}</label><div class="flex items-center gap-2"><input :id="`mcp-tool-name-${index}`" data-testid="mcp-tool-name" :data-index="String(index)" :class="FORM_FIELD_CLASS" :value="toolName" :disabled="busy || form.allTools" @input="setToolName(index, ($event.target as HTMLInputElement).value)"><button type="button" data-testid="mcp-tool-remove" :data-index="String(index)" :disabled="busy || form.allTools" @click="removeTool(index)">{{ t('projects.settings.mcp.removeTool') }}</button></div></div><button type="button" data-testid="mcp-tool-add" :disabled="busy || form.allTools" @click="addTool">{{ t('projects.settings.mcp.addTool') }}</button><span class="text-xs text-muted-foreground">{{ t('projects.settings.mcp.allowedToolsHint') }}</span></fieldset>
       <div class="space-y-2"><label for="mcp-timeout-seconds" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.timeoutSeconds') }}</label><input id="mcp-timeout-seconds" data-testid="mcp-timeout-seconds" :class="FORM_FIELD_CLASS" :value="form.timeoutSeconds" :disabled="busy" @input="form.timeoutSeconds = ($event.target as HTMLInputElement).value"></div>
       <label class="flex items-center gap-2"><input :checked="form.enabled" type="checkbox" :disabled="busy" @change="form.enabled = ($event.target as HTMLInputElement).checked"><span>{{ t('projects.settings.mcp.enabled') }}</span></label>

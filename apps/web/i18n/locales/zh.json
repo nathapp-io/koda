@@ -542,6 +542,8 @@
       "saved": "安全设置已保存",
       "pending": "你的修改正在等待审批。在此之前设置保持不变。",
       "loadFailed": "无法加载安全设置。",
+      "confirmTitle": "要为所有账户更改双因素策略吗？",
+      "confirmBody": "此更改适用于所有用户。你当前的会话将保持登录。",
       "mcpHosts": {
         "title": "MCP 私有主机",
         "hint": "此列表中的主机可供需要访问私有网络的 MCP 服务器使用。",
@@ -709,6 +711,9 @@
         },
         "allowedTools": "允许的工具",
         "offerAllTools": "提供该服务器列出的全部工具",
+        "effectiveAll": "生效工具：全部公开的工具",
+        "effectiveNone": "生效工具：无",
+        "effectiveNamed": "生效工具：{count} 个指定工具",
         "allowedToolsHint": "该服务器可提供的工具名称；留空表示不提供任何工具。",
         "addTool": "添加工具名称",
         "removeTool": "移除",

@@ -20,6 +20,7 @@ const pagePath = webFile('pages', 'admin', 'security.vue')
 const get = jest.fn<(path: string) => Promise<unknown>>()
 const patch = jest.fn<(path: string, body: Record<string, unknown>) => Promise<unknown>>()
 const toast = { success: jest.fn<(message: string) => void>(), error: jest.fn<(message: string) => void>() }
+const confirm = jest.fn<(...args: unknown[]) => Promise<boolean>>(async () => true)
 
 /** The unwrapped 202 body `$api.patch` resolves with: an `ApprovalRequestSummaryDto`. */
 const pendingAnswer = {
@@ -73,6 +74,7 @@ function mountSecurity(keys: readonly string[] = ['instance.security.read', 'ins
       useAppToast: () => toast,
       useApi: () => ({ $api: { get, patch } }),
       useGlobalPermissions: () => globalPermissionsStub(keys),
+      useConfirm: () => ({ confirm }),
     },
     components,
   })
@@ -107,6 +109,7 @@ beforeEach(() => {
   patch.mockReset().mockResolvedValue({ requireTwoFactor: true })
   toast.success.mockClear()
   toast.error.mockClear()
+  confirm.mockReset().mockResolvedValue(true)
 })
 
 describe('US-015 AC-1: the switch reads GET /admin/security', () => {

@@ -542,6 +542,8 @@
       "saved": "Security setting saved",
       "pending": "Your change is waiting for approval. The setting stays as it is until then.",
       "loadFailed": "Could not load the security setting.",
+      "confirmTitle": "Change two-factor policy for every account?",
+      "confirmBody": "This applies to all users. Your current session stays signed in.",
       "mcpHosts": {
         "title": "MCP private hosts",
         "hint": "Hosts on this list may be used by MCP servers that need access to private networks.",
@@ -709,6 +711,9 @@
         },
         "allowedTools": "Allowed tools",
         "offerAllTools": "Offer every tool the server lists",
+        "effectiveAll": "Effective tools: all advertised tools",
+        "effectiveNone": "Effective tools: none",
+        "effectiveNamed": "Effective tools: {count} named",
         "allowedToolsHint": "The names this server may offer; leave empty to offer none.",
         "addTool": "Add tool name",
         "removeTool": "Remove",
