@@ -82,8 +82,10 @@ test.describe('the reset-password journey', () => {
 
     await expect(page.locator('form p', { hasText: 'uppercase' })).toBeVisible()
     // A refused password is not a dead link: the form stays and the invalid-link state never shows.
+    // (The field's message is itself an alert, so assert on the invalid-link copy, not on the alert count.)
     await expect(page.locator('form')).toBeVisible()
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByText('This link is invalid or has expired')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Request a new link' })).toHaveCount(0)
   })
 
   test('a signed-in user is sent away from the reset page', async ({ page }) => {
