@@ -82,8 +82,8 @@ export function useFleetJobs(slug: string) {
   const cancel = (id: string): Promise<FleetJobDto | ApprovalRequestSummary> =>
     $api.post<FleetJobDto | ApprovalRequestSummary>(apiPath`/projects/${slug}/fleet/jobs/${id}/cancel`)
 
-  const requeue = (id: string): Promise<DispatchResultDto> =>
-    $api.post<DispatchResultDto>(apiPath`/projects/${slug}/fleet/jobs/${id}/requeue`)
+  const requeue = (id: string): Promise<DispatchResultDto | ApprovalRequestSummary> =>
+    $api.post<DispatchResultDto | ApprovalRequestSummary>(apiPath`/projects/${slug}/fleet/jobs/${id}/requeue`)
 
   /** D121: the job behind a dispatch 409 (at most one active job per repo and feature). */
   async function findActiveJob(repoId: string, feature: string): Promise<FleetJobDto | null> {

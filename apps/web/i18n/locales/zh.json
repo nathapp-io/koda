@@ -3500,6 +3500,7 @@
       "toast": {
         "cancelRequested": "已请求取消",
         "cancelPendingApproval": "取消请求等待审批：{id}",
+        "requeuePendingApproval": "重试请求等待审批：{id}",
         "requeued": "任务已重新排队"
       },
       "requeuePlacement": "重新排队的调度结果",

@@ -268,6 +268,12 @@ const cancelJob = (): Promise<void> => act(async () => {
 
 const requeueJob = (): Promise<void> => act(async () => {
   const result = await jobsApi.requeue(jobId)
+  // US-001: the requeue route is approval-gated as well, so a pending answer is the approval request
+  // and not the requeued job (which has no `job` to apply). Nothing ran: name the request.
+  if (pendingApproval(result, 'fleet.job.requeue')) {
+    toast.success(t('fleet.jobs.toast.requeuePendingApproval', { id: result.id }))
+    return
+  }
   applyJobResponse(result.job)
   requeueResult.value = result
   toast.success(t('fleet.jobs.toast.requeued'))

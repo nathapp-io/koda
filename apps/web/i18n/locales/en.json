@@ -3500,6 +3500,7 @@
       "toast": {
         "cancelRequested": "Cancel requested",
         "cancelPendingApproval": "Cancel pending approval: {id}",
+        "requeuePendingApproval": "Retry pending approval: {id}",
         "requeued": "Job requeued"
       },
       "requeuePlacement": "Requeue placement",
