@@ -290,6 +290,10 @@ export class AnswerQuestionDto {
  */
 export class DecideThreadApprovalDto {
   @Allow() @ApiProperty({ enum: ['allow', 'deny'], description: 'allow runs the pending tool, deny refuses it' }) decision: string;
+  @Allow() @ApiPropertyOptional({
+    type: 'object', additionalProperties: true,
+    description: 'Optional until-next-read web trust grant, allow only: {grant, throughReadCount, confirmOmitted?}',
+  }) webTrust?: unknown;
 }
 
 export class CreateThreadDto {

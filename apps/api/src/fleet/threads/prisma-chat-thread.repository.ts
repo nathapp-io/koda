@@ -48,7 +48,7 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
-import { readApprovalDecision } from './thread-decision';
+import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
@@ -591,12 +591,21 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       // US-008: an answer carries either a text or a decision, and each is checked against its own pending list —
       // a decision never satisfies a pending question, and a text answer never satisfies a pending approval.
-      const answer = payload as { requestId?: unknown; decision?: unknown };
+      const answer = payload as { requestId?: unknown; decision?: unknown; webTrust?: ThreadWebTrustInput };
       const decision = type === FleetCommandType.THREAD_ANSWER ? readApprovalDecision(answer.decision) : null;
       if (type === FleetCommandType.THREAD_ANSWER) {
         if (decision !== null) {
-          if (!readPendingApprovals(thread.pendingApprovals).some((row) => row.requestId === answer.requestId)) {
-            throw new ConflictAppException({}, 'threads.noApproval');
+          const pending = readPendingApprovals(thread.pendingApprovals).find((row) => row.requestId === answer.requestId);
+          if (!pending) throw new ConflictAppException({}, 'threads.noApproval');
+          const trust = answer.webTrust;
+          if (trust !== undefined) {
+            // The grant must match the stored review of a live web request: fail closed otherwise.
+            const review = pending.webReview;
+            const expired = Date.parse(pending.expiresAt) <= Date.now();
+            if (expired || pending.webExposure !== true || !review || review.readCount !== trust.throughReadCount ||
+                (review.incomplete && trust.confirmOmitted !== true)) {
+              throw new ConflictAppException({}, 'threads.noApproval');
+            }
           }
         } else {
           const question = thread.pendingQuestion as { requestId?: unknown } | null;
@@ -630,7 +639,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         // US-008: the decision's audit entry names which way it went, so the transcript says allow or deny.
         summary: action === 'stop' ? 'stop requested'
           : action === 'end-session' ? 'end requested'
-            : action === 'approve' ? `decision ${decision} for ${String(answer.requestId)}` : 'answered',
+            : action === 'approve' ? (answer.webTrust
+              ? `queued ${answer.webTrust.grant} through ${answer.webTrust.throughReadCount} for ${String(answer.requestId)}${answer.webTrust.confirmOmitted === true ? ' confirmedOmitted=true' : ''}`
+              : `decision ${decision} for ${String(answer.requestId)}`) : 'answered',
       });
       runnerId = job.runnerId;
     });

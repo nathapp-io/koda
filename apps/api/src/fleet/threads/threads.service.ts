@@ -20,7 +20,7 @@ import { ProjectBriefService } from './project-brief.service';
 import type { AnswerQuestionDto, SendMessageDto } from './dto/thread.dto';
 import type { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
 import { THREAD_HANDOFF_DEFAULT_MAX_COST_USD } from './thread-handoff';
-import { decisionPayload, validateAnswerRequestId, validateApprovalDecision } from './thread-decision';
+import { decisionPayload, validateAnswerRequestId, validateApprovalDecision, validateWebTrust } from './thread-decision';
 import { FleetCommandType } from '../../common/enums';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetTicketsService, type TicketActor } from '../tickets/fleet-tickets.service';
@@ -229,9 +229,10 @@ export class ThreadsService {
   }
 
   /** US-008: the same `THREAD_ANSWER` command as the text answer, carrying the decision for a pending approval. */
-  async decide(projectId: string, threadId: string, userId: string, requestId: unknown, decision: unknown, canOperate = false): Promise<void> {
+  async decide(projectId: string, threadId: string, userId: string, requestId: unknown, decision: unknown, canOperate = false, webTrust?: unknown): Promise<void> {
     const request = validateAnswerRequestId(requestId);
-    const payload = decisionPayload(request, validateApprovalDecision(decision));
+    const verdict = validateApprovalDecision(decision);
+    const payload = decisionPayload(request, verdict, validateWebTrust(verdict, webTrust));
     return this.threads.command({ kind: 'project', projectId }, threadId, userId, FleetCommandType.THREAD_ANSWER, payload, canOperate);
   }
 

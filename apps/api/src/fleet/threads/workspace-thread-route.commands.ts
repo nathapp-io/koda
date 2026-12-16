@@ -4,6 +4,7 @@ import { parseBody } from '../../approvals/route/parse-body';
 import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import { routeCommand } from '../../approvals/route/route-command';
 import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
+import { validateApprovalDecision, validateWebTrust } from './thread-decision';
 import { WorkspaceThreadsService } from './workspace-threads.service';
 import { CreateWorkspaceThreadDto } from './dto/workspace-thread.dto';
 import { AnswerQuestionDto, DecideThreadApprovalDto, SendMessageDto, UpdateThreadDto } from './dto/thread.dto';
@@ -94,9 +95,12 @@ export class WorkspaceThreadRouteCommands implements OnModuleInit {
       parse: (input) => {
         const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
         const route = parseRouteInput(value, ['id', 'requestId']);
-        return { ...route, approval: parseBody(DecideThreadApprovalDto, value.approval ?? {}) };
+        const approval = parseBody(DecideThreadApprovalDto, value.approval ?? {});
+        // Refused before any policy hold and again on replay (the engine re-runs parse on the frozen input).
+        validateWebTrust(validateApprovalDecision(approval.decision), approval.webTrust);
+        return { ...route, approval };
       },
-      run: async (principal, input) => { await this.workspace.decide(principal, input.id, input.requestId, input.approval.decision); return {}; },
+      run: async (principal, input) => { await this.workspace.decide(principal, input.id, input.requestId, input.approval.decision, input.approval.webTrust); return {}; },
       toResult: (result) => result,
       skipKeyRecheck: true,
     }, this.loader));
