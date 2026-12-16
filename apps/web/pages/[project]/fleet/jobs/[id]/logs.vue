@@ -126,7 +126,9 @@ function navigate(next: LogViewParams): void {
 const selectStream = (stream: LogStream): void => navigate({ ...params.value, stream })
 const selectAttempt = (value: string): void => navigate({ ...params.value, epoch: Number(value) })
 function updateFilters(filters: LogFilters): void {
-  typedSearch.value = filters.q
+  // 08-06: another field's change carries the search the URL already cut, so only a new search replaces what was
+  // typed — otherwise the cap notice would vanish while the shortened search is still the one in effect.
+  if (filters.q !== params.value.filters.q) typedSearch.value = filters.q
   navigate({ ...params.value, filters })
 }
 

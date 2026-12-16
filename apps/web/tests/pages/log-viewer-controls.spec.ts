@@ -237,6 +237,28 @@ describe('Log search cap (08-06)', () => {
     expect(p.entries).toHaveBeenLastCalledWith('run', { direction: 'backward', limit: '200', leaseEpoch: '1', q: 'started' })
     p.app.unmount()
   })
+
+  test('changing another filter after a truncated search keeps the cap notice: the search itself did not change', async () => {
+    const capped = 'a'.repeat(256)
+    const p = mountPage({ entries: [page(), page(), page(), page()] })
+    await p.settle()
+    p.typeText('a'.repeat(257))
+    await p.settle()
+    expect(p.text('fleet-log-search-truncated')).toBe('Search is limited to 256 characters')
+
+    p.pickLevel('error')
+    await p.settle()
+    expect(p.replace).toHaveBeenLastCalledWith({ query: { epoch: '1', level: 'error', q: capped } })
+    expect(p.byId('fleet-log-filter-text')[0].props['model-value']).toBe(capped)
+    expect(p.text('fleet-log-search-truncated')).toBe('Search is limited to 256 characters')
+
+    // Replacing the search itself is the thing that drops the notice.
+    p.typeText('started')
+    await p.settle()
+    expect(p.replace).toHaveBeenLastCalledWith({ query: { epoch: '1', level: 'error', q: 'started' } })
+    expect(p.byId('fleet-log-search-truncated')).toHaveLength(0)
+    p.app.unmount()
+  })
 })
 
 describe('Stream tab keyboard navigation (08-07)', () => {
