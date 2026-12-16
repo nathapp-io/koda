@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import { describe, expect, jest, test } from '@jest/globals'
 import { computed, h, nextTick, ref } from 'vue'
 import { mountSfc, webFile, type FakeNode, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
@@ -117,10 +117,6 @@ async function search(m: KbMount, query: string): Promise<void> {
   void Promise.resolve(onKeyup?.({ key: 'enter' })).catch(() => undefined)
   await m.settle()
 }
-
-const g = globalThis as Record<string, unknown>
-
-afterEach(() => { delete g.useApi })
 
 describe('KB search order (US-005)', () => {
   test('AC-6: a slower earlier answer does not replace the newer result', async () => {
