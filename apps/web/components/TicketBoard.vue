@@ -91,7 +91,7 @@ function ticketsForStatus(status: string): Ticket[] {
 </script>
 
 <template>
-  <div class="relative">
+  <div class="relative sticky top-0">
     <div
       ref="scrollContainer"
       data-testid="board-scroll-container"

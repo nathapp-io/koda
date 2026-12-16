@@ -26,7 +26,7 @@
           <span class="font-medium">{{ decision.deciderName ?? decision.deciderId }}</span>
           · <span>{{ t(`approvals.panel.decision.${decision.decision}`) }}</span>
           · <time class="text-muted-foreground" :datetime="decision.decidedAt">{{ dates.dateTime(decision.decidedAt) }}</time>
-          <span v-if="decision.comment !== null"> · {{ decision.comment }}</span>
+          <span v-if="decision.comment !== null" class="[overflow-wrap:anywhere]"> · {{ decision.comment }}</span>
         </li>
       </ul>
     </div>

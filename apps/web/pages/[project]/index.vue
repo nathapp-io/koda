@@ -170,7 +170,12 @@ function handleCreated() {
           </button>
         </div>
         <label class="sr-only" for="board-filter-assignee">{{ t('tickets.filter.assignee') }}</label>
-        <select id="board-filter-assignee" v-model="assigneeFilter" :class="FILTER_CONTROL_CLASS">
+        <select
+          id="board-filter-assignee"
+          v-model="assigneeFilter"
+          :class="`${FILTER_CONTROL_CLASS} min-w-0 max-w-full`"
+          :title="filterOptions.assignees.find(person => person.id === assigneeFilter)?.name"
+        >
           <option value="">{{ t('tickets.filter.assignee') }}: {{ t('tickets.filter.any') }}</option>
           <option :value="UNASSIGNED">{{ t('tickets.filter.unassigned') }}</option>
           <option v-for="person in filterOptions.assignees" :key="person.id" :value="person.id">{{ person.name }}</option>

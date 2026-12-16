@@ -81,10 +81,12 @@ const rows = computed(() => groupTimelineEvents(props.events).map((group, index)
     <!-- US-005: the empty copy belongs to a successful read only, never to a failed one. -->
     <p v-if="rows.length === 0 && !loading && !error" class="text-sm text-muted-foreground" data-testid="fleet-job-timeline-empty">{{ t('fleet.jobs.timeline.empty') }}</p>
     <ol class="space-y-2">
-      <li v-for="row in rows" :key="row.id" class="flex gap-3 text-sm" data-testid="fleet-job-event">
-        <span class="w-10 shrink-0 text-right text-muted-foreground" data-testid="fleet-job-event-step">{{ row.step }}</span>
-        <span class="w-44 shrink-0 text-muted-foreground" data-testid="fleet-job-event-time">{{ row.at }}<template v-if="row.until"> &ndash; {{ row.until }}</template></span>
-        <span class="break-all">
+      <li v-for="row in rows" :key="row.id" class="flex flex-col gap-1 text-sm sm:flex-row sm:gap-3" data-testid="fleet-job-event">
+        <div class="flex w-full shrink-0 gap-3 sm:w-auto">
+          <span class="w-10 shrink-0 text-right text-muted-foreground" data-testid="fleet-job-event-step">{{ row.step }}</span>
+          <span class="w-44 shrink-0 text-muted-foreground" data-testid="fleet-job-event-time">{{ row.at }}<template v-if="row.until"> &ndash; {{ row.until }}</template></span>
+        </div>
+        <span class="w-full break-all sm:w-auto">
           {{ row.text }}
           <span v-if="row.reason" class="text-muted-foreground"> - {{ row.reason }}</span>
           <span v-if="row.rawReason" class="block text-xs text-muted-foreground" data-testid="fleet-job-event-raw-reason">{{ row.rawReason }}</span>

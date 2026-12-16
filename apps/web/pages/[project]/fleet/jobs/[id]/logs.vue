@@ -250,7 +250,7 @@ useProjectEvents(slug, {
             {{ t('fleet.logs.jumpToLatest') }}
           </Button>
         </div>
-        <div ref="scroller" class="max-h-[70vh] overflow-auto" data-testid="fleet-log-scroller" @scroll="onScroll()">
+        <div ref="scroller" class="max-h-[calc(100dvh-16rem)] overflow-auto" data-testid="fleet-log-scroller" @scroll="onScroll()">
           <div v-if="view && !view.atStart" class="p-2">
             <Button variant="outline" size="sm" :disabled="state?.loading" data-testid="fleet-log-earlier" @click="viewer?.loadEarlier()">{{ t('fleet.logs.loadEarlier') }}</Button>
           </div>
