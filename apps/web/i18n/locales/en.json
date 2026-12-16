@@ -1003,6 +1003,7 @@
       "updatePendingApproval": "Ticket update pending approval: {id}",
       "updateFailed": "Failed to update ticket",
       "actionFailed": "Action failed",
+      "transitionPendingApproval": "Ticket transition pending approval: {id}",
       "assigned": "Ticket assigned",
       "unassigned": "Ticket unassigned"
     }
@@ -1131,6 +1132,7 @@
     "add": "Add Comment",
     "toast": {
       "added": "Comment added",
+      "addPendingApproval": "Comment pending approval: {id}",
       "addFailed": "Failed to add comment",
       "updated": "Comment updated",
       "deleted": "Comment deleted"

@@ -5,6 +5,8 @@ import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { pendingApproval } from '~/lib/approval-requests'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { renderMarkdownWithoutImages } from '~/lib/markdown'
 import { withMentionChips } from '~/lib/mentions'
 import { useLocalDates } from '~/lib/local-dates'
@@ -37,6 +39,7 @@ const { t } = i18n
 const dates = useLocalDates(i18n)
 const toast = useAppToast()
 const { confirm } = useConfirm()
+const { hold, isHeld } = useHeldRequests()
 // S4a: chips show the member's current name; a former member keeps the token's label.
 const memberNames = useProjectMemberNames(props.projectSlug)
 const agentNames = useProjectAgentNames(props.projectSlug)
@@ -107,11 +110,19 @@ const { handleSubmit, resetForm } = useForm({
 })
 
 const onSubmit = handleSubmit(async (values) => {
+  const key = `comment.create:${props.projectSlug}/${props.ticketRef}`
+  const fingerprint = requestFingerprint(values.body)
+  if (isHeld(key, fingerprint)) return
   try {
-    await $api.post(commentsEndpoint, {
+    const result = await $api.post(commentsEndpoint, {
       body: values.body,
       type: 'GENERAL',
     })
+    if (pendingApproval(result, 'comment.create')) {
+      hold(key, { requestId: result.id, fingerprint })
+      toast.success(t('comments.toast.addPendingApproval', { id: result.id }))
+      return
+    }
     await refreshComments()
     resetForm()
     emit('comment-added')

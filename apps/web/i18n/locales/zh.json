@@ -1003,6 +1003,7 @@
       "updatePendingApproval": "工单更新等待审批：{id}",
       "updateFailed": "更新工单失败",
       "actionFailed": "操作失败",
+      "transitionPendingApproval": "工单状态变更等待审批：{id}",
       "assigned": "工单已指派",
       "unassigned": "工单已取消指派"
     }
@@ -1131,6 +1132,7 @@
     "add": "添加评论",
     "toast": {
       "added": "评论已添加",
+      "addPendingApproval": "评论等待审批：{id}",
       "addFailed": "添加评论失败",
       "updated": "评论已更新",
       "deleted": "评论已删除"

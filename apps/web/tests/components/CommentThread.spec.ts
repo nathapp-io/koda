@@ -1,7 +1,7 @@
 import { describe, test, expect, jest } from '@jest/globals'
 import { defineComponent, h, ref } from 'vue'
 import { useField } from 'vee-validate'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { mountSfc, webFile, loadSourceModule } from '../helpers/mount-sfc'
 import { uiStubs, enI18n } from '../helpers/fleet-harness'
 import { settle } from '../helpers/roles-dom'
 import { existsSync, readFileSync } from 'fs'
@@ -19,7 +19,7 @@ const MarkdownEditor = defineComponent({
   },
 })
 
-function mountThread(comments: unknown[] = []) {
+function mountThread(comments: unknown[] = [], post = jest.fn(async () => ({}))) {
   const fields: string[] = []
   const FormField = defineComponent({
     props: { name: { type: String, required: true } },
@@ -33,14 +33,14 @@ function mountThread(comments: unknown[] = []) {
       } })
     },
   })
-  const api = { get: jest.fn(async () => comments), post: jest.fn(async () => ({})), patch: jest.fn(async () => ({})), delete: jest.fn(async () => ({})) }
+  const api = { get: jest.fn(async () => comments), post, patch: jest.fn(async () => ({})), delete: jest.fn(async () => ({})) }
   const toast = { success: jest.fn(), error: jest.fn() }
   const app = mountSfc(threadFile, {
     props: { projectSlug: 'proj', ticketRef: 'ABC-1' },
     // The comment body now renders through `~/lib/markdown`, which pulls isomorphic-dompurify (ESM)
     // that this Jest setup cannot load; the rendering itself is covered by
     // tests/components/comment-thread-markdown.spec.ts and the real-stack harness.
-    alias: { '~/lib/markdown': { renderMarkdownWithoutImages: (markdown: string) => markdown } },
+    alias: { '~/lib/markdown': { renderMarkdownWithoutImages: (markdown: string) => markdown }, '~/composables/useHeldRequests': loadSourceModule(webFile('composables', 'useHeldRequests.ts')) },
     globals: {
       useApi: () => ({ $api: api }),
       useI18n: () => enI18n(),

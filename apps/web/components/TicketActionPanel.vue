@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { pendingApproval } from '~/lib/approval-requests'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 
 type TicketAction = 'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'close'
 type DialogAction = 'verify' | 'fix' | 'reject' | 'close' | 'verify-fix-approve' | 'verify-fix-fail'
@@ -28,6 +30,7 @@ const emit = defineEmits<{
 const { $api } = useApi()
 const { t } = useI18n()
 const toast = useAppToast()
+const { hold, isHeld } = useHeldRequests()
 
 const isOpen = ref(false)
 const comment = ref('')
@@ -112,14 +115,30 @@ function closeDialog() {
 
 const baseUrl = computed(() => apiPath`/projects/${props.projectSlug}/tickets/${props.ticket.ref}`)
 
+function transitionPermission(action: DialogAction | 'start'): string {
+  if (action === 'verify-fix-approve') return 'ticket.transition.verify-fix.approve'
+  if (action === 'verify-fix-fail') return 'ticket.transition.verify-fix.return'
+  return `ticket.transition.${action}`
+}
+
 async function performAction(action: DialogAction | 'start', body: Record<string, unknown> = {}) {
+  const key = `${transitionPermission(action)}:${props.projectSlug}/${props.ticket.ref}`
+  const fingerprint = requestFingerprint(body)
+  if (isHeld(key, fingerprint)) return
   try {
+    let result: unknown
     if (action === 'verify-fix-approve') {
-      await $api.post(`${baseUrl.value}/verify-fix?approve=true`, body)
+      result = await $api.post(`${baseUrl.value}/verify-fix?approve=true`, body)
     } else if (action === 'verify-fix-fail') {
-      await $api.post(`${baseUrl.value}/verify-fix?approve=false`, body)
+      result = await $api.post(`${baseUrl.value}/verify-fix?approve=false`, body)
     } else {
-      await $api.post(`${baseUrl.value}/${action}`, body)
+      result = await $api.post(`${baseUrl.value}/${action}`, body)
+    }
+    const permissionKey = transitionPermission(action)
+    if (pendingApproval(result, permissionKey)) {
+      hold(key, { requestId: result.id, fingerprint })
+      toast.success(t('tickets.toast.transitionPendingApproval', { id: result.id }))
+      return
     }
     emit('transition')
   } catch (error: unknown) {
@@ -135,8 +154,9 @@ async function handleDialogSubmit() {
   const action = pendingAction.value
   if (!action || !canSubmit.value) return
   const body = { body: comment.value.trim() }
-  closeDialog()
   await performAction(action, body)
+  const key = `${transitionPermission(action)}:${props.projectSlug}/${props.ticket.ref}`
+  if (!isHeld(key, requestFingerprint(body))) closeDialog()
 }
 </script>
 

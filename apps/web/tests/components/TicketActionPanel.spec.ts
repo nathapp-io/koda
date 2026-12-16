@@ -1,9 +1,38 @@
 import { describe, test, expect } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { mountSfc, webFile, loadSourceModule } from '../helpers/mount-sfc'
+import { uiStubs, enI18n } from '../helpers/fleet-harness'
+import { settle } from '../helpers/roles-dom'
 
 const webDir = join(__dirname, '../..')
 const panelPath = join(webDir, 'components', 'TicketActionPanel.vue')
+
+describe('US-008 pending ticket transitions', () => {
+  test('pending ticket transition is toasted and blocks an unchanged repeat', async () => {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const api = { post: jest.fn(async () => ({ id: 'approval-1', permissionKey: 'ticket.transition.start', status: 'pending' })) }
+    const toast = { success: jest.fn(), error: jest.fn(), info: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: 'CREATED', allowedActions: ['start'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    await (start?.props.onClick as () => void)()
+    await settle()
+    expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-1')
+    expect(app.emitted('transition')).toHaveLength(0)
+    expect(api.post).toHaveBeenCalledTimes(1)
+    const retry = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    await (retry?.props.onClick as () => void)()
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(store.useHeldRequests().held('ticket.transition.start:proj/ABC-1')?.requestId).toBe('approval-1')
+    app.unmount()
+  })
+})
 
 // ──────────────────────────────────────────────────────────────────────────────
 // File existence
