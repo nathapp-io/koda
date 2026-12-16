@@ -664,6 +664,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(line.reason !== undefined ? { reason: line.reason } : {}),
       ...(line.unsandboxed === true ? { unsandboxed: true as const } : {}),
       ...(line.webExposure === true ? { webExposure: true as const } : {}),
+      ...(line.webExposure === true && line.webReview !== undefined ? { webReview: line.webReview } : {}),
     };
   }
 

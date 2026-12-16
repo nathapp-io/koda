@@ -1,3 +1,6 @@
+import { decodeWebReview } from './web-review';
+import type { ThreadWebReview } from './web-review';
+
 /**
  * thread-agents-modes US-007: the session approvals a thread is waiting on, as the ingest fold keeps them in
  * `ChatThread.pendingApprovals` and the thread DTO answers them.
@@ -49,6 +52,8 @@ export interface ThreadPendingApproval {
   unsandboxed?: true;
   /** Set when the approval is for a web-exposure guard action. */
   webExposure?: true;
+  /** The validated web-read review; only ever present with `webExposure`. */
+  webReview?: ThreadWebReview;
   /** The runner's outcome for the last decision sent for this request; absent until one is acknowledged. */
   delivery?: ThreadApprovalDelivery;
 }
@@ -77,12 +82,14 @@ function toEntry(value: unknown): ThreadPendingApproval | null {
   const { tool, summary, command, reason } = PENDING_APPROVAL_LIMITS;
   if (!isNonEmptyString(row.requestId, 128) || !isNonEmptyString(row.tool, tool) || !isNonEmptyString(row.summary, summary) || !isIsoDate(row.expiresAt)) return null;
   const delivery = toDelivery(row.delivery);
+  const webReview = decodeWebReview(row.webReview, row.webExposure === true);
   return {
     requestId: row.requestId, tool: row.tool, summary: row.summary, expiresAt: row.expiresAt,
     ...(isNonEmptyString(row.command, command) ? { command: row.command } : {}),
     ...(isNonEmptyString(row.reason, reason) ? { reason: row.reason } : {}),
     ...(row.unsandboxed === true ? { unsandboxed: true as const } : {}),
     ...(row.webExposure === true ? { webExposure: true as const } : {}),
+    ...(webReview ? { webReview } : {}),
     ...(delivery ? { delivery } : {}),
   };
 }

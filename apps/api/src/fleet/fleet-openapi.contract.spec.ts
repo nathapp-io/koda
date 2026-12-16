@@ -234,7 +234,7 @@ describe('fleet OpenAPI contract', () => {
     expect(Object.keys(spec.components.schemas['ThreadDto']?.properties ?? {})).toContain('pendingApprovals');
     expect(Object.keys(spec.components.schemas['WorkspaceThreadDto']?.properties ?? {})).toContain('pendingApprovals');
     expect(Object.keys(spec.components.schemas['ThreadPendingApprovalDto']?.properties ?? {}).sort())
-      .toEqual(['command', 'delivery', 'expiresAt', 'reason', 'requestId', 'summary', 'tool', 'unsandboxed', 'webExposure']);
+      .toEqual(['command', 'delivery', 'expiresAt', 'reason', 'requestId', 'summary', 'tool', 'unsandboxed', 'webExposure', 'webReview']);
     expect(spec.components.schemas['ThreadPendingApprovalDto']?.required).toEqual(['requestId', 'tool', 'summary', 'expiresAt']);
     // B3: the decision's delivery outcome is a nested schema, and it is what tells the card a decision was refused.
     expect(JSON.stringify(spec.components.schemas['ThreadPendingApprovalDto']?.properties?.['delivery']))
