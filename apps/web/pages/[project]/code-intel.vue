@@ -57,8 +57,10 @@ interface CodeIntelDetailState {
 }
 
 const searchQuery = ref('')
-// The query the last search ran, so the empty state and Retry name it even after the input changes.
+// The query the last search ran, trimmed: the empty state names it even after the input changes.
 const searchedQuery = ref('')
+// The query exactly as it was submitted: Retry repeats the request that failed, byte for byte.
+const submittedQuery = ref('')
 const isSearching = ref(false)
 const hasSearched = ref(false)
 /** US-005: a failed lookup is a failure, not a negative answer — only a successful empty answer says so. */
@@ -76,6 +78,7 @@ async function runSearch(query: string) {
   isSearching.value = true
   hasSearched.value = true
   searchedQuery.value = query.trim()
+  submittedQuery.value = query
   searchError.value = false
   symbols.value = []
   expandedSymbolId.value = null
@@ -117,9 +120,12 @@ async function handleSearch() {
   await runSearch(searchQuery.value)
 }
 
-/** Retry repeats the lookup for the query that failed, not whatever the input holds now. */
+/**
+ * Retry repeats the lookup for the query that failed, not whatever the input holds now — and repeats
+ * it as it was submitted, so a padded query is not rewritten into a different request.
+ */
 async function retrySearch() {
-  await runSearch(searchedQuery.value)
+  await runSearch(submittedQuery.value)
 }
 
 async function toggleSymbol(id: string) {

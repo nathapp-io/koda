@@ -994,6 +994,31 @@ describe('Code-intel US-005: a failed lookup is a failure with Retry', () => {
     expect(m.app.text()).not.toContain('The lookup failed. No result was returned.')
     m.app.unmount()
   })
+
+  test('AC-11: Retry repeats the submitted query byte for byte, surrounding whitespace included', async () => {
+    let attempts = 0
+    const m = mountCodeIntelPage(async () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('Lookup unavailable')
+      return { items: [{ id: 's1', name: 'restoreSession', kind: 'function', file: 'src/session.ts' }], total: 1 }
+    })
+
+    await submitQuery(m, '  restoreSession  ')
+    expect(m.app.text()).toContain('The lookup failed. No result was returned.')
+    // The empty/answer copy trims the query for display, so it names the symbol without the padding.
+    expect(m.queries).toEqual(['  restoreSession  '])
+
+    const retry = m.app.one('[data-testid="code-intel-search-retry"]')
+    expect(retry).toBeDefined()
+    const retryClick = (retry as Mounted['root']).props.onClick as () => Promise<void>
+    void Promise.resolve(retryClick()).catch(() => undefined)
+    await settlePage()
+
+    // The retry is the same request that failed, not a trimmed rewrite of it.
+    expect(m.queries).toEqual(['  restoreSession  ', '  restoreSession  '])
+    expect(m.app.text()).not.toContain('The lookup failed. No result was returned.')
+    m.app.unmount()
+  })
 })
 
 describe('Code-intel US-005: the failure branch renders before the empty branch', () => {
