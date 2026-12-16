@@ -1101,6 +1101,7 @@
       "button": "Search"
     },
     "empty": "No symbols match \"{query}\" in this project.",
+    "searchFailed": "The lookup failed. No result was returned.",
     "emptyHint": "Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed.",
     "columns": {
       "name": "Name",
@@ -1337,7 +1338,8 @@
       "promptTitle": "Search this project's knowledge",
       "promptHint": "Type a question or keywords above and press Search. Results come from the documents indexed for this project.",
       "button": "Search",
-      "noResults": "No results found."
+      "noResults": "No results found.",
+      "resultsFor": "Results for \"{query}\""
     },
     "documents": {
       "addButton": "Add Document",

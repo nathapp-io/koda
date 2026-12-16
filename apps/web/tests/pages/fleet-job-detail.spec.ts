@@ -4,12 +4,13 @@ import path from 'node:path'
 import * as Vue from 'vue'
 import { computed, defineComponent, h, nextTick, ref, watch } from 'vue'
 import { loadFleetJobDetail } from '~/lib/fleet-job-detail'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import type { ToastRecorder } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import type { ApprovalRequestDetail, ApprovalRequestSummary } from '../../lib/approval-requests'
+import type { HeldRequest } from '../../composables/useHeldRequests'
 import type { DispatchResultDto, FleetJobDto } from '../../lib/fleet-types'
 import type { ProjectEventHandlers } from '../../lib/project-event-stream'
 
@@ -23,6 +24,17 @@ const liveHandlers = (source: string): string => {
   const start = source.indexOf('useProjectEvents(')
   expect(start).toBeGreaterThan(-1)
   return source.slice(start, source.indexOf('\n})', start))
+}
+
+/**
+ * The body of `reloadSilently`. US-005 gave it a request counter, so the assertions below read the
+ * body instead of pinning the literal lines that used to open it — the invariant they keep is that a
+ * live reload reads the job and bumps `analyticsReload`.
+ */
+const reloadSilentlyBody = (source: string): string => {
+  const start = source.indexOf('async function reloadSilently()')
+  expect(start).toBeGreaterThan(-1)
+  return source.slice(start, source.indexOf('\n}', start))
 }
 
 describe('job detail', () => {
@@ -97,7 +109,9 @@ describe('job detail', () => {
 
   test('the pipeline follows live updates through the existing job reload only', () => {
     expect(liveHandlers(detail)).toContain('if (event.jobId === jobId) liveReload.trigger()')
-    expect(detail).toMatch(/async function reloadSilently\(\)[\s\S]*?job\.value = await jobsApi\.get\(jobId\)/)
+    const body = reloadSilentlyBody(detail)
+    expect(body).toContain('const next = await jobsApi.get(jobId)')
+    expect(body).toContain('job.value = next')
   })
 
   test('a scheduled job links back to its schedule and shows merged fires (3b D216)', () => {
@@ -155,7 +169,7 @@ describe('job detail', () => {
   test('S2b: the cost and quality section reloads with every live reload (D396)', () => {
     expect(detail).toContain("import FleetJobAnalytics from '~/components/fleet/JobAnalytics.vue'")
     expect(detail).toContain('<FleetJobAnalytics :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />')
-    expect(detail).toMatch(/async function reloadSilently\(\): Promise<void> \{\s*analyticsReload\.value \+= 1/)
+    expect(reloadSilentlyBody(detail)).toContain('analyticsReload.value += 1')
   })
 
   test('C9: the hand-off carries the PLAN job tickets', () => {
@@ -326,6 +340,12 @@ export interface EnginePageOver {
   requeueResponse?: () => Promise<DispatchResultDto>
   /** The toast recorder the page under test reports to; defaults to a fresh one. */
   toasts?: ToastRecorder
+  /**
+   * US-005: the answers the page's `jobsApi.get` gives, in order — the mount's own load takes the
+   * first, each live reload takes the next, and the last repeats. An entry that is a function runs on
+   * that read, so a test can hold an answer back or reject it.
+   */
+  jobAnswers?: readonly (FleetJobDto | (() => Promise<FleetJobDto>))[]
 }
 
 /**
@@ -343,6 +363,19 @@ export function mountEnginePage(over: EnginePageOver) {
     return summary === undefined ? bashDetail(request(id)) : bashDetail(summary)
   })
   g.useApi = () => ({ $api: { get } })
+  // US-005: the page's held requests come from the real store, and this mount owns that one instance
+  // — the page and the spec read and write the same holds, and no hold leaks into another mount.
+  const heldRequests = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+  const held = (key: string): HeldRequest | null =>
+    (heldRequests.useHeldRequests as () => { held: (k: string) => HeldRequest | null })().held(key)
+  let jobReads = 0
+  const nextJob = (): FleetJobDto | Promise<FleetJobDto> => {
+    const answers = over.jobAnswers
+    if (answers === undefined || answers.length === 0) return job
+    const answer = answers[Math.min(jobReads, answers.length - 1)]
+    jobReads += 1
+    return typeof answer === 'function' ? answer() : answer
+  }
   let live: ProjectEventHandlers | null = null
   const app = mountSfc(webFile('pages', '[project]', 'fleet', 'jobs', '[id]', 'index.vue'), {
     components: {
@@ -370,6 +403,7 @@ export function mountEnginePage(over: EnginePageOver) {
     },
     alias: {
       '~/composables/useApi': apiModule,
+      '~/composables/useHeldRequests': heldRequests,
       '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: ref(new Date('2026-10-03T10:05:00.000Z')) }) },
       '~/components/fleet/FleetJobProgress.vue': { __esModule: true, default: inert('StubJobProgress') },
       '~/components/fleet/FleetJobStateBadge.vue': { __esModule: true, default: inert('StubStateBadge') },
@@ -394,7 +428,7 @@ export function mountEnginePage(over: EnginePageOver) {
       useProjectPermissions: () => projectPermissionsStub(over.permissions ?? []),
       navigateTo: jest.fn(async () => undefined),
       useFleetJobs: () => ({
-        get: jest.fn(async () => job),
+        get: jest.fn(async () => await nextJob()),
         events: jest.fn(async () => ({ records: [], total: 0, current: 1, size: 50, hasNext: false, hasPrev: false })),
         cancel: over.cancelResponse ?? jest.fn(), requeue: over.requeueResponse ?? jest.fn(), downloadBundle: jest.fn(),
       }),
@@ -416,7 +450,7 @@ export function mountEnginePage(over: EnginePageOver) {
       await nextTick()
     }
   }
-  return { app, get, settle, toasts, live: () => live, byId: (id: string) => app.find(`[data-testid="${id}"]`) }
+  return { app, get, settle, toasts, live: () => live, held, byId: (id: string) => app.find(`[data-testid="${id}"]`) }
 }
 
 afterEach(() => { delete g.useApi; jest.useRealTimers() })
@@ -836,6 +870,238 @@ describe('US-001: a cancellation that waits for approval', () => {
     // executed answer keeps its own success toast.
     expect(m.byId('fleet-job-cancel')).toHaveLength(0)
     expect(toasts.successes).toEqual(['Cancel requested'])
+    m.app.unmount()
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-005 — held cancel/retry on the full job page, and the newest live answer
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A promise the test settles when it likes, so two reads can be answered out of order. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+describe('US-005: the job page holds pending actions and applies only the newest answer', () => {
+  const REQUEUE_REQUEST = 'approval-fleet.job.requeue'
+  const CANCEL_REQUEST = 'approval-fleet.job.cancel'
+
+  type Page = ReturnType<typeof mountEnginePage>
+
+  /** Runs the page's own debounced live reload, the way a live event does (300 ms later). */
+  async function liveReload(m: Page): Promise<void> {
+    jest.useFakeTimers()
+    m.live()?.onResync?.()
+    jest.advanceTimersByTime(300)
+    jest.useRealTimers()
+    await m.settle()
+  }
+
+  const clickRequeue = async (m: Page): Promise<void> => {
+    await (m.byId('fleet-job-requeue')[0].props.onClick as () => Promise<void>)()
+    await m.settle()
+  }
+
+  /** Opens the cancel confirmation and submits it, the way the page's own buttons do. */
+  async function confirmCancellation(m: Page): Promise<void> {
+    await (m.byId('fleet-job-cancel')[0].props.onClick as () => void)()
+    await m.settle()
+    await (m.byId('fleet-job-cancel-confirm')[0].props.onClick as () => Promise<void>)()
+    await m.settle()
+  }
+
+  const pendingRequeue = async (): Promise<DispatchResultDto> =>
+    request(REQUEUE_REQUEST, { permissionKey: 'fleet.job.requeue' }) as unknown as DispatchResultDto
+
+  test('AC-1: a pending retry is named, toasts no error and leaves the job on screen', async () => {
+    const toasts = toastRecorder()
+    const failed = jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' })
+    const requeueResponse = jest.fn(pendingRequeue)
+    const m = mountEnginePage({
+      job: failed, records: [], permissions: ['fleet.job.requeue'], requeueResponse, toasts,
+    })
+    await m.settle()
+
+    await clickRequeue(m)
+
+    expect(requeueResponse).toHaveBeenCalledTimes(1)
+    expect(toasts.errors).toEqual([])
+    expect(toasts.successes).toEqual([`Retry pending approval: ${REQUEUE_REQUEST}`])
+    expect(toasts.successes).not.toContain('Job requeued')
+    // The job the page showed is still the one on screen: the summary never reached the job ref.
+    expect(m.app.text()).toContain('runnerFailed')
+    m.app.unmount()
+  })
+
+  test('AC-2: after the pending retry Retry is disabled with an inbox notice; a settled re-read releases it', async () => {
+    const failed = jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' })
+    const rejected = request(REQUEUE_REQUEST, { permissionKey: 'fleet.job.requeue', status: 'rejected' })
+    const m = mountEnginePage({
+      job: failed,
+      records: [rejected],
+      permissions: ['fleet.job.requeue'],
+      requeueResponse: jest.fn(pendingRequeue),
+      jobAnswers: [failed],
+    })
+    await m.settle()
+    expect(m.byId('fleet-job-requeue')[0].props.disabled).toBeFalsy()
+
+    await clickRequeue(m)
+
+    // Retry is held, and the page names the request with a link into the inbox.
+    expect(m.byId('fleet-job-requeue')[0].props.disabled).toBe(true)
+    const notice = m.byId('fleet-job-requeue-pending-approval')[0]
+    expect(notice).toBeDefined()
+    expect(m.app.textOf(notice)).toContain(`Retry pending approval: ${REQUEUE_REQUEST}`)
+    expect(m.app.find('[data-stub="nuxt-link"]').some(link => link.props.to === `/koda/approvals?id=${REQUEUE_REQUEST}`)).toBe(true)
+
+    // The live re-read answers with the approval request rejected: the retry is offered again.
+    await liveReload(m)
+
+    expect(m.byId('fleet-job-requeue')[0].props.disabled).toBeFalsy()
+    expect(m.byId('fleet-job-requeue-pending-approval')).toHaveLength(0)
+    expect(m.held(`fleet.job.requeue:j1`)).toBeNull()
+    m.app.unmount()
+  })
+
+  test('AC-3: a pending cancel disables Cancel and shows a notice linking to its request', async () => {
+    const toasts = toastRecorder()
+    const cancelResponse = jest.fn(async () => request(CANCEL_REQUEST, { permissionKey: 'fleet.job.cancel' }))
+    const m = mountEnginePage({
+      job: jobFixture({ state: 'RUNNING', stateReason: 'runnerWorking' }),
+      records: [],
+      permissions: ['fleet.job.cancel'],
+      cancelResponse,
+      toasts,
+    })
+    await m.settle()
+
+    await confirmCancellation(m)
+
+    expect(cancelResponse).toHaveBeenCalledTimes(1)
+    expect(m.byId('fleet-job-cancel')[0].props.disabled).toBe(true)
+    const notice = m.byId('fleet-job-cancel-pending-approval')[0]
+    expect(notice).toBeDefined()
+    expect(m.app.textOf(notice)).toContain(`Cancel pending approval: ${CANCEL_REQUEST}`)
+    expect(m.app.find('[data-stub="nuxt-link"]').some(link => link.props.to === `/koda/approvals?id=${CANCEL_REQUEST}`)).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-4: an older RUNNING answer cannot replace a newer FAILED one, and Cancel stays gone', async () => {
+    const running = jobFixture({ state: 'RUNNING', stateReason: 'runnerWorking' })
+    const failed = jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' })
+    const older = deferred<FleetJobDto>()
+    const m = mountEnginePage({
+      job: running,
+      records: [],
+      permissions: ['fleet.job.cancel'],
+      jobAnswers: [running, () => older.promise, failed],
+    })
+    await m.settle()
+    expect(m.byId('fleet-job-cancel')).toHaveLength(1)
+
+    // A live reload starts and hangs; a newer one answers FAILED first.
+    await liveReload(m)
+    await liveReload(m)
+    expect(m.app.text()).toContain('runnerFailed')
+
+    older.resolve(running)
+    await m.settle()
+
+    expect(m.app.text()).toContain('runnerFailed')
+    expect(m.app.text()).not.toContain('runnerWorking')
+    expect(m.byId('fleet-job-cancel')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('AC-5: confirming Cancel after the job turned terminal makes no request', async () => {
+    const running = jobFixture({ state: 'RUNNING', stateReason: 'runnerWorking' })
+    const failed = jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' })
+    const cancelResponse = jest.fn(async () => running)
+    const m = mountEnginePage({
+      job: running,
+      records: [],
+      permissions: ['fleet.job.cancel'],
+      cancelResponse,
+      jobAnswers: [running, failed],
+    })
+    await m.settle()
+
+    // The confirmation is open when a live answer ends the job.
+    await (m.byId('fleet-job-cancel')[0].props.onClick as () => void)()
+    await m.settle()
+    await liveReload(m)
+    expect(m.app.text()).toContain('runnerFailed')
+
+    await (m.byId('fleet-job-cancel-confirm')[0].props.onClick as () => Promise<void>)()
+    await m.settle()
+
+    expect(cancelResponse).not.toHaveBeenCalled()
+    expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
+  })
+
+  test('AC-12: a rejected cancel write toasts extractApiError and holds nothing', async () => {
+    const err = new Error('Cancel refused')
+    const cancelResponse = jest.fn(async () => { throw err })
+    const m = mountEnginePage({
+      job: jobFixture({ state: 'RUNNING', stateReason: 'runnerWorking' }),
+      records: [],
+      permissions: ['fleet.job.cancel'],
+      cancelResponse,
+    })
+    await m.settle()
+
+    await confirmCancellation(m)
+
+    expect(m.toasts.errors).toEqual([apiModule.extractApiError(err)])
+    expect(m.held(`fleet.job.cancel:j1`)).toBeNull()
+    m.app.unmount()
+  })
+
+  test('AC-12: a rejected requeue write toasts extractApiError and holds nothing', async () => {
+    const err = new Error('Requeue refused')
+    const requeueResponse = jest.fn(async (): Promise<DispatchResultDto> => { throw err })
+    const m = mountEnginePage({
+      job: jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' }),
+      records: [],
+      permissions: ['fleet.job.requeue'],
+      requeueResponse,
+    })
+    await m.settle()
+
+    await clickRequeue(m)
+
+    expect(m.toasts.errors).toEqual([apiModule.extractApiError(err)])
+    expect(m.held(`fleet.job.requeue:j1`)).toBeNull()
+    m.app.unmount()
+  })
+
+  test('AC-13: an older reload that rejects leaves the newer answer on screen', async () => {
+    const first = jobFixture({ state: 'RUNNING', stateReason: 'firstAnswer' })
+    const newer = jobFixture({ state: 'RUNNING', stateReason: 'newerAnswer' })
+    const older = deferred<FleetJobDto>()
+    const m = mountEnginePage({
+      job: first,
+      records: [],
+      permissions: ['fleet.job.cancel'],
+      jobAnswers: [first, () => older.promise, newer],
+    })
+    await m.settle()
+
+    await liveReload(m)
+    await liveReload(m)
+    expect(m.app.text()).toContain('newerAnswer')
+
+    older.reject(new Error('stale read'))
+    await m.settle()
+
+    expect(m.app.text()).toContain('newerAnswer')
+    expect(m.toasts.errors).toEqual([])
     m.app.unmount()
   })
 })

@@ -57,10 +57,12 @@ interface CodeIntelDetailState {
 }
 
 const searchQuery = ref('')
-// The query the last search ran, so the empty state names it even after the input changes.
+// The query the last search ran, so the empty state and Retry name it even after the input changes.
 const searchedQuery = ref('')
 const isSearching = ref(false)
 const hasSearched = ref(false)
+/** US-005: a failed lookup is a failure, not a negative answer — only a successful empty answer says so. */
+const searchError = ref(false)
 const symbols = ref<CodeIntelSymbol[]>([])
 const indexStatus = ref<CodeIntelIndexStatus | null>(null)
 const expandedSymbolId = ref<string | null>(null)
@@ -70,11 +72,11 @@ const isLoadingDetail = ref(false)
 let searchRequestId = 0
 let detailRequestId = 0
 
-async function handleSearch() {
-  if (!searchQuery.value.trim()) return
+async function runSearch(query: string) {
   isSearching.value = true
   hasSearched.value = true
-  searchedQuery.value = searchQuery.value.trim()
+  searchedQuery.value = query.trim()
+  searchError.value = false
   symbols.value = []
   expandedSymbolId.value = null
   detailState.value = null
@@ -82,7 +84,7 @@ async function handleSearch() {
   try {
     const res = await $api.get<{ items: CodeIntelSymbol[]; total: number }>(
       '/code-intel/symbols',
-      { query: { projectSlug: slug, q: searchQuery.value } },
+      { query: { projectSlug: slug, q: query } },
     )
     if (requestId !== searchRequestId) return
     symbols.value = res.items ?? []
@@ -100,6 +102,7 @@ async function handleSearch() {
   catch (err) {
     if (requestId !== searchRequestId) return
     symbols.value = []
+    searchError.value = true
     toast.error(extractApiError(err))
   }
   finally {
@@ -107,6 +110,16 @@ async function handleSearch() {
       isSearching.value = false
     }
   }
+}
+
+async function handleSearch() {
+  if (!searchQuery.value.trim()) return
+  await runSearch(searchQuery.value)
+}
+
+/** Retry repeats the lookup for the query that failed, not whatever the input holds now. */
+async function retrySearch() {
+  await runSearch(searchedQuery.value)
 }
 
 async function toggleSymbol(id: string) {
@@ -186,6 +199,17 @@ const expandedCallees = computed(() => detailState.value?.callees ?? [])
       class="py-12 text-center text-sm text-muted-foreground"
     >
       {{ t('codeIntel.prompt') }}
+    </div>
+
+    <div
+      v-else-if="searchError"
+      data-testid="code-intel-search-failed"
+      class="rounded-lg border border-dashed border-border py-16 text-center"
+    >
+      <p class="text-sm font-medium text-muted-foreground">{{ t('codeIntel.searchFailed') }}</p>
+      <Button variant="outline" class="mt-3" data-testid="code-intel-search-retry" @click="retrySearch()">
+        {{ t('common.retry') }}
+      </Button>
     </div>
 
     <div

@@ -1101,6 +1101,7 @@
       "button": "搜索"
     },
     "empty": "本项目中没有与“{query}”匹配的符号。",
+    "searchFailed": "查询失败，未返回结果。",
     "emptyHint": "只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。",
     "columns": {
       "name": "名称",
@@ -1337,7 +1338,8 @@
       "promptTitle": "搜索此项目的知识库",
       "promptHint": "在上方输入问题或关键词，然后点击搜索。结果来自此项目已索引的文档。",
       "button": "搜索",
-      "noResults": "未找到结果。"
+      "noResults": "未找到结果。",
+      "resultsFor": "“{query}”的搜索结果"
     },
     "documents": {
       "addButton": "添加文档",
