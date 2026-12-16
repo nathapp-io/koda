@@ -210,6 +210,46 @@ describe('US-004: the fill scan reads bounded keyset pages of takeable candidate
       expect(assigned).toEqual([]);
     });
 
+    it('continues past a full misfit page on the next idle poll and wraps after finding pressure', async () => {
+      const jobs = misfitPage(0).map(job => ({ ...job, command: 'THREAD' as const }));
+      const { service, repo } = fixture([...jobs, { id: 'compatible', command: 'THREAD' }]);
+      full(repo);
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toBeUndefined();
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toEqual({ jobId: 'compatible', capacity: 2 });
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toBeUndefined();
+      expect(repo.findQueuedPage).toHaveBeenCalledTimes(3);
+    });
+
+    const deepQueue = () => [
+      ...Array.from({ length: MAX_QUEUED_SCAN_PAGES }, (_, i) => misfitPage(i)).flat()
+        .map(job => ({ ...job, command: 'THREAD' as const })),
+      { id: 'deep', command: 'THREAD' as const },
+    ];
+
+    it('revisits the pressure page after an idle session closes, even beyond the assignment cap', async () => {
+      const { service, repo, assigned } = fixture(deepQueue());
+      full(repo);
+      for (let page = 0; page < MAX_QUEUED_SCAN_PAGES; page++) {
+        expect(await service.fillRunnerThreads('r1', NOW, 1)).toBeUndefined();
+      }
+      expect(await service.fillRunnerThreads('r1', NOW, 1)).toEqual({ jobId: 'deep', capacity: 2 });
+      // Closing is not yet reflected in the load, but there is no longer an idle session.
+      await service.fillRunnerThreads('r1', NOW, 0);
+      expect(assigned).toEqual([]);
+      repo.findActiveLoads.mockResolvedValue([]);
+      await service.fillRunnerThreads('r1', NOW, 0);
+      expect(assigned).toEqual(['deep']);
+      expect(cursors(repo).at(-1)).toEqual(cursors(repo).at(-2));
+    });
+
+    it('continues an assignment scan on the next poll when no pressure hint was available', async () => {
+      const { service, assigned } = fixture(deepQueue());
+      await service.fillRunnerThreads('r1', NOW);
+      expect(assigned).toEqual([]);
+      await service.fillRunnerThreads('r1', NOW);
+      expect(assigned).toEqual(['deep']);
+    });
+
     it('reads at most one page while looking for pressure', async () => {
       const misfits = [0, 1].flatMap((page) => misfitPage(page).map((job) => ({ ...job, command: 'THREAD' as const })));
       const { service, repo } = fixture(misfits);

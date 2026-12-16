@@ -60,6 +60,9 @@ const NO_PROVIDERS: ReadonlySet<string> = new Set<string>();
  */
 @Injectable()
 export class PlacementService {
+  // Best-effort progress only. A restart or eviction safely resumes at the queue head.
+  private readonly threadCursors = new Map<string, { pressure?: QueuedCursor; assignment?: QueuedCursor }>();
+
   private readonly logger = new Logger(PlacementService.name);
 
   constructor(
@@ -258,8 +261,12 @@ export class PlacementService {
       let count = 0;
       // US-004: the thread scan pages the same way, filtered to THREAD jobs this runner may host.
       const pressureOnly = slots <= 0;
+      // A closing session can stop reporting idle before its slot becomes free. Preserve progress then.
+      if (pressureOnly && !canRelease) return { live: events, assigned: count, pressure };
+      const progress = this.threadCursors.get(runner.id);
+      const cursor = pressureOnly ? progress?.pressure : progress?.assignment;
       const done = (): boolean => pressure !== undefined || (slots <= 0 && (count > 0 || !canRelease));
-      await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, done, async (id) => {
+      const next = await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, done, async (id) => {
         const job = await this.repo.lockById(id, { skipLocked: true });
         if (!job || job.state !== FleetJobState.QUEUED || !isThreadKind(job.command)) return;
         if (job.pinnedRunnerId && job.pinnedRunnerId !== runner.id) return;
@@ -283,7 +290,22 @@ export class PlacementService {
         // Carry the assigned job into the load the next candidate is judged on, so a later turn of
         // another project's thread (or another slot) sees it (US-004).
         load = addJobToLoad(load, { runnerId: runner.id, repoId: job.repoId, command: job.command, projectId: job.projectId, bashMode: job.bashMode });
-      }, pressureOnly ? 1 : MAX_QUEUED_SCAN_PAGES);
+      }, pressureOnly ? 1 : MAX_QUEUED_SCAN_PAGES, cursor);
+      // Pressure polls wrap after a match. A free slot must revisit that page, including the
+      // matching row, through the normal lock and eligibility checks. Never assign by hint alone.
+      const assignment = pressureOnly ? (pressure ? cursor : progress?.assignment) : next;
+      const pressureAfter = pressureOnly ? next : null;
+      this.threadCursors.delete(runner.id);
+      if (assignment || pressureAfter) {
+        if (this.threadCursors.size >= 4096) {
+          const oldest = this.threadCursors.keys().next().value;
+          if (oldest !== undefined) this.threadCursors.delete(oldest);
+        }
+        this.threadCursors.set(runner.id, {
+          ...(pressureAfter && { pressure: pressureAfter }),
+          ...(assignment && { assignment }),
+        });
+      }
       return { live: events, assigned: count, pressure };
     });
     this.live.publish(live);
@@ -300,22 +322,23 @@ export class PlacementService {
    */
   private async scanQueuedCandidates(
     filter: QueuedScanFilter, noSlotsLeft: () => boolean, visit: (id: string) => Promise<void>, maxPages = MAX_QUEUED_SCAN_PAGES,
-  ): Promise<void> {
-    let after: QueuedCursor | null = null;
+    after: QueuedCursor | null = null,
+  ): Promise<QueuedCursor | null> {
     for (let page = 0; page < maxPages; page += 1) {
-      if (noSlotsLeft()) return;
+      if (noSlotsLeft()) return null;
       const rows = await this.repo.findQueuedPage(filter, QUEUED_SCAN_LIMIT, after);
       for (const row of rows) {
         after = row;
         await visit(row.id);
-        if (noSlotsLeft()) return;
+        if (noSlotsLeft()) return null;
       }
-      if (rows.length < QUEUED_SCAN_LIMIT) return;
+      if (rows.length < QUEUED_SCAN_LIMIT) return null;
     }
     // A pressure-only look (maxPages below the cap) ending early is by design, not a starving queue.
     if (!noSlotsLeft() && maxPages === MAX_QUEUED_SCAN_PAGES) {
       this.logger.warn(`queued scan for runner ${filter.runnerId} stopped at ${MAX_QUEUED_SCAN_PAGES} pages of ${QUEUED_SCAN_LIMIT}: later candidates wait for the next sync`);
     }
+    return after;
   }
 
   /** S1b §2.3: cancel a QUEUED job in a paused scope. The transition's activity row names the policy (plan D170). */

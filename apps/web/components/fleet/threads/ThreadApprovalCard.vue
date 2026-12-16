@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useApprovalInbox } from '~/composables/useApprovalInbox'
+import { withDeadline } from '~/lib/with-deadline'
 import { extractApiError } from '~/composables/useApi'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
@@ -34,7 +36,7 @@ const props = defineProps<{
   canDecide: boolean
   decide: (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
 }>()
-const emit = defineEmits<{ queued: [value: boolean] }>()
+const emit = defineEmits<{ queued: [value: boolean], held: [value: boolean] }>()
 const { t } = useI18n()
 
 const toolText = computed(() => revealInvisible(props.approval.tool))
@@ -73,6 +75,45 @@ const lastGrant = ref<{ grant: ThreadWebTrust, key: string } | null>(null)
 const confirmingKey = ref<string | null>(null)
 /** The held policy request id when a 202 answered instead of queueing. */
 const pendingId = ref('')
+const held = computed(() => !!pendingId.value)
+watch(held, value => emit('held', value))
+
+// A cancelled or rejected policy never produces a runner acknowledgement. Check local
+// decisions immediately, and poll for decisions made by another user or browser.
+const inbox = useApprovalInbox()
+watch([pendingId, inbox.approvalRequestsVersion, expired], ([id, , timedOut], _, onCleanup) => {
+  if (!id || timedOut) return
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    stopped = true
+    if (timer !== undefined) clearTimeout(timer)
+  })
+  async function checkPolicy() {
+    try {
+      const { status } = await withDeadline(inbox.get(id), 15_000)
+      if (stopped || id !== pendingId.value) return
+      if (['cancelled', 'rejected', 'expired', 'failed'].includes(status)) {
+        pendingId.value = ''
+        return
+      }
+      // Execution queues the answer just like a direct 200 response.
+      if (status === 'executed') {
+        supersededDelivery.value = deliveryKeyOf(props.approval.delivery)
+        sent.value = true
+        pendingId.value = ''
+        return
+      }
+    } catch {
+      // An unavailable status is not permission to submit another answer.
+    }
+    if (!stopped) timer = setTimeout(checkPolicy, 10_000)
+  }
+  void checkPolicy()
+})
+watch(() => [props.approval.requestId, deliveryKeyOf(props.approval.delivery)].join(':'), () => {
+  pendingId.value = ''
+})
 watch(reviewKey, (key) => {
   if (confirmingKey.value !== null && confirmingKey.value !== key) confirmingKey.value = null
 })
@@ -103,14 +144,14 @@ async function send(decision: ThreadApprovalDecision): Promise<void> {
 }
 
 async function submit(decision: ThreadApprovalDecision, grant?: ThreadWebTrust): Promise<boolean> {
-  if (busy.value || !props.canDecide || refreshFailed.value || expired.value
+  if (held.value || busy.value || !props.canDecide || refreshFailed.value || expired.value
     || !(Date.parse(props.approval.expiresAt) > Date.now())) return false
   busy.value = true
   sent.value = false
   errorText.value = ''
   lastDecision.value = decision
   lastGrant.value = grant === undefined ? null : { grant, key: reviewKey.value }
-  pendingId.value = ''
+  confirmingKey.value = null
   const previousDelivery = deliveryKeyOf(props.approval.delivery)
   try {
     const result = grant === undefined
@@ -143,7 +184,7 @@ const retryable = computed(() => lastGrant.value === null || lastGrant.value.key
 const trustAvailable = computed(() => {
   const review = props.approval.webReview
   return review !== undefined && props.canDecide && !props.previewOnly && !expired.value && !busy.value
-    && !queued.value && !refreshFailed.value && props.approval.delivery === undefined
+    && !held.value && !queued.value && !refreshFailed.value && props.approval.delivery === undefined
 })
 function trust(): void {
   const review = props.approval.webReview
@@ -165,7 +206,7 @@ function confirmTrust(): void {
 function cancelTrust(): void { confirmingKey.value = null }
 watch(queued, value => emit('queued', value), { immediate: true })
 defineExpose({
-  available: computed(() => props.canDecide && !expired.value && !busy.value && !queued.value),
+  available: computed(() => props.canDecide && !expired.value && !busy.value && !queued.value && !held.value && !refreshFailed.value),
   approve: () => submit('allow'),
 })
 </script>
@@ -210,16 +251,16 @@ defineExpose({
       </p>
     </div>
     <div v-if="props.canDecide && !previewOnly" class="mt-2 flex flex-wrap items-center gap-2">
-      <Button size="sm" :disabled="busy || queued || expired" data-testid="thread-approval-approve" @click="send('allow')">
+      <Button size="sm" :disabled="busy || queued || held || expired || refreshFailed" data-testid="thread-approval-approve" @click="send('allow')">
         {{ t('fleet.threads.approval.approve') }}
       </Button>
       <Button v-if="props.approval.webReview" variant="secondary" size="sm" :disabled="!trustAvailable" data-testid="thread-approval-trust" @click="trust()">
         {{ t('fleet.threads.approval.trust') }}
       </Button>
-      <Button variant="outline" size="sm" :disabled="busy || queued || expired" data-testid="thread-approval-deny" @click="send('deny')">
+      <Button variant="outline" size="sm" :disabled="busy || queued || held || expired || refreshFailed" data-testid="thread-approval-deny" @click="send('deny')">
         {{ t('fleet.threads.approval.deny') }}
       </Button>
-      <Button v-if="(queued || rejection) && lastDecision" variant="ghost" size="sm" :disabled="busy || expired || refreshFailed || !retryable" data-testid="thread-approval-retry" @click="resend()">
+      <Button v-if="(queued || rejection) && lastDecision" variant="ghost" size="sm" :disabled="busy || held || expired || refreshFailed || !retryable" data-testid="thread-approval-retry" @click="resend()">
         {{ t('fleet.threads.approval.retry') }}
       </Button>
     </div>

@@ -276,7 +276,9 @@ function mountPage(over: {
   const projectCodeNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadProjectCodeNotice.vue'), { useI18n: () => enI18n() })
   // US-012: the mode control and the approval cards are the page's own children, mounted for real.
   const modeControl = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadModeControl.vue'), { useI18n: () => enI18n() })
-  const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() })
+  const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() }, {
+    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(), approvalRequestsVersion: ref(0) }) },
+  })
   const reviewPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
   const composer = over.composerMarker === true ? composerMarker() : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), { useI18n: () => i18nStub() })

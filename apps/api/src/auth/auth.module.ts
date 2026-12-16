@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthModule as NathappAuthModule, JwtStrategy, JwtRefreshStrategy } from '@nathapp/nestjs-auth';
+import type { IAuthConfig } from '../config/auth.config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtAuthProvider } from './jwt-auth.provider';
@@ -126,12 +127,7 @@ export { KODA_TOKEN_COOKIE, KODA_REFRESH_COOKIE };
       authProvider: { useClass: JwtAuthProvider },
       refreshStrategyProvider: { useClass: KodaJwtRefreshStrategyProvider },
       useFactory: (config: ConfigService) => {
-        const authConfig = config.get<{
-          jwtSecret: string;
-          jwtExpiresIn: string;
-          jwtRefreshSecret: string;
-          jwtRefreshExpiresIn: string;
-        }>('auth');
+        const authConfig = config.get<IAuthConfig>('auth');
         return {
           jwtOptions: {
             secret: authConfig?.jwtSecret,

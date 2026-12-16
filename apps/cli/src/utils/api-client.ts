@@ -13,7 +13,8 @@ let approvalInterceptorInstalled = false;
 export function configureApiClient(baseUrl: string, apiKey?: string): void {
   client.setConfig({
     baseUrl,
-    ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+    // setConfig merges headers. Explicitly remove the previous identity on public requests.
+    headers: { Authorization: apiKey ? `Bearer ${apiKey}` : null },
   });
 
   if (!approvalInterceptorInstalled) {

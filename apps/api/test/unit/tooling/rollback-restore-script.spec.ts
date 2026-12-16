@@ -153,6 +153,25 @@ describe('rollback.sh restore and portable .env update', () => {
     expect(existsSync(join(run.dataDir, 'data'))).toBe(false);
     expect(run.dockerCalls.some((call) => call.argv.includes('up'))).toBe(false);
   });
+  it.each([true, false])('keeps newer job artifacts with an archived directory present=%s', (archived) => {
+    const root = fixtureRoot();
+    mkdirSync(join(root, 'lancedb'));
+    if (archived) {
+      mkdirSync(join(root, 'fleet-artifacts'));
+      writeFileSync(join(root, 'fleet-artifacts', 'job'), 'old');
+    }
+    const archive = join(fixtureRoot(), 'backup.tar.gz');
+    expect(spawnSync('tar', ['-czf', archive, '-C', root, '.']).status).toBe(0);
+    const run = runDeployScript('rollback.sh', ['v0.4.1', '--restore-db', archive], {
+      seedVolume: (dir) => {
+        mkdirSync(join(dir, 'fleet-artifacts'));
+        writeFileSync(join(dir, 'fleet-artifacts', 'job'), 'current');
+      },
+    });
+    expect(run.status).toBe(0);
+    expect(volumeEntries(run)).toEqual(['fleet-artifacts', 'lancedb']);
+    expect(readFileSync(join(run.dataDir, 'fleet-artifacts', 'job'), 'utf8')).toBe('current');
+  });
   it('B12: moves entries whose name begins with two dots and counts dangling symlinks as entries', () => {
     const run = runDeployScript('rollback.sh', ['v0.4.1', '--restore-db', validArchive()], {
       seedVolume: (dataDir) => {

@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { boundedArray } from '~/lib/bounded-array'
 import { FEATURE_RE } from '~/lib/fleet-dispatch'
 
 export const FLOW_MAX_FEATURES = 20
@@ -38,7 +39,8 @@ export function buildFlowStartSchema(t: Translate) {
   })
 
   return z.object({
-    features: z.array(rowSchema).min(1, t(`${validation}featuresCount`)).max(FLOW_MAX_FEATURES, t(`${validation}featuresCount`))
+    features: boundedArray(rowSchema, FLOW_MAX_FEATURES, t(`${validation}featuresCount`))
+      .refine(rows => rows.length > 0, t(`${validation}featuresCount`))
       .superRefine((features, ctx) => {
         const names = new Set<string>()
         for (const [index, feature] of features.entries()) {

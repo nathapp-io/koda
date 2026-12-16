@@ -4,6 +4,7 @@
  * authority. Values in, request body out: `toThreadHandoffBody` drops what the command does not send.
  */
 import * as z from 'zod'
+import { boundedArray } from '~/lib/bounded-array'
 import { BASH_MODES } from '~/lib/fleet-bash-mode'
 import type { BashMode } from '~/lib/fleet-types'
 import { MAX_COST_USD, MAX_PROFILES, PROFILE_NAME_RE, RESERVED_PROFILE_PREFIX } from '~/lib/fleet-dispatch'
@@ -16,7 +17,7 @@ type Translate = (key: string) => string
  */
 export function buildThreadHandoffSchema(t: Translate) {
   return z.object({
-    profiles: z.array(z.string()).max(MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
+    profiles: boundedArray(z.string(), MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
       .refine(list => list.every(p => PROFILE_NAME_RE.test(p) && !p.startsWith(RESERVED_PROFILE_PREFIX)), t('fleet.dispatch.validation.profileName'))
       .refine(list => new Set(list).size === list.length, t('fleet.dispatch.validation.profileDuplicate')),
     maxCostUsd: z.coerce.number({ invalid_type_error: t('fleet.dispatch.validation.maxCost') })
