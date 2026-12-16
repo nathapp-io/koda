@@ -3,7 +3,7 @@
   "feature": "thread-web-trust",
   "branchName": "feat/thread-web-trust-666",
   "createdAt": "2026-12-16T04:26:11.063Z",
-  "updatedAt": "2026-12-16T05:16:00.879Z",
+  "updatedAt": "2026-12-16T05:21:30.561Z",
   "userStories": [
     {
       "id": "US-001",
@@ -438,14 +438,17 @@
         "US-003",
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Cross-file UI state machine: a confirmation gate that must invalidate on any field change, a grant-aware manual retry, two page callbacks and a controller signature change, plus new i18n keys pinned by a parity spec."
+        "reasoning": "Cross-file UI state machine: a confirmation gate that must invalidate on any field change, a grant-aware manual retry, two page callbacks and a controller signature change, plus new i18n keys pinned by a parity spec.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadApprovalCard.vue",
@@ -485,6 +488,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "94d9319ad3c5822c1009589e2ece71feafa99643",
       "outOfScope": [
         "No API or runner change; the card only sends what the API validates.",
         "No new permission key or trust endpoint; trust rides the existing approvals route.",
