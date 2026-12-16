@@ -61,7 +61,7 @@ const NO_PROVIDERS: ReadonlySet<string> = new Set<string>();
 @Injectable()
 export class PlacementService {
   // Best-effort progress only. A restart or eviction safely resumes at the queue head.
-  private readonly pressureCursors = new Map<string, QueuedCursor>();
+  private readonly threadCursors = new Map<string, { pressure?: QueuedCursor; assignment?: QueuedCursor }>();
 
   private readonly logger = new Logger(PlacementService.name);
 
@@ -261,7 +261,10 @@ export class PlacementService {
       let count = 0;
       // US-004: the thread scan pages the same way, filtered to THREAD jobs this runner may host.
       const pressureOnly = slots <= 0;
-      const cursor = pressureOnly && canRelease ? this.pressureCursors.get(runner.id) : undefined;
+      // A closing session can stop reporting idle before its slot becomes free. Preserve progress then.
+      if (pressureOnly && !canRelease) return { live: events, assigned: count, pressure };
+      const progress = this.threadCursors.get(runner.id);
+      const cursor = pressureOnly ? progress?.pressure : progress?.assignment;
       const done = (): boolean => pressure !== undefined || (slots <= 0 && (count > 0 || !canRelease));
       const next = await this.scanQueuedCandidates({ runnerId: runner.id, threads: true }, done, async (id) => {
         const job = await this.repo.lockById(id, { skipLocked: true });
@@ -288,13 +291,20 @@ export class PlacementService {
         // another project's thread (or another slot) sees it (US-004).
         load = addJobToLoad(load, { runnerId: runner.id, repoId: job.repoId, command: job.command, projectId: job.projectId, bashMode: job.bashMode });
       }, pressureOnly ? 1 : MAX_QUEUED_SCAN_PAGES, cursor);
-      this.pressureCursors.delete(runner.id);
-      if (pressureOnly && next && !pressure) {
-        if (this.pressureCursors.size >= 4096) {
-          const oldest = this.pressureCursors.keys().next().value;
-          if (oldest !== undefined) this.pressureCursors.delete(oldest);
+      // Pressure polls wrap after a match. A free slot must revisit that page, including the
+      // matching row, through the normal lock and eligibility checks. Never assign by hint alone.
+      const assignment = pressureOnly ? (pressure ? cursor : progress?.assignment) : next;
+      const pressureAfter = pressureOnly ? next : null;
+      this.threadCursors.delete(runner.id);
+      if (assignment || pressureAfter) {
+        if (this.threadCursors.size >= 4096) {
+          const oldest = this.threadCursors.keys().next().value;
+          if (oldest !== undefined) this.threadCursors.delete(oldest);
         }
-        this.pressureCursors.set(runner.id, next);
+        this.threadCursors.set(runner.id, {
+          ...(pressureAfter && { pressure: pressureAfter }),
+          ...(assignment && { assignment }),
+        });
       }
       return { live: events, assigned: count, pressure };
     });
