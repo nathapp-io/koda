@@ -3,7 +3,7 @@
   "feature": "web-ux-p1-fixes",
   "branchName": "feat/web-ux-p1-fixes",
   "createdAt": "2026-12-16T08:47:36.451Z",
-  "updatedAt": "2026-12-16T09:42:44.179Z",
+  "updatedAt": "2026-12-16T10:01:46.115Z",
   "userStories": [
     {
       "id": "US-001",
@@ -294,14 +294,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The changes are localized to one existing dispatch page using its current API/body helpers and upstream store; canDispatch permission checks and approval-gated dispatch keep the security isolation override."
+        "reasoning": "The changes are localized to one existing dispatch page using its current API/body helpers and upstream store; canDispatch permission checks and approval-gated dispatch keep the security isolation override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/[project]/fleet/dispatch.vue",
@@ -333,7 +336,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "14738a8c6468bc015d6780fa84b9006e77d29317"
     },
     {
       "id": "US-005",
