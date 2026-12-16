@@ -12,12 +12,16 @@ import FleetRunInspector from '~/components/fleet/FleetRunInspector.vue'
 import type { FleetJobDto } from '~/lib/fleet-types'
 import { useLocalDates } from '~/lib/local-dates'
 import { repoChoices } from '~/lib/fleet-repo-choices'
+import { fleetJobsRouteQuery, parseFleetJobsRoute, type FleetJobsRoute } from '~/lib/fleet-jobs-route'
 import FleetJobStateBadge from '~/components/fleet/FleetJobStateBadge.vue'
 import RepoConfigList from '~/components/fleet/config/RepoConfigList.vue'
 
 definePageMeta({ layout: 'default' })
 
 const route = useRoute()
+// A page mounted by a spec that does not register a router has no writes to make; `route.query` may
+// also be absent there, so both are read through the guards below instead of being destructured.
+const router = typeof useRouter === 'function' ? useRouter() : null
 const slug = route.params.project as string
 const i18n = useI18n()
 const { t, te } = i18n
@@ -33,7 +37,58 @@ const canDispatch = computed(() => permissions.value.has('fleet.job.dispatch'))
 /** Radix Select items cannot have an empty value, so "no filter" is a sentinel. */
 const ALL = '__all__'
 const defaults = { state: ALL, repoId: ALL, runnerId: ALL, requestedById: ALL, linked: ALL }
-const filters = reactive({ ...defaults })
+
+/**
+ * US-010 (06-04): the state filter and the page live in the URL, so a reload, a shared link and
+ * browser Back/forward restore the run history a reader left. `filters` and `page` stay the one
+ * source of truth the controls write; the route only carries them there and back.
+ */
+function routeQuery(): Record<string, unknown> {
+  return (route.query ?? {}) as Record<string, unknown>
+}
+
+/** The list state the controls ask for: what the URL must say. */
+function askedRoute(): FleetJobsRoute {
+  return { state: filters.state === ALL ? undefined : filters.state, page: page.value }
+}
+
+/** The list state the URL currently names; an unknown value reads as unfiltered page 1. */
+function urlRoute(): FleetJobsRoute {
+  return parseFleetJobsRoute(routeQuery())
+}
+
+function routeKey(value: FleetJobsRoute): string {
+  return JSON.stringify([value.state ?? '', value.page])
+}
+
+/** The query without this page's own `state` and `page`, so a write never drops another parameter. */
+function otherQuery(): Record<string, string> {
+  const query: Record<string, string> = {}
+  for (const [key, value] of Object.entries(routeQuery())) {
+    if (key === 'state' || key === 'page') continue
+    if (typeof value === 'string' && value.length > 0) query[key] = value
+  }
+  return query
+}
+
+/**
+ * Write the asked state to the URL — only when the URL does not carry it already, so a filter that
+ * stays out of the URL (or an echo of our own `replace`) never costs a navigation.
+ */
+function writeRoute(): void {
+  const asked = askedRoute()
+  if (routeKey(asked) === routeKey(urlRoute())) return
+  void router?.replace({ query: { ...otherQuery(), ...fleetJobsRouteQuery(asked) } })
+}
+
+const firstRoute = parseFleetJobsRoute(routeQuery())
+const filters = reactive({ ...defaults, state: firstRoute.state ?? ALL })
+/**
+ * The filters as they stood the last time a control or the URL had been accounted for. A `filters`
+ * change that leaves this snapshot untouched came from the URL (an adoption, which loads itself) or
+ * from an already-handled control, so the watcher below must not load it a second time.
+ */
+let settledFilters = JSON.stringify(filters)
 const filtered = computed(() => Object.values(filters).some(value => value !== ALL))
 const expanded = ref<string | null>(null)
 const now = ref(new Date())
@@ -57,7 +112,7 @@ const linked = computed(() => {
   const value = filters.linked
   return value === 'thread' || value === 'ticket' || value === 'schedule' ? value : undefined
 })
-const page = ref(1)
+const page = ref(firstRoute.page)
 const pending = ref(true)
 const loadFailed = ref(false)
 /**
@@ -84,7 +139,10 @@ async function reload(): Promise<void> {
     })
     if (!accepted || reloadId !== latestReloadId) return
     if (page.value > 1 && !jobsApi.jobs.value.length) {
+      // The asked page holds nothing (a live change emptied it): fall back to page 1 and say so in
+      // the URL, so a reload does not ask for the empty page again.
       page.value = 1
+      writeRoute()
       return reload()
     }
     if (!jobsApi.jobs.value.some(job => job.id === expanded.value)) expanded.value = null
@@ -117,14 +175,36 @@ onMounted(() => {
 
 onBeforeUnmount(() => clearInterval(timer))
 
+/**
+ * A control's filter change starts at page 1 and writes the URL. An adopted URL has already been
+ * loaded by `adoptRoute`, so its own filter write is recognised by the snapshot and does not reset
+ * the restored page or ask for the rows twice.
+ */
 watch(filters, () => {
+  if (JSON.stringify(filters) === settledFilters) return
   goTo(1)
 })
+
+/** Back/forward: adopt the URL's state and page and load them, instead of keeping the local list. */
+function adoptRoute(): void {
+  const url = urlRoute()
+  if (routeKey(url) === routeKey(askedRoute())) return
+  page.value = url.page
+  filters.state = url.state ?? ALL
+  // Recorded before the batched watcher runs: this write is the URL's, not a control's.
+  settledFilters = JSON.stringify(filters)
+  pending.value = true
+  void reload()
+}
+
+watch(() => routeKey(urlRoute()), () => { adoptRoute() })
 
 function goTo(next: number, focusResults = false): void {
   expanded.value = null
   pending.value = true
   page.value = next
+  writeRoute()
+  settledFilters = JSON.stringify(filters)
   void reload()
   // US-004: a pager click removes the control it landed on; the results heading names where the reader is.
   if (focusResults) void nextTick(() => { focusById('fleet-jobs-results-heading') })

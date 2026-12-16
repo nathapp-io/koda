@@ -124,7 +124,10 @@ function handleOpenTicket(ticket: Ticket) {
 
 function handleCreated() {
   showCreateDialog.value = false
-  refresh()
+  // US-010 (03-03): the ticket board refreshes through the pages it already loaded, so a creation
+  // neither collapses the board back to page 1 nor drops the later pages' matches. The silent
+  // reload swaps them in together, exactly as a live update does.
+  void reloadLoaded()
 }
 </script>
 

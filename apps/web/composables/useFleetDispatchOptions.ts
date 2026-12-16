@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
+import { repoChoices } from '~/lib/fleet-repo-choices'
 import { FLEET_LIST_SIZE, type FleetPage, type FleetRepo, type FleetRunnerSummary } from '~/lib/fleet-types'
 
 const sortedUnion = (lists: ReadonlyArray<readonly string[]>): string[] =>
@@ -45,10 +46,13 @@ export function useFleetDispatchOptions(slug: string) {
   })
   const labelOptions = computed(() => sortedUnion(runners.value.map(r => r.labels)))
 
-  const repoName = (id: string): string => {
-    const repo = repos.value.find(r => r.id === id)
-    return repo ? `${repo.owner}/${repo.name}` : id
-  }
+  /**
+   * US-010 (06-07): the label every chooser already shows — `owner/name`, plus the host when two
+   * repos share the name — so a row and the repo filter name the same repository the same way. A
+   * repo the list does not carry keeps its id, as before.
+   */
+  const repoNames = computed(() => new Map(repoChoices(repos.value).map(choice => [choice.value, choice.label])))
+  const repoName = (id: string): string => repoNames.value.get(id) ?? id
   const runnerName = (id: string | null): string | null =>
     id === null ? null : (runners.value.find(r => r.id === id)?.name ?? id)
 
