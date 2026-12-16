@@ -75,7 +75,12 @@ function mount(api: Api) {
       const created = await api.post('/fleet/repos', input)
       return created as FleetRepo
     } }),
-  }, { '~/composables/useFleetRepos': { useFleetRepos: () => ({}) } })
+  }, {
+    '~/composables/useFleetRepos': { useFleetRepos: () => ({}) },
+    // The invalid-submit focus helper is replaced so a refused or incomplete form never reaches the
+    // DOM helper these specs drive by hand.
+    '~/lib/focus-target': { focusFirstInvalid: () => false, focusById: () => false },
+  })
   const h = Vue.h
   const app = Vue.createApp(component, {
     open: true, projects: [{ id: 'p1', slug: 'koda', name: 'Koda' }],

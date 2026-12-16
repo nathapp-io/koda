@@ -8,7 +8,7 @@
       </DialogHeader>
       <p class="text-sm text-muted-foreground">{{ t('fleet.repos.form.hint') }}</p>
 
-      <form class="space-y-4" @submit="onSubmit">
+      <form ref="formRef" class="space-y-4" @submit="onSubmit">
         <!-- A fixed project (the project Repositories page) leaves no choice to make. -->
         <FormField v-if="!projectSlug" v-slot="{ componentField }" name="projectSlug">
           <FormItem>
@@ -136,13 +136,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { useAvailableRepos } from '~/composables/useAvailableRepos'
 import RepoPicker from '~/components/fleet/RepoPicker.vue'
+import { focusFirstInvalid } from '~/lib/focus-target'
 import { REPO_NAME_PATTERN, REPO_OWNER_PATTERN } from '~/lib/fleet-validation'
 import type { ProjectOption } from '~/composables/useFleetRepos'
 import type { FleetAvailableRepos, FleetRepo, NewFleetRepo } from '~/lib/fleet-types'
@@ -157,6 +158,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useAppToast()
 const { create } = useFleetRepos()
+const formRef = ref<HTMLFormElement | null>(null)
 /** US-003: the reachable-repo listing, read once per open (and again on Refresh). */
 const availableRepos = useAvailableRepos()
 
@@ -315,5 +317,9 @@ const onSubmit = handleSubmit(async (values) => {
   } catch (err: unknown) {
     toast.error(extractApiError(err))
   }
+}, async () => {
+  // The refusal is what renders aria-invalid and the messages, so wait for that update first.
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 </script>

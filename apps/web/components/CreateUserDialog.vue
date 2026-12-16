@@ -5,7 +5,7 @@
         <DialogTitle>{{ t('admin.users.form.title') }}</DialogTitle>
       </DialogHeader>
 
-      <form class="space-y-4" data-testid="create-user-form" @submit="onSubmit">
+      <form ref="formRef" class="space-y-4" data-testid="create-user-form" @submit="onSubmit">
         <FormField v-slot="{ componentField }" name="email">
           <FormItem>
             <FormLabel>{{ t('admin.users.form.email') }}</FormLabel>
@@ -43,10 +43,12 @@
 </template>
 
 <script setup lang="ts">
+import { nextTick, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
+import { focusFirstInvalid } from '~/lib/focus-target'
 
 defineProps<{ open: boolean }>()
 
@@ -58,6 +60,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useAppToast()
 const { createUser } = useAdminUsers()
+const formRef = ref<HTMLFormElement | null>(null)
 
 // Mirrors the API's PASSWORD_COMPLEXITY so the user sees the rule before submitting.
 const PASSWORD_COMPLEXITY = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).+$/
@@ -85,5 +88,9 @@ const onSubmit = handleSubmit(async (values) => {
   } catch (err: unknown) {
     toast.error(extractApiError(err))
   }
+}, async () => {
+  // The refusal is what renders aria-invalid and the messages, so wait for that update first.
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 </script>
