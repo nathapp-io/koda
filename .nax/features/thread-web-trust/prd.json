@@ -3,7 +3,7 @@
   "feature": "thread-web-trust",
   "branchName": "feat/thread-web-trust-666",
   "createdAt": "2026-12-16T04:26:11.063Z",
-  "updatedAt": "2026-12-16T05:08:42.226Z",
+  "updatedAt": "2026-12-16T05:16:00.879Z",
   "userStories": [
     {
       "id": "US-001",
@@ -371,15 +371,18 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "no-test",
         "reasoning": "Single generated file, no source change, deterministic command.",
-        "noTestJustification": "The story regenerates a committed generated artifact (`openapi.json`) by running `bun run generate` at the repository root; there is no source behaviour to test, and the spec marks it **No-test: Generated documentation only**. Verification is the regenerated document's two schema entries and the pipeline's own contract specs."
+        "noTestJustification": "The story regenerates a committed generated artifact (`openapi.json`) by running `bun run generate` at the repository root; there is no source behaviour to test, and the spec marks it **No-test: Generated documentation only**. Verification is the regenerated document's two schema entries and the pipeline's own contract specs.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "package.json",
@@ -399,6 +402,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "20b546658ecf658435e1bfab5549536b344bb6f4",
       "outOfScope": [
         "No DTO or controller edit; the schema must come from the DTO decorators.",
         "No generated CLI files committed."
