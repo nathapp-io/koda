@@ -3,7 +3,7 @@
   "feature": "web-ux-p1-fixes",
   "branchName": "feat/web-ux-p1-fixes",
   "createdAt": "2026-12-16T08:47:36.451Z",
-  "updatedAt": "2026-12-16T09:22:50.335Z",
+  "updatedAt": "2026-12-16T09:42:44.179Z",
   "userStories": [
     {
       "id": "US-001",
@@ -197,14 +197,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Integrates the shared guard across five components/pages and three result shapes while preserving attachment ownership; approval/permission-sensitive mutations require strict test isolation."
+        "reasoning": "Integrates the shared guard across five components/pages and three result shapes while preserving attachment ownership; approval/permission-sensitive mutations require strict test isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadComposer.vue",
@@ -260,7 +263,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a0c49a7cb907e2fd8f71cd3662e9544af8bfbf8f"
     },
     {
       "id": "US-004",
