@@ -15,7 +15,7 @@ import { pendingApproval } from '~/lib/approval-requests'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import type { ThreadEventHandlers } from '~/lib/thread-event-stream'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
-import type { ChatMessageDto, ThreadApprovalDecision, ThreadDetailDto, ThreadMode } from '~/lib/thread-types'
+import type { ChatMessageDto, ThreadApprovalDecision, ThreadDetailDto, ThreadMode, ThreadWebTrust } from '~/lib/thread-types'
 import { applyDelta, hasQueuedInput, isTurnRunning, mergeMessages, newClientMessageId, refetchAfterSeq } from '~/lib/thread-view'
 
 /** Messages per GET page (the API page size); a shorter page ends the load loop. */
@@ -99,7 +99,7 @@ export interface ThreadController {
    */
   changeMode: (mode: ThreadMode) => Promise<ThreadActionResult>
   /** Decide one pending session approval (US-008): Approve is `allow`, Deny is `deny`. */
-  decideApproval: (requestId: string, decision: ThreadApprovalDecision) => Promise<ThreadActionResult>
+  decideApproval: (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
   raiseCap: (maxCostUsd: number) => Promise<ThreadActionResult>
   archive: () => Promise<ThreadActionResult>
   publish: (openPr?: boolean) => Promise<ThreadActionResult>
@@ -590,9 +590,12 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
    * One decision for one pending approval (US-008). The request id comes from the thread payload, so it is encoded into
    * its single path segment; the thread reload keeps the list honest if another viewer decided first.
    */
-  const decideApproval = async (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> => {
+  const decideApproval = async (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> => {
     try {
-      await deps.api.post(`${threadPath}/approvals/${encodeURIComponent(requestId)}`, { decision })
+      const answer = await deps.api.post(`${threadPath}/approvals/${encodeURIComponent(requestId)}`,
+        webTrust === undefined ? { decision } : { decision, webTrust: { ...webTrust } })
+      // A held write answers 202 with the approval request: nothing was queued to the runner.
+      if (pendingApproval(answer, 'thread.answer')) return { ok: false, pendingApproval: answer.id }
     } catch (error) {
       return { ok: false, error }
     }

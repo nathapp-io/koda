@@ -90,19 +90,24 @@ function mountCard(over: {
   locale?: 'en' | 'zh'
   postError?: unknown
   refreshError?: unknown
+  postAnswer?: unknown
+  workspace?: boolean
+  pending?: boolean
 } = {}) {
+  let releasePost: () => void = () => undefined
   const get = jest.fn(async () => {
     if (over.refreshError) throw over.refreshError
     return thread()
   })
   const post = jest.fn(async () => {
     if (over.postError !== undefined) throw over.postError
-    return {}
+    if (over.pending) { await new Promise<void>((resolve) => { releasePost = resolve }) }
+    return over.postAnswer ?? {}
   })
   const patch = jest.fn(async () => ({}))
   const controller = createThreadController({
     api: { get, post, patch },
-    slug: 'acme',
+    ...(over.workspace ? { threadPath: '/threads/th1' } : { slug: 'acme' }),
     threadId: 'th1',
     openStream: () => ({ close: () => undefined }),
     setTimer: () => 0,
@@ -122,6 +127,7 @@ function mountCard(over: {
   return {
     app,
     post,
+    release: () => releasePost(),
     byId,
     textOf: (id: string): string => {
       const found = byId(id)
@@ -484,5 +490,187 @@ describe('US-012 AC-6..AC-9, AC-12: ThreadApprovalCard', () => {
     expect(zh.textOf('thread-approval-approve')).toBe('批准')
     expect(zh.textOf('thread-approval-deny')).toBe('拒绝')
     zh.app.unmount()
+  })
+})
+
+const review = (over: Partial<NonNullable<ThreadPendingApprovalDto['webReview']>> = {}): NonNullable<ThreadPendingApprovalDto['webReview']> => ({
+  readCount: 5,
+  incomplete: false,
+  reads: [{ seq: 5, title: 'First result', url: 'https://a.example/x' }, { seq: 5, title: 'Second result', url: 'https://b.example/y' }],
+  ...over,
+})
+const reviewed = (r = review(), over: Partial<ThreadPendingApprovalDto> = {}) => approval({ webExposure: true, webReview: r, ...over })
+const grant = { grant: 'until-next-read', throughReadCount: 5 }
+
+describe('thread-web-trust US-007: review and trust', () => {
+  test('AC-1: readCount is separate from the retained entries, in order', async () => {
+    const m = mountCard({ approval: reviewed() })
+    await settle()
+    expect(m.textOf('thread-approval-review-count')).toContain('read 5')
+    expect(m.textOf('thread-approval-review-shown')).toContain('2 retained')
+    const titles = m.app.find('[data-testid="thread-approval-review-title"]').map(n => m.app.textOf(n))
+    const urls = m.app.find('[data-testid="thread-approval-review-url"]').map(n => m.app.textOf(n))
+    expect(titles).toEqual(['First result', 'Second result'])
+    expect(urls).toEqual(['https://a.example/x', 'https://b.example/y'])
+    m.app.unmount()
+  })
+
+  test('AC-2: HTML and invisible characters render inert and revealed', async () => {
+    const m = mountCard({ approval: reviewed(review({ reads: [{ seq: 5, title: '<img src=x onerror=1>\u202E', url: 'https://a.example/\u200B' }] })) })
+    await settle()
+    expect(m.app.find('img')).toHaveLength(0)
+    expect(m.textOf('thread-approval-review')).toContain('<img src=x onerror=1><U+202E>')
+    expect(m.textOf('thread-approval-review')).toContain('<U+200B>')
+    expect(m.textOf('thread-approval-review-invisible')).toContain('2')
+    m.app.unmount()
+  })
+
+  test.each(['en', 'zh'] as const)('AC-3: a complete eligible card explains the trust (%s)', async (locale) => {
+    const m = mountCard({ approval: reviewed(), locale })
+    await settle()
+    const tree = (locale === 'zh' ? zhLocale : enLocale) as { fleet: { threads: { approval: { trustExplain: string } } } }
+    expect(m.textOf('thread-approval-trust-explain')).toBe(tree.fleet.threads.approval.trustExplain.replace('{count}', '5'))
+    expect(m.textOf('thread-approval-trust-explain')).toContain('5')
+    m.app.unmount()
+  })
+
+  test('AC-4: the trust action cannot invoke decide on ineligible cards', async () => {
+    const cases: Array<[string, Parameters<typeof mountCard>[0]]> = [
+      ['ordinary', { approval: approval() }],
+      ['unauthorized', { approval: reviewed(), canDecide: false }],
+      ['expired', { approval: reviewed(review(), { expiresAt: '2000-01-01T00:00:00Z' }) }],
+      ['delivered', { approval: reviewed(review(), { delivery: { decision: 'allow', result: 'ok', detail: null, at: '2026-01-01T00:00:00Z' } }) }],
+    ]
+    for (const [, over] of cases) {
+      const m = mountCard(over)
+      await settle()
+      await m.click('thread-approval-trust')
+      await settle()
+      expect(m.post).not.toHaveBeenCalled()
+      m.app.unmount()
+    }
+    const preview = mountCard({ approval: reviewed() })
+    preview.app.setProps({ previewOnly: true })
+    await settle()
+    await preview.click('thread-approval-trust')
+    expect(preview.post).not.toHaveBeenCalled()
+    preview.app.unmount()
+    const queued = mountCard({ approval: reviewed() })
+    await queued.click('thread-approval-trust')
+    await settle()
+    await queued.click('thread-approval-trust')
+    expect(queued.post).toHaveBeenCalledTimes(1)
+    queued.app.unmount()
+  })
+
+  test('AC-5/AC-6: incomplete review warns before submitting; cancel submits nothing', async () => {
+    const m = mountCard({ approval: reviewed(review({ incomplete: true })) })
+    await settle()
+    await m.click('thread-approval-trust')
+    await settle()
+    expect(m.textOf('thread-approval-trust-warning')).toBe('Some results may be missing. Trust all reads through 5, including those not shown?')
+    expect(m.post).not.toHaveBeenCalled()
+    await m.click('thread-approval-trust-cancel')
+    await settle()
+    expect(m.byId('thread-approval-trust-confirmation')).toBeUndefined()
+    expect(m.post).not.toHaveBeenCalled()
+    m.app.unmount()
+  })
+
+  test('AC-7: project complete review posts the grant', async () => {
+    const m = mountCard({ approval: reviewed(review(), { requestId: 'req/1' }) })
+    await m.click('thread-approval-trust')
+    await settle()
+    expect(m.post).toHaveBeenCalledWith('/projects/acme/threads/th1/approvals/req%2F1', { decision: 'allow', webTrust: grant })
+    m.app.unmount()
+  })
+
+  test('AC-8: workspace incomplete review posts confirmOmitted after Confirm', async () => {
+    const m = mountCard({ approval: reviewed(review({ incomplete: true })), workspace: true })
+    await m.click('thread-approval-trust')
+    await m.click('thread-approval-trust-confirm')
+    await settle()
+    expect(m.post).toHaveBeenCalledWith('/threads/th1/approvals/req1', { decision: 'allow', webTrust: { ...grant, confirmOmitted: true } })
+    m.app.unmount()
+  })
+
+  test('AC-9: repeating Confirm while pending posts once', async () => {
+    const m = mountCard({ approval: reviewed(review({ incomplete: true })), pending: true })
+    await m.click('thread-approval-trust')
+    await m.click('thread-approval-trust-confirm')
+    await m.click('thread-approval-trust-confirm')
+    await settle()
+    expect(m.post).toHaveBeenCalledTimes(1)
+    m.release()
+    await settle()
+    m.app.unmount()
+  })
+
+  test.each([
+    ['requestId', (a: ThreadPendingApprovalDto) => ({ ...a, requestId: 'other' })],
+    ['readCount', (a: ThreadPendingApprovalDto) => ({ ...a, webReview: review({ incomplete: true, readCount: 6 }) })],
+    ['reads', (a: ThreadPendingApprovalDto) => ({ ...a, webReview: review({ incomplete: true, reads: [] }) })],
+  ])('AC-10: a changed %s while confirming prevents the submit', async (_name, change) => {
+    const base = reviewed(review({ incomplete: true }))
+    const m = mountCard({ approval: base })
+    await m.click('thread-approval-trust')
+    m.app.setProps({ approval: change(base) })
+    await settle()
+    await m.click('thread-approval-trust-confirm')
+    await settle()
+    expect(m.post).not.toHaveBeenCalled()
+    m.app.unmount()
+  })
+
+  test('AC-11/AC-14: retry resends the original grant while unchanged, not after a change', async () => {
+    const base = reviewed(review({ incomplete: true }))
+    const m = mountCard({ approval: base })
+    await m.click('thread-approval-trust')
+    await m.click('thread-approval-trust-confirm')
+    await settle()
+    const rejected = { ...base, delivery: { decision: 'allow' as const, result: 'rejected' as const, detail: 'stale', at: '2026-01-02T00:00:00Z' } }
+    m.app.setProps({ approval: rejected })
+    await settle()
+    await m.click('thread-approval-retry')
+    await settle()
+    expect(m.post).toHaveBeenLastCalledWith('/projects/acme/threads/th1/approvals/req1', { decision: 'allow', webTrust: { ...grant, confirmOmitted: true } })
+    expect(m.post).toHaveBeenCalledTimes(2)
+    // a different review: Retry must not send the stored grant
+    m.app.setProps({ approval: { ...rejected, delivery: { ...rejected.delivery, at: '2026-01-03T00:00:00Z' }, webReview: review({ incomplete: true, readCount: 7 }) } })
+    await settle()
+    await m.click('thread-approval-retry')
+    await settle()
+    expect(m.post).toHaveBeenCalledTimes(2)
+    m.app.unmount()
+  })
+
+  test('AC-12: a refused grant shows the API error', async () => {
+    const m = mountCard({ approval: reviewed(), postError: new Error('grant refused') })
+    await m.click('thread-approval-trust')
+    await settle()
+    expect(m.textOf('thread-approval-error')).toContain('grant refused')
+    m.app.unmount()
+  })
+
+  test('AC-13: Allow once and Deny post only the decision', async () => {
+    const m = mountCard({ approval: reviewed() })
+    await m.click('thread-approval-approve')
+    await settle()
+    expect(m.post).toHaveBeenCalledWith('/projects/acme/threads/th1/approvals/req1', { decision: 'allow' })
+    m.app.unmount()
+    const d = mountCard({ approval: reviewed() })
+    await d.click('thread-approval-deny')
+    await settle()
+    expect(d.post).toHaveBeenCalledWith('/projects/acme/threads/th1/approvals/req1', { decision: 'deny' })
+    d.app.unmount()
+  })
+
+  test.each([false, true])('AC-15: a 202 thread.answer summary shows the policy-pending state (workspace=%s)', async (workspace) => {
+    const m = mountCard({ approval: reviewed(), workspace, postAnswer: { id: 'apr-9', permissionKey: 'thread.answer', status: 'pending' } })
+    await m.click('thread-approval-trust')
+    await settle()
+    expect(m.textOf('thread-approval-policy-pending')).toContain('apr-9')
+    expect(m.byId('thread-approval-queued')).toBeUndefined()
+    m.app.unmount()
   })
 })

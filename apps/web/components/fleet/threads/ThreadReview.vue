@@ -3,14 +3,14 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
-import type { PendingActionDto, ThreadApprovalDecision, ThreadPendingApprovalDto } from '~/lib/thread-types'
+import type { PendingActionDto, ThreadApprovalDecision, ThreadPendingApprovalDto, ThreadWebTrust } from '~/lib/thread-types'
 
 const props = defineProps<{
   actions: PendingActionDto[]
   approvals: ThreadPendingApprovalDto[]
   isCreator: boolean
   canAnswer: boolean
-  decide: (id: string, decision: ThreadApprovalDecision) => Promise<ThreadActionResult>
+  decide: (id: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
 }>()
 const { t } = useI18n()
 const { now } = useApprovalCountdown()

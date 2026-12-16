@@ -2115,7 +2115,15 @@
         "rejected": "The runner did not apply the decision: {detail}",
         "rejectedNoDetail": "The runner did not apply the decision.",
         "invisible": "Warning: {count} invisible or control characters are shown as markers.",
-        "retry": "Send again"
+        "retry": "Send again",
+        "reviewCount": "Reviewed web reads through read {count}",
+        "reviewShown": "{count} retained results shown",
+        "trust": "Trust until next read",
+        "trustExplain": "This allows the pending call. Trust covers all reads through {count}; URLs you have not seen still ask.",
+        "omittedWarning": "Some results may be missing. Trust all reads through {count}, including those not shown?",
+        "confirm": "Confirm",
+        "cancel": "Cancel",
+        "policyPending": "This decision is waiting for approval (request {id}). Nothing was sent to the runner."
       },
       "message": {
         "modelUnavailable": "The provider rejected this model. Choose another model or update the runner’s model adapter.",

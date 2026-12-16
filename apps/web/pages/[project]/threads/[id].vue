@@ -6,7 +6,7 @@ import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
 import { moveConfirmCopy } from '~/lib/thread-move'
-import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder } from '~/lib/thread-types'
+import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
@@ -171,8 +171,8 @@ const onMove = async (): Promise<void> => {
 }
 const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
 const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controller.changeMode(mode)
-const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> =>
-  controller.decideApproval(requestId, decision)
+const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
+  webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
 const onPublish = (payload: { openPr: boolean }): Promise<void> => runAction(() => controller.publish(payload.openPr))

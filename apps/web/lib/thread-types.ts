@@ -162,6 +162,23 @@ export interface ThreadPendingApprovalDto {
   webExposure?: true
   /** Absent until a decision for this request has been acknowledged (B3). */
   delivery?: ThreadApprovalDelivery
+  /** The unvouched web reads a "trust until next read" grant would cover; absent for ordinary requests. */
+  webReview?: ThreadWebReview
+}
+
+/** The retained reads of a web review (mirrors the protocol's `ThreadWebReview`). Every string is agent text. */
+export interface ThreadWebReview {
+  /** N: every read through this count is covered, including omitted ones. */
+  readCount: number
+  incomplete: boolean
+  reads: Array<{ seq: number; title: string; url: string }>
+}
+
+/** The grant sent with an `allow` decision (mirrors the protocol's `ThreadWebTrust`). */
+export interface ThreadWebTrust {
+  grant: 'until-next-read'
+  throughReadCount: number
+  confirmOmitted?: true
 }
 
 /** A decision a person sends for one pending approval (US-008: Approve maps to `allow`, Deny to `deny`). */

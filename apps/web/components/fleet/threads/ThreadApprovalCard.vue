@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
-import type { ThreadApprovalDecision, ThreadApprovalDelivery, ThreadPendingApprovalDto } from '~/lib/thread-types'
+import type { ThreadApprovalDecision, ThreadApprovalDelivery, ThreadPendingApprovalDto, ThreadWebTrust } from '~/lib/thread-types'
 
 /**
  * thread-agents-modes US-012: one answerable session approval of a thread (US-007 keeps the list, US-008 the route).
@@ -32,7 +32,7 @@ const props = defineProps<{
   previewOnly?: boolean
   now?: Date
   canDecide: boolean
-  decide: (requestId: string, decision: ThreadApprovalDecision) => Promise<ThreadActionResult>
+  decide: (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
 }>()
 const emit = defineEmits<{ queued: [value: boolean] }>()
 const { t } = useI18n()
@@ -49,6 +49,14 @@ function deliveryKeyOf(delivery: ThreadApprovalDelivery | undefined): string {
   return delivery === undefined ? '' : `${delivery.decision}|${delivery.result}|${delivery.detail ?? ''}|${delivery.at}`
 }
 
+/** Every review field is agent text: shown through `revealInvisible` and `{{ }}` only, never as markup. */
+const reviewRows = computed(() => (props.approval.webReview?.reads ?? []).map(read => ({
+  seq: read.seq, title: revealInvisible(read.title), url: revealInvisible(read.url),
+})))
+const reviewInvisible = computed(() => reviewRows.value.reduce((sum, row) => sum + row.title.count + row.url.count, 0))
+/** Identifies the request and its whole review, so a stored grant or open confirmation never outlives a change. */
+const reviewKey = computed(() => JSON.stringify([props.approval.requestId, props.approval.webReview ?? null]))
+
 const busy = ref(false)
 const refreshFailed = ref(false)
 const expired = computed(() => !(Date.parse(props.approval.expiresAt) > (props.now?.getTime() ?? Date.now())))
@@ -59,6 +67,15 @@ const sent = ref(false)
 const supersededDelivery = ref('')
 /** The decision to resend, so a dropped or rejected acknowledgement can be sent again by hand. */
 const lastDecision = ref<ThreadApprovalDecision | null>(null)
+/** The grant the last attempt carried, with the card state it was made for; Retry resends it only while unchanged. */
+const lastGrant = ref<{ grant: ThreadWebTrust, key: string } | null>(null)
+/** The review key a Trust click on an incomplete review is waiting to confirm; null when no confirmation is open. */
+const confirmingKey = ref<string | null>(null)
+/** The held policy request id when a 202 answered instead of queueing. */
+const pendingId = ref('')
+watch(reviewKey, (key) => {
+  if (confirmingKey.value !== null && confirmingKey.value !== key) confirmingKey.value = null
+})
 /** The API's own refusal of the last send (the immediate 4xx), shown next to the runner's, never merged with it. */
 const errorText = ref('')
 
@@ -85,21 +102,26 @@ async function send(decision: ThreadApprovalDecision): Promise<void> {
   await submit(decision)
 }
 
-async function submit(decision: ThreadApprovalDecision): Promise<boolean> {
+async function submit(decision: ThreadApprovalDecision, grant?: ThreadWebTrust): Promise<boolean> {
   if (busy.value || !props.canDecide || refreshFailed.value || expired.value
     || !(Date.parse(props.approval.expiresAt) > Date.now())) return false
   busy.value = true
   sent.value = false
   errorText.value = ''
   lastDecision.value = decision
+  lastGrant.value = grant === undefined ? null : { grant, key: reviewKey.value }
+  pendingId.value = ''
   const previousDelivery = deliveryKeyOf(props.approval.delivery)
   try {
-    const result = await props.decide(props.approval.requestId, decision)
+    const result = grant === undefined
+      ? await props.decide(props.approval.requestId, decision)
+      : await props.decide(props.approval.requestId, decision, grant)
     if (result.ok) {
       sent.value = true
       refreshFailed.value = !!result.refreshFailed
       supersededDelivery.value = previousDelivery
-    } else errorText.value = extractApiError(result.error)
+    } else if (result.pendingApproval !== undefined) pendingId.value = result.pendingApproval
+    else errorText.value = extractApiError(result.error)
     return result.ok && !result.refreshFailed
   } catch (error) {
     errorText.value = extractApiError(error)
@@ -111,8 +133,36 @@ async function submit(decision: ThreadApprovalDecision): Promise<boolean> {
 
 /** Send the last decision again, for a request the session has not resolved. */
 function resend(): void {
-  if (lastDecision.value !== null) void send(lastDecision.value)
+  if (lastDecision.value === null || !retryable.value) return
+  void submit(lastDecision.value, lastGrant.value?.grant)
 }
+
+/** A grant is resent only for the exact request and review it was made for. */
+const retryable = computed(() => lastGrant.value === null || lastGrant.value.key === reviewKey.value)
+
+const trustAvailable = computed(() => {
+  const review = props.approval.webReview
+  return review !== undefined && props.canDecide && !props.previewOnly && !expired.value && !busy.value
+    && !queued.value && !refreshFailed.value && props.approval.delivery === undefined
+})
+function trust(): void {
+  const review = props.approval.webReview
+  if (review === undefined || !trustAvailable.value) return
+  if (review.incomplete) {
+    confirmingKey.value = reviewKey.value
+    return
+  }
+  void submit('allow', { grant: 'until-next-read', throughReadCount: review.readCount })
+}
+function confirmTrust(): void {
+  const review = props.approval.webReview
+  const opened = confirmingKey.value
+  if (review === undefined || opened === null || busy.value) return
+  confirmingKey.value = null
+  if (opened !== reviewKey.value || !trustAvailable.value) return
+  void submit('allow', { grant: 'until-next-read', throughReadCount: review.readCount, confirmOmitted: true })
+}
+function cancelTrust(): void { confirmingKey.value = null }
 watch(queued, value => emit('queued', value), { immediate: true })
 defineExpose({
   available: computed(() => props.canDecide && !expired.value && !busy.value && !queued.value),
@@ -143,22 +193,49 @@ defineExpose({
     <p v-if="invisibleCount > 0" class="mt-1 text-xs text-status-rejected" data-testid="thread-approval-invisible">
       {{ t('fleet.threads.approval.invisible', { count: invisibleCount }) }}
     </p>
+    <div v-if="props.approval.webReview" class="mt-2 rounded-md border border-border p-2 text-xs" data-testid="thread-approval-review">
+      <p class="font-medium" data-testid="thread-approval-review-count">{{ t('fleet.threads.approval.reviewCount', { count: props.approval.webReview.readCount }) }}</p>
+      <p class="text-muted-foreground" data-testid="thread-approval-review-shown">{{ t('fleet.threads.approval.reviewShown', { count: reviewRows.length }) }}</p>
+      <ol class="mt-1 space-y-1">
+        <li v-for="(row, index) in reviewRows" :key="index" data-testid="thread-approval-review-entry">
+          <span class="whitespace-pre-wrap break-words" data-testid="thread-approval-review-title">{{ row.title.text }}</span>
+          <span class="ml-1 whitespace-pre-wrap break-all text-muted-foreground" data-testid="thread-approval-review-url">{{ row.url.text }}</span>
+        </li>
+      </ol>
+      <p v-if="reviewInvisible > 0" class="mt-1 text-status-rejected" data-testid="thread-approval-review-invisible">
+        {{ t('fleet.threads.approval.invisible', { count: reviewInvisible }) }}
+      </p>
+      <p v-if="trustAvailable" class="mt-1 text-muted-foreground" data-testid="thread-approval-trust-explain">
+        {{ t('fleet.threads.approval.trustExplain', { count: props.approval.webReview.readCount }) }}
+      </p>
+    </div>
     <div v-if="props.canDecide && !previewOnly" class="mt-2 flex flex-wrap items-center gap-2">
       <Button size="sm" :disabled="busy || queued || expired" data-testid="thread-approval-approve" @click="send('allow')">
         {{ t('fleet.threads.approval.approve') }}
       </Button>
+      <Button v-if="props.approval.webReview" variant="secondary" size="sm" :disabled="!trustAvailable" data-testid="thread-approval-trust" @click="trust()">
+        {{ t('fleet.threads.approval.trust') }}
+      </Button>
       <Button variant="outline" size="sm" :disabled="busy || queued || expired" data-testid="thread-approval-deny" @click="send('deny')">
         {{ t('fleet.threads.approval.deny') }}
       </Button>
-      <Button v-if="queued && lastDecision" variant="ghost" size="sm" :disabled="busy || expired || refreshFailed" data-testid="thread-approval-retry" @click="resend()">
+      <Button v-if="(queued || rejection) && lastDecision" variant="ghost" size="sm" :disabled="busy || expired || refreshFailed || !retryable" data-testid="thread-approval-retry" @click="resend()">
         {{ t('fleet.threads.approval.retry') }}
       </Button>
     </div>
     <p v-else-if="!previewOnly" class="mt-2 text-muted-foreground" data-testid="thread-approval-awaiting">{{ t('fleet.threads.approval.awaiting') }}</p>
+    <div v-if="confirmingKey !== null && props.approval.webReview && trustAvailable" role="alertdialog" class="mt-2 space-y-2 rounded-md border border-border p-2" data-testid="thread-approval-trust-confirmation">
+      <p data-testid="thread-approval-trust-warning">{{ t('fleet.threads.approval.omittedWarning', { count: props.approval.webReview.readCount }) }}</p>
+      <div class="flex gap-2">
+        <Button size="sm" :disabled="busy" data-testid="thread-approval-trust-confirm" @click="confirmTrust()">{{ t('fleet.threads.approval.confirm') }}</Button>
+        <Button variant="outline" size="sm" :disabled="busy" data-testid="thread-approval-trust-cancel" @click="cancelTrust()">{{ t('fleet.threads.approval.cancel') }}</Button>
+      </div>
+    </div>
     <p v-if="expired" role="status" class="mt-1 text-status-rejected">{{ t('threadReview.expired') }}</p>
     <p v-if="refreshFailed" role="alert" class="mt-1 text-status-rejected">{{ t('threadReview.refreshFailed') }}</p>
     <p v-else-if="queued" class="mt-1 text-xs text-muted-foreground" data-testid="thread-approval-queued">{{ t('fleet.threads.approval.queued') }}</p>
     <p v-if="rejectionText" class="mt-1 text-xs text-status-rejected" role="alert" data-testid="thread-approval-rejected">{{ rejectionText }}</p>
+    <p v-if="pendingId" class="mt-1 text-xs text-muted-foreground" role="status" data-testid="thread-approval-policy-pending">{{ t('fleet.threads.approval.policyPending', { id: pendingId }) }}</p>
     <p v-if="errorText" class="mt-1 text-xs text-status-rejected" role="alert" data-testid="thread-approval-error">{{ errorText }}</p>
   </div>
 </template>
