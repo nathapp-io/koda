@@ -192,6 +192,7 @@ describe('Job logs page (spec §4.1)', () => {
     expect(p.byId('fleet-log-error')[0].props.role).toBe('alert')
     expect(p.app.textOf(p.byId('fleet-log-error')[0])).toBe('read failed')
     expect(p.byId('fleet-log-retry')).toHaveLength(1)
+    expect(p.app.textOf(p.byId('fleet-log-retry')[0])).toBe(enI18n().t('common.retry'))
     expect(p.byId('fleet-log-following')).toHaveLength(0)
     p.click('fleet-log-retry')
     await p.settle()
