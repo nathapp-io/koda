@@ -1,3 +1,4 @@
+import type { JwtTimeSpan } from '@nathapp/nestjs-auth';
 import { validateUtil } from '@nathapp/nestjs-common';
 import { registerAs } from '@nestjs/config';
 import { IsEmail, IsIn, IsOptional, IsString } from 'class-validator';
@@ -6,9 +7,9 @@ export const AUTH_CFG = 'auth';
 
 export interface IAuthConfig {
   jwtSecret: string;
-  jwtExpiresIn: string;
+  jwtExpiresIn: JwtTimeSpan;
   jwtRefreshSecret: string;
-  jwtRefreshExpiresIn: string;
+  jwtRefreshExpiresIn: JwtTimeSpan;
   apiKeySecret: string | undefined;
   /** Self-registration after the bootstrap user. Default false (admin creates users). */
   registrationEnabled: boolean;
@@ -57,6 +58,16 @@ function normalizedOwnerEmail(raw: string | undefined): string | undefined {
   return value ? value : undefined;
 }
 
+// Keep the synchronous signer's duration syntax, including unitless milliseconds.
+function jwtExpiry(key: string, fallback: JwtTimeSpan): JwtTimeSpan {
+  const value = process.env[key] ?? fallback;
+  const duration = /^-?(?:\d+|\d*\.\d+)(?: *(?:years?|yrs?|y|weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|milliseconds?|msecs?|ms))?$/i;
+  if (value.length > 100 || !duration.test(value)) {
+    throw new Error(`${key} must be a JWT duration such as 15m or 7d`);
+  }
+  return value as JwtTimeSpan;
+}
+
 export const authConfig = registerAs(AUTH_CFG, (): IAuthConfig => {
   const ownerEmail = normalizedOwnerEmail(process.env['KODA_OWNER_EMAIL']);
   // Validate the canonicalised value, not the raw one: `Owner@Koda.test ` is a valid owner email even
@@ -64,9 +75,9 @@ export const authConfig = registerAs(AUTH_CFG, (): IAuthConfig => {
   validateUtil({ ...process.env, KODA_OWNER_EMAIL: ownerEmail }, AuthConfigSchema);
   return {
     jwtSecret: process.env['JWT_SECRET'] as string,
-    jwtExpiresIn: process.env['JWT_EXPIRES_IN'] ?? '15m',
+    jwtExpiresIn: jwtExpiry('JWT_EXPIRES_IN', '15m'),
     jwtRefreshSecret: process.env['JWT_REFRESH_SECRET'] as string,
-    jwtRefreshExpiresIn: process.env['JWT_REFRESH_EXPIRES_IN'] ?? '7d',
+    jwtRefreshExpiresIn: jwtExpiry('JWT_REFRESH_EXPIRES_IN', '7d'),
     apiKeySecret: process.env['API_KEY_SECRET'],
     registrationEnabled: process.env['REGISTRATION_ENABLED'] === 'true',
     ownerEmail,

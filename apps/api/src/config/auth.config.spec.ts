@@ -4,6 +4,11 @@ import { IAuthConfig, authConfig } from './auth.config';
 
 describe('authConfig defaults', () => {
   restoreEnvAfterEach();
+  it.each(['JWT_EXPIRES_IN', 'JWT_REFRESH_EXPIRES_IN'])('rejects malformed %s at startup', (key) => {
+    process.env[key] = '15fortnights';
+    expect(() => authConfig()).toThrow(key);
+  });
+
   it('uses hardened defaults when expiry env vars are unset', () => {
     const prevJwtExpiresIn = process.env['JWT_EXPIRES_IN'];
     const prevJwtRefreshExpiresIn = process.env['JWT_REFRESH_EXPIRES_IN'];

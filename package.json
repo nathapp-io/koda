@@ -39,8 +39,8 @@
     "marked": "^17.0.5"
   },
   "engines": {
-    "node": ">=24.0.0",
-    "bun": ">=1.0.0"
+    "node": ">=24.7.0",
+    "bun": ">=1.4.0"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",
@@ -52,22 +52,34 @@
     "postcss-selector-parser": "^7.1.7",
     "vue": "^3.5.44",
     "@hono/node-server": "^2.1.6",
-    "@intlify/core": "^11.4.18",
+    "@intlify/core": "11.5.2",
     "@intlify/unplugin-vue-i18n": "^11.2.8",
     "body-parser": "^2.4.0",
     "fast-uri@^3": "3.1.9",
     "fast-uri@^4": "4.2.3",
-    "glob@^10": "^14.0.4",
-    "glob@^13": "^14.0.4",
+    "glob@^14": "14.0.9",
+    "glob@^10": "14.0.9",
+    "glob@^13": "14.0.9",
     "joi@^17": "17.13.9",
-    "minimatch@^10": "11.0.5",
-    "minimatch@^9": "11.0.5",
+    "minimatch@^11": "11.0.13",
+    "minimatch@^10": "11.0.13",
+    "minimatch@^9": "11.0.13",
     "multer": "^2.5.0",
-    "node-forge": "^1.4.3",
+    "node-forge": "1.4.5",
     "qs": "^6.17.1",
     "serialize-javascript": "^7.1.4",
     "undici@^7": "7.30.2",
     "undici@^8": "8.12.4",
-    "zod@^4": "4.6.7"
+    "zod@^4": "4.6.7",
+    "@intlify/core-base": "11.5.2",
+    "@intlify/shared": "11.5.2",
+    "vue-i18n": "11.5.2",
+    "cross-spawn@^7": "7.1.2",
+    "dompurify": "3.5.1",
+    "semver@^7": "7.8.6",
+    "semver@^6": "6.3.2",
+    "tar": "8.1.9",
+    "terser": "5.51.4",
+    "ws@^8": "8.23.2"
   }
 }

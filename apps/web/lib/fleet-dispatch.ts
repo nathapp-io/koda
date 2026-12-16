@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { boundedArray } from '~/lib/bounded-array'
 import type { BashMode, DispatchBody } from '~/lib/fleet-types'
 import { BASH_MODES, bashCreateFields, DEFAULT_APPROVAL_TIMEOUT_SEC, isBashTimeoutValid, minutesText } from '~/lib/fleet-bash-mode'
 import { LABEL_PATTERN } from '~/lib/fleet-validation'
@@ -28,14 +29,14 @@ export function buildDispatchSchema(t: Translate) {
     feature: z.string(),
     prNumber: z.string().optional(),
     planFrom: z.string().optional(),
-    profiles: z.array(z.string()).max(MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
+    profiles: boundedArray(z.string(), MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
       .refine(list => list.every(p => PROFILE_NAME_RE.test(p) && !p.startsWith(RESERVED_PROFILE_PREFIX)), t('fleet.dispatch.validation.profileName'))
       .refine(list => new Set(list).size === list.length, t('fleet.dispatch.validation.profileDuplicate')),
     maxCostUsd: z.coerce.number({ invalid_type_error: t('fleet.dispatch.validation.maxCost') })
       .gt(0, t('fleet.dispatch.validation.maxCost'))
       .max(MAX_COST_USD, t('fleet.dispatch.validation.maxCost'))
       .refine(n => Math.abs(n * 10_000 - Math.round(n * 10_000)) < 1e-6, t('fleet.dispatch.validation.maxCost')), // at most 4 decimals
-    selectorLabels: z.array(z.string()).max(MAX_SELECTOR_LABELS, t('fleet.dispatch.validation.labelsMax'))
+    selectorLabels: boundedArray(z.string(), MAX_SELECTOR_LABELS, t('fleet.dispatch.validation.labelsMax'))
       .refine(list => list.every(l => LABEL_PATTERN.test(l)), t('fleet.dispatch.validation.label')),
     pinnedRunnerId: z.string().optional(),
     ticketRefs: z.array(z.string()),

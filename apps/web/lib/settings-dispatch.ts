@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { boundedArray } from '~/lib/bounded-array'
 import { MAX_PROFILES, PROFILE_NAME_RE, RESERVED_PROFILE_PREFIX } from '~/lib/fleet-dispatch'
 import type { TranslateNamed } from '~/lib/fleet-budgets'
 
@@ -10,7 +11,7 @@ import type { TranslateNamed } from '~/lib/fleet-budgets'
  */
 export function buildRecommendedProfilesSchema(t: TranslateNamed) {
   return z.object({
-    recommendedProfiles: z.array(z.string()).max(MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
+    recommendedProfiles: boundedArray(z.string(), MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
       .refine(list => list.every(p => PROFILE_NAME_RE.test(p) && !p.startsWith(RESERVED_PROFILE_PREFIX)), t('fleet.dispatch.validation.profileName'))
       .refine(list => new Set(list).size === list.length, t('fleet.dispatch.validation.profileDuplicate')),
   })
