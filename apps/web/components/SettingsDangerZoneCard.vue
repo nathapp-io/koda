@@ -19,8 +19,8 @@ const deletingProject = ref(false)
 
 async function deleteProject() {
   if (!(await confirm({
-    title: t('projects.settings.deleteConfirm'),
-    body: t('projects.settings.deleteConfirmBody'),
+    title: t('projects.settings.deleteConfirmNamed', { name: props.project.name }),
+    body: t('projects.settings.deleteConfirmNamedBody', { slug: props.project.slug }),
     confirmLabel: t('projects.settings.delete'),
     destructive: true,
   }))) return

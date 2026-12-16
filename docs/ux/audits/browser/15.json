@@ -1,0 +1,387 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 15,
+      "url": "/pulse/fleet/repos/r1/config",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/repos/r1/nax-files",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos/r1/nax-files/content",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/fleet/repos/r1/nax-files/content?path=.nax%2Fcontext.md&ref=abcd1234567890"
+      ],
+      "path": "/pulse/fleet/repos/r1/config",
+      "text": "nax config r1 · main (abcd12345678) Check drift Open PR (0) New file Context context.md Pick a file on the left.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "nax config"
+        ],
+        "buttons": [
+          "config-drift",
+          "config-save",
+          "config-new-file",
+          "nax-file"
+        ]
+      },
+      "axe": [],
+      "action": "@nax-file",
+      "clicked": true,
+      "edited": true,
+      "discarded": true,
+      "changeCount": "Open PR (0)",
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "nax config r1 · main (abcd12345678) Check drift Open PR (0) New file Context context.md .nax/context.md Delete file Write Preview",
+      "afterPath": "/pulse/fleet/repos/r1/config",
+      "fields": [
+        [
+          "",
+          "textarea",
+          ".nax/context.md"
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        709,
+        0
+      ]
+    },
+    {
+      "id": 15,
+      "url": "/pulse/fleet/repos/r1/config",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/repos/r1/nax-files",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos/r1/nax-files/content",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/fleet/repos/r1/nax-files/content?path=.nax%2Fcontext.md&ref=abcd1234567890"
+      ],
+      "path": "/pulse/fleet/repos/r1/config",
+      "text": "nax 配置 r1 · main（abcd12345678） 检查漂移 创建 PR（0） 新建文件 上下文 context.md 请在左侧选择文件。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "nax 配置"
+        ],
+        "buttons": [
+          "config-drift",
+          "config-save",
+          "config-new-file",
+          "nax-file"
+        ]
+      },
+      "axe": [],
+      "action": "@nax-file",
+      "clicked": true,
+      "edited": true,
+      "discarded": true,
+      "changeCount": "创建 PR（0）",
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "nax 配置 r1 · main（abcd12345678） 检查漂移 创建 PR（0） 新建文件 上下文 context.md .nax/context.md 删除文件 Write Preview",
+      "afterPath": "/pulse/fleet/repos/r1/config",
+      "fields": [
+        [
+          "",
+          "textarea",
+          ".nax/context.md"
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        709,
+        0
+      ]
+    },
+    {
+      "id": 15,
+      "url": "/pulse/fleet/repos/r1/config",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/repos/r1/nax-files",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos/r1/nax-files/content",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/fleet/repos/r1/nax-files/content?path=.nax%2Fcontext.md&ref=abcd1234567890"
+      ],
+      "path": "/pulse/fleet/repos/r1/config",
+      "text": "nax config r1 · main (abcd12345678) Check drift Open PR (0) New file Context context.md Pick a file on the left.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "nax config"
+        ],
+        "buttons": [
+          "config-drift",
+          "config-save",
+          "config-new-file",
+          "nax-file"
+        ]
+      },
+      "axe": [],
+      "action": "@nax-file",
+      "clicked": true,
+      "edited": true,
+      "discarded": true,
+      "changeCount": "Open PR (0)",
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "nax config r1 · main (abcd12345678) Check drift Open PR (0) New file Context context.md .nax/context.md Delete file Write Preview",
+      "afterPath": "/pulse/fleet/repos/r1/config",
+      "fields": [
+        [
+          "",
+          "textarea",
+          ".nax/context.md"
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        537,
+        0
+      ]
+    },
+    {
+      "id": 15,
+      "url": "/pulse/fleet/repos/r1/config",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/repos/r1/nax-files",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos/r1/nax-files/content",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/fleet/repos/r1/nax-files/content?path=.nax%2Fcontext.md&ref=abcd1234567890"
+      ],
+      "path": "/pulse/fleet/repos/r1/config",
+      "text": "nax 配置 r1 · main（abcd12345678） 检查漂移 创建 PR（0） 新建文件 上下文 context.md 请在左侧选择文件。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "nax 配置"
+        ],
+        "buttons": [
+          "config-drift",
+          "config-save",
+          "config-new-file",
+          "nax-file"
+        ]
+      },
+      "axe": [],
+      "action": "@nax-file",
+      "clicked": true,
+      "edited": true,
+      "discarded": true,
+      "changeCount": "创建 PR（0）",
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "nax 配置 r1 · main（abcd12345678） 检查漂移 创建 PR（0） 新建文件 上下文 context.md .nax/context.md 删除文件 Write Preview",
+      "afterPath": "/pulse/fleet/repos/r1/config",
+      "fields": [
+        [
+          "",
+          "textarea",
+          ".nax/context.md"
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        537,
+        0
+      ]
+    },
+    {
+      "id": 15,
+      "url": "/pulse/fleet/repos/r1/config",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/repos/r1/nax-files",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos/r1/nax-files/content",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/fleet/repos/r1/nax-files/content?path=.nax%2Fcontext.md&ref=abcd1234567890"
+      ],
+      "path": "/pulse/fleet/repos/r1/config",
+      "text": "nax config r1 · main (abcd12345678) Check drift Open PR (0) New file Context context.md Pick a file on the left.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "nax config"
+        ],
+        "buttons": [
+          "config-drift",
+          "config-save",
+          "config-new-file",
+          "nax-file"
+        ]
+      },
+      "axe": [],
+      "action": "@nax-file",
+      "clicked": true,
+      "edited": true,
+      "discarded": true,
+      "changeCount": "Open PR (0)",
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "nax config r1 · main (abcd12345678) Check drift Open PR (0) New file Context context.md .nax/context.md Delete file Write Preview",
+      "afterPath": "/pulse/fleet/repos/r1/config",
+      "fields": [
+        [
+          "",
+          "textarea",
+          ".nax/context.md"
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        537,
+        0
+      ]
+    }
+  ]
+}

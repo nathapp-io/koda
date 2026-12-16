@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { addToken, buildDispatchSchema, DISPATCH_DEFAULTS, dispatchPrefillFromQuery, filterSuggestions, groupSuggestionsByPrefix, prefillNotice, removeToken, toDispatchBody, type DispatchFormValues } from '~/lib/fleet-dispatch'
+import { addToken, buildDispatchSchema, DISPATCH_DEFAULTS, dispatchPrefillFromQuery, filterSuggestions, groupSuggestionsByPrefix, liveDispatchValues, prefillNotice, removeToken, toDispatchBody, type DispatchFormValues } from '~/lib/fleet-dispatch'
 import en from '../../i18n/locales/en.json'
 
 const t = (key: string): string => key
@@ -96,6 +96,29 @@ describe('toDispatchBody', () => {
   test('#231: acknowledgeOpenPr only travels when the caller opted in', () => {
     expect(toDispatchBody(valid())).not.toHaveProperty('acknowledgeOpenPr')
     expect(toDispatchBody(valid(), { acknowledgeOpenPr: true })).toMatchObject({ acknowledgeOpenPr: true })
+  })
+})
+
+describe('liveDispatchValues (incomplete form state)', () => {
+  test('coerces absent fields so a body fingerprint never throws', () => {
+    const live = liveDispatchValues({ repoId: 'r1', feature: undefined, profiles: undefined, selectorLabels: undefined, ticketRefs: undefined, command: undefined })
+    expect(live.command).toBe(DISPATCH_DEFAULTS.command)
+    expect(live.feature).toBe('')
+    expect(live.profiles).toEqual([])
+    expect(live.selectorLabels).toEqual([])
+    expect(live.ticketRefs).toEqual([])
+    expect(() => toDispatchBody(live)).not.toThrow()
+  })
+
+  test('a partial form state serializes through toDispatchBody for REVIEW without a prNumber', () => {
+    expect(() => toDispatchBody({ command: 'REVIEW', repoId: 'r1' })).not.toThrow()
+    expect(() => toDispatchBody({})).not.toThrow()
+  })
+
+  test('a full valid value is unchanged', () => {
+    const values = valid({ profiles: ['fast'], ref: ' dev ', bashMode: 'escalate', approvalTimeoutMinutes: '2' })
+    expect(liveDispatchValues(values)).toEqual(values)
+    expect(toDispatchBody(liveDispatchValues(values))).toEqual(toDispatchBody(values))
   })
 })
 

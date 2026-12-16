@@ -1,0 +1,395 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 45,
+      "url": "/admin/slos",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/slos",
+        "GET /live",
+        "GET /admin/slos",
+        "GET /admin/slos",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/slos?from=2026-11-16&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-10"
+      ],
+      "path": "/admin/slos",
+      "text": "SLO Dashboard From To Retrieval latency p50 0 ms No queries in this window Retrieval latency p95 0 ms Target: 500 ms No data No queries in this window Retrieval latency p99 0 ms No queries in this window Retrieval latency samples 0 queries Stale hit rate 0% Target: 5% No data Provenance coverage 0% Target: 90% No data Leakage incidents 0 incidents Target: 0 incidents No data Memory growth rate 0 items/day None",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "SLO Dashboard"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "slo-window-to",
+        null,
+        ""
+      ],
+      "after": "SLO Dashboard From To Retrieval latency p50 0 ms No queries in this window Retrieval latency p95 0 ms Target: 500 ms No data No queries in this window Retrieval latency p99 0 ms No queries in this window Retrieval latency samples 0 queries Stale hit rate 0% Target: 5% No data Provenance coverage 0% Target: 90% No data Leakage incidents 0 incidents Target: 0 incidents No data Memory growth rate 0 items/day None",
+      "afterPath": "/admin/slos",
+      "fields": [
+        [
+          "slo-window-from",
+          "date",
+          1
+        ],
+        [
+          "slo-window-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        1361,
+        0
+      ]
+    },
+    {
+      "id": 45,
+      "url": "/admin/slos",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/slos",
+        "GET /live",
+        "GET /admin/slos",
+        "GET /admin/slos",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/slos?from=2026-11-16&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-10"
+      ],
+      "path": "/admin/slos",
+      "text": "SLO 仪表盘 开始 结束 检索延迟 p50 0 ms 此时间段没有查询 检索延迟 p95 0 ms 目标: 500 ms 无数据 此时间段没有查询 检索延迟 p99 0 ms 此时间段没有查询 检索延迟样本数 0 次查询 过期命中率 0% 目标: 5% 无数据 来源覆盖率 0% 目标: 90% 无数据 泄漏事件数 0 起 目标: 0 起 无数据 内存增长率 0 条/天 无目标",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "SLO 仪表盘"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "slo-window-to",
+        null,
+        ""
+      ],
+      "after": "SLO 仪表盘 开始 结束 检索延迟 p50 0 ms 此时间段没有查询 检索延迟 p95 0 ms 目标: 500 ms 无数据 此时间段没有查询 检索延迟 p99 0 ms 此时间段没有查询 检索延迟样本数 0 次查询 过期命中率 0% 目标: 5% 无数据 来源覆盖率 0% 目标: 90% 无数据 泄漏事件数 0 起 目标: 0 起 无数据 内存增长率 0 条/天 无目标",
+      "afterPath": "/admin/slos",
+      "fields": [
+        [
+          "slo-window-from",
+          "date",
+          1
+        ],
+        [
+          "slo-window-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        1425,
+        0
+      ]
+    },
+    {
+      "id": 45,
+      "url": "/admin/slos",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/slos",
+        "GET /live",
+        "GET /admin/slos",
+        "GET /admin/slos",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/slos?from=2026-11-16&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-10"
+      ],
+      "path": "/admin/slos",
+      "text": "SLO Dashboard From To Retrieval latency p50 0 ms No queries in this window Retrieval latency p95 0 ms Target: 500 ms No data No queries in this window Retrieval latency p99 0 ms No queries in this window Retrieval latency samples 0 queries Stale hit rate 0% Target: 5% No data Provenance coverage 0% Target: 90% No data Leakage incidents 0 incidents Target: 0 incidents No data Memory growth rate 0 items/day None",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "SLO Dashboard"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "slo-window-to",
+        null,
+        ""
+      ],
+      "after": "SLO Dashboard From To Retrieval latency p50 0 ms No queries in this window Retrieval latency p95 0 ms Target: 500 ms No data No queries in this window Retrieval latency p99 0 ms No queries in this window Retrieval latency samples 0 queries Stale hit rate 0% Target: 5% No data Provenance coverage 0% Target: 90% No data Leakage incidents 0 incidents Target: 0 incidents No data Memory growth rate 0 items/day None",
+      "afterPath": "/admin/slos",
+      "fields": [
+        [
+          "slo-window-from",
+          "date",
+          1
+        ],
+        [
+          "slo-window-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        853,
+        0
+      ]
+    },
+    {
+      "id": 45,
+      "url": "/admin/slos",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/slos",
+        "GET /live",
+        "GET /admin/slos",
+        "GET /admin/slos",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/slos?from=2026-11-16&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-10"
+      ],
+      "path": "/admin/slos",
+      "text": "SLO 仪表盘 开始 结束 检索延迟 p50 0 ms 此时间段没有查询 检索延迟 p95 0 ms 目标: 500 ms 无数据 此时间段没有查询 检索延迟 p99 0 ms 此时间段没有查询 检索延迟样本数 0 次查询 过期命中率 0% 目标: 5% 无数据 来源覆盖率 0% 目标: 90% 无数据 泄漏事件数 0 起 目标: 0 起 无数据 内存增长率 0 条/天 无目标",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "SLO 仪表盘"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "slo-window-to",
+        null,
+        ""
+      ],
+      "after": "SLO 仪表盘 开始 结束 检索延迟 p50 0 ms 此时间段没有查询 检索延迟 p95 0 ms 目标: 500 ms 无数据 此时间段没有查询 检索延迟 p99 0 ms 此时间段没有查询 检索延迟样本数 0 次查询 过期命中率 0% 目标: 5% 无数据 来源覆盖率 0% 目标: 90% 无数据 泄漏事件数 0 起 目标: 0 起 无数据 内存增长率 0 条/天 无目标",
+      "afterPath": "/admin/slos",
+      "fields": [
+        [
+          "slo-window-from",
+          "date",
+          1
+        ],
+        [
+          "slo-window-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        727,
+        0
+      ]
+    },
+    {
+      "id": 45,
+      "url": "/admin/slos",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/slos",
+        "GET /live",
+        "GET /admin/slos",
+        "GET /admin/slos",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/slos?from=2026-11-16&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-16",
+        "/admin/slos?from=2026-12-15&to=2026-12-10"
+      ],
+      "path": "/admin/slos",
+      "text": "SLO Dashboard From To Retrieval latency p50 0 ms No queries in this window Retrieval latency p95 0 ms Target: 500 ms No data No queries in this window Retrieval latency p99 0 ms No queries in this window Retrieval latency samples 0 queries Stale hit rate 0% Target: 5% No data Provenance coverage 0% Target: 90% No data Leakage incidents 0 incidents Target: 0 incidents No data Memory growth rate 0 items/day None",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "SLO Dashboard"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "slo-window-to",
+        null,
+        ""
+      ],
+      "after": "SLO Dashboard From To Retrieval latency p50 0 ms No queries in this window Retrieval latency p95 0 ms Target: 500 ms No data No queries in this window Retrieval latency p99 0 ms No queries in this window Retrieval latency samples 0 queries Stale hit rate 0% Target: 5% No data Provenance coverage 0% Target: 90% No data Leakage incidents 0 incidents Target: 0 incidents No data Memory growth rate 0 items/day None",
+      "afterPath": "/admin/slos",
+      "fields": [
+        [
+          "slo-window-from",
+          "date",
+          1
+        ],
+        [
+          "slo-window-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        727,
+        0
+      ]
+    }
+  ]
+}

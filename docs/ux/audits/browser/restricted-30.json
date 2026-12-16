@@ -1,0 +1,43 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 30,
+      "url": "/pulse/code-intel",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/code-intel",
+      "text": "Code Intel Search Enter a search query to find symbols.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Code Intel"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "enabled": [],
+      "disabled": [
+        "Search"
+      ]
+    }
+  ]
+}

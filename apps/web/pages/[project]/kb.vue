@@ -33,23 +33,50 @@ interface KbSearchResult {
 const searchQuery = ref('')
 const isSearching = ref(false)
 const searchResult = ref<KbSearchResult | null>(null)
+/** The query the answer on screen belongs to: the card names it, whatever the input says now. */
+const answeredQuery = ref('')
+/** The query the last submitted search asked — the one the inline Retry repeats. */
+const searchedQuery = ref('')
+/** A failed read is not an empty result: only a successful empty answer may say "no results". */
+const searchFailed = ref(false)
+/** US-005: the newest search owns the result, the loading state and the failure alike. */
+let searchRequestId = 0
 
-async function handleSearch() {
-  if (!searchQuery.value.trim()) return
+async function runSearch(query: string): Promise<void> {
+  const requestId = ++searchRequestId
   isSearching.value = true
   searchResult.value = null
+  searchFailed.value = false
+  searchedQuery.value = query
   try {
-    searchResult.value = await $api.post<KbSearchResult>(
+    const result = await $api.post<KbSearchResult>(
       apiPath`/projects/${slug}/kb/search`,
-      { query: searchQuery.value },
+      { query },
     )
+    // An older answer is not an answer to the current question: drop it whole.
+    if (requestId !== searchRequestId) return
+    searchResult.value = result
+    answeredQuery.value = query
   }
   catch {
+    if (requestId !== searchRequestId) return
+    searchResult.value = null
+    searchFailed.value = true
     toast.error(t('kb.toast.searchFailed'))
   }
   finally {
-    isSearching.value = false
+    if (requestId === searchRequestId) isSearching.value = false
   }
+}
+
+async function handleSearch() {
+  if (!searchQuery.value.trim()) return
+  await runSearch(searchQuery.value)
+}
+
+/** Retry repeats the query that failed, not whatever the input holds now. */
+async function retrySearch() {
+  await runSearch(searchedQuery.value)
 }
 
 // ─── Documents ───────────────────────────────────────────────────────────────
@@ -159,6 +186,10 @@ async function deleteDocument(sourceId: string) {
 
         <!-- Result cards -->
         <div v-if="searchResult && searchResult.results.length > 0" class="space-y-3">
+          <!-- 28-01: the result names the question it answers, even after the input is edited. -->
+          <p class="text-sm text-muted-foreground" data-testid="kb-search-result-query">
+            {{ t('kb.search.resultsFor', { query: answeredQuery }) }}
+          </p>
           <KbResultCard
             v-for="r in searchResult.results"
             :key="r.id"
@@ -177,7 +208,20 @@ async function deleteDocument(sourceId: string) {
           v-else-if="searchResult && searchResult.results.length === 0"
           class="py-12 text-center text-sm text-muted-foreground"
         >
-          {{ t('kb.search.noResults') }}
+          <p class="mb-1 text-xs" data-testid="kb-search-result-query">{{ t('kb.search.resultsFor', { query: answeredQuery }) }}</p>
+          <p>{{ t('kb.search.noResults') }}</p>
+        </div>
+
+        <!-- Search failed: a failure is not an empty answer (30-01) -->
+        <div
+          v-else-if="searchFailed"
+          data-testid="kb-search-failed"
+          class="rounded-lg border border-dashed border-border py-12 text-center"
+        >
+          <p class="text-sm font-medium text-muted-foreground">{{ t('kb.toast.searchFailed') }}</p>
+          <Button variant="outline" class="mt-3" data-testid="kb-search-retry" @click="retrySearch()">
+            {{ t('common.retry') }}
+          </Button>
         </div>
 
         <!-- Pre-search prompt -->

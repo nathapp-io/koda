@@ -1,0 +1,102 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules",
+      "text": "Schedules Cron schedules that run one nax feature until it is done You do not have access to this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Schedules"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    },
+    {
+      "id": 23,
+      "url": "/pulse/fleet/schedules/s1",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/schedules/s1",
+        "GET /projects/pulse/fleet/jobs",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /projects/pulse/members",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/jobs?scheduleId=s1&size=20",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/fleet/schedules/s1",
+      "text": "Failed to load data Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "Retry"
+      ],
+      "disabled": []
+    }
+  ]
+}

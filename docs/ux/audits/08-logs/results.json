@@ -1,0 +1,675 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "lang": "en",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": 185,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "Download",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "No log lines yet",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "This log was deleted after the retention window",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 390,
+      "lang": "zh",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": 185,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "下载",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "还没有日志行",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "此日志已在保留期满后删除",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 320,
+      "lang": "en",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": 301,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "Download",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "No log lines yet",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "This log was deleted after the retention window",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 320,
+      "lang": "zh",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": 301,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "下载",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "还没有日志行",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "此日志已在保留期满后删除",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 768,
+      "lang": "en",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": 52,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "Download",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "No log lines yet",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "This log was deleted after the retention window",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 768,
+      "lang": "zh",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": 52,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "下载",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "还没有日志行",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "此日志已在保留期满后删除",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 1280,
+      "lang": "en",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": -16,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "Download",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "No log lines yet",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "This log was deleted after the retention window",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 1280,
+      "lang": "zh",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": -16,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "下载",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "还没有日志行",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "此日志已在保留期满后删除",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 1440,
+      "lang": "en",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": -16,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "Download",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "No log lines yet",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "This log was deleted after the retention window",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    },
+    {
+      "width": 1440,
+      "lang": "zh",
+      "initial": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1"
+      },
+      "tailBelowViewport": -16,
+      "oldFollow": true,
+      "overflow": 0,
+      "arrow": [
+        "fleet-log-tab-run",
+        "fleet-log-tab-run"
+      ],
+      "filtered": {
+        "stream": "run",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "level": "error",
+        "q": "failed"
+      },
+      "raw": "/api/projects/pulse/fleet/jobs/job1/logs/run/raw?download=1&leaseEpoch=1",
+      "downloadLabel": "下载",
+      "stdout": {
+        "stream": "stdout",
+        "direction": "backward",
+        "limit": "200",
+        "leaseEpoch": "1",
+        "q": "failed"
+      },
+      "selection": "Attempt 1 line 5 Restore failed",
+      "empty": "还没有日志行",
+      "expanded": "{\n  \"line\": 80\n}",
+      "pausedRows": 81,
+      "followAfterFilter": true,
+      "resumed": true,
+      "afterFailure": {
+        "rows": 0,
+        "following": true,
+        "jump": 0
+      },
+      "beforeSync": [
+        13,
+        3
+      ],
+      "afterSync": [
+        13,
+        4
+      ],
+      "errorPersisted": true,
+      "expiry": "此日志已在保留期满后删除",
+      "expiredDownload": true,
+      "activeExpired": "fleet-log-tab-stdout",
+      "longSearch": {
+        "typed": 262,
+        "displayed": 256,
+        "url": 262,
+        "requested": 256
+      },
+      "downloadError": "List unavailable",
+      "staleDownloadError": true,
+      "reconnectAfterOpenFailure": 0,
+      "errorRole": false
+    }
+  ]
+}

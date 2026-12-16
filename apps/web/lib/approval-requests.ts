@@ -193,10 +193,35 @@ export interface ViewerActions {
   cancel: boolean
 }
 
+/** What `viewerActions` reads from a row: who asked, in which mode, and when the ask runs out. */
+export type ViewerActionRequest = Pick<
+  ApprovalRequestSummary,
+  'status' | 'actorType' | 'actorId' | 'requiredMode' | 'expiresAt'
+>
+
+/**
+ * US-009 (02-01): is this request past its own deadline at `nowMs`?
+ *
+ * Only a pending request can run out of time, and only a known instant counts: a row the API sent
+ * without an `expiresAt`, or with one this browser cannot parse, is treated as live, so a malformed
+ * date can never withhold a decision.
+ */
+export function requestExpired(
+  request: Pick<ApprovalRequestSummary, 'status' | 'expiresAt'>,
+  nowMs: number,
+): boolean {
+  if (request.status !== 'pending' || request.expiresAt === null) return false
+  const at = Date.parse(request.expiresAt)
+  return Number.isFinite(at) && at <= nowMs
+}
+
 /**
  * What one viewer may do with one listed request.
  *
  * - A settled request (`status !== 'pending'`) shows neither control.
+ * - A pending request that has run out of time shows neither either, when the caller says what
+ *   "now" is: the engine denies an expired ask on time whatever this browser still lists, so a
+ *   decision offered here could only be refused. Without `nowMs` the row's expiry is not read.
  * - The caller is the **requester** when the request is a user's and that user is the caller. An own
  *   pending request is cancellable, and shows the decide controls only in `self` mode — the engine's
  *   `self` mode means "the asker decides it", which is the one case a requester may approve.
@@ -204,10 +229,12 @@ export interface ViewerActions {
  *   raised on the caller's behalf: the API may still refuse it, and the refusal toasts.
  */
 export function viewerActions(
-  request: Pick<ApprovalRequestSummary, 'status' | 'actorType' | 'actorId' | 'requiredMode'>,
+  request: ViewerActionRequest,
   userId: string | null,
+  nowMs?: number,
 ): ViewerActions {
   if (request.status !== 'pending') return { decide: false, cancel: false }
+  if (nowMs !== undefined && requestExpired(request, nowMs)) return { decide: false, cancel: false }
   const requester = request.actorType === 'USER' && userId !== null && request.actorId === userId
   if (requester) return { decide: request.requiredMode === 'self', cancel: true }
   return { decide: true, cancel: false }

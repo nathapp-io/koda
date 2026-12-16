@@ -1,0 +1,53 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 28,
+      "url": "/pulse/kb",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/kb/documents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/kb",
+      "text": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. Search this project's knowledge Type a question or keywords above and press Search. Results come from the documents indexed for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Knowledge Base"
+        ],
+        "buttons": [
+          "Search",
+          "Documents",
+          "Search",
+          "Optimize"
+        ]
+      },
+      "enabled": [
+        "Search",
+        "Documents",
+        "Optimize"
+      ],
+      "disabled": [
+        "Search"
+      ]
+    }
+  ]
+}

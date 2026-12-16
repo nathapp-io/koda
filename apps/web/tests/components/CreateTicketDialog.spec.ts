@@ -1,7 +1,9 @@
 import { describe, test, expect, jest } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
-import { ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
+import { inboxHref } from '~/lib/approval-requests'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
@@ -521,6 +523,8 @@ const createdTicket = { id: 'ticket-1', ref: 'REVIEW-1', title: 'Proof ticket', 
  * drive vee-validate's field state) and returns a submit that runs the component's own handler.
  */
 function mountDialog(answer: () => Promise<unknown>) {
+  useHeldRequests().release('ticket.create:review')
+  const values = reactive({ title: 'Proof ticket', type: 'BUG', priority: 'MEDIUM', description: '' })
   const toasts = toastRecorder()
   const post = jest.fn(answer)
   const resetForm = jest.fn()
@@ -534,9 +538,11 @@ function mountDialog(answer: () => Promise<unknown>) {
     },
     alias: {
       '~/components/MarkdownEditor.vue': { __esModule: true, default: { name: 'MarkdownEditorStub', template: '<div data-stub="markdown-editor" />' } },
+      '~/composables/useHeldRequests': { useHeldRequests, requestFingerprint },
       'vee-validate': {
         useForm: () => ({
-          handleSubmit: (run: (values: unknown) => Promise<void>) => () => run({ title: 'Proof ticket', type: 'BUG', priority: 'MEDIUM' }),
+          handleSubmit: (run: (formValues: unknown) => Promise<void>) => () => run(values),
+          values,
           isSubmitting: ref(false),
           resetForm,
         }),
@@ -549,7 +555,7 @@ function mountDialog(answer: () => Promise<unknown>) {
     await (form.props.onSubmit as () => Promise<void>)()
     await Promise.resolve()
   }
-  return { app, post, toasts, resetForm, submit }
+  return { app, post, toasts, resetForm, values, submit }
 }
 
 describe('US-001 AC-1, AC-4, AC-5, AC-6: a create that waits for approval', () => {
@@ -587,6 +593,37 @@ describe('US-001 AC-1, AC-4, AC-5, AC-6: a create that waits for approval', () =
     await m.submit()
 
     expect(m.toasts.successes).not.toContain('Ticket created successfully')
+    m.app.unmount()
+  })
+})
+
+describe('US-002: held create behavior', () => {
+  test('AC-1/2/4: unchanged pending values disable and block another submit, with inbox link', async () => {
+    const m = mountDialog(async () => pendingCreate('request-create'))
+    await m.submit()
+    const button = m.app.find('x-stub-stub').find(node => node.props['data-stub'] === 'button' && node.props.type === 'submit')
+    expect(button?.props.disabled).toBe(true)
+    expect(m.app.find('x-stub-stub').find(node => node.props['data-stub'] === 'nuxt-link')?.props.to).toBe(inboxHref('review', 'request-create'))
+    await m.submit() // same handler used by Enter submission
+    expect(m.post).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-3: changing title enables create again', async () => {
+    const m = mountDialog(async () => pendingCreate('request-create-edit'))
+    await m.submit()
+    m.values.title = 'Changed ticket'
+    await nextTick()
+    const button = m.app.find('x-stub-stub').find(node => node.props['data-stub'] === 'button' && node.props.type === 'submit')
+    expect(button?.props.disabled).toBe(false)
+    m.app.unmount()
+  })
+
+  test('AC-12/13: rejected create shows extracted error and leaves no hold', async () => {
+    const m = mountDialog(async () => { throw new Error('create rejected') })
+    await m.submit()
+    expect(m.toasts.errors).toContain('create rejected')
+    expect(useHeldRequests().held('ticket.create:review')).toBeNull()
     m.app.unmount()
   })
 })

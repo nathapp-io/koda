@@ -1,0 +1,55 @@
+[
+  {
+    "delay": 0,
+    "elapsed": 0.3999999761581421,
+    "busy": true,
+    "calls": [
+      {
+        "path": "/projects/pulse/fleet/jobs",
+        "body": {
+          "repoId": "west",
+          "command": "PLAN",
+          "feature": "pulse-42-restore-the-session-after-reconnect",
+          "maxCostUsd": 3.25,
+          "planFrom": "docs/reconnect.md",
+          "profiles": [
+            "web"
+          ],
+          "ticketRefs": [
+            "PULSE-42"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "delay": 5,
+    "elapsed": 8.300000071525574,
+    "busy": false,
+    "calls": []
+  },
+  {
+    "delay": 15,
+    "elapsed": 18.300000071525574,
+    "busy": false,
+    "calls": []
+  },
+  {
+    "delay": 30,
+    "elapsed": 39.10000002384186,
+    "busy": false,
+    "calls": []
+  },
+  {
+    "delay": 80,
+    "elapsed": 81.89999997615814,
+    "busy": false,
+    "calls": []
+  },
+  {
+    "delay": 250,
+    "elapsed": 260.60000002384186,
+    "busy": false,
+    "calls": []
+  }
+]

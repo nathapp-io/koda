@@ -4,7 +4,7 @@ import { ApiError, extractApiError } from '~/composables/useApi'
 import { createDebouncer } from '~/lib/debounce'
 import { budgetStopPolicyId } from '~/lib/fleet-budgets'
 import { loadFleetJobDetail } from '~/lib/fleet-job-detail'
-import { canCancelJob, canRequeueJob, fixDispatchQuery, isActiveJobState, isConfigJob, isTerminalJobState, mayHaveBundle, mergeEvents, safePrUrl, showFixAction, wipPushStatus } from '~/lib/fleet-jobs'
+import { canCancelJob, canRequeueJob, fixDispatchQuery, isActiveJobState, isConfigJob, isTerminalJobState, mayHaveBundle, mergeEvents, REQUEUEABLE_JOB_STATES, safePrUrl, showFixAction, wipPushStatus } from '~/lib/fleet-jobs'
 import { jobFeatureLabel, jobRequesterLabel, preserveJobLabels } from '~/lib/fleet-job-labels'
 import { jobReasonKey } from '~/lib/fleet-job-reasons'
 import type { JobViewer } from '~/lib/fleet-jobs'
@@ -21,6 +21,7 @@ import FleetPlacementResult from '~/components/fleet/FleetPlacementResult.vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import type { JobApprovalRow } from '~/composables/useApprovalInbox'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { inboxHref, pendingApproval, sortPendingRequests } from '~/lib/approval-requests'
 import { bashSummary } from '~/lib/fleet-bash-mode'
 import { codeLabel } from '~/lib/fleet-i18n'
@@ -60,6 +61,20 @@ const bundleGone = ref(false)
 
 const inbox = useApprovalInbox()
 const { now } = useApprovalCountdown()
+/**
+ * US-005: the cancel and requeue routes are approval-gated, so a gated answer is the request that now
+ * waits for a decision — not the job. This tab holds it under one key per operation, so the action is
+ * not offered twice and the request stays reachable from the page. The store is tab-wide (the run
+ * inspector reads the same keys) and is written only from the click handlers, never during setup or SSR.
+ */
+const held = useHeldRequests()
+const cancelKey = `fleet.job.cancel:${jobId}`
+const requeueKey = `fleet.job.requeue:${jobId}`
+/** Both writes submit nothing: the action names its job, so the held fingerprint is the empty payload. */
+const EMPTY_PAYLOAD = requestFingerprint({})
+/** The request this tab is still waiting on for each action, or null when the action is offered. */
+const cancelHold = computed(() => held.held(cancelKey))
+const requeueHold = computed(() => held.held(requeueKey))
 /** D297 / P3b US-007: this job's requests on the approval engine, pending first by soonest expiry. */
 const jobApprovals = ref<JobApprovalRow[]>([])
 
@@ -201,12 +216,41 @@ async function catchUpEvents(): Promise<void> {
 
 /** D396: bumped on every live reload; the Cost & quality section refetches on it (ingest completion publishes one). */
 const analyticsReload = ref(0)
+/** US-005: only the newest live answer may update the page — an older one would restore stale actions. */
+let reloadRequestId = 0
+
+/**
+ * US-005: releases the holds this reloaded job has left behind, and answers whether this answer is
+ * still the newest one. A cancellation the job itself shows (or a job that ended) owes nothing to a
+ * cancel request; a job that left the requeueable states has been requeued, which settles its retry.
+ * Otherwise the pending request is re-read: a rejected or expired request leaves the job unchanged, so
+ * only the request can say the hold is over. A terminal state does not release the retry hold — every
+ * requeueable state is terminal, and the pending answer is followed by a reload.
+ */
+async function releaseSettledHolds(next: FleetJobDto, requestId: number): Promise<boolean> {
+  if (isTerminalJobState(next.state) || next.cancelRequestedAt !== null) held.release(cancelKey)
+  if (!REQUEUEABLE_JOB_STATES.includes(next.state)) held.release(requeueKey)
+  for (const key of [cancelKey, requeueKey]) {
+    const current = held.held(key)
+    if (current === null) continue
+    const approval = await inbox.get(current.requestId).catch(() => null)
+    if (requestId !== reloadRequestId) return false
+    if (approval?.id === current.requestId && approval.status !== 'pending') held.release(key)
+  }
+  return true
+}
 
 /** Live: never flip `pending` (it would swap the page for LoadingState); a failure waits for the next event. */
 async function reloadSilently(): Promise<void> {
+  const requestId = ++reloadRequestId
   analyticsReload.value += 1
   try {
-    job.value = await jobsApi.get(jobId)
+    const next = await jobsApi.get(jobId)
+    // US-005: an answer that lands after a newer one is dropped whole — its state, its controls and
+    // its related lists belong to a job that has already moved on.
+    if (requestId !== reloadRequestId) return
+    if (!await releaseSettledHolds(next, requestId)) return
+    job.value = next
     await catchUpEvents()
     await loadApprovals()
     await loadLogList()
@@ -254,11 +298,20 @@ function applyJobResponse(next: FleetJobDto): void {
 }
 
 const cancelJob = (): Promise<void> => act(async () => {
+  const current = job.value
+  // US-005: nothing to cancel once the job has ended, or while this tab waits on its cancel request.
+  // Re-checked here, after the confirmation, because a live answer can land while the dialog is open.
+  if (current === null || cancelHold.value !== null || !canCancelJob(current, viewer.value)) {
+    confirmCancel.value = false
+    return
+  }
   const answer = await jobsApi.cancel(jobId)
   confirmCancel.value = false
   // US-001: the route is approval-gated, so a 202 answers the approval request instead of the job. Nothing
-  // was cancelled: name the request and keep the job on screen rather than applying the summary as one.
+  // was cancelled: hold the request for this tab, name it and keep the job on screen rather than
+  // applying the summary as one.
   if (pendingApproval(answer, 'fleet.job.cancel')) {
+    held.hold(cancelKey, { requestId: answer.id, fingerprint: EMPTY_PAYLOAD })
     toast.success(t('fleet.jobs.toast.cancelPendingApproval', { id: answer.id }))
     return
   }
@@ -267,7 +320,18 @@ const cancelJob = (): Promise<void> => act(async () => {
 })
 
 const requeueJob = (): Promise<void> => act(async () => {
+  const current = job.value
+  // US-005: a held retry, or a job that is no longer requeueable, sends no request.
+  if (current === null || requeueHold.value !== null || !canRequeueJob(current, viewer.value)) return
   const result = await jobsApi.requeue(jobId)
+  // US-001: the requeue route is approval-gated as well, so a pending answer is the approval request
+  // and not the requeued job (which has no `job` to apply). Nothing ran: hold it for this tab and
+  // name the request.
+  if (pendingApproval(result, 'fleet.job.requeue')) {
+    held.hold(requeueKey, { requestId: result.id, fingerprint: EMPTY_PAYLOAD })
+    toast.success(t('fleet.jobs.toast.requeuePendingApproval', { id: result.id }))
+    return
+  }
   applyJobResponse(result.job)
   requeueResult.value = result
   toast.success(t('fleet.jobs.toast.requeued'))
@@ -311,7 +375,7 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
           <Button v-if="showBundle" variant="outline" :disabled="busy || bundleExpired" data-testid="fleet-job-bundle" @click="downloadBundle()">
             {{ bundleExpired ? t('fleet.jobs.actions.bundleExpired') : t('fleet.jobs.actions.bundle') }}
           </Button>
-          <Button v-if="canRequeue" variant="outline" :disabled="busy" data-testid="fleet-job-requeue" @click="requeueJob()">
+          <Button v-if="canRequeue" variant="outline" :disabled="busy || requeueHold !== null" data-testid="fleet-job-requeue" @click="requeueJob()">
             {{ t('fleet.jobs.actions.requeue') }}
           </Button>
           <NuxtLink v-if="showDispatchRun" :to="dispatchRunHref" class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90" data-testid="fleet-job-dispatch-run">
@@ -320,7 +384,7 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
           <NuxtLink v-if="showFix" :to="fixDispatchHref" class="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90" data-testid="fleet-job-dispatch-fix">
             {{ t('fleet.jobs.actions.dispatchFix') }}
           </NuxtLink>
-          <Button v-if="canCancel" variant="destructive" :disabled="busy" data-testid="fleet-job-cancel" @click="confirmCancel = true">
+          <Button v-if="canCancel" variant="destructive" :disabled="busy || cancelHold !== null" data-testid="fleet-job-cancel" @click="confirmCancel = true">
             {{ t('fleet.jobs.actions.cancel') }}
           </Button>
         </template>
@@ -361,6 +425,16 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
         <span v-if="job.coalescedCount > 0" class="text-sm text-muted-foreground" data-testid="fleet-job-coalesced">
           {{ t('fleet.jobs.detail.coalesced', { count: job.coalescedCount }) }}
         </span>
+      </div>
+
+      <!-- US-005: a held cancel or retry names the request waiting for a decision, and stays on screen. -->
+      <div v-if="cancelHold || requeueHold" class="space-y-1 text-sm" role="status">
+        <p v-if="cancelHold" data-testid="fleet-job-cancel-pending-approval">
+          <NuxtLink :to="inboxHref(slug, cancelHold.requestId)" class="text-link underline-offset-4 hover:underline">{{ t('fleet.jobs.toast.cancelPendingApproval', { id: cancelHold.requestId }) }}</NuxtLink>
+        </p>
+        <p v-if="requeueHold" data-testid="fleet-job-requeue-pending-approval">
+          <NuxtLink :to="inboxHref(slug, requeueHold.requestId)" class="text-link underline-offset-4 hover:underline">{{ t('fleet.jobs.toast.requeuePendingApproval', { id: requeueHold.requestId }) }}</NuxtLink>
+        </p>
       </div>
 
       <div v-if="job.pendingApprovals > 0" class="flex flex-wrap items-center gap-3 rounded-md border border-primary p-4 text-sm" data-testid="fleet-job-approval-callout">

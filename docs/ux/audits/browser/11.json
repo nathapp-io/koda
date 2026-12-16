@@ -1,0 +1,409 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 11,
+      "url": "/projects/new",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/projects/new",
+      "text": "Set up your project Basics Repositories People and agents Ready check Name Name must be at least 2 characters Slug The project URL identifier. You can edit it before creating the project. Slug must be lowercase alphanumeric with hyphens Key Ticket references will look like KEY-12. Key must be at least 2 characters Description Create Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Set up your project"
+        ],
+        "buttons": [
+          "Repositories",
+          "People and agents",
+          "Ready check",
+          "Create Project"
+        ]
+      },
+      "axe": [],
+      "action": "Ready check",
+      "clicked": true,
+      "sameStep": "Basics",
+      "feedback": [
+        "Name must be at least 2 characters",
+        "Slug must be lowercase alphanumeric with hyphens",
+        "Key must be at least 2 characters"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Ready check"
+      ],
+      "after": "Set up your project Basics Repositories People and agents Ready check Name Name must be at least 2 characters Slug The project URL identifier. You can edit it before creating the project. Slug must be lowercase alphanumeric with hyphens Key Ticket references will look like KEY-12. Key must be at least 2 characters Description Create Project",
+      "afterPath": "/projects/new",
+      "fields": [
+        [
+          "project-wizard-name",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-slug",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-key",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-description",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        16,
+        374,
+        72,
+        924,
+        0
+      ]
+    },
+    {
+      "id": 11,
+      "url": "/projects/new",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/projects/new",
+      "text": "设置项目 基本信息 代码仓库 人员和代理 就绪检查 名称 项目名称至少需要 2 个字符 标识符 项目 URL 标识符。创建项目之前可以修改。 标识符必须是由小写字母、数字和连字符组成的字符串 代码 工单编号示例：KEY-12。 代码至少需要 2 个字符 描述 创建项目",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "设置项目"
+        ],
+        "buttons": [
+          "代码仓库",
+          "人员和代理",
+          "就绪检查",
+          "创建项目"
+        ]
+      },
+      "axe": [],
+      "action": "Ready check",
+      "clicked": true,
+      "sameStep": "基本信息",
+      "feedback": [
+        "项目名称至少需要 2 个字符",
+        "标识符必须是由小写字母、数字和连字符组成的字符串",
+        "代码至少需要 2 个字符"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "就绪检查"
+      ],
+      "after": "设置项目 基本信息 代码仓库 人员和代理 就绪检查 名称 项目名称至少需要 2 个字符 标识符 项目 URL 标识符。创建项目之前可以修改。 标识符必须是由小写字母、数字和连字符组成的字符串 代码 工单编号示例：KEY-12。 代码至少需要 2 个字符 描述 创建项目",
+      "afterPath": "/projects/new",
+      "fields": [
+        [
+          "project-wizard-name",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-slug",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-key",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-description",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        16,
+        304,
+        72,
+        924,
+        0
+      ]
+    },
+    {
+      "id": 11,
+      "url": "/projects/new",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/projects/new",
+      "text": "Set up your project Basics Repositories People and agents Ready check Name Name must be at least 2 characters Slug The project URL identifier. You can edit it before creating the project. Slug must be lowercase alphanumeric with hyphens Key Ticket references will look like KEY-12. Key must be at least 2 characters Description Create Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Set up your project"
+        ],
+        "buttons": [
+          "Repositories",
+          "People and agents",
+          "Ready check",
+          "Create Project"
+        ]
+      },
+      "axe": [],
+      "action": "Ready check",
+      "clicked": true,
+      "sameStep": "Basics",
+      "feedback": [
+        "Name must be at least 2 characters",
+        "Slug must be lowercase alphanumeric with hyphens",
+        "Key must be at least 2 characters"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Ready check"
+      ],
+      "after": "Set up your project Basics Repositories People and agents Ready check Name Name must be at least 2 characters Slug The project URL identifier. You can edit it before creating the project. Slug must be lowercase alphanumeric with hyphens Key Ticket references will look like KEY-12. Key must be at least 2 characters Description Create Project",
+      "afterPath": "/projects/new",
+      "fields": [
+        [
+          "project-wizard-name",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-slug",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-key",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-description",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        24,
+        744,
+        72,
+        840,
+        0
+      ]
+    },
+    {
+      "id": 11,
+      "url": "/projects/new",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/projects/new",
+      "text": "设置项目 基本信息 代码仓库 人员和代理 就绪检查 名称 项目名称至少需要 2 个字符 标识符 项目 URL 标识符。创建项目之前可以修改。 标识符必须是由小写字母、数字和连字符组成的字符串 代码 工单编号示例：KEY-12。 代码至少需要 2 个字符 描述 创建项目",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "设置项目"
+        ],
+        "buttons": [
+          "代码仓库",
+          "人员和代理",
+          "就绪检查",
+          "创建项目"
+        ]
+      },
+      "axe": [],
+      "action": "Ready check",
+      "clicked": true,
+      "sameStep": "基本信息",
+      "feedback": [
+        "项目名称至少需要 2 个字符",
+        "标识符必须是由小写字母、数字和连字符组成的字符串",
+        "代码至少需要 2 个字符"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "就绪检查"
+      ],
+      "after": "设置项目 基本信息 代码仓库 人员和代理 就绪检查 名称 项目名称至少需要 2 个字符 标识符 项目 URL 标识符。创建项目之前可以修改。 标识符必须是由小写字母、数字和连字符组成的字符串 代码 工单编号示例：KEY-12。 代码至少需要 2 个字符 描述 创建项目",
+      "afterPath": "/projects/new",
+      "fields": [
+        [
+          "project-wizard-name",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-slug",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-key",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-description",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        368,
+        1136,
+        72,
+        840,
+        0
+      ]
+    },
+    {
+      "id": 11,
+      "url": "/projects/new",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/projects/new",
+      "text": "Set up your project Basics Repositories People and agents Ready check Name Name must be at least 2 characters Slug The project URL identifier. You can edit it before creating the project. Slug must be lowercase alphanumeric with hyphens Key Ticket references will look like KEY-12. Key must be at least 2 characters Description Create Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Set up your project"
+        ],
+        "buttons": [
+          "Repositories",
+          "People and agents",
+          "Ready check",
+          "Create Project"
+        ]
+      },
+      "axe": [],
+      "action": "Ready check",
+      "clicked": true,
+      "sameStep": "Basics",
+      "feedback": [
+        "Name must be at least 2 characters",
+        "Slug must be lowercase alphanumeric with hyphens",
+        "Key must be at least 2 characters"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Ready check"
+      ],
+      "after": "Set up your project Basics Repositories People and agents Ready check Name Name must be at least 2 characters Slug The project URL identifier. You can edit it before creating the project. Slug must be lowercase alphanumeric with hyphens Key Ticket references will look like KEY-12. Key must be at least 2 characters Description Create Project",
+      "afterPath": "/projects/new",
+      "fields": [
+        [
+          "project-wizard-name",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-slug",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-key",
+          "text",
+          1
+        ],
+        [
+          "project-wizard-description",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        448,
+        1216,
+        72,
+        840,
+        0
+      ]
+    }
+  ]
+}

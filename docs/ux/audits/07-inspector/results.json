@@ -1,0 +1,325 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "lang": "en",
+      "nodes": 2,
+      "event": [
+        118,
+        40,
+        "Assigned to Running"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "Timeline\nFull log of attempt 1 →\n\nNo events yet",
+      "messages": [
+        "Cancel pending approval: cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 390,
+      "lang": "zh",
+      "nodes": 2,
+      "event": [
+        118,
+        40,
+        "已分配 变为 运行中"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "时间线\n第 1 次尝试的完整日志 →\n\n还没有事件",
+      "messages": [
+        "取消请求等待审批：cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 320,
+      "lang": "en",
+      "nodes": 2,
+      "event": [
+        48,
+        60,
+        "Assigned to Running"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "Timeline\nFull log of attempt 1 →\n\nNo events yet",
+      "messages": [
+        "Cancel pending approval: cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 320,
+      "lang": "zh",
+      "nodes": 2,
+      "event": [
+        48,
+        60,
+        "已分配 变为 运行中"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "时间线\n第 1 次尝试的完整日志 →\n\n还没有事件",
+      "messages": [
+        "取消请求等待审批：cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 768,
+      "lang": "en",
+      "nodes": 2,
+      "event": [
+        133,
+        20,
+        "Assigned to Running"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "Timeline\nFull log of attempt 1 →\n\nNo events yet",
+      "messages": [
+        "Cancel pending approval: cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 768,
+      "lang": "zh",
+      "nodes": 2,
+      "event": [
+        122,
+        20,
+        "已分配 变为 运行中"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "时间线\n第 1 次尝试的完整日志 →\n\n还没有事件",
+      "messages": [
+        "取消请求等待审批：cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 1280,
+      "lang": "en",
+      "nodes": 2,
+      "event": [
+        133,
+        20,
+        "Assigned to Running"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "Timeline\nFull log of attempt 1 →\n\nNo events yet",
+      "messages": [
+        "Cancel pending approval: cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 1280,
+      "lang": "zh",
+      "nodes": 2,
+      "event": [
+        122,
+        20,
+        "已分配 变为 运行中"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "时间线\n第 1 次尝试的完整日志 →\n\n还没有事件",
+      "messages": [
+        "取消请求等待审批：cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 1440,
+      "lang": "en",
+      "nodes": 2,
+      "event": [
+        133,
+        20,
+        "Assigned to Running"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "Timeline\nFull log of attempt 1 →\n\nNo events yet",
+      "messages": [
+        "Cancel pending approval: cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    },
+    {
+      "width": 1440,
+      "lang": "zh",
+      "nodes": 2,
+      "event": [
+        122,
+        20,
+        "已分配 变为 运行中"
+      ],
+      "logs": "/pulse/fleet/jobs/job1/logs?epoch=1",
+      "afterApproval": true,
+      "afterCancel": true,
+      "staleCancel": true,
+      "timeline": "时间线\n第 1 次尝试的完整日志 →\n\n还没有事件",
+      "messages": [
+        "取消请求等待审批：cancel-hold"
+      ],
+      "errors": [
+        "Timeline unavailable",
+        "Cannot read properties of undefined (reading 'id')"
+      ],
+      "posts": [
+        "/projects/pulse/fleet/jobs/job1/cancel",
+        "/projects/pulse/fleet/jobs/job1/requeue"
+      ],
+      "truncated": true,
+      "keyword": "false",
+      "before": "Reviewed the failing test",
+      "after": "",
+      "finish": "/pulse/approvals?id=dispatch-hold",
+      "finishDisabled": true
+    }
+  ]
+}

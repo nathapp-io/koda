@@ -1,0 +1,682 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 47,
+      "url": "/pulse/search?q=restore",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Koda is unavailable We could not verify your session. Please try again. Try again",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda is unavailable"
+        ],
+        "buttons": [
+          "error-page-retry"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-retry",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project search Search the sources you can access in this project. Search Results for “restore” No matches. Try a shorter phrase or a ticket reference.",
+      "afterPath": "/pulse/search?q=restore",
+      "fields": [
+        [
+          "Search project knowledge",
+          "search",
+          "Project search"
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        341,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/pulse/search?q=restore",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Koda 暂时无法使用 无法验证您的会话，请重试。 重试",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Koda 暂时无法使用"
+        ],
+        "buttons": [
+          "error-page-retry"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-retry",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 “restore”的搜索结果 未找到匹配项。请尝试更短的关键词或工单编号。",
+      "afterPath": "/pulse/search?q=restore",
+      "fields": [
+        [
+          "搜索项目知识",
+          "search",
+          "项目搜索"
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        361,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/pulse/search?q=restore",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Koda is unavailable We could not verify your session. Please try again. Try again",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda is unavailable"
+        ],
+        "buttons": [
+          "error-page-retry"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-retry",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project search Search the sources you can access in this project. Search Results for “restore” No matches. Try a shorter phrase or a ticket reference.",
+      "afterPath": "/pulse/search?q=restore",
+      "fields": [
+        [
+          "Search project knowledge",
+          "search",
+          "Project search"
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        337,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/pulse/search?q=restore",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Koda 暂时无法使用 无法验证您的会话，请重试。 重试",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Koda 暂时无法使用"
+        ],
+        "buttons": [
+          "error-page-retry"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-retry",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 “restore”的搜索结果 未找到匹配项。请尝试更短的关键词或工单编号。",
+      "afterPath": "/pulse/search?q=restore",
+      "fields": [
+        [
+          "搜索项目知识",
+          "search",
+          "项目搜索"
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        337,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/pulse/search?q=restore",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]",
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Koda is unavailable We could not verify your session. Please try again. Try again",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda is unavailable"
+        ],
+        "buttons": [
+          "error-page-retry"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-retry",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Project search Search the sources you can access in this project. Search Results for “restore” No matches. Try a shorter phrase or a ticket reference.",
+      "afterPath": "/pulse/search?q=restore",
+      "fields": [
+        [
+          "Search project knowledge",
+          "search",
+          "Project search"
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        337,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/missing/page/route",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /home",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/missing/page/route",
+      "text": "Page not found This page or project does not exist, or it was removed. Go to home",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Page not found"
+        ],
+        "buttons": [
+          "error-page-home"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-home",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Dashboard What needs you across your projects New Project Create your first project to get started",
+      "afterPath": "/",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        479,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/missing/page/route",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /home",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/missing/page/route",
+      "text": "页面不存在 该页面或项目不存在，或已被删除。 返回首页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "页面不存在"
+        ],
+        "buttons": [
+          "error-page-home"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-home",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "仪表盘 跨项目的待办一览 新建项目 创建您的第一个项目以开始",
+      "afterPath": "/",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        427,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/missing/page/route",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /home",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/missing/page/route",
+      "text": "Page not found This page or project does not exist, or it was removed. Go to home",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Page not found"
+        ],
+        "buttons": [
+          "error-page-home"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-home",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Dashboard What needs you across your projects New Project Create your first project to get started",
+      "afterPath": "/",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        423,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/missing/page/route",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /home",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/missing/page/route",
+      "text": "页面不存在 该页面或项目不存在，或已被删除。 返回首页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "页面不存在"
+        ],
+        "buttons": [
+          "error-page-home"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-home",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "仪表盘 跨项目的待办一览 新建项目 创建您的第一个项目以开始",
+      "afterPath": "/",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        423,
+        0
+      ]
+    },
+    {
+      "id": 47,
+      "url": "/missing/page/route",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /home",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "[NUXT_E1005]"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/missing/page/route",
+      "text": "Page not found This page or project does not exist, or it was removed. Go to home",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Page not found"
+        ],
+        "buttons": [
+          "error-page-home"
+        ]
+      },
+      "axe": [],
+      "action": "@error-page-home",
+      "retryStarted": true,
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Dashboard What needs you across your projects New Project Create your first project to get started",
+      "afterPath": "/",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        423,
+        0
+      ]
+    }
+  ]
+}

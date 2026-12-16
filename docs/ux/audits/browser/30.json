@@ -1,0 +1,389 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 30,
+      "url": "/pulse/code-intel",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/status",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/symbols"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession",
+        "/code-intel/status?projectSlug=pulse",
+        "/code-intel/symbols?projectSlug=pulse&q=offline",
+        "/code-intel/symbols?projectSlug=pulse&q=offline"
+      ],
+      "path": "/pulse/code-intel",
+      "text": "Code Intel Search Enter a search query to find symbols.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Code Intel"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "Code Intel Search No symbols match \"restoreSession\" in this project. Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed. No repositories are indexed yet.",
+      "feedback": [
+        "Lookup unavailable"
+      ],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Code Intel Search No symbols match \"offline\" in this project. Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed. No repositories are indexed yet.",
+      "afterPath": "/pulse/code-intel",
+      "fields": [
+        [
+          "Search symbols by name...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        495,
+        0
+      ]
+    },
+    {
+      "id": 30,
+      "url": "/pulse/code-intel",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/status",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/symbols"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession",
+        "/code-intel/status?projectSlug=pulse",
+        "/code-intel/symbols?projectSlug=pulse&q=offline",
+        "/code-intel/symbols?projectSlug=pulse&q=offline"
+      ],
+      "path": "/pulse/code-intel",
+      "text": "代码智能 搜索 输入搜索关键词以查找符号。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代码智能"
+        ],
+        "buttons": [
+          "搜索"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "代码智能 搜索 本项目中没有与“restoreSession”匹配的符号。 只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。 尚无已索引的代码仓库。",
+      "feedback": [
+        "Lookup unavailable"
+      ],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "代码智能 搜索 本项目中没有与“offline”匹配的符号。 只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。 尚无已索引的代码仓库。",
+      "afterPath": "/pulse/code-intel",
+      "fields": [
+        [
+          "按名称搜索符号...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        495,
+        0
+      ]
+    },
+    {
+      "id": 30,
+      "url": "/pulse/code-intel",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/status",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/symbols"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession",
+        "/code-intel/status?projectSlug=pulse",
+        "/code-intel/symbols?projectSlug=pulse&q=offline",
+        "/code-intel/symbols?projectSlug=pulse&q=offline"
+      ],
+      "path": "/pulse/code-intel",
+      "text": "Code Intel Search Enter a search query to find symbols.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Code Intel"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "Code Intel Search No symbols match \"restoreSession\" in this project. Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed. No repositories are indexed yet.",
+      "feedback": [
+        "Lookup unavailable"
+      ],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Code Intel Search No symbols match \"offline\" in this project. Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed. No repositories are indexed yet.",
+      "afterPath": "/pulse/code-intel",
+      "fields": [
+        [
+          "Search symbols by name...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        491,
+        0
+      ]
+    },
+    {
+      "id": 30,
+      "url": "/pulse/code-intel",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/status",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/symbols"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession",
+        "/code-intel/status?projectSlug=pulse",
+        "/code-intel/symbols?projectSlug=pulse&q=offline",
+        "/code-intel/symbols?projectSlug=pulse&q=offline"
+      ],
+      "path": "/pulse/code-intel",
+      "text": "代码智能 搜索 输入搜索关键词以查找符号。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代码智能"
+        ],
+        "buttons": [
+          "搜索"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "代码智能 搜索 本项目中没有与“restoreSession”匹配的符号。 只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。 尚无已索引的代码仓库。",
+      "feedback": [
+        "Lookup unavailable"
+      ],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "代码智能 搜索 本项目中没有与“offline”匹配的符号。 只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。 尚无已索引的代码仓库。",
+      "afterPath": "/pulse/code-intel",
+      "fields": [
+        [
+          "按名称搜索符号...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        491,
+        0
+      ]
+    },
+    {
+      "id": 30,
+      "url": "/pulse/code-intel",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/status",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live",
+        "GET /code-intel/symbols",
+        "GET /code-intel/symbols"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession",
+        "/code-intel/status?projectSlug=pulse",
+        "/code-intel/symbols?projectSlug=pulse&q=offline",
+        "/code-intel/symbols?projectSlug=pulse&q=offline"
+      ],
+      "path": "/pulse/code-intel",
+      "text": "Code Intel Search Enter a search query to find symbols.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Code Intel"
+        ],
+        "buttons": [
+          "Search"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "Code Intel Search No symbols match \"restoreSession\" in this project. Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed. No repositories are indexed yet.",
+      "feedback": [
+        "Lookup unavailable"
+      ],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Code Intel Search No symbols match \"offline\" in this project. Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed. No repositories are indexed yet.",
+      "afterPath": "/pulse/code-intel",
+      "fields": [
+        [
+          "Search symbols by name...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        491,
+        0
+      ]
+    }
+  ]
+}

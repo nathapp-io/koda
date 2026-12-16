@@ -1,0 +1,707 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 33,
+      "url": "/pulse/settings?tab=tools",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=tools",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Web access Web search applies to native threads only. A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs. Enable web tools Search provider None Tavily Brave Exa SearXNG MCP servers Configure remote MCP servers available to native threads. Tokens are stored in the credential vault. No MCP servers configured. Add MCP server Server ID Server URL Static headers Add header Authentication Static token OAuth Vault token header Transport HTTP SSE Token scheme Bearer (the header carries 'Bearer ‹token›') Raw (the header carries the token) Offer every tool the server lists Allowed tools Add tool nameThe names this server may offer; leave empty to offer none. Timeout (seconds) Enabled Instruct",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Web access",
+          "MCP servers"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "mcp-header-add",
+          "mcp-tool-add",
+          "mcp-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@mcp-tool-add",
+      "clicked": true,
+      "toolsRestored": "read_docs",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "mcp-all-tools",
+        ""
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Web access Web search applies to native threads only. A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs. Enable web tools Search provider None Tavily Brave Exa SearXNG MCP servers Configure remote MCP servers available to native threads. Tokens are stored in the credential vault. No MCP servers configured. Add MCP server Server ID Server URL Static headers Add header Authentication Static token OAuth Vault token header Transport HTTP SSE Token scheme Bearer (the header carries 'Bearer ‹token›') Raw (the header carries the token) Offer every tool the server lists Allowed tools Allowed tools Remove Add tool nameThe names this server may offer; leave empty to offer none. Timeout (seconds) Enabled Instructions Add server",
+      "afterPath": "/pulse/settings?tab=tools",
+      "fields": [
+        [
+          "web-enabled",
+          "checkbox",
+          1
+        ],
+        [
+          "web-backend",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-server-id",
+          "text",
+          1
+        ],
+        [
+          "mcp-server-url",
+          "url",
+          1
+        ],
+        [
+          "mcp-auth-kind",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-header",
+          "text",
+          1
+        ],
+        [
+          "mcp-transport",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-scheme",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-all-tools",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-tool-name-0",
+          "text",
+          1
+        ],
+        [
+          "mcp-timeout-seconds",
+          "text",
+          1
+        ],
+        [
+          "",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-instructions",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        -892,
+        924,
+        0
+      ]
+    },
+    {
+      "id": 33,
+      "url": "/pulse/settings?tab=tools",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=tools",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 网页访问 网页搜索仅适用于原生线程。 线程读取网页后，推送、运行非沙箱命令和打开未见过的网址前都会请求确认。 启用网页工具 搜索提供商 无 Tavily Brave Exa SearXNG MCP 服务器 配置原生线程可用的远程 MCP 服务器。令牌保存在凭据保险库中。 尚未配置 MCP 服务器。 添加 MCP 服务器 服务器 ID 服务器 URL 静态请求头 添加请求头 身份验证 静态令牌 OAuth 保险库令牌请求头 传输协议 HTTP SSE 令牌方案 Bearer（请求头写入 'Bearer <令牌>'） 原始（请求头直接写入令牌） 提供该服务器列出的全部工具 允许的工具 添加工具名称该服务器可提供的工具名称；留空表示不提供任何工具。 超时时间（秒） 启用 说明 添加服务器",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "网页访问",
+          "MCP 服务器"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "mcp-header-add",
+          "mcp-tool-add",
+          "mcp-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@mcp-tool-add",
+      "clicked": true,
+      "toolsRestored": "read_docs",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "mcp-all-tools",
+        ""
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 网页访问 网页搜索仅适用于原生线程。 线程读取网页后，推送、运行非沙箱命令和打开未见过的网址前都会请求确认。 启用网页工具 搜索提供商 无 Tavily Brave Exa SearXNG MCP 服务器 配置原生线程可用的远程 MCP 服务器。令牌保存在凭据保险库中。 尚未配置 MCP 服务器。 添加 MCP 服务器 服务器 ID 服务器 URL 静态请求头 添加请求头 身份验证 静态令牌 OAuth 保险库令牌请求头 传输协议 HTTP SSE 令牌方案 Bearer（请求头写入 'Bearer <令牌>'） 原始（请求头直接写入令牌） 提供该服务器列出的全部工具 允许的工具 允许的工具 移除 添加工具名称该服务器可提供的工具名称；留空表示不提供任何工具。 超时时间（秒） 启用 说明 添加服务器",
+      "afterPath": "/pulse/settings?tab=tools",
+      "fields": [
+        [
+          "web-enabled",
+          "checkbox",
+          1
+        ],
+        [
+          "web-backend",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-server-id",
+          "text",
+          1
+        ],
+        [
+          "mcp-server-url",
+          "url",
+          1
+        ],
+        [
+          "mcp-auth-kind",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-header",
+          "text",
+          1
+        ],
+        [
+          "mcp-transport",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-scheme",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-all-tools",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-tool-name-0",
+          "text",
+          1
+        ],
+        [
+          "mcp-timeout-seconds",
+          "text",
+          1
+        ],
+        [
+          "",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-instructions",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        -872,
+        932,
+        0
+      ]
+    },
+    {
+      "id": 33,
+      "url": "/pulse/settings?tab=tools",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=tools",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Web access Web search applies to native threads only. A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs. Enable web tools Search provider None Tavily Brave Exa SearXNG MCP servers Configure remote MCP servers available to native threads. Tokens are stored in the credential vault. No MCP servers configured. Add MCP server Server ID Server URL Static headers Add header Authentication Static token OAuth Vault token header Transport HTTP SSE Token scheme Bearer (the header carries 'Bearer ‹token›') Raw (the header carries the token) Offer every tool the server lists Allowed tools Add tool nameThe names this server may offer; leave empty to offer none. Timeout (seconds) Enabled Instruct",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Web access",
+          "MCP servers"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "mcp-header-add",
+          "mcp-tool-add",
+          "mcp-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@mcp-tool-add",
+      "clicked": true,
+      "toolsRestored": "read_docs",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "mcp-all-tools",
+        ""
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Web access Web search applies to native threads only. A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs. Enable web tools Search provider None Tavily Brave Exa SearXNG MCP servers Configure remote MCP servers available to native threads. Tokens are stored in the credential vault. No MCP servers configured. Add MCP server Server ID Server URL Static headers Add header Authentication Static token OAuth Vault token header Transport HTTP SSE Token scheme Bearer (the header carries 'Bearer ‹token›') Raw (the header carries the token) Offer every tool the server lists Allowed tools Allowed tools Remove Add tool nameThe names this server may offer; leave empty to offer none. Timeout (seconds) Enabled Instructions Add server",
+      "afterPath": "/pulse/settings?tab=tools",
+      "fields": [
+        [
+          "web-enabled",
+          "checkbox",
+          1
+        ],
+        [
+          "web-backend",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-server-id",
+          "text",
+          1
+        ],
+        [
+          "mcp-server-url",
+          "url",
+          1
+        ],
+        [
+          "mcp-auth-kind",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-header",
+          "text",
+          1
+        ],
+        [
+          "mcp-transport",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-scheme",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-all-tools",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-tool-name-0",
+          "text",
+          1
+        ],
+        [
+          "mcp-timeout-seconds",
+          "text",
+          1
+        ],
+        [
+          "",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-instructions",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        -720,
+        980,
+        0
+      ]
+    },
+    {
+      "id": 33,
+      "url": "/pulse/settings?tab=tools",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=tools",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 网页访问 网页搜索仅适用于原生线程。 线程读取网页后，推送、运行非沙箱命令和打开未见过的网址前都会请求确认。 启用网页工具 搜索提供商 无 Tavily Brave Exa SearXNG MCP 服务器 配置原生线程可用的远程 MCP 服务器。令牌保存在凭据保险库中。 尚未配置 MCP 服务器。 添加 MCP 服务器 服务器 ID 服务器 URL 静态请求头 添加请求头 身份验证 静态令牌 OAuth 保险库令牌请求头 传输协议 HTTP SSE 令牌方案 Bearer（请求头写入 'Bearer <令牌>'） 原始（请求头直接写入令牌） 提供该服务器列出的全部工具 允许的工具 添加工具名称该服务器可提供的工具名称；留空表示不提供任何工具。 超时时间（秒） 启用 说明 添加服务器",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "网页访问",
+          "MCP 服务器"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "mcp-header-add",
+          "mcp-tool-add",
+          "mcp-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@mcp-tool-add",
+      "clicked": true,
+      "toolsRestored": "read_docs",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "mcp-all-tools",
+        ""
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 网页访问 网页搜索仅适用于原生线程。 线程读取网页后，推送、运行非沙箱命令和打开未见过的网址前都会请求确认。 启用网页工具 搜索提供商 无 Tavily Brave Exa SearXNG MCP 服务器 配置原生线程可用的远程 MCP 服务器。令牌保存在凭据保险库中。 尚未配置 MCP 服务器。 添加 MCP 服务器 服务器 ID 服务器 URL 静态请求头 添加请求头 身份验证 静态令牌 OAuth 保险库令牌请求头 传输协议 HTTP SSE 令牌方案 Bearer（请求头写入 'Bearer <令牌>'） 原始（请求头直接写入令牌） 提供该服务器列出的全部工具 允许的工具 允许的工具 移除 添加工具名称该服务器可提供的工具名称；留空表示不提供任何工具。 超时时间（秒） 启用 说明 添加服务器",
+      "afterPath": "/pulse/settings?tab=tools",
+      "fields": [
+        [
+          "web-enabled",
+          "checkbox",
+          1
+        ],
+        [
+          "web-backend",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-server-id",
+          "text",
+          1
+        ],
+        [
+          "mcp-server-url",
+          "url",
+          1
+        ],
+        [
+          "mcp-auth-kind",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-header",
+          "text",
+          1
+        ],
+        [
+          "mcp-transport",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-scheme",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-all-tools",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-tool-name-0",
+          "text",
+          1
+        ],
+        [
+          "mcp-timeout-seconds",
+          "text",
+          1
+        ],
+        [
+          "",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-instructions",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        -668,
+        988,
+        0
+      ]
+    },
+    {
+      "id": 33,
+      "url": "/pulse/settings?tab=tools",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/mcp-servers",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=tools",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Web access Web search applies to native threads only. A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs. Enable web tools Search provider None Tavily Brave Exa SearXNG MCP servers Configure remote MCP servers available to native threads. Tokens are stored in the credential vault. No MCP servers configured. Add MCP server Server ID Server URL Static headers Add header Authentication Static token OAuth Vault token header Transport HTTP SSE Token scheme Bearer (the header carries 'Bearer ‹token›') Raw (the header carries the token) Offer every tool the server lists Allowed tools Add tool nameThe names this server may offer; leave empty to offer none. Timeout (seconds) Enabled Instruct",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Web access",
+          "MCP servers"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "mcp-header-add",
+          "mcp-tool-add",
+          "mcp-submit"
+        ]
+      },
+      "axe": [],
+      "action": "@mcp-tool-add",
+      "clicked": true,
+      "toolsRestored": "read_docs",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        "mcp-all-tools",
+        ""
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Web access Web search applies to native threads only. A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs. Enable web tools Search provider None Tavily Brave Exa SearXNG MCP servers Configure remote MCP servers available to native threads. Tokens are stored in the credential vault. No MCP servers configured. Add MCP server Server ID Server URL Static headers Add header Authentication Static token OAuth Vault token header Transport HTTP SSE Token scheme Bearer (the header carries 'Bearer ‹token›') Raw (the header carries the token) Offer every tool the server lists Allowed tools Allowed tools Remove Add tool nameThe names this server may offer; leave empty to offer none. Timeout (seconds) Enabled Instructions Add server",
+      "afterPath": "/pulse/settings?tab=tools",
+      "fields": [
+        [
+          "web-enabled",
+          "checkbox",
+          1
+        ],
+        [
+          "web-backend",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-server-id",
+          "text",
+          1
+        ],
+        [
+          "mcp-server-url",
+          "url",
+          1
+        ],
+        [
+          "mcp-auth-kind",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-header",
+          "text",
+          1
+        ],
+        [
+          "mcp-transport",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-token-scheme",
+          "select-one",
+          1
+        ],
+        [
+          "mcp-all-tools",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-tool-name-0",
+          "text",
+          1
+        ],
+        [
+          "mcp-timeout-seconds",
+          "text",
+          1
+        ],
+        [
+          "",
+          "checkbox",
+          1
+        ],
+        [
+          "mcp-instructions",
+          "textarea",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        -668,
+        980,
+        0
+      ]
+    }
+  ]
+}

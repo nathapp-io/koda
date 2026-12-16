@@ -362,6 +362,39 @@ describe('ApprovalRequestBudgetPanel', () => {
   })
 })
 
+/**
+ * US-009 (02-01): the expiry guard reaches the two fleet decision surfaces too. The clock is the
+ * spec's fixed 2026-11-01T00:00:00Z, so an `expiresAt` before it is a request that has run out of time.
+ */
+describe('US-009: an expired fleet request', () => {
+  const expiredAt = { expiresAt: '2026-10-31T23:59:00.000Z' }
+
+  test('an expired bash ask withholds every choice and says the status is being checked', () => {
+    const m = mountPanel(bashRequest(expiredAt))
+    expect(m.app.textOf(m.one('approval-request-expiry-checking'))).toBe(T.t('approvals.panel.expiryChecking'))
+    // The frozen ask still reads; only the decision is withheld.
+    expect(m.byId('approval-request-bash-command')).toHaveLength(1)
+    for (const id of [
+      'approval-request-bash-allow', 'approval-request-bash-allow_for_job', 'approval-request-bash-deny',
+      'approval-request-bash-comment',
+    ]) {
+      expect(m.byId(id)).toHaveLength(0)
+    }
+    // Not the read-only copy: this viewer may decide once the status is known.
+    expect(m.byId('approval-request-bash-readonly')).toHaveLength(0)
+  })
+
+  test('an expired budget stop withholds Raise and Keep', () => {
+    const m = mountPanel(budgetRequest(expiredAt))
+    expect(m.app.textOf(m.one('approval-request-expiry-checking'))).toBe(T.t('approvals.panel.expiryChecking'))
+    expect(m.byId('approval-request-budget-raise')).toHaveLength(0)
+    expect(m.byId('approval-request-budget-keep')).toHaveLength(0)
+    expect(m.byId('approval-request-budget-amount')).toHaveLength(0)
+    expect(m.byId('approval-request-budget-readonly')).toHaveLength(0)
+    expect(m.byId('approval-request-budget-summary')).toHaveLength(1)
+  })
+})
+
 describe('ApprovalRequestOutcome', () => {
   test('AC-14: a settled bash request shows the runner delivered the answer', () => {
     const m = mountPanel(bashRequest({

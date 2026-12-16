@@ -1,0 +1,81 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 14,
+      "url": "/pulse/repos",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/repos",
+      "text": "Repositories Ask an admin to add a repository. You do not have permission to view this project's repositories.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repositories"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    },
+    {
+      "id": 14,
+      "url": "/admin/fleet/repos",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/repos",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/repos?size=100"
+      ],
+      "path": "/admin/fleet/repos",
+      "text": "Repos Repositories koda can clone and push for fleet jobs. Check all Add repo Only global administrators can manage the fleet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Repos"
+        ],
+        "buttons": [
+          "Check all",
+          "Add repo"
+        ]
+      },
+      "enabled": [],
+      "disabled": [
+        "Check all",
+        "Add repo"
+      ]
+    }
+  ]
+}

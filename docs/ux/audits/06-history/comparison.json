@@ -1,0 +1,9 @@
+{
+  "diagnostic": "open explicitly undefined",
+  "query": {
+    "repoId": "east",
+    "runnerId": "r",
+    "requestedById": "a",
+    "size": "20"
+  }
+}

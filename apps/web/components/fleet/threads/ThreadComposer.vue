@@ -3,6 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
+import { inboxHref } from '~/lib/approval-requests'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
 import type { ComposerReason, ThreadMcpCatalogEntry } from '~/lib/thread-types'
 import { activeTrigger, catalogTruncated, filterRows, insertRow, promptRows, resourceRows } from '~/lib/thread-mcp-composer'
@@ -66,6 +68,16 @@ const props = defineProps<{
   hasWaitingMessage?: boolean
   /** Snapshot of the native session's MCP prompts and resources. */
   mcpCatalog?: Record<string, ThreadMcpCatalogEntry>
+  /**
+   * web-ux-p1-fixes US-003: the thread's held-request key (`thread.message.send:<threadId>`). When set, a pending
+   * send is held under it with the fingerprint of `{ text, imageIds }`, so an unchanged repeat is not offered.
+   */
+  holdKey?: string
+  /**
+   * branch fix B4: the project slug whose inbox holds the pending request (`null` for the global one). The pending
+   * notice links to `inboxHref(inboxSlug, id)` beside the request id.
+   */
+  inboxSlug?: string | null
 }>()
 const emit = defineEmits<{
   (event: 'stop'): void
@@ -221,6 +233,25 @@ const draftEmpty = computed(() => String(draft.value ?? '').trim().length === 0 
 const showInput = computed(() => props.composerState.reason !== 'readOnly' && props.composerState.reason !== 'archived')
 const sending = ref(false)
 const pendingApprovalId = ref<string | null>(null)
+/**
+ * web-ux-p1-fixes US-003: the tab-scoped held-request store. The hold is written only from the send handler and read
+ * through this computed, so an unchanged repeat of the held draft is not offered or sent. The fingerprint is the
+ * submitted payload identity: trimmed text plus the attachment ids the message would carry.
+ */
+const held = useHeldRequests()
+const draftFingerprint = computed(() => requestFingerprint({
+  text: String(draft.value ?? '').trim(),
+  imageIds: attachedImages.value,
+}))
+const draftHeld = computed(() => props.holdKey != null && props.holdKey !== '' && held.isHeld(props.holdKey, draftFingerprint.value))
+/** The request this thread still has waiting for approval, read from the tab's hold. */
+const heldRequest = computed(() => props.holdKey != null && props.holdKey !== '' ? held.held(props.holdKey) : null)
+/** The request the persistent notice names: the last answer's, or the one still held for this thread. */
+const pendingNoticeId = computed(() => pendingApprovalId.value ?? heldRequest.value?.requestId ?? null)
+/** The inbox destination beside the pending request id (`inboxHref(slug, id)`). */
+const pendingNoticeHref = computed(() =>
+  pendingNoticeId.value === null ? null : inboxHref(props.inboxSlug ?? null, pendingNoticeId.value),
+)
 
 /**
  * thread-steer US-007: true while the draft carries an image that will or could travel — one whose upload has answered
@@ -281,6 +312,8 @@ watch(hasDraft, (dirty, _, onCleanup) => {
 async function sendDraft(): Promise<void> {
   // An upload still on the wire has no id yet: sending now would drop the image the person just added.
   if (!props.composerState.canSend || sending.value || busy.value) return
+  // Enter can reach this outside the disabled button, so the held guard runs here too.
+  if (draftHeld.value) return
   sending.value = true
   const submittedDraft = String(draft.value ?? '')
   const text = submittedDraft.trim()
@@ -292,7 +325,15 @@ async function sendDraft(): Promise<void> {
     const result = await props.send(text, submittedImages)
     pendingApprovalId.value = result.pendingApproval ?? null
     // The held request names these images: removing a chip now must not delete what the approval will attach.
-    if (result.pendingApproval) attach.value?.holdOnServer(submittedImages)
+    if (result.pendingApproval) {
+      if (props.holdKey != null && props.holdKey !== '') {
+        held.hold(props.holdKey, {
+          requestId: result.pendingApproval,
+          fingerprint: requestFingerprint({ text, imageIds: submittedImages }),
+        })
+      }
+      attach.value?.holdOnServer(submittedImages)
+    }
     if (!result.ok) return
     if (String(draft.value ?? '') === submittedDraft) resetField({ value: '' })
     // The images travelled with this message, so those chips must not be sent twice. Only the submitted ids go: a chip
@@ -377,8 +418,14 @@ function stop(): void {
         @update:images="attachedImages = $event"
         @busy="busy = $event"
       />
-      <p v-if="pendingApprovalId" class="text-sm text-muted-foreground" role="status" data-testid="thread-composer-pending">
-        {{ t('fleet.threads.composer.pendingApproval', { id: pendingApprovalId }) }}
+      <p v-if="pendingNoticeId" class="text-sm text-muted-foreground" role="status" data-testid="thread-composer-pending">
+        {{ t('fleet.threads.composer.pendingApproval', { id: pendingNoticeId }) }}
+        <NuxtLink
+          v-if="pendingNoticeHref"
+          :to="pendingNoticeHref"
+          class="text-link underline"
+          data-testid="thread-composer-pending-link"
+        >{{ t('approvals.inbox.title') }}</NuxtLink>
       </p>
     </template>
     <div v-if="props.showStop || showInput" class="flex justify-end gap-2">
@@ -392,7 +439,7 @@ function stop(): void {
       <Button
         v-if="showInput"
         type="button"
-        :disabled="sending || busy || !props.composerState.canSend || draftEmpty"
+        :disabled="sending || busy || !props.composerState.canSend || draftEmpty || draftHeld"
         data-testid="thread-send"
         @click="sendDraft"
       >{{ t('fleet.threads.composer.send') }}</Button>

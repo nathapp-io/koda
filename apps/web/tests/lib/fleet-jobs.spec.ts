@@ -67,6 +67,15 @@ describe('permissions', () => {
     expect(canCancelJob(job({ state: 'RUNNING' }), { userId: 'u2', canCancel: false, canRequeue: true, canDispatch: true })).toBe(false)
   })
 
+  test('AC-11: a job whose cancellation was already requested cannot be cancelled again', () => {
+    const requestedAt = '2026-10-01T00:01:00.000Z'
+    // Both viewers who could cancel before it was asked: the key holder and the requester.
+    for (const who of [dev, requester]) {
+      expect(canCancelJob(job({ state: 'RUNNING', cancelRequestedAt: requestedAt }), who)).toBe(false)
+      expect(canCancelJob(job({ state: 'RUNNING', cancelRequestedAt: null }), who)).toBe(true)
+    }
+  })
+
   test('requeue: fleet.job.requeue only, from CRASHED, FAILED or CANCELLED', () => {
     expect(['CRASHED', 'FAILED', 'CANCELLED'].map(state => canRequeueJob(job({ state: state as FleetJobDto['state'] }), dev))).toEqual([true, true, true])
     expect(canRequeueJob(job({ state: 'ESCALATED' }), dev)).toBe(false)

@@ -1,0 +1,376 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 28,
+      "url": "/pulse/kb",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/kb/documents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/kb/search"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "restoreSession",
+        "slow",
+        "fast"
+      ],
+      "path": "/pulse/kb",
+      "text": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. Search this project's knowledge Type a question or keywords above and press Search. Results come from the documents indexed for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Knowledge Base"
+        ],
+        "buttons": [
+          "Search",
+          "Documents",
+          "Search",
+          "Optimize"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. No results found.",
+      "intermediate": "s\nSearch\nOptimize\n\nSearches documents and closed tickets.\n\nHigh 0.95\n\nintro\n\nResult for fast\n\ndoc\nDec 16, 2026",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. High 0.95 intro Result for slow doc Dec 16, 2026",
+      "afterPath": "/pulse/kb",
+      "fields": [
+        [
+          "Search the knowledge base...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        489,
+        0
+      ]
+    },
+    {
+      "id": 28,
+      "url": "/pulse/kb",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/kb/documents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/kb/search"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "restoreSession",
+        "slow",
+        "fast"
+      ],
+      "path": "/pulse/kb",
+      "text": "知识库 搜索并管理 pulse 项目的文档。 搜索 文档 搜索 优化 搜索范围包括文档和已关闭的工单。 搜索此项目的知识库 在上方输入问题或关键词，然后点击搜索。结果来自此项目已索引的文档。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "知识库"
+        ],
+        "buttons": [
+          "搜索",
+          "文档",
+          "搜索",
+          "优化"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "知识库 搜索并管理 pulse 项目的文档。 搜索 文档 搜索 优化 搜索范围包括文档和已关闭的工单。 未找到结果。",
+      "intermediate": "知识库\n\n搜索并管理 pulse 项目的文档。\n\n搜索\n文档\n搜索\n优化\n\n搜索范围包括文档和已关闭的工单。\n\n高 0.95\n\nintro\n\nResult for fast\n\ndoc\n2026年12月16日",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "知识库 搜索并管理 pulse 项目的文档。 搜索 文档 搜索 优化 搜索范围包括文档和已关闭的工单。 高 0.95 intro Result for slow doc 2026年12月16日",
+      "afterPath": "/pulse/kb",
+      "fields": [
+        [
+          "搜索知识库...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        489,
+        0
+      ]
+    },
+    {
+      "id": 28,
+      "url": "/pulse/kb",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/kb/documents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/kb/search"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "restoreSession",
+        "slow",
+        "fast"
+      ],
+      "path": "/pulse/kb",
+      "text": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. Search this project's knowledge Type a question or keywords above and press Search. Results come from the documents indexed for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Knowledge Base"
+        ],
+        "buttons": [
+          "Search",
+          "Documents",
+          "Search",
+          "Optimize"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. No results found.",
+      "intermediate": "s\nSearch\nOptimize\n\nSearches documents and closed tickets.\n\nHigh 0.95\n\nintro\n\nResult for fast\n\ndoc\nDec 16, 2026",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. High 0.95 intro Result for slow doc Dec 16, 2026",
+      "afterPath": "/pulse/kb",
+      "fields": [
+        [
+          "Search the knowledge base...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        485,
+        0
+      ]
+    },
+    {
+      "id": 28,
+      "url": "/pulse/kb",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/kb/documents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/kb/search"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "restoreSession",
+        "slow",
+        "fast"
+      ],
+      "path": "/pulse/kb",
+      "text": "知识库 搜索并管理 pulse 项目的文档。 搜索 文档 搜索 优化 搜索范围包括文档和已关闭的工单。 搜索此项目的知识库 在上方输入问题或关键词，然后点击搜索。结果来自此项目已索引的文档。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "知识库"
+        ],
+        "buttons": [
+          "搜索",
+          "文档",
+          "搜索",
+          "优化"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "知识库 搜索并管理 pulse 项目的文档。 搜索 文档 搜索 优化 搜索范围包括文档和已关闭的工单。 未找到结果。",
+      "intermediate": "知识库\n\n搜索并管理 pulse 项目的文档。\n\n搜索\n文档\n搜索\n优化\n\n搜索范围包括文档和已关闭的工单。\n\n高 0.95\n\nintro\n\nResult for fast\n\ndoc\n2026年12月16日",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "知识库 搜索并管理 pulse 项目的文档。 搜索 文档 搜索 优化 搜索范围包括文档和已关闭的工单。 高 0.95 intro Result for slow doc 2026年12月16日",
+      "afterPath": "/pulse/kb",
+      "fields": [
+        [
+          "搜索知识库...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        485,
+        0
+      ]
+    },
+    {
+      "id": 28,
+      "url": "/pulse/kb",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/kb/documents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/kb/search"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "restoreSession",
+        "slow",
+        "fast"
+      ],
+      "path": "/pulse/kb",
+      "text": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. Search this project's knowledge Type a question or keywords above and press Search. Results come from the documents indexed for this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Knowledge Base"
+        ],
+        "buttons": [
+          "Search",
+          "Documents",
+          "Search",
+          "Optimize"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "firstSearch": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. No results found.",
+      "intermediate": "s\nSearch\nOptimize\n\nSearches documents and closed tickets.\n\nHigh 0.95\n\nintro\n\nResult for fast\n\ndoc\nDec 16, 2026",
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "",
+        null,
+        ""
+      ],
+      "after": "Knowledge Base Search and manage documents for the pulse project. Search Documents Search Optimize Searches documents and closed tickets. High 0.95 intro Result for slow doc Dec 16, 2026",
+      "afterPath": "/pulse/kb",
+      "fields": [
+        [
+          "Search the knowledge base...",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        485,
+        0
+      ]
+    }
+  ]
+}

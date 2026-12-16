@@ -368,6 +368,76 @@ describe('Code-intel AC5 (Behavioral SFC mount): toggleSymbol rejection surfaces
 //        endpoints (`/symbols/:id`, `/symbols/:id/callers`, `/symbols/:id/callees`).
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ─────────────────────────────────────────────────────────────────────────────
+// US-005 (finding 30-01) — a failed lookup is a failure, not a negative search
+// result. The setup state is what the template's failure branch reads.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('Code-intel US-005 (Behavioral SFC mount): a failed lookup keeps its own state and Retry re-asks', () => {
+  const sleep = async (ms = 20): Promise<void> => { await new Promise(resolve => setTimeout(resolve, ms)) }
+
+  test('AC-9: a rejecting search sets searchError and keeps the extractApiError toast', async () => {
+    const apiError = Object.assign(new Error('boom'), { data: { ret: 1, message: 'Lookup unavailable' } })
+    const fetchMock = jest.fn(() => Promise.reject(apiError))
+
+    const { bindings, toast } = await mountCodeIntelPage({ slug: 'acme', fetchMock })
+    const searchQuery = bindings.searchQuery as { value: string }
+    searchQuery.value = 'restoreSession'
+    await (bindings.handleSearch as () => Promise<void>)()
+    await sleep()
+
+    expect((bindings.searchError as { value: boolean }).value).toBe(true)
+    expect((bindings.hasSearched as { value: boolean }).value).toBe(true)
+    expect((bindings.symbols as { value: unknown[] }).value).toEqual([])
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect((toast.error as jest.Mock).mock.calls[0][0]).toBe('Lookup unavailable')
+  })
+
+  test('AC-10: a successful empty answer leaves searchError false', async () => {
+    const fetchMock = jest.fn(async () => ({ data: { items: [], total: 0 } }))
+
+    const { bindings } = await mountCodeIntelPage({ slug: 'acme', fetchMock })
+    const searchQuery = bindings.searchQuery as { value: string }
+    searchQuery.value = 'absent'
+    await (bindings.handleSearch as () => Promise<void>)()
+    await sleep(30)
+
+    expect((bindings.searchError as { value: boolean }).value).toBe(false)
+    expect((bindings.symbols as { value: unknown[] }).value).toEqual([])
+  })
+
+  test('AC-11: retrySearch repeats the query that failed, not the edited input text', async () => {
+    const asked: string[] = []
+    const fetchMock = jest.fn(async (url: string, opts?: Record<string, unknown>) => {
+      const query = ((opts?.query ?? {}) as Record<string, string>).q ?? ''
+      if (url === '/code-intel/symbols') {
+        asked.push(query)
+        if (asked.length === 1) throw new Error('offline')
+        return { data: { items: [{ id: 's1', name: 'restoreSession', kind: 'function', file: 'src/session.ts' }], total: 1 } }
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+
+    const { bindings } = await mountCodeIntelPage({ slug: 'acme', fetchMock })
+    const searchQuery = bindings.searchQuery as { value: string }
+    searchQuery.value = 'restoreSession'
+    await (bindings.handleSearch as () => Promise<void>)()
+    await sleep()
+    expect((bindings.searchError as { value: boolean }).value).toBe(true)
+
+    // The user changes the box after the failure, then presses Retry.
+    searchQuery.value = 'something-else'
+    await (bindings.retrySearch as () => Promise<void>)()
+    await sleep()
+
+    expect(asked).toEqual(['restoreSession', 'restoreSession'])
+    expect((bindings.searchError as { value: boolean }).value).toBe(false)
+    const symbols = bindings.symbols as { value: Array<{ name: string }> }
+    expect(symbols.value).toHaveLength(1)
+    expect(symbols.value[0].name).toBe('restoreSession')
+  })
+})
+
 describe('Code-intel AC6 (Behavioral SFC mount): toggleSymbol fetches detail + callers + callees', () => {
   // The /code-intel/symbols search contract returns ONLY id, name, kind, file,
   // signature. The detail panel's docComment/callers/callees come from

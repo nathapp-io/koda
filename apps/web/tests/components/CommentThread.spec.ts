@@ -1,7 +1,7 @@
 import { describe, test, expect, jest } from '@jest/globals'
 import { defineComponent, h, ref } from 'vue'
 import { useField } from 'vee-validate'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { mountSfc, webFile, loadSourceModule } from '../helpers/mount-sfc'
 import { uiStubs, enI18n } from '../helpers/fleet-harness'
 import { settle } from '../helpers/roles-dom'
 import { existsSync, readFileSync } from 'fs'
@@ -19,7 +19,7 @@ const MarkdownEditor = defineComponent({
   },
 })
 
-function mountThread(comments: unknown[] = []) {
+function mountThread(comments: unknown[] = [], post = jest.fn(async () => ({}))) {
   const fields: string[] = []
   const FormField = defineComponent({
     props: { name: { type: String, required: true } },
@@ -33,14 +33,15 @@ function mountThread(comments: unknown[] = []) {
       } })
     },
   })
-  const api = { get: jest.fn(async () => comments), post: jest.fn(async () => ({})), patch: jest.fn(async () => ({})), delete: jest.fn(async () => ({})) }
+  const api = { get: jest.fn(async () => comments), post, patch: jest.fn(async () => ({})), delete: jest.fn(async () => ({})) }
   const toast = { success: jest.fn(), error: jest.fn() }
+  const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
   const app = mountSfc(threadFile, {
     props: { projectSlug: 'proj', ticketRef: 'ABC-1' },
     // The comment body now renders through `~/lib/markdown`, which pulls isomorphic-dompurify (ESM)
     // that this Jest setup cannot load; the rendering itself is covered by
     // tests/components/comment-thread-markdown.spec.ts and the real-stack harness.
-    alias: { '~/lib/markdown': { renderMarkdownWithoutImages: (markdown: string) => markdown } },
+    alias: { '~/lib/markdown': { renderMarkdownWithoutImages: (markdown: string) => markdown }, '~/composables/useHeldRequests': store },
     globals: {
       useApi: () => ({ $api: api }),
       useI18n: () => enI18n(),
@@ -56,8 +57,46 @@ function mountThread(comments: unknown[] = []) {
       SelectTrigger: defineComponent({ setup: (_, { slots }) => () => h('button', slots.default?.()) }),
     },
   })
-  return { app, api, fields }
+  return { app, api, fields, toast, store }
 }
+
+describe('US-008 pending and rejected comment writes', () => {
+  test('pending comment keeps its draft, reports its request and suppresses an unchanged resubmit', async () => {
+    const post = jest.fn(async () => ({ id: 'comment-approval', permissionKey: 'comment.create', status: 'pending' }))
+    const { app, api, toast, store } = mountThread([], post)
+    const editor = app.one('textarea')
+    ;(editor?.props.onInput as (event: Event) => void)({ target: { value: 'draft comment' } } as unknown as Event)
+    await settle()
+    const form = app.one('form')
+    const submit = form?.props.onSubmit as (event: Event) => Promise<void>
+    await submit({ preventDefault: () => undefined } as unknown as Event)
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith('Comment pending approval: comment-approval')
+    expect(toast.success).not.toHaveBeenCalledWith('Comment added')
+    expect(editor?.props.value).toBe('draft comment')
+    await submit({ preventDefault: () => undefined } as unknown as Event)
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(store.useHeldRequests().held('comment.create:proj/ABC-1')?.requestId).toBe('comment-approval')
+    app.unmount()
+  })
+
+  test('rejected comment write shows extracted error and creates no hold', async () => {
+    const post = jest.fn(async () => { throw new Error('comment refused') })
+    const { app, api, toast, store } = mountThread([], post)
+    const editor = app.one('textarea')
+    ;(editor?.props.onInput as (event: Event) => void)({ target: { value: 'draft comment' } } as unknown as Event)
+    await settle()
+    const form = app.one('form')
+    await (form?.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(toast.error).toHaveBeenCalledWith('comment refused')
+    expect(store.useHeldRequests().held('comment.create:proj/ABC-1')).toBeNull()
+    app.unmount()
+  })
+})
 
 describe('US-011 ruling comments', () => {
   const ruling = { id: 'c1', body: 'D-1 (advisor): confirm: test green', type: 'RULING', createdAt: '2026-11-22T00:00:00.000Z', authorUserId: 'u1' }

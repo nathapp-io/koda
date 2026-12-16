@@ -1,0 +1,39 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 25,
+      "url": "/pulse/search?q=restore",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Project search Search the sources you can access in this project. You don’t have access to any search sources in this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

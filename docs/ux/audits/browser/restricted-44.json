@@ -1,0 +1,40 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 44,
+      "url": "/admin/outbox",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/outbox",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/admin/outbox?status=dead"
+      ],
+      "path": "/admin/outbox",
+      "text": "Outbox Status Dead Pending Processing Published The outbox is available to administrators only.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Outbox"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

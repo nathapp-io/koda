@@ -1,0 +1,265 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 37,
+      "url": "/invite/test-invitation",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /invites/test-invitation"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/invite/test-invitation",
+      "text": "K You're invited Join Pulse Full name Password Create account and join",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "You're invited"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Create account and join"
+      ],
+      "after": "K You're invited Join Pulse Full name Password Create account and join",
+      "afterPath": "/invite/test-invitation",
+      "fields": [
+        [
+          "name",
+          "text",
+          1
+        ],
+        [
+          "password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 37,
+      "url": "/invite/test-invitation",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /invites/test-invitation"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/invite/test-invitation",
+      "text": "K 你被邀请了 加入 Pulse 姓名 密码 创建账户并加入",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "你被邀请了"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "创建账户并加入"
+      ],
+      "after": "K 你被邀请了 加入 Pulse 姓名 密码 创建账户并加入",
+      "afterPath": "/invite/test-invitation",
+      "fields": [
+        [
+          "name",
+          "text",
+          1
+        ],
+        [
+          "password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 37,
+      "url": "/invite/test-invitation",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /invites/test-invitation"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/invite/test-invitation",
+      "text": "K You're invited Join Pulse Full name Password Create account and join",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "You're invited"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Create account and join"
+      ],
+      "after": "K You're invited Join Pulse Full name Password Create account and join",
+      "afterPath": "/invite/test-invitation",
+      "fields": [
+        [
+          "name",
+          "text",
+          1
+        ],
+        [
+          "password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 37,
+      "url": "/invite/test-invitation",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /invites/test-invitation"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/invite/test-invitation",
+      "text": "K 你被邀请了 加入 Pulse 姓名 密码 创建账户并加入",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "你被邀请了"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "创建账户并加入"
+      ],
+      "after": "K 你被邀请了 加入 Pulse 姓名 密码 创建账户并加入",
+      "afterPath": "/invite/test-invitation",
+      "fields": [
+        [
+          "name",
+          "text",
+          1
+        ],
+        [
+          "password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1280,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 37,
+      "url": "/invite/test-invitation",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /invites/test-invitation"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/invite/test-invitation",
+      "text": "K You're invited Join Pulse Full name Password Create account and join",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "You're invited"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Create account and join"
+      ],
+      "after": "K You're invited Join Pulse Full name Password Create account and join",
+      "afterPath": "/invite/test-invitation",
+      "fields": [
+        [
+          "name",
+          "text",
+          1
+        ],
+        [
+          "password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1440,
+        0,
+        900,
+        0
+      ]
+    }
+  ]
+}

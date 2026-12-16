@@ -1,0 +1,1055 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "theme": "light",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 790,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 790,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 790,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 790,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 860,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 860,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 860,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 860,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 768,
+      "theme": "light",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 412,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 768,
+      "theme": "light",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 412,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 768,
+      "theme": "dark",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 412,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 768,
+      "theme": "dark",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 412,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1280,
+      "theme": "light",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1280,
+      "theme": "light",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1280,
+      "theme": "dark",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1280,
+      "theme": "dark",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "lang": "en",
+      "project": false,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "lang": "zh",
+      "project": true,
+      "pagerFocus": "BODY",
+      "rawOverflow": 0,
+      "validation": [
+        null,
+        null,
+        "approval-request-reject"
+      ],
+      "stillInvalid": true,
+      "reopenedDraft": "",
+      "countdown": "0:00",
+      "expiredControls": [
+        true,
+        true
+      ],
+      "after": {
+        "focus": "BODY",
+        "overflow": 0,
+        "posts": 1,
+        "queries": [
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100",
+            "current": "2"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "mine": "true",
+            "size": "100"
+          },
+          {
+            "status": "pending",
+            "projectId": "p",
+            "size": "100"
+          }
+        ],
+        "errors": []
+      }
+    }
+  ]
+}

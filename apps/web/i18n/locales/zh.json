@@ -643,6 +643,8 @@
       "deleted": "项目删除成功",
       "deleteConfirm": "确认删除此项目？",
       "deleteConfirmBody": "此操作不可撤销。",
+      "deleteConfirmNamed": "确认删除项目 {name}？",
+      "deleteConfirmNamedBody": "项目 {slug} 将被删除，任何成员都无法再打开它。此操作不可撤销。",
       "noChanges": "没有可保存的变更",
       "threadPrTitle": "线程 Pull Request",
       "threadPrLabel": "在线程 PR 中链接 koda",
@@ -998,8 +1000,10 @@
       "createPendingApproval": "工单等待审批：{id}",
       "createFailed": "创建工单失败",
       "updated": "工单已更新",
+      "updatePendingApproval": "工单更新等待审批：{id}",
       "updateFailed": "更新工单失败",
       "actionFailed": "操作失败",
+      "transitionPendingApproval": "工单状态变更等待审批：{id}",
       "assigned": "工单已指派",
       "unassigned": "工单已取消指派"
     }
@@ -1100,6 +1104,7 @@
       "button": "搜索"
     },
     "empty": "本项目中没有与“{query}”匹配的符号。",
+    "searchFailed": "查询失败，未返回结果。",
     "emptyHint": "只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。",
     "columns": {
       "name": "名称",
@@ -1127,6 +1132,7 @@
     "add": "添加评论",
     "toast": {
       "added": "评论已添加",
+      "addPendingApproval": "评论等待审批：{id}",
       "addFailed": "添加评论失败",
       "updated": "评论已更新",
       "deleted": "评论已删除"
@@ -1336,7 +1342,8 @@
       "promptTitle": "搜索此项目的知识库",
       "promptHint": "在上方输入问题或关键词，然后点击搜索。结果来自此项目已索引的文档。",
       "button": "搜索",
-      "noResults": "未找到结果。"
+      "noResults": "未找到结果。",
+      "resultsFor": "“{query}”的搜索结果"
     },
     "documents": {
       "addButton": "添加文档",
@@ -1596,7 +1603,8 @@
     "retry": {
       "action": "重试",
       "done": "发件箱事件已安排重试。",
-      "pending": "重试申请已提交审批。"
+      "pending": "重试申请已提交审批。",
+      "heldRow": "等待审批：{id}"
     }
   },
   "home": {
@@ -3500,6 +3508,7 @@
       "toast": {
         "cancelRequested": "已请求取消",
         "cancelPendingApproval": "取消请求等待审批：{id}",
+        "requeuePendingApproval": "重试请求等待审批：{id}",
         "requeued": "任务已重新排队"
       },
       "requeuePlacement": "重新排队的调度结果",
@@ -3579,6 +3588,8 @@
     },
     "dispatch": {
       "pendingApproval": "派发请求等待审批：{id}",
+      "conflictUnverified": "无法验证此冲突的原因。",
+      "lastSubmitted": "上次提交：{command}",
       "title": "开始工作",
       "subtitle": "选择任务、仓库和费用上限。",
       "noPermission": "你没有在此项目中派发任务的权限。",
@@ -4046,7 +4057,9 @@
         "deletedNotice": "PR 将删除此文件。放弃此改动即可保留。",
         "leaveConfirm": "离开并丢弃未保存的改动？",
         "leaveConfirmBody": "你对 nax 文件的改动将丢失。",
-        "leaveConfirmLabel": "离开"
+        "leaveConfirmLabel": "离开",
+        "discardAllConfirm": "放弃所有未保存的改动？",
+        "discardAllConfirmBody": "你对 {count} 个文件的改动将丢失，且无法恢复。"
       },
       "problem": {
         "json": "JSON 无效",
@@ -4312,7 +4325,8 @@
       "commentPlaceholder": "可选评论或原因",
       "approve": "批准",
       "reject": "拒绝",
-      "cancel": "取消请求"
+      "cancel": "取消请求",
+      "expiryChecking": "正在检查请求状态"
     },
     "preview": {
       "creation": {

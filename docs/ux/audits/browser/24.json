@@ -1,0 +1,959 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 24,
+      "url": "/admin/fleet/analytics",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/ingest",
+        "GET /projects",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /fleet/ingest"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.574Z&to=2026-12-16T07:56:46.574Z&groupBy=project&top=7",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.574Z&to=2026-12-16T07:56:46.574Z&groupBy=stage",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.574Z&to=2026-12-16T07:56:46.574Z&groupBy=role",
+        "/fleet/ingest?size=20",
+        "/fleet/ingest?size=20"
+      ],
+      "path": "/admin/fleet/analytics",
+      "text": "Fleet analytics Spend across every project, and bundle ingest health. Spending Ingestion 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Project Total spend $0 Jobs 0 Median cost per job - Cache share - Spend over time No fleet spend in this window. Where it goes: by stage Nothing in this window. Where it goes: by session role Nothing in this window.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "Spending",
+          "Ingestion",
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "Pick a start date on or before the end date, at most 366 days apart."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "Apply"
+      ],
+      "after": "Fleet analytics Spend across every project, and bundle ingest health. Spending Ingestion 7 days 30 days 90 days Custom From To (inclusive) Apply Pick a start date on or before the end date, at most 366 days apart. Group by Model Stage Session role Repo Runner Feature Story Project",
+      "afterPath": "/admin/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        577,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/admin/fleet/analytics",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/ingest",
+        "GET /projects",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /fleet/ingest"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.575Z&to=2026-12-16T07:56:46.575Z&groupBy=project&top=7",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.575Z&to=2026-12-16T07:56:46.575Z&groupBy=stage",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.575Z&to=2026-12-16T07:56:46.575Z&groupBy=role",
+        "/fleet/ingest?size=20",
+        "/fleet/ingest?size=20"
+      ],
+      "path": "/admin/fleet/analytics",
+      "text": "集群分析 所有项目的花费，以及运行包导入状态。 支出 数据导入 7 天 30 天 90 天 自定义 分组 模型 阶段 会话角色 仓库 运行器 功能 故事 项目 总花费 $0 任务数 0 每个任务的花费中位数 - 缓存占比 - 花费趋势 此时间范围内没有集群花费。 花费去向：按阶段 此时间范围内没有数据。 花费去向：按会话角色 此时间范围内没有数据。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群分析",
+          "花费趋势",
+          "花费去向：按阶段",
+          "花费去向：按会话角色"
+        ],
+        "buttons": [
+          "支出",
+          "数据导入",
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "开始日期须不晚于结束日期，且间隔不超过 366 天。"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "应用"
+      ],
+      "after": "集群分析 所有项目的花费，以及运行包导入状态。 支出 数据导入 7 天 30 天 90 天 自定义 开始 结束（含） 应用 开始日期须不晚于结束日期，且间隔不超过 366 天。 分组 模型 阶段 会话角色 仓库 运行器 功能 故事 项目",
+      "afterPath": "/admin/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        585,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/admin/fleet/analytics",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/ingest",
+        "GET /projects",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /fleet/ingest"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.584Z&to=2026-12-16T07:56:46.584Z&groupBy=project&top=7",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.584Z&to=2026-12-16T07:56:46.584Z&groupBy=stage",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:46.584Z&to=2026-12-16T07:56:46.584Z&groupBy=role",
+        "/fleet/ingest?size=20",
+        "/fleet/ingest?size=20"
+      ],
+      "path": "/admin/fleet/analytics",
+      "text": "Fleet analytics Spend across every project, and bundle ingest health. Spending Ingestion 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Project Total spend $0 Jobs 0 Median cost per job - Cache share - Spend over time No fleet spend in this window. Where it goes: by stage Nothing in this window. Where it goes: by session role Nothing in this window.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "Spending",
+          "Ingestion",
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "Pick a start date on or before the end date, at most 366 days apart."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "Apply"
+      ],
+      "after": "Fleet analytics Spend across every project, and bundle ingest health. Spending Ingestion 7 days 30 days 90 days Custom From To (inclusive) Apply Pick a start date on or before the end date, at most 366 days apart. Group by Model Stage Session role Repo Runner Feature Story Project",
+      "afterPath": "/admin/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        453,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/admin/fleet/analytics",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/ingest",
+        "GET /projects",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /fleet/ingest"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:48.738Z&to=2026-12-16T07:56:48.738Z&groupBy=project&top=7",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:48.738Z&to=2026-12-16T07:56:48.738Z&groupBy=stage",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:48.738Z&to=2026-12-16T07:56:48.738Z&groupBy=role",
+        "/fleet/ingest?size=20",
+        "/fleet/ingest?size=20"
+      ],
+      "path": "/admin/fleet/analytics",
+      "text": "集群分析 所有项目的花费，以及运行包导入状态。 支出 数据导入 7 天 30 天 90 天 自定义 分组 模型 阶段 会话角色 仓库 运行器 功能 故事 项目 总花费 $0 任务数 0 每个任务的花费中位数 - 缓存占比 - 花费趋势 此时间范围内没有集群花费。 花费去向：按阶段 此时间范围内没有数据。 花费去向：按会话角色 此时间范围内没有数据。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群分析",
+          "花费趋势",
+          "花费去向：按阶段",
+          "花费去向：按会话角色"
+        ],
+        "buttons": [
+          "支出",
+          "数据导入",
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "开始日期须不晚于结束日期，且间隔不超过 366 天。"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "应用"
+      ],
+      "after": "集群分析 所有项目的花费，以及运行包导入状态。 支出 数据导入 7 天 30 天 90 天 自定义 开始 结束（含） 应用 开始日期须不晚于结束日期，且间隔不超过 366 天。 分组 模型 阶段 会话角色 仓库 运行器 功能 故事 项目",
+      "afterPath": "/admin/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        453,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/admin/fleet/analytics",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/ingest",
+        "GET /projects",
+        "GET /live",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /fleet/ingest"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:48.738Z&to=2026-12-16T07:56:48.738Z&groupBy=project&top=7",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:48.738Z&to=2026-12-16T07:56:48.738Z&groupBy=stage",
+        "/fleet/analytics/spend?from=2026-11-16T07:56:48.738Z&to=2026-12-16T07:56:48.738Z&groupBy=role",
+        "/fleet/ingest?size=20",
+        "/fleet/ingest?size=20"
+      ],
+      "path": "/admin/fleet/analytics",
+      "text": "Fleet analytics Spend across every project, and bundle ingest health. Spending Ingestion 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Project Total spend $0 Jobs 0 Median cost per job - Cache share - Spend over time No fleet spend in this window. Where it goes: by stage Nothing in this window. Where it goes: by session role Nothing in this window.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "Spending",
+          "Ingestion",
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "Pick a start date on or before the end date, at most 366 days apart."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "Apply"
+      ],
+      "after": "Fleet analytics Spend across every project, and bundle ingest health. Spending Ingestion 7 days 30 days 90 days Custom From To (inclusive) Apply Pick a start date on or before the end date, at most 366 days apart. Group by Model Stage Session role Repo Runner Feature Story Project",
+      "afterPath": "/admin/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        453,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/pulse/fleet/analytics",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/quality",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/jobs",
+        "GET /projects/pulse/fleet/analytics/ingest",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z&groupBy=model&top=7",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z&groupBy=stage",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z&groupBy=role",
+        "/projects/pulse/fleet/analytics/quality?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z&sort=attempts&limit=10",
+        "/projects/pulse/fleet/analytics/jobs?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/ingest?from=2026-11-16T07:56:50.921Z&to=2026-12-16T07:56:50.921Z"
+      ],
+      "path": "/pulse/fleet/analytics",
+      "text": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Total spend $0 Jobs 0 Median cost per job - First-pass rate - Escalated at finish 0 Spending Quality Costly runs Spend over time No fleet spend in this window. Where it goes: by stage Nothing in this window. Where it goes: by session role Nothing in this window.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom",
+          "Spending",
+          "Quality",
+          "Costly runs"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "Pick a start date on or before the end date, at most 366 days apart."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "Apply"
+      ],
+      "after": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom From To (inclusive) Apply Pick a start date on or before the end date, at most 366 days apart. Group by Model Stage Session role Repo Runner Feature Story",
+      "afterPath": "/pulse/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        505,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/pulse/fleet/analytics",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/quality",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/jobs",
+        "GET /projects/pulse/fleet/analytics/ingest",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z&groupBy=model&top=7",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z&groupBy=stage",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z&groupBy=role",
+        "/projects/pulse/fleet/analytics/quality?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z&sort=attempts&limit=10",
+        "/projects/pulse/fleet/analytics/jobs?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/ingest?from=2026-11-16T07:56:50.927Z&to=2026-12-16T07:56:50.927Z"
+      ],
+      "path": "/pulse/fleet/analytics",
+      "text": "集群分析 集群费用的去向与产出。 7 天 30 天 90 天 自定义 分组 模型 阶段 会话角色 仓库 运行器 功能 故事 总花费 $0 任务数 0 每个任务的花费中位数 - 首次通过率 - 收尾时升级 0 支出 质量 高成本运行 花费趋势 此时间范围内没有集群花费。 花费去向：按阶段 此时间范围内没有数据。 花费去向：按会话角色 此时间范围内没有数据。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群分析",
+          "花费趋势",
+          "花费去向：按阶段",
+          "花费去向：按会话角色"
+        ],
+        "buttons": [
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom",
+          "支出",
+          "质量",
+          "高成本运行"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "开始日期须不晚于结束日期，且间隔不超过 366 天。"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "应用"
+      ],
+      "after": "集群分析 集群费用的去向与产出。 7 天 30 天 90 天 自定义 开始 结束（含） 应用 开始日期须不晚于结束日期，且间隔不超过 366 天。 分组 模型 阶段 会话角色 仓库 运行器 功能 故事",
+      "afterPath": "/pulse/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        525,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/pulse/fleet/analytics",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/quality",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/jobs",
+        "GET /projects/pulse/fleet/analytics/ingest",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z&groupBy=model&top=7",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z&groupBy=stage",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z&groupBy=role",
+        "/projects/pulse/fleet/analytics/quality?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z&sort=attempts&limit=10",
+        "/projects/pulse/fleet/analytics/jobs?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/ingest?from=2026-11-16T07:56:50.928Z&to=2026-12-16T07:56:50.928Z"
+      ],
+      "path": "/pulse/fleet/analytics",
+      "text": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Total spend $0 Jobs 0 Median cost per job - First-pass rate - Escalated at finish 0 Spending Quality Costly runs Spend over time No fleet spend in this window. Where it goes: by stage Nothing in this window. Where it goes: by session role Nothing in this window.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom",
+          "Spending",
+          "Quality",
+          "Costly runs"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "Pick a start date on or before the end date, at most 366 days apart."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "Apply"
+      ],
+      "after": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom From To (inclusive) Apply Pick a start date on or before the end date, at most 366 days apart. Group by Model Stage Session role Repo Runner Feature Story",
+      "afterPath": "/pulse/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        393,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/pulse/fleet/analytics",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/quality",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/jobs",
+        "GET /projects/pulse/fleet/analytics/ingest",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&groupBy=model&top=7",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&groupBy=stage",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&groupBy=role",
+        "/projects/pulse/fleet/analytics/quality?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&sort=attempts&limit=10",
+        "/projects/pulse/fleet/analytics/jobs?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/ingest?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z"
+      ],
+      "path": "/pulse/fleet/analytics",
+      "text": "集群分析 集群费用的去向与产出。 7 天 30 天 90 天 自定义 分组 模型 阶段 会话角色 仓库 运行器 功能 故事 总花费 $0 任务数 0 每个任务的花费中位数 - 首次通过率 - 收尾时升级 0 支出 质量 高成本运行 花费趋势 此时间范围内没有集群花费。 花费去向：按阶段 此时间范围内没有数据。 花费去向：按会话角色 此时间范围内没有数据。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群分析",
+          "花费趋势",
+          "花费去向：按阶段",
+          "花费去向：按会话角色"
+        ],
+        "buttons": [
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom",
+          "支出",
+          "质量",
+          "高成本运行"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "开始日期须不晚于结束日期，且间隔不超过 366 天。"
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "应用"
+      ],
+      "after": "集群分析 集群费用的去向与产出。 7 天 30 天 90 天 自定义 开始 结束（含） 应用 开始日期须不晚于结束日期，且间隔不超过 366 天。 分组 模型 阶段 会话角色 仓库 运行器 功能 故事",
+      "afterPath": "/pulse/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        393,
+        0
+      ]
+    },
+    {
+      "id": 24,
+      "url": "/pulse/fleet/analytics",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/quality",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/jobs",
+        "GET /projects/pulse/fleet/analytics/ingest",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&groupBy=model&top=7",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&groupBy=stage",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&groupBy=role",
+        "/projects/pulse/fleet/analytics/quality?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&sort=attempts&limit=10",
+        "/projects/pulse/fleet/analytics/jobs?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/ingest?from=2026-11-16T07:56:53.083Z&to=2026-12-16T07:56:53.083Z"
+      ],
+      "path": "/pulse/fleet/analytics",
+      "text": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Total spend $0 Jobs 0 Median cost per job - First-pass rate - Escalated at finish 0 Spending Quality Costly runs Spend over time No fleet spend in this window. Where it goes: by stage Nothing in this window. Where it goes: by session role Nothing in this window.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom",
+          "Spending",
+          "Quality",
+          "Costly runs"
+        ]
+      },
+      "axe": [],
+      "action": "@fleet-analytics-range-custom",
+      "clicked": true,
+      "feedback": [
+        "Pick a start date on or before the end date, at most 366 days apart."
+      ],
+      "focus": [
+        "BUTTON",
+        "",
+        "fleet-analytics-range-apply",
+        "Apply"
+      ],
+      "after": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom From To (inclusive) Apply Pick a start date on or before the end date, at most 366 days apart. Group by Model Stage Session role Repo Runner Feature Story",
+      "afterPath": "/pulse/fleet/analytics?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "fleet-analytics-range-from",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-range-to",
+          "date",
+          1
+        ],
+        [
+          "fleet-analytics-group",
+          "select-one",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        393,
+        0
+      ]
+    }
+  ]
+}

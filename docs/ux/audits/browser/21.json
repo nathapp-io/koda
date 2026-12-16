@@ -1,0 +1,780 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 21,
+      "url": "/admin/fleet",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet",
+      "text": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs and runners in every project that need attention, errors first. All clear Active jobs No active jobs Runners Model access No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview",
+          "Needs attention",
+          "Active jobs",
+          "Runners",
+          "Finished in the last 24 hours"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "Runners online\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "Queued\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Running\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Needs attention\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "Model access",
+          "/admin/fleet/model-access"
+        ],
+        [
+          "Spend and quality over time",
+          "/admin/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs and runners in every project that need attention, errors first. All clear Active jobs No active jobs Runners Model access No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "afterPath": "/admin/fleet",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        1336,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/admin/fleet",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet",
+      "text": "集群概览 所有执行机及所有项目的活动任务，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 所有项目中需要关注的任务和执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 模型访问 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群概览",
+          "需要关注",
+          "活动任务",
+          "执行机",
+          "最近 24 小时内完成"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "在线执行机\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "排队中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "运行中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "需要关注\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "模型访问",
+          "/admin/fleet/model-access"
+        ],
+        [
+          "查看费用和质量趋势",
+          "/admin/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "集群概览 所有执行机及所有项目的活动任务，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 所有项目中需要关注的任务和执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 模型访问 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "afterPath": "/admin/fleet",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        1320,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/admin/fleet",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet",
+      "text": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs and runners in every project that need attention, errors first. All clear Active jobs No active jobs Runners Model access No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview",
+          "Needs attention",
+          "Active jobs",
+          "Runners",
+          "Finished in the last 24 hours"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "Runners online\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "Queued\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Running\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Needs attention\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "Model access",
+          "/admin/fleet/model-access"
+        ],
+        [
+          "Spend and quality over time",
+          "/admin/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs and runners in every project that need attention, errors first. All clear Active jobs No active jobs Runners Model access No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "afterPath": "/admin/fleet",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        1194,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/admin/fleet",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet",
+      "text": "集群概览 所有执行机及所有项目的活动任务，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 所有项目中需要关注的任务和执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 模型访问 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群概览",
+          "需要关注",
+          "活动任务",
+          "执行机",
+          "最近 24 小时内完成"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "在线执行机\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "排队中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "运行中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "需要关注\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "模型访问",
+          "/admin/fleet/model-access"
+        ],
+        [
+          "查看费用和质量趋势",
+          "/admin/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "集群概览 所有执行机及所有项目的活动任务，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 所有项目中需要关注的任务和执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 模型访问 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "afterPath": "/admin/fleet",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        1194,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/admin/fleet",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet",
+      "text": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs and runners in every project that need attention, errors first. All clear Active jobs No active jobs Runners Model access No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview",
+          "Needs attention",
+          "Active jobs",
+          "Runners",
+          "Finished in the last 24 hours"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "Runners online\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "Queued\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Running\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Needs attention\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "Model access",
+          "/admin/fleet/model-access"
+        ],
+        [
+          "Spend and quality over time",
+          "/admin/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Fleet overview Every runner and the active jobs of every project. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs and runners in every project that need attention, errors first. All clear Active jobs No active jobs Runners Model access No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "afterPath": "/admin/fleet",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        1194,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/pulse/fleet/overview",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/fleet/overview",
+      "text": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs in this project, and the runners that serve it, that need attention, errors first. All clear Active jobs No active jobs Runners No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview",
+          "Needs attention",
+          "Active jobs",
+          "Runners",
+          "Finished in the last 24 hours"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "Runners online\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "Queued\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Running\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Needs attention\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "Spend and quality over time",
+          "/pulse/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs in this project, and the runners that serve it, that need attention, errors first. All clear Active jobs No active jobs Runners No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "afterPath": "/pulse/fleet/overview",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        1336,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/pulse/fleet/overview",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/fleet/overview",
+      "text": "集群概览 本项目的任务及所有执行机的健康状况，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 本项目中需要关注的任务，以及为本项目服务的执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群概览",
+          "需要关注",
+          "活动任务",
+          "执行机",
+          "最近 24 小时内完成"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "在线执行机\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "排队中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "运行中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "需要关注\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "查看费用和质量趋势",
+          "/pulse/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "集群概览 本项目的任务及所有执行机的健康状况，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 本项目中需要关注的任务，以及为本项目服务的执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "afterPath": "/pulse/fleet/overview",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        1336,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/pulse/fleet/overview",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/fleet/overview",
+      "text": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs in this project, and the runners that serve it, that need attention, errors first. All clear Active jobs No active jobs Runners No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview",
+          "Needs attention",
+          "Active jobs",
+          "Runners",
+          "Finished in the last 24 hours"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "Runners online\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "Queued\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Running\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Needs attention\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "Spend and quality over time",
+          "/pulse/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs in this project, and the runners that serve it, that need attention, errors first. All clear Active jobs No active jobs Runners No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "afterPath": "/pulse/fleet/overview",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        1194,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/pulse/fleet/overview",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/fleet/overview",
+      "text": "集群概览 本项目的任务及所有执行机的健康状况，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 本项目中需要关注的任务，以及为本项目服务的执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "集群概览",
+          "需要关注",
+          "活动任务",
+          "执行机",
+          "最近 24 小时内完成"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "在线执行机\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "排队中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "运行中\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "需要关注\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "查看费用和质量趋势",
+          "/pulse/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "集群概览 本项目的任务及所有执行机的健康状况，每 10 秒刷新一次。 更新于 0 秒前 在线执行机 0/0 排队中 0 运行中 0 需要关注 0 需要关注 本项目中需要关注的任务，以及为本项目服务的执行机，错误优先。 一切正常 活动任务 没有活动任务 执行机 尚未注册执行机 最近 24 小时内完成 最近 24 小时内没有运行 查看费用和质量趋势",
+      "afterPath": "/pulse/fleet/overview",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        1194,
+        0
+      ]
+    },
+    {
+      "id": 21,
+      "url": "/pulse/fleet/overview",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/dashboard",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/fleet/overview",
+      "text": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs in this project, and the runners that serve it, that need attention, errors first. All clear Active jobs No active jobs Runners No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet overview",
+          "Needs attention",
+          "Active jobs",
+          "Runners",
+          "Finished in the last 24 hours"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "drill": [
+        [
+          "Runners online\n0/0",
+          "#fleet-dashboard-runners"
+        ],
+        [
+          "Queued\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Running\n0",
+          "#fleet-dashboard-active"
+        ],
+        [
+          "Needs attention\n0",
+          "#fleet-dashboard-attention"
+        ],
+        [
+          "Spend and quality over time",
+          "/pulse/fleet/analytics"
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Fleet overview This project's jobs and the health of every runner. Refreshes every 10 seconds. Updated 0s ago Runners online 0/0 Queued 0 Running 0 Needs attention 0 Needs attention Jobs in this project, and the runners that serve it, that need attention, errors first. All clear Active jobs No active jobs Runners No runners enrolled Finished in the last 24 hours No runs in the last 24 hours Spend and quality over time",
+      "afterPath": "/pulse/fleet/overview",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        1194,
+        0
+      ]
+    }
+  ]
+}

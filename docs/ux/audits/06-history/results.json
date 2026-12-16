@@ -1,0 +1,1975 @@
+{
+  "browser": "145.0.7632.6",
+  "results": [
+    {
+      "width": 390,
+      "theme": "light",
+      "lang": "en",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "Cancel pending approval: cancel-hold",
+          "Job requeued"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "lang": "zh",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "取消请求等待审批：cancel-hold",
+          "任务已重新排队"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "lang": "en",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "Cancel pending approval: cancel-hold",
+          "Job requeued"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "lang": "zh",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "取消请求等待审批：cancel-hold",
+          "任务已重新排队"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 768,
+      "theme": "light",
+      "lang": "en",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "Cancel pending approval: cancel-hold",
+          "Job requeued"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 768,
+      "theme": "dark",
+      "lang": "zh",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "取消请求等待审批：cancel-hold",
+          "任务已重新排队"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 1280,
+      "theme": "light",
+      "lang": "en",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "Cancel pending approval: cancel-hold",
+          "Job requeued"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 1280,
+      "theme": "dark",
+      "lang": "zh",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "取消请求等待审批：cancel-hold",
+          "任务已重新排队"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "lang": "en",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "Cancel pending approval: cancel-hold",
+          "Job requeued"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "lang": "zh",
+      "overflow": 0,
+      "repos": [
+        "demo/web · Alex",
+        "demo/web · Alex"
+      ],
+      "confirmFocus": [
+        "BODY",
+        null
+      ],
+      "cancelAfterReopen": 1,
+      "retry": {
+        "messages": [
+          "取消请求等待审批：cancel-hold",
+          "任务已重新排队"
+        ],
+        "posts": [
+          "/projects/pulse/fleet/jobs/job1/cancel",
+          "/projects/pulse/fleet/jobs/job0/requeue"
+        ],
+        "job": "FAILED"
+      },
+      "retryOffered": true,
+      "stale": {
+        "badge": 1,
+        "retry": 0
+      },
+      "clearFocus": [
+        "BODY",
+        null
+      ],
+      "pageFocus": [
+        "BODY",
+        null
+      ],
+      "before": {
+        "query": {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        "url": "https://history.invalid/pulse/fleet"
+      },
+      "after": {
+        "query": {
+          "size": "20"
+        },
+        "url": "https://history.invalid/pulse/fleet",
+        "expanded": false
+      },
+      "selects": {
+        "repo": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "runner": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ],
+        "requester": [
+          {
+            "method": "click",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "Enter",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          },
+          {
+            "method": "ArrowDown",
+            "expanded": "false",
+            "options": 16,
+            "disabled": false
+          }
+        ]
+      },
+      "combined": {
+        "state": "FAILED",
+        "linked": "schedule",
+        "size": "20"
+      },
+      "advancedOverflow": 0,
+      "queries": [
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "group": "active",
+          "size": "20"
+        },
+        {
+          "state": "COMPLETED",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "group": "attention",
+          "linked": "thread",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20",
+          "current": "2"
+        },
+        {
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "schedule",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "state": "FAILED",
+          "linked": "ticket",
+          "size": "20"
+        },
+        {
+          "size": "20"
+        }
+      ]
+    }
+  ]
+}

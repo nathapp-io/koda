@@ -643,6 +643,8 @@
       "deleted": "Project deleted successfully",
       "deleteConfirm": "Delete this project?",
       "deleteConfirmBody": "This action cannot be undone.",
+      "deleteConfirmNamed": "Delete project {name}?",
+      "deleteConfirmNamedBody": "The project {slug} is deleted and can no longer be opened by anyone. This action cannot be undone.",
       "noChanges": "No changes to save",
       "threadPrTitle": "Thread pull requests",
       "threadPrLabel": "Link to koda in thread PRs",
@@ -998,8 +1000,10 @@
       "createPendingApproval": "Ticket pending approval: {id}",
       "createFailed": "Failed to create ticket",
       "updated": "Ticket updated successfully",
+      "updatePendingApproval": "Ticket update pending approval: {id}",
       "updateFailed": "Failed to update ticket",
       "actionFailed": "Action failed",
+      "transitionPendingApproval": "Ticket transition pending approval: {id}",
       "assigned": "Ticket assigned",
       "unassigned": "Ticket unassigned"
     }
@@ -1100,6 +1104,7 @@
       "button": "Search"
     },
     "empty": "No symbols match \"{query}\" in this project.",
+    "searchFailed": "The lookup failed. No result was returned.",
     "emptyHint": "Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed.",
     "columns": {
       "name": "Name",
@@ -1127,6 +1132,7 @@
     "add": "Add Comment",
     "toast": {
       "added": "Comment added",
+      "addPendingApproval": "Comment pending approval: {id}",
       "addFailed": "Failed to add comment",
       "updated": "Comment updated",
       "deleted": "Comment deleted"
@@ -1336,7 +1342,8 @@
       "promptTitle": "Search this project's knowledge",
       "promptHint": "Type a question or keywords above and press Search. Results come from the documents indexed for this project.",
       "button": "Search",
-      "noResults": "No results found."
+      "noResults": "No results found.",
+      "resultsFor": "Results for \"{query}\""
     },
     "documents": {
       "addButton": "Add Document",
@@ -1596,7 +1603,8 @@
     "retry": {
       "action": "Retry",
       "done": "Outbox event retry scheduled.",
-      "pending": "Retry request submitted for approval."
+      "pending": "Retry request submitted for approval.",
+      "heldRow": "Pending approval: {id}"
     }
   },
   "home": {
@@ -3500,6 +3508,7 @@
       "toast": {
         "cancelRequested": "Cancel requested",
         "cancelPendingApproval": "Cancel pending approval: {id}",
+        "requeuePendingApproval": "Retry pending approval: {id}",
         "requeued": "Job requeued"
       },
       "requeuePlacement": "Requeue placement",
@@ -3579,6 +3588,8 @@
     },
     "dispatch": {
       "pendingApproval": "Dispatch pending approval: {id}",
+      "conflictUnverified": "The cause of this conflict could not be verified.",
+      "lastSubmitted": "Last submitted: {command}",
       "title": "Start work",
       "subtitle": "Choose the work, repository and spending limit.",
       "noPermission": "You do not have permission to dispatch jobs in this project.",
@@ -4046,7 +4057,9 @@
         "deletedNotice": "This file will be deleted by the PR. Discard the change to keep it.",
         "leaveConfirm": "Leave with unsaved changes?",
         "leaveConfirmBody": "Your edits to nax files are lost.",
-        "leaveConfirmLabel": "Leave"
+        "leaveConfirmLabel": "Leave",
+        "discardAllConfirm": "Discard all unsaved changes?",
+        "discardAllConfirmBody": "Your edits to {count} file(s) are lost. This cannot be undone."
       },
       "problem": {
         "json": "invalid JSON",
@@ -4312,7 +4325,8 @@
       "commentPlaceholder": "Optional comment or reason",
       "approve": "Approve",
       "reject": "Reject",
-      "cancel": "Cancel request"
+      "cancel": "Cancel request",
+      "expiryChecking": "Checking request status"
     },
     "preview": {
       "creation": {

@@ -1,0 +1,453 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 31,
+      "url": "/pulse/timeline",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/timeline",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z"
+      ],
+      "path": "/pulse/timeline",
+      "text": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. No timeline events yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Timeline"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "timeline-to",
+        null,
+        ""
+      ],
+      "after": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. No timeline events yet.",
+      "afterPath": "/pulse/timeline",
+      "fields": [
+        [
+          "timeline-event-type",
+          "select-one",
+          1
+        ],
+        [
+          "timeline-from",
+          "date",
+          1
+        ],
+        [
+          "timeline-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        639,
+        0
+      ]
+    },
+    {
+      "id": 31,
+      "url": "/pulse/timeline",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/timeline",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z"
+      ],
+      "path": "/pulse/timeline",
+      "text": "时间线 事件类型 全部 工单 代理 决策 起始 结束 日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。 暂无时间线事件。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "时间线"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "timeline-to",
+        null,
+        ""
+      ],
+      "after": "时间线 事件类型 全部 工单 代理 决策 起始 结束 日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。 暂无时间线事件。",
+      "afterPath": "/pulse/timeline",
+      "fields": [
+        [
+          "timeline-event-type",
+          "select-one",
+          1
+        ],
+        [
+          "timeline-from",
+          "date",
+          1
+        ],
+        [
+          "timeline-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        639,
+        0
+      ]
+    },
+    {
+      "id": 31,
+      "url": "/pulse/timeline",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/timeline",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z"
+      ],
+      "path": "/pulse/timeline",
+      "text": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. No timeline events yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Timeline"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "timeline-to",
+        null,
+        ""
+      ],
+      "after": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. No timeline events yet.",
+      "afterPath": "/pulse/timeline",
+      "fields": [
+        [
+          "timeline-event-type",
+          "select-one",
+          1
+        ],
+        [
+          "timeline-from",
+          "date",
+          1
+        ],
+        [
+          "timeline-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        475,
+        0
+      ]
+    },
+    {
+      "id": 31,
+      "url": "/pulse/timeline",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/timeline",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z"
+      ],
+      "path": "/pulse/timeline",
+      "text": "时间线 事件类型 全部 工单 代理 决策 起始 结束 日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。 暂无时间线事件。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "时间线"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "timeline-to",
+        null,
+        ""
+      ],
+      "after": "时间线 事件类型 全部 工单 代理 决策 起始 结束 日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。 暂无时间线事件。",
+      "afterPath": "/pulse/timeline",
+      "fields": [
+        [
+          "timeline-event-type",
+          "select-one",
+          1
+        ],
+        [
+          "timeline-from",
+          "date",
+          1
+        ],
+        [
+          "timeline-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        475,
+        0
+      ]
+    },
+    {
+      "id": 31,
+      "url": "/pulse/timeline",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/agents",
+        "GET /live",
+        "GET /projects/pulse/timeline",
+        "GET /projects/pulse/timeline",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z",
+        "/projects/pulse/timeline?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z"
+      ],
+      "path": "/pulse/timeline",
+      "text": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. No timeline events yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Timeline"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "timeline-to",
+        null,
+        ""
+      ],
+      "after": "Timeline Event Type All Ticket Agent Decision From To Dates are your local days. The date pickers follow your browser's date format. No timeline events yet.",
+      "afterPath": "/pulse/timeline",
+      "fields": [
+        [
+          "timeline-event-type",
+          "select-one",
+          1
+        ],
+        [
+          "timeline-from",
+          "date",
+          1
+        ],
+        [
+          "timeline-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        475,
+        0
+      ]
+    }
+  ]
+}

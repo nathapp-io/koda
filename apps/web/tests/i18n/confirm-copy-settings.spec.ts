@@ -23,3 +23,25 @@ describe('US-001 confirmation copy', () => {
     }
   })
 })
+
+/** US-007 (12-01, 15-01): the project delete prompt names its project and Discard all names its count. */
+describe('US-007 named confirmation copy', () => {
+  test('en and zh carry the named project delete and discard-all prompts', () => {
+    const expected = {
+      'projects.settings.deleteConfirmNamed': ['Delete project {name}?', '确认删除项目 {name}？'],
+      'projects.settings.deleteConfirmNamedBody': [
+        'The project {slug} is deleted and can no longer be opened by anyone. This action cannot be undone.',
+        '项目 {slug} 将被删除，任何成员都无法再打开它。此操作不可撤销。',
+      ],
+      'fleet.config.page.discardAllConfirm': ['Discard all unsaved changes?', '放弃所有未保存的改动？'],
+      'fleet.config.page.discardAllConfirmBody': [
+        'Your edits to {count} file(s) are lost. This cannot be undone.',
+        '你对 {count} 个文件的改动将丢失，且无法恢复。',
+      ],
+    } as const
+    for (const [key, [english, chinese]] of Object.entries(expected)) {
+      expect(value(en, key)).toBe(english)
+      expect(value(zh, key)).toBe(chinese)
+    }
+  })
+})

@@ -282,6 +282,8 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
         :show-stop="canStop && turnRunning"
+        :hold-key="`thread.message.send:${threadId}`"
+        :inbox-slug="slug"
         :send="onSend"
         :upload-path="uploadPath"
         :can-upload-images="canUploadImages"

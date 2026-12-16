@@ -26,9 +26,13 @@ export interface JobViewer {
   canDispatch: boolean
 }
 
-/** Cancel: `fleet.job.cancel` or the requester, and only while the job is unfinished. */
-export function canCancelJob(job: Pick<FleetJobDto, 'state' | 'requestedById'>, viewer: JobViewer): boolean {
-  if (isTerminalJobState(job.state)) return false
+/**
+ * Cancel: `fleet.job.cancel` or the requester, and only while the job is unfinished and no
+ * cancellation was already requested (US-001: a second Cancel says nothing new — the first one is
+ * still in force, possibly waiting on an approval).
+ */
+export function canCancelJob(job: Pick<FleetJobDto, 'state' | 'requestedById' | 'cancelRequestedAt'>, viewer: JobViewer): boolean {
+  if (isTerminalJobState(job.state) || job.cancelRequestedAt !== null) return false
   return viewer.canCancel || (viewer.userId !== null && viewer.userId === job.requestedById)
 }
 

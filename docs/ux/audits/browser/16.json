@@ -1,0 +1,640 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 16,
+      "url": "/agents",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /agents",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=AGENT&scope=global&size=200&current=1"
+      ],
+      "path": "/agents",
+      "text": "Agent accounts New agent account No agents yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Agent accounts"
+        ],
+        "buttons": [
+          "agent-create"
+        ]
+      },
+      "axe": [],
+      "action": "@agent-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New agent account Name the account Name Name is required Slug Slug is required Cancel Next",
+      "afterPath": "/agents",
+      "fields": [
+        [
+          "e.g. Subrina Coder",
+          "text",
+          false
+        ],
+        [
+          "auto-generated-from-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        231,
+        613,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "agent-create"
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/agents",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /agents",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=AGENT&scope=global&size=200&current=1"
+      ],
+      "path": "/agents",
+      "text": "代理账号 新建代理账号 暂无代理。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代理账号"
+        ],
+        "buttons": [
+          "agent-create"
+        ]
+      },
+      "axe": [],
+      "action": "@agent-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建代理账号 为账号命名 名称 名称为必填项 标识符 标识符为必填项 取消 下一步",
+      "afterPath": "/agents",
+      "fields": [
+        [
+          "例如：Subrina Coder",
+          "text",
+          false
+        ],
+        [
+          "自动从名称生成",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        231,
+        613,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "agent-create"
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/agents",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /agents",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=AGENT&scope=global&size=200&current=1"
+      ],
+      "path": "/agents",
+      "text": "Agent accounts New agent account No agents yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Agent accounts"
+        ],
+        "buttons": [
+          "agent-create"
+        ]
+      },
+      "axe": [],
+      "action": "@agent-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New agent account Name the account Name Name is required Slug Slug is required Cancel Next",
+      "afterPath": "/agents",
+      "fields": [
+        [
+          "e.g. Subrina Coder",
+          "text",
+          false
+        ],
+        [
+          "auto-generated-from-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        134,
+        634,
+        259,
+        641,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "agent-create"
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/agents",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /agents",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=AGENT&scope=global&size=200&current=1"
+      ],
+      "path": "/agents",
+      "text": "代理账号 新建代理账号 暂无代理。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代理账号"
+        ],
+        "buttons": [
+          "agent-create"
+        ]
+      },
+      "axe": [],
+      "action": "@agent-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "新建代理账号 为账号命名 名称 名称为必填项 标识符 标识符为必填项 取消 下一步",
+      "afterPath": "/agents",
+      "fields": [
+        [
+          "例如：Subrina Coder",
+          "text",
+          false
+        ],
+        [
+          "自动从名称生成",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        390,
+        890,
+        259,
+        641,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "agent-create"
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/agents",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /agents",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=AGENT&scope=global&size=200&current=1"
+      ],
+      "path": "/agents",
+      "text": "Agent accounts New agent account No agents yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Agent accounts"
+        ],
+        "buttons": [
+          "agent-create"
+        ]
+      },
+      "axe": [],
+      "action": "@agent-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New agent account Name the account Name Name is required Slug Slug is required Cancel Next",
+      "afterPath": "/agents",
+      "fields": [
+        [
+          "e.g. Subrina Coder",
+          "text",
+          false
+        ],
+        [
+          "auto-generated-from-name",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        470,
+        970,
+        259,
+        641,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "agent-create"
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/pulse/agents",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/agents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/agents",
+      "text": "Agent accounts Project access is managed in Settings → Members No agents on this project yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Agent accounts"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Agent accounts Project access is managed in Settings → Members No agents on this project yet.",
+      "afterPath": "/pulse/agents",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        411,
+        0
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/pulse/agents",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/agents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/agents",
+      "text": "代理账号 项目访问权限请在 设置 → 成员 中管理 该项目暂无代理。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代理账号"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "代理账号 项目访问权限请在 设置 → 成员 中管理 该项目暂无代理。",
+      "afterPath": "/pulse/agents",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        411,
+        0
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/pulse/agents",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/agents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/agents",
+      "text": "Agent accounts Project access is managed in Settings → Members No agents on this project yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Agent accounts"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Agent accounts Project access is managed in Settings → Members No agents on this project yet.",
+      "afterPath": "/pulse/agents",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        407,
+        0
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/pulse/agents",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/agents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/agents",
+      "text": "代理账号 项目访问权限请在 设置 → 成员 中管理 该项目暂无代理。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "代理账号"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "代理账号 项目访问权限请在 设置 → 成员 中管理 该项目暂无代理。",
+      "afterPath": "/pulse/agents",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        407,
+        0
+      ]
+    },
+    {
+      "id": 16,
+      "url": "/pulse/agents",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/agents",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/agents",
+      "text": "Agent accounts Project access is managed in Settings → Members No agents on this project yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Agent accounts"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Agent accounts Project access is managed in Settings → Members No agents on this project yet.",
+      "afterPath": "/pulse/agents",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        407,
+        0
+      ]
+    }
+  ]
+}

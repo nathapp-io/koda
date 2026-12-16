@@ -1,0 +1,43 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 17,
+      "url": "/admin/fleet/model-access",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/credential-board",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/admin/fleet/model-access",
+      "text": "Model access Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. Refresh Only global administrators can manage the fleet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Model access"
+        ],
+        "buttons": [
+          "fleet-credentials-refresh"
+        ]
+      },
+      "enabled": [],
+      "disabled": [
+        "fleet-credentials-refresh"
+      ]
+    }
+  ]
+}

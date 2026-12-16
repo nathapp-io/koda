@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
+import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
+import { inboxHref } from '~/lib/approval-requests'
 import { useAdminOutbox, type OutboxStatus } from '~/composables/useAdminOutbox'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 
@@ -12,6 +14,34 @@ const { items, total, isLoading, error, status, load, retry } = useAdminOutbox()
 const { permissions: globalPermissions } = useGlobalPermissions()
 const adminOnly = ref(false)
 let latestRequestId = 0
+
+/**
+ * web-ux-p1-fixes US-003: a pending retry is held per outbox event under `outbox.retry:<id>`. The
+ * retry submits nothing, so its fingerprint is `{}`; other events keep their own Retry control.
+ */
+const held = useHeldRequests()
+const RETRY_FINGERPRINT = requestFingerprint({})
+const retryHoldKey = (id: string): string => `outbox.retry:${id}`
+
+/** The approval request this row's retry is waiting on, or null when Retry is offered. */
+function retryHold(item: { id: string }): { requestId: string; fingerprint: string } | null {
+  const hold = held.held(retryHoldKey(item.id))
+  return hold !== null && hold.fingerprint === RETRY_FINGERPRINT ? hold : null
+}
+
+function retryHeld(item: { id: string }): boolean {
+  return held.isHeld(retryHoldKey(item.id), RETRY_FINGERPRINT)
+}
+
+/**
+ * Rows whose retry request is on the wire. Set synchronously before the POST so two rapid clicks
+ * cannot both pass the guard and send duplicate retries, and cleared once the request settles.
+ */
+const retrying = ref<Record<string, boolean>>({})
+
+function retryInFlight(item: { id: string }): boolean {
+  return retrying.value[item.id] === true
+}
 
 async function reload(): Promise<void> {
   const requestId = ++latestRequestId
@@ -39,9 +69,15 @@ function canRetry(item: { status: OutboxStatus }): boolean {
 }
 
 async function retryEvent(id: string): Promise<void> {
+  const key = retryHoldKey(id)
+  // A disabled button does not stop a stub or keyboard handler, and two rapid clicks can both run
+  // before the first answer: the hold and the per-row in-flight flag are checked before any await.
+  if (held.isHeld(key, RETRY_FINGERPRINT) || retrying.value[id] === true) return
+  retrying.value = { ...retrying.value, [id]: true }
   try {
     const outcome = await retry(id)
     if (outcome.kind === 'pending') {
+      held.hold(key, { requestId: outcome.request.id, fingerprint: RETRY_FINGERPRINT })
       toast.success(t('outbox.retry.pending'))
       return
     }
@@ -50,6 +86,11 @@ async function retryEvent(id: string): Promise<void> {
   }
   catch (err: unknown) {
     toast.error(extractApiError(err))
+  }
+  finally {
+    const next = { ...retrying.value }
+    delete next[id]
+    retrying.value = next
   }
 }
 
@@ -103,7 +144,11 @@ onMounted(() => { void reload() })
               <td class="p-3">{{ item.attempts }}</td>
               <td class="p-3">{{ item.lastError ?? '—' }}</td>
               <td class="p-3">
-                <button v-if="canRetry(item)" type="button" class="text-sm text-link hover:underline" @click="retryEvent(item.id)">
+                <div v-if="retryHold(item)" role="status" class="flex flex-col gap-1">
+                  <span data-testid="outbox-row-held">{{ t('outbox.retry.heldRow', { id: retryHold(item)?.requestId }) }}</span>
+                  <NuxtLink :to="inboxHref(null, retryHold(item)?.requestId)" class="text-link underline">{{ t('approvals.inbox.title') }}</NuxtLink>
+                </div>
+                <button v-if="canRetry(item)" type="button" class="text-sm text-link hover:underline disabled:cursor-not-allowed disabled:opacity-50" :disabled="retryHeld(item) || retryInFlight(item)" @click="retryEvent(item.id)">
                   {{ t('outbox.retry.action') }}
                 </button>
               </td>

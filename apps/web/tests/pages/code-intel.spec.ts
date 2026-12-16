@@ -1,6 +1,10 @@
 import { describe, test, expect, jest, beforeAll } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { computed, nextTick, ref } from 'vue'
+import { mountSfc, type Mounted } from '../helpers/mount-sfc'
+import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import type { ToastRecorder } from '../helpers/fleet-harness'
 
 const webDir = join(__dirname, '../..')
 const pagePath = join(webDir, 'pages', '[project]', 'code-intel.vue')
@@ -83,8 +87,9 @@ describe('Code-intel AC1: page invokes $api.get with /code-intel/symbols and que
 
   test('source passes the user query value into query.q', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    // The query.q must reference the page's local query ref (searchQuery).
-    expect(source).toMatch(/query\s*:\s*\{[^}]*q\s*:\s*searchQuery[^}]*\}/)
+    // The query.q must carry the submitted query: US-005 moved the request into `runSearch(query)` so
+    // Retry can repeat the query that failed instead of whatever the input holds.
+    expect(source).toMatch(/query\s*:\s*\{[^}]*q\s*:\s*(searchQuery|query)[^}]*\}/)
   })
 
   test('source invokes the search on a submit handler (handleSearch on click/enter)', () => {
@@ -876,5 +881,179 @@ describe('Code-intel AC6 (Behavioral SSR): click row → rendered detail panel w
     expect(calleesListMatch).not.toBeNull()
     const calleeLis = (calleesListMatch?.[1] ?? '').match(/<li\b/g) || []
     expect(calleeLis).toHaveLength(2)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-005 (finding 30-01) — a failed lookup is a failure with Retry, never a
+// negative answer. These mount the real page and drive its own search box.
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface CodeIntelMount {
+  app: Mounted
+  /** Every `q` the page asked for, in order. */
+  queries: string[]
+  toasts: ToastRecorder
+}
+
+/** Mounts the real page with the `$api.get` answers the test supplies. */
+function mountCodeIntelPage(get: (path: string, opts?: { query?: Record<string, string> }) => Promise<unknown>): CodeIntelMount {
+  const toasts = toastRecorder()
+  const queries: string[] = []
+  const apiGet = jest.fn(async (path: string, opts?: { query?: Record<string, string> }) => {
+    if (opts?.query?.q !== undefined) queries.push(opts.query.q)
+    return await get(path, opts)
+  })
+  const app = mountSfc(pagePath, {
+    components: uiStubs,
+    globals: {
+      computed, ref, nextTick,
+      definePageMeta: () => undefined,
+      useRoute: () => ({ params: { project: 'web' } }),
+      useI18n: () => enI18n(),
+      useApi: () => ({ $api: { get: apiGet } }),
+      useAppToast: () => toasts,
+    },
+  })
+  return { app, queries, toasts }
+}
+
+const settlePage = async (): Promise<void> => {
+  for (let i = 0; i < 6; i += 1) {
+    await new Promise((resolve) => { setImmediate(resolve) })
+    await nextTick()
+  }
+}
+
+/** Types a query and submits it with Enter — the same handler the Search button calls. */
+async function submitQuery(m: CodeIntelMount, query: string): Promise<void> {
+  const input = m.app.find('[data-stub="input"]')[0]
+  ;(input.props['onUpdate:modelValue'] as (value: string) => void)(query)
+  await nextTick()
+  const onKeyup = input.props.onKeyup as ((event: { key: string }) => unknown) | undefined
+  expect(typeof onKeyup).toBe('function')
+  void Promise.resolve(onKeyup?.({ key: 'enter' })).catch(() => undefined)
+  await settlePage()
+}
+
+describe('Code-intel US-005: a failed lookup is a failure with Retry', () => {
+  test('AC-9: a rejecting lookup shows codeIntel.searchFailed with a Retry button and no empty result copy', async () => {
+    const m = mountCodeIntelPage(async () => { throw new Error('Lookup unavailable') })
+
+    await submitQuery(m, 'restoreSession')
+
+    const failed = m.app.one('[data-testid="code-intel-search-failed"]')
+    expect(failed).toBeDefined()
+    expect(m.app.textOf(failed as Mounted['root'])).toContain('The lookup failed. No result was returned.')
+    const retry = m.app.one('[data-testid="code-intel-search-retry"]')
+    expect(retry).toBeDefined()
+    expect(m.app.textOf(retry as Mounted['root'])).toContain('Retry')
+    // Only a successful empty answer may claim there is no match.
+    expect(m.app.text()).not.toContain('No symbols match')
+    // The toast the page already raised stays.
+    expect(m.toasts.errors).toEqual(['Lookup unavailable'])
+    m.app.unmount()
+  })
+
+  test('AC-10: a lookup that resolves with zero symbols renders codeIntel.empty, not a failure', async () => {
+    const m = mountCodeIntelPage(async (path) =>
+      path === '/code-intel/status' ? { symbolCount: 0, repos: [] } : { items: [], total: 0 })
+
+    await submitQuery(m, 'absent')
+
+    expect(m.app.one('[data-testid="code-intel-search-failed"]')).toBeUndefined()
+    expect(m.app.text()).toContain('No symbols match "absent" in this project.')
+    expect(m.app.text()).not.toContain('The lookup failed. No result was returned.')
+    expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
+  })
+
+  test('AC-11: Retry repeats the query that failed and its result replaces the failure message', async () => {
+    let attempts = 0
+    const m = mountCodeIntelPage(async () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('Lookup unavailable')
+      return { items: [{ id: 's1', name: 'restoreSession', kind: 'function', file: 'src/session.ts' }], total: 1 }
+    })
+
+    await submitQuery(m, 'restoreSession')
+    expect(m.app.text()).toContain('The lookup failed. No result was returned.')
+
+    // The input is edited after the failure: Retry still repeats the query that failed.
+    const input = m.app.find('[data-stub="input"]')[0]
+    ;(input.props['onUpdate:modelValue'] as (value: string) => void)('somethingElse')
+    await nextTick()
+    const retry = m.app.one('[data-testid="code-intel-search-retry"]')
+    expect(retry).toBeDefined()
+    const retryClick = (retry as Mounted['root']).props.onClick as () => Promise<void>
+    void Promise.resolve(retryClick()).catch(() => undefined)
+    await settlePage()
+
+    expect(m.queries).toEqual(['restoreSession', 'restoreSession'])
+    expect(m.app.text()).toContain('restoreSession')
+    expect(m.app.text()).not.toContain('The lookup failed. No result was returned.')
+    m.app.unmount()
+  })
+
+  test('AC-11: Retry repeats the submitted query byte for byte, surrounding whitespace included', async () => {
+    let attempts = 0
+    const m = mountCodeIntelPage(async () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('Lookup unavailable')
+      return { items: [{ id: 's1', name: 'restoreSession', kind: 'function', file: 'src/session.ts' }], total: 1 }
+    })
+
+    await submitQuery(m, '  restoreSession  ')
+    expect(m.app.text()).toContain('The lookup failed. No result was returned.')
+    // The empty/answer copy trims the query for display, so it names the symbol without the padding.
+    expect(m.queries).toEqual(['  restoreSession  '])
+
+    const retry = m.app.one('[data-testid="code-intel-search-retry"]')
+    expect(retry).toBeDefined()
+    const retryClick = (retry as Mounted['root']).props.onClick as () => Promise<void>
+    void Promise.resolve(retryClick()).catch(() => undefined)
+    await settlePage()
+
+    // The retry is the same request that failed, not a trimmed rewrite of it.
+    expect(m.queries).toEqual(['  restoreSession  ', '  restoreSession  '])
+    expect(m.app.text()).not.toContain('The lookup failed. No result was returned.')
+    m.app.unmount()
+  })
+})
+
+describe('Code-intel US-005: the failure branch renders before the empty branch', () => {
+  let pageTemplate: string
+
+  beforeAll(() => {
+    pageTemplate = extractTemplateSfc(readFileSync(pagePath, 'utf-8'))
+  })
+
+  test('searchError renders codeIntel.searchFailed and common.retry instead of codeIntel.empty', async () => {
+    const ctx = {
+      ...createRenderContext({
+        isSearching: VueFull.ref(false),
+        hasSearched: VueFull.ref(true),
+        searchError: VueFull.ref(true),
+        symbols: VueFull.ref([]),
+      }),
+    }
+
+    const app = VueFull.createSSRApp({
+      template: pageTemplate,
+      setup: () => ctx,
+      components: {
+        PageHeader: stubDiv('PageHeader'),
+        LoadingState: stubDiv('LoadingState'),
+        Input: stubDiv('Input'),
+        Button: stubDiv('Button'),
+      },
+      directives: { model: {} },
+    })
+
+    const html = await renderToString(app)
+
+    expect(html).toContain('codeIntel.searchFailed')
+    expect(html).toContain('common.retry')
+    expect(html).not.toContain('codeIntel.empty')
   })
 })

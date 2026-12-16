@@ -1,0 +1,168 @@
+{
+  "stack": "koda-test",
+  "version": "v0.5.13",
+  "revision": "4f5ebe1f606e71bc784c2f244ca302472d4d7ce9",
+  "date": "2026-12-16",
+  "observations": {
+    "login-zh": {
+      "status": 200,
+      "lang": "en",
+      "chinese": true,
+      "invalid": 2,
+      "focus": [
+        "INPUT",
+        "login-email"
+      ]
+    },
+    "login-en": {
+      "status": 200,
+      "lang": "en",
+      "chinese": false,
+      "invalid": 2,
+      "focus": [
+        "INPUT",
+        "login-email"
+      ]
+    },
+    "wizard": {
+      "before": "Basics",
+      "after": "Basics",
+      "stillOnWizard": true
+    },
+    "userDialog": {
+      "fields": [
+        {
+          "type": "email",
+          "associated": false
+        },
+        {
+          "type": "text",
+          "associated": false
+        },
+        {
+          "type": "password",
+          "associated": false
+        }
+      ],
+      "invalid": 0,
+      "focus": [
+        "BODY",
+        ""
+      ]
+    },
+    "projectConfirm": {
+      "identifies": false,
+      "initial": "confirm-dialog-cancel",
+      "restored": "project-delete"
+    },
+    "filters-390": {
+      "repo": [
+        [
+          "click",
+          "false",
+          16
+        ],
+        [
+          "Enter",
+          "false",
+          16
+        ],
+        [
+          "ArrowDown",
+          "false",
+          16
+        ]
+      ],
+      "runner": [
+        [
+          "click",
+          "false",
+          16
+        ],
+        [
+          "Enter",
+          "false",
+          16
+        ],
+        [
+          "ArrowDown",
+          "false",
+          16
+        ]
+      ],
+      "requester": [
+        [
+          "click",
+          "false",
+          16
+        ],
+        [
+          "Enter",
+          "false",
+          16
+        ],
+        [
+          "ArrowDown",
+          "false",
+          16
+        ]
+      ]
+    },
+    "filters-1440": {
+      "repo": [
+        [
+          "click",
+          "false",
+          16
+        ],
+        [
+          "Enter",
+          "false",
+          16
+        ],
+        [
+          "ArrowDown",
+          "false",
+          16
+        ]
+      ],
+      "runner": [
+        [
+          "click",
+          "false",
+          16
+        ],
+        [
+          "Enter",
+          "false",
+          16
+        ],
+        [
+          "ArrowDown",
+          "false",
+          16
+        ]
+      ],
+      "requester": [
+        [
+          "click",
+          "false",
+          16
+        ],
+        [
+          "Enter",
+          "false",
+          16
+        ],
+        [
+          "ArrowDown",
+          "false",
+          16
+        ]
+      ]
+    }
+  },
+  "authStatus": 200,
+  "session": true,
+  "logoutStatus": 204
+}

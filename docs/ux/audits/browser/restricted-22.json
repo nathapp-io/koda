@@ -1,0 +1,89 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 22,
+      "url": "/admin/fleet/budgets",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/budgets",
+        "GET /fleet/runners",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/runners?size=100"
+      ],
+      "path": "/admin/fleet/budgets",
+      "text": "Fleet budgets Spending caps for the whole fleet and for single runners. Add policy Only global administrators can manage the fleet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets"
+        ],
+        "buttons": [
+          "fleet-budget-create"
+        ]
+      },
+      "enabled": [],
+      "disabled": [
+        "fleet-budget-create"
+      ]
+    },
+    {
+      "id": 22,
+      "url": "/pulse/fleet/budgets",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/budgets",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/fleet/budgets",
+      "text": "Fleet budgets Spending caps for this project and its repos. Fleet-wide caps are shown read-only. You do not have access to this project.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet budgets"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

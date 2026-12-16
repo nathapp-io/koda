@@ -1,0 +1,1975 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 12,
+      "url": "/pulse/settings",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Project details Manage project details. Name Key Description Brief 0/3000 Save Project Danger zone Deleting a project removes its tickets, settings and history. This cannot be undone. Delete Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Project details",
+          "Danger zone"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "Save Project",
+          "project-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@project-delete",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "confirm-dialog-cancel",
+        "Cancel"
+      ],
+      "after": "Delete this project? This action cannot be undone. Cancel Delete Project",
+      "afterPath": "/pulse/settings",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        322,
+        522,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "project-delete"
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 项目详情 管理项目详情。 名称 代码 描述 项目简介 0/3000 保存项目 危险区域 删除项目会移除其工单、设置和历史记录。此操作无法撤销。 删除项目",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "项目详情",
+          "危险区域"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "保存项目",
+          "project-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@project-delete",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "confirm-dialog-cancel",
+        "取消"
+      ],
+      "after": "确认删除此项目？ 此操作不可撤销。 取消 删除项目",
+      "afterPath": "/pulse/settings",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        322,
+        522,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "project-delete"
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Project details Manage project details. Name Key Description Brief 0/3000 Save Project Danger zone Deleting a project removes its tickets, settings and history. This cannot be undone. Delete Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Project details",
+          "Danger zone"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "Save Project",
+          "project-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@project-delete",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "confirm-dialog-cancel",
+        "Cancel"
+      ],
+      "after": "Delete this project? This action cannot be undone. Cancel Delete Project",
+      "afterPath": "/pulse/settings",
+      "fields": [],
+      "bounds": [
+        128,
+        640,
+        370,
+        530,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "project-delete"
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 项目详情 管理项目详情。 名称 代码 描述 项目简介 0/3000 保存项目 危险区域 删除项目会移除其工单、设置和历史记录。此操作无法撤销。 删除项目",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "项目详情",
+          "危险区域"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "保存项目",
+          "project-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@project-delete",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "confirm-dialog-cancel",
+        "取消"
+      ],
+      "after": "确认删除此项目？ 此操作不可撤销。 取消 删除项目",
+      "afterPath": "/pulse/settings",
+      "fields": [],
+      "bounds": [
+        384,
+        896,
+        370,
+        530,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "project-delete"
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Project details Manage project details. Name Key Description Brief 0/3000 Save Project Danger zone Deleting a project removes its tickets, settings and history. This cannot be undone. Delete Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Project details",
+          "Danger zone"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "Save Project",
+          "project-delete"
+        ]
+      },
+      "axe": [],
+      "action": "@project-delete",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "confirm-dialog-cancel",
+        "Cancel"
+      ],
+      "after": "Delete this project? This action cannot be undone. Cancel Delete Project",
+      "afterPath": "/pulse/settings",
+      "fields": [],
+      "bounds": [
+        464,
+        976,
+        370,
+        530,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "project-delete"
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=automation",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/settings?tab=automation",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Dispatch defaults",
+          "Thread pull requests"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "settings-dispatch-profiles-add",
+          "settings-dispatch-save",
+          "project-thread-pr-koda-link"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "input"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "action": "@settings-dispatch-profiles-add",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "settings-dispatch-profiles-add",
+        "Add"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs",
+      "afterPath": "/pulse/settings?tab=automation",
+      "fields": [
+        [
+          "settings-dispatch-profiles-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        693,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=automation",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/settings?tab=automation",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 Dispatch 默认配置 Dispatch 表单默认使用的配置链。 添加 保存 线程 Pull Request 在线程创建的 Pull Request 正文中加入 koda 链接。 在线程 PR 中链接 koda",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "Dispatch 默认配置",
+          "线程 Pull Request"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "settings-dispatch-profiles-add",
+          "settings-dispatch-save",
+          "project-thread-pr-koda-link"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "input"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "action": "@settings-dispatch-profiles-add",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "settings-dispatch-profiles-add",
+        "添加"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 Dispatch 默认配置 Dispatch 表单默认使用的配置链。 添加 保存 线程 Pull Request 在线程创建的 Pull Request 正文中加入 koda 链接。 在线程 PR 中链接 koda",
+      "afterPath": "/pulse/settings?tab=automation",
+      "fields": [
+        [
+          "settings-dispatch-profiles-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        693,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=automation",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/settings?tab=automation",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Dispatch defaults",
+          "Thread pull requests"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "settings-dispatch-profiles-add",
+          "settings-dispatch-save",
+          "project-thread-pr-koda-link"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "input"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "action": "@settings-dispatch-profiles-add",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "settings-dispatch-profiles-add",
+        "Add"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs",
+      "afterPath": "/pulse/settings?tab=automation",
+      "fields": [
+        [
+          "settings-dispatch-profiles-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        637,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=automation",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/settings?tab=automation",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 Dispatch 默认配置 Dispatch 表单默认使用的配置链。 添加 保存 线程 Pull Request 在线程创建的 Pull Request 正文中加入 koda 链接。 在线程 PR 中链接 koda",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "Dispatch 默认配置",
+          "线程 Pull Request"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "settings-dispatch-profiles-add",
+          "settings-dispatch-save",
+          "project-thread-pr-koda-link"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "input"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "action": "@settings-dispatch-profiles-add",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "settings-dispatch-profiles-add",
+        "添加"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 Dispatch 默认配置 Dispatch 表单默认使用的配置链。 添加 保存 线程 Pull Request 在线程创建的 Pull Request 正文中加入 koda 链接。 在线程 PR 中链接 koda",
+      "afterPath": "/pulse/settings?tab=automation",
+      "fields": [
+        [
+          "settings-dispatch-profiles-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        605,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=automation",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners",
+        "POST /auth/refresh",
+        "POST /auth/refresh"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/settings?tab=automation",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Dispatch defaults",
+          "Thread pull requests"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "settings-dispatch-profiles-add",
+          "settings-dispatch-save",
+          "project-thread-pr-koda-link"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "input"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "action": "@settings-dispatch-profiles-add",
+      "clicked": true,
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        "settings-dispatch-profiles-add",
+        "Add"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs",
+      "afterPath": "/pulse/settings?tab=automation",
+      "fields": [
+        [
+          "settings-dispatch-profiles-input",
+          "text",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        605,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=knowledge",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/knowledge/repos"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=knowledge",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. Repositories This project has no repositories. Document patterns Using the default patterns. One pattern per line; * matches within a folder, ** across folders, and only .md files are indexed. Save patterns Reset to default",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Knowledge index"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "knowledge-patterns-save",
+          "knowledge-patterns-reset"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "textarea"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. Repositories This project has no repositories. Document patterns Using the default patterns. One pattern per line; * matches within a folder, ** across folders, and only .md files are indexed. Save patterns Reset to default",
+      "afterPath": "/pulse/settings?tab=knowledge",
+      "fields": [
+        [
+          "knowledge-patterns",
+          "textarea",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        817,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=knowledge",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/knowledge/repos"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=knowledge",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 知识索引 代理可为此项目搜索的仓库文档和运行结果。 仓库 此项目没有仓库。 文档匹配规则 正在使用默认规则。 每行一条规则；* 匹配单层目录内，** 可跨目录，仅索引 .md 文件。 保存规则 恢复默认",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "知识索引"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "knowledge-patterns-save",
+          "knowledge-patterns-reset"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "textarea"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 知识索引 代理可为此项目搜索的仓库文档和运行结果。 仓库 此项目没有仓库。 文档匹配规则 正在使用默认规则。 每行一条规则；* 匹配单层目录内，** 可跨目录，仅索引 .md 文件。 保存规则 恢复默认",
+      "afterPath": "/pulse/settings?tab=knowledge",
+      "fields": [
+        [
+          "knowledge-patterns",
+          "textarea",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        817,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=knowledge",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/knowledge/repos"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=knowledge",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. Repositories This project has no repositories. Document patterns Using the default patterns. One pattern per line; * matches within a folder, ** across folders, and only .md files are indexed. Save patterns Reset to default",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Knowledge index"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "knowledge-patterns-save",
+          "knowledge-patterns-reset"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "textarea"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. Repositories This project has no repositories. Document patterns Using the default patterns. One pattern per line; * matches within a folder, ** across folders, and only .md files are indexed. Save patterns Reset to default",
+      "afterPath": "/pulse/settings?tab=knowledge",
+      "fields": [
+        [
+          "knowledge-patterns",
+          "textarea",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        745,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=knowledge",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/knowledge/repos"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=knowledge",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 知识索引 代理可为此项目搜索的仓库文档和运行结果。 仓库 此项目没有仓库。 文档匹配规则 正在使用默认规则。 每行一条规则；* 匹配单层目录内，** 可跨目录，仅索引 .md 文件。 保存规则 恢复默认",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "知识索引"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "knowledge-patterns-save",
+          "knowledge-patterns-reset"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "textarea"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 知识索引 代理可为此项目搜索的仓库文档和运行结果。 仓库 此项目没有仓库。 文档匹配规则 正在使用默认规则。 每行一条规则；* 匹配单层目录内，** 可跨目录，仅索引 .md 文件。 保存规则 恢复默认",
+      "afterPath": "/pulse/settings?tab=knowledge",
+      "fields": [
+        [
+          "knowledge-patterns",
+          "textarea",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        697,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=knowledge",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/knowledge/repos"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=knowledge",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. Repositories This project has no repositories. Document patterns Using the default patterns. One pattern per line; * matches within a folder, ** across folders, and only .md files are indexed. Save patterns Reset to default",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Knowledge index"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "knowledge-patterns-save",
+          "knowledge-patterns-reset"
+        ]
+      },
+      "axe": [
+        {
+          "rule": "label",
+          "n": 1,
+          "sample": [
+            [
+              [
+                "textarea"
+              ],
+              "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledb"
+            ]
+          ]
+        }
+      ],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. Repositories This project has no repositories. Document patterns Using the default patterns. One pattern per line; * matches within a folder, ** across folders, and only .md files are indexed. Save patterns Reset to default",
+      "afterPath": "/pulse/settings?tab=knowledge",
+      "fields": [
+        [
+          "knowledge-patterns",
+          "textarea",
+          false
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        697,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=memory",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory/write-mode",
+        "GET /live",
+        "POST /projects/pulse/approval-policies"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=memory",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Apply directly Require approval",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Agent memory writes"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "memory-mode-direct",
+          "memory-mode-proposal"
+        ]
+      },
+      "axe": [],
+      "action": "@memory-mode-proposal",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Apply directly Require approval Synthetic refusal",
+      "afterPath": "/pulse/settings?tab=memory",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        539,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=memory",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory/write-mode",
+        "GET /live",
+        "POST /projects/pulse/approval-policies"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=memory",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 代理记忆写入 选择代理的记忆写入是立即生效还是等待人工审批。 直接生效 需要审批",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "代理记忆写入"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "memory-mode-direct",
+          "memory-mode-proposal"
+        ]
+      },
+      "axe": [],
+      "action": "@memory-mode-proposal",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 代理记忆写入 选择代理的记忆写入是立即生效还是等待人工审批。 直接生效 需要审批 Synthetic refusal",
+      "afterPath": "/pulse/settings?tab=memory",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        539,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=memory",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory/write-mode",
+        "GET /live",
+        "POST /projects/pulse/approval-policies"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=memory",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Apply directly Require approval",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Agent memory writes"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "memory-mode-direct",
+          "memory-mode-proposal"
+        ]
+      },
+      "axe": [],
+      "action": "@memory-mode-proposal",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Apply directly Require approval Synthetic refusal",
+      "afterPath": "/pulse/settings?tab=memory",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        483,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=memory",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory/write-mode",
+        "GET /live",
+        "POST /projects/pulse/approval-policies"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=memory",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 代理记忆写入 选择代理的记忆写入是立即生效还是等待人工审批。 直接生效 需要审批",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "代理记忆写入"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库",
+          "memory-mode-direct",
+          "memory-mode-proposal"
+        ]
+      },
+      "axe": [],
+      "action": "@memory-mode-proposal",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 代理记忆写入 选择代理的记忆写入是立即生效还是等待人工审批。 直接生效 需要审批 Synthetic refusal",
+      "afterPath": "/pulse/settings?tab=memory",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        451,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=memory",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory/write-mode",
+        "GET /live",
+        "POST /projects/pulse/approval-policies",
+        "POST /auth/refresh",
+        "POST /auth/refresh"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=memory",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Apply directly Require approval",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Agent memory writes"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "memory-mode-direct",
+          "memory-mode-proposal"
+        ]
+      },
+      "axe": [],
+      "action": "@memory-mode-proposal",
+      "clicked": true,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Apply directly Require approval Synthetic refusal",
+      "afterPath": "/pulse/settings?tab=memory",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        451,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=vcs",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=vcs",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration No legacy VCS integration is configured. Go to Repositories",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "VCS Integration Settings"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration No legacy VCS integration is configured. Go to Repositories",
+      "afterPath": "/pulse/settings?tab=vcs",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        117,
+        511,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=vcs",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=vcs",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 VCS 集成设置 配置您的版本控制系统集成 尚未配置旧版 VCS 集成。 前往仓库",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "VCS 集成设置"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 VCS 集成设置 配置您的版本控制系统集成 尚未配置旧版 VCS 集成。 前往仓库",
+      "afterPath": "/pulse/settings?tab=vcs",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        117,
+        491,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=vcs",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=vcs",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration No legacy VCS integration is configured. Go to Repositories",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "VCS Integration Settings"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration No legacy VCS integration is configured. Go to Repositories",
+      "afterPath": "/pulse/settings?tab=vcs",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        113,
+        455,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=vcs",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=vcs",
+      "text": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 VCS 集成设置 配置您的版本控制系统集成 尚未配置旧版 VCS 集成。 前往仓库",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目设置",
+          "VCS 集成设置"
+        ],
+        "buttons": [
+          "常规",
+          "成员",
+          "工具",
+          "自动化",
+          "密钥与令牌",
+          "记忆",
+          "VCS 集成",
+          "技能",
+          "知识库"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "项目设置 常规 成员 工具 自动化 密钥与令牌 记忆 VCS 集成 技能 知识库 VCS 集成设置 配置您的版本控制系统集成 尚未配置旧版 VCS 集成。 前往仓库",
+      "afterPath": "/pulse/settings?tab=vcs",
+      "fields": [],
+      "bounds": [
+        224,
+        1280,
+        113,
+        423,
+        0
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=vcs",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=vcs",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration No legacy VCS integration is configured. Go to Repositories",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "VCS Integration Settings"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration No legacy VCS integration is configured. Go to Repositories",
+      "afterPath": "/pulse/settings?tab=vcs",
+      "fields": [],
+      "bounds": [
+        224,
+        1440,
+        113,
+        423,
+        0
+      ]
+    }
+  ]
+}

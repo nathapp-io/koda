@@ -1,0 +1,465 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 40,
+      "url": "/admin/users",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/users",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=USER&scope=global&size=200&current=1"
+      ],
+      "path": "/admin/users",
+      "text": "Users Create accounts, change global roles and disable access. New user Filter Email Name Role Status 2FA Previous Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Users"
+        ],
+        "buttons": [
+          "user-create",
+          "Filter",
+          "Previous",
+          "Next"
+        ]
+      },
+      "axe": [],
+      "action": "@user-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New user Email Email is required Name Name is required Temporary password Share it with the user out of band. Password must be at least 8 characters Cancel Create user",
+      "afterPath": "/admin/users",
+      "fields": [
+        [
+          "",
+          "email",
+          false
+        ],
+        [
+          "",
+          "text",
+          false
+        ],
+        [
+          "",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        174,
+        670,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          3,
+          [
+            "input[type=\"email\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "user-create"
+      ]
+    },
+    {
+      "id": 40,
+      "url": "/admin/users",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/users",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=USER&scope=global&size=200&current=1"
+      ],
+      "path": "/admin/users",
+      "text": "用户 创建账号、调整全局角色、停用访问。 新建用户 筛选 邮箱 姓名 角色 状态 双重认证 上一页 下一页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "用户"
+        ],
+        "buttons": [
+          "user-create",
+          "筛选",
+          "上一页",
+          "下一页"
+        ]
+      },
+      "axe": [],
+      "action": "@user-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建用户 邮箱 请输入邮箱 姓名 请输入姓名 临时密码 请通过其他渠道告知用户。 密码长度至少为 8 个字符 取消 创建用户",
+      "afterPath": "/admin/users",
+      "fields": [
+        [
+          "",
+          "email",
+          false
+        ],
+        [
+          "",
+          "text",
+          false
+        ],
+        [
+          "",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        174,
+        670,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          3,
+          [
+            "input[type=\"email\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "user-create"
+      ]
+    },
+    {
+      "id": 40,
+      "url": "/admin/users",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/users",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=USER&scope=global&size=200&current=1"
+      ],
+      "path": "/admin/users",
+      "text": "Users Create accounts, change global roles and disable access. New user Filter Email Name Role Status 2FA Previous Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Users"
+        ],
+        "buttons": [
+          "user-create",
+          "Filter",
+          "Previous",
+          "Next"
+        ]
+      },
+      "axe": [],
+      "action": "@user-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New user Email Email is required Name Name is required Temporary password Share it with the user out of band. Password must be at least 8 characters Cancel Create user",
+      "afterPath": "/admin/users",
+      "fields": [
+        [
+          "",
+          "email",
+          false
+        ],
+        [
+          "",
+          "text",
+          false
+        ],
+        [
+          "",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        134,
+        634,
+        202,
+        698,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          3,
+          [
+            "input[type=\"email\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "user-create"
+      ]
+    },
+    {
+      "id": 40,
+      "url": "/admin/users",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/users",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=USER&scope=global&size=200&current=1"
+      ],
+      "path": "/admin/users",
+      "text": "用户 创建账号、调整全局角色、停用访问。 新建用户 筛选 邮箱 姓名 角色 状态 双重认证 上一页 下一页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "用户"
+        ],
+        "buttons": [
+          "user-create",
+          "筛选",
+          "上一页",
+          "下一页"
+        ]
+      },
+      "axe": [],
+      "action": "@user-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "新建用户 邮箱 请输入邮箱 姓名 请输入姓名 临时密码 请通过其他渠道告知用户。 密码长度至少为 8 个字符 取消 创建用户",
+      "afterPath": "/admin/users",
+      "fields": [
+        [
+          "",
+          "email",
+          false
+        ],
+        [
+          "",
+          "text",
+          false
+        ],
+        [
+          "",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        390,
+        890,
+        202,
+        698,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          3,
+          [
+            "input[type=\"email\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "user-create"
+      ]
+    },
+    {
+      "id": 40,
+      "url": "/admin/users",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /admin/users",
+        "GET /live",
+        "GET /roles",
+        "GET /role-bindings",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/role-bindings?principalType=USER&scope=global&size=200&current=1"
+      ],
+      "path": "/admin/users",
+      "text": "Users Create accounts, change global roles and disable access. New user Filter Email Name Role Status 2FA Previous Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Users"
+        ],
+        "buttons": [
+          "user-create",
+          "Filter",
+          "Previous",
+          "Next"
+        ]
+      },
+      "axe": [],
+      "action": "@user-create",
+      "clicked": true,
+      "invalid": 0,
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New user Email Email is required Name Name is required Temporary password Share it with the user out of band. Password must be at least 8 characters Cancel Create user",
+      "afterPath": "/admin/users",
+      "fields": [
+        [
+          "",
+          "email",
+          false
+        ],
+        [
+          "",
+          "text",
+          false
+        ],
+        [
+          "",
+          "password",
+          false
+        ]
+      ],
+      "bounds": [
+        470,
+        970,
+        202,
+        698,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [
+        [
+          "label",
+          3,
+          [
+            "input[type=\"email\"]"
+          ]
+        ]
+      ],
+      "escape": [
+        false,
+        "BUTTON",
+        "user-create"
+      ]
+    }
+  ]
+}

@@ -1,13 +1,194 @@
 import { describe, test, expect } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { mountSfc, webFile, loadSourceModule } from '../helpers/mount-sfc'
+import { uiStubs, enI18n } from '../helpers/fleet-harness'
+import { settle } from '../helpers/roles-dom'
 
 const webDir = join(__dirname, '../..')
 const panelPath = join(webDir, 'components', 'TicketActionPanel.vue')
 
-// ──────────────────────────────────────────────────────────────────────────────
-// File existence
-// ──────────────────────────────────────────────────────────────────────────────
+describe('US-008 pending ticket transitions', () => {
+  async function submitDialogAction(action: 'Verify' | 'Approve Fix', permissionKey: string) {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const api = { post: jest.fn(async () => ({ id: 'approval-action', permissionKey, status: 'pending' })) }
+    const toast = { success: jest.fn(), error: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: action === 'Verify' ? 'CREATED' : 'VERIFY_FIX', allowedActions: action === 'Verify' ? ['verify'] : ['verify-fix'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const button = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === action)
+    await (button?.props.onClick as () => void)()
+    await settle()
+    const textarea = app.find('[data-stub="textarea"]')[0]
+    ;(textarea?.props['onUpdate:modelValue'] as (value: string) => void)?.('review text')
+    await settle()
+    const confirm = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === 'Confirm')
+    await (confirm?.props.onClick as () => void)()
+    await settle()
+    return { app, api, toast, store }
+  }
+
+  test('verify-fix-approve uses its mapped permission key and reports pending without transition', async () => {
+    const { app, api, toast } = await submitDialogAction('Approve Fix', 'ticket.transition.verify-fix.approve')
+    expect(api.post).toHaveBeenCalledWith('/projects/proj/tickets/ABC-1/verify-fix?approve=true', { body: 'review text' })
+    expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-action')
+    expect(app.emitted('transition')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('verify pending response blocks unchanged repeat', async () => {
+    const { app, api, toast, store } = await submitDialogAction('Verify', 'ticket.transition.verify')
+    expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-action')
+    const confirm = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === 'Confirm')
+    await (confirm?.props.onClick as () => void)()
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(store.useHeldRequests().held('ticket.transition.verify:proj/ABC-1')?.requestId).toBe('approval-action')
+    app.unmount()
+  })
+
+  test('rejected transition shows extracted error and creates no hold', async () => {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const api = { post: jest.fn(async () => { throw new Error('transition refused') }) }
+    const toast = { success: jest.fn(), error: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: 'CREATED', allowedActions: ['start'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    await (start?.props.onClick as () => void)()
+    await settle()
+    expect(toast.error).toHaveBeenCalledWith('transition refused')
+    expect(store.useHeldRequests().held('ticket.transition.start:proj/ABC-1')).toBeNull()
+    app.unmount()
+  })
+
+  test('pending ticket transition is toasted and blocks an unchanged repeat', async () => {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const api = { post: jest.fn(async () => ({ id: 'approval-1', permissionKey: 'ticket.transition.start', status: 'pending' })) }
+    const toast = { success: jest.fn(), error: jest.fn(), info: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: 'CREATED', allowedActions: ['start'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    await (start?.props.onClick as () => void)()
+    await settle()
+    expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-1')
+    expect(app.emitted('transition')).toHaveLength(0)
+    expect(api.post).toHaveBeenCalledTimes(1)
+    const retry = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    await (retry?.props.onClick as () => void)()
+    await settle()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(store.useHeldRequests().held('ticket.transition.start:proj/ABC-1')?.requestId).toBe('approval-1')
+    app.unmount()
+  })
+})
+
+describe('branch fix B3: a late transition answer keeps the current dialog and draft', () => {
+  function deferredPost() {
+    let resolve: (value: unknown) => void = () => undefined
+    let reject: (reason: unknown) => void = () => undefined
+    const post = jest.fn(() => new Promise((res, rej) => { resolve = res; reject = rej }))
+    return { post, resolve: (value: unknown) => resolve(value), reject: (reason: unknown) => reject(reason) }
+  }
+
+  function mountPanel(post: jest.Mock) {
+    const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
+    const toast = { success: jest.fn(), error: jest.fn() }
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: 'CREATED', allowedActions: ['verify', 'reject'] } },
+      alias: { '~/composables/useHeldRequests': store },
+      globals: { useApi: () => ({ $api: { post } }), useI18n: () => enI18n(), useAppToast: () => toast },
+      components: uiStubs,
+    })
+    const button = (label: string) => app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === label)
+    const textarea = () => app.find('[data-stub="textarea"]')[0]
+    return { app, toast, button, textarea }
+  }
+
+  test('a late success keeps a newer draft typed while the request was in flight', async () => {
+    const pending = deferredPost()
+    const { app, button, textarea } = mountPanel(pending.post)
+    const openVerify = button('Verify')
+    await (openVerify?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('first draft')
+    await settle()
+    const confirm = button('Confirm')
+    const clickAnswer = confirm?.props.onClick as () => void
+
+    const answer = clickAnswer()
+    await settle()
+    expect(pending.post).toHaveBeenCalledTimes(1)
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('second draft')
+    await settle()
+
+    pending.resolve({ status: 'VERIFIED' })
+    await (answer as Promise<void>)
+    await settle()
+
+    expect(textarea()?.props.modelValue).toBe('second draft')
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+    expect(app.emitted('transition')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('a late success does not close a dialog reopened for a new submission', async () => {
+    const pending = deferredPost()
+    const { app, button, textarea } = mountPanel(pending.post)
+    await (button('Verify')?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('first draft')
+    await settle()
+    const answer = (button('Confirm')?.props.onClick as () => void)()
+    await settle()
+
+    await (button('Cancel')?.props.onClick as () => void)()
+    await settle()
+    await (button('Verify')?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('fresh draft')
+    await settle()
+
+    pending.resolve({ status: 'VERIFIED' })
+    await (answer as Promise<void>)
+    await settle()
+
+    expect(textarea()?.props.modelValue).toBe('fresh draft')
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+    app.unmount()
+  })
+
+  test('a failed transition keeps the dialog open and the draft in place', async () => {
+    const pending = deferredPost()
+    const { app, toast, button, textarea } = mountPanel(pending.post)
+    await (button('Verify')?.props.onClick as () => void)()
+    await settle()
+    ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('retry me')
+    await settle()
+    const answer = (button('Confirm')?.props.onClick as () => void)()
+    await settle()
+
+    pending.reject(new Error('transition refused'))
+    await (answer as Promise<void>)
+    await settle()
+
+    expect(toast.error).toHaveBeenCalledWith('transition refused')
+    expect(textarea()?.props.modelValue).toBe('retry me')
+    expect(app.one('[data-stub="dialog"]')?.props.open).toBe(true)
+    expect(app.emitted('transition')).toHaveLength(0)
+    app.unmount()
+  })
+})
 
 describe('US-005-2: components/TicketActionPanel.vue exists', () => {
   test('file is present at components/TicketActionPanel.vue', () => {

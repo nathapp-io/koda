@@ -1,0 +1,134 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 24,
+      "url": "/admin/fleet/analytics",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/analytics/spend",
+        "GET /fleet/ingest",
+        "GET /projects",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/fleet/analytics/spend?from=2026-11-16T08:01:07.594Z&to=2026-12-16T08:01:07.594Z&groupBy=project&top=7",
+        "/fleet/analytics/spend?from=2026-11-16T08:01:07.594Z&to=2026-12-16T08:01:07.594Z&groupBy=stage",
+        "/fleet/analytics/spend?from=2026-11-16T08:01:07.594Z&to=2026-12-16T08:01:07.594Z&groupBy=role",
+        "/fleet/ingest?size=20"
+      ],
+      "path": "/admin/fleet/analytics",
+      "text": "Fleet analytics Spend across every project, and bundle ingest health. Only global administrators can manage the fleet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics"
+        ],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    },
+    {
+      "id": 24,
+      "url": "/pulse/fleet/analytics",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/spend",
+        "GET /projects/pulse/fleet/analytics/quality",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/stories",
+        "GET /projects/pulse/fleet/analytics/jobs",
+        "GET /projects/pulse/fleet/analytics/ingest",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z&groupBy=model&top=7",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z&groupBy=stage",
+        "/projects/pulse/fleet/analytics/spend?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z&groupBy=role",
+        "/projects/pulse/fleet/analytics/quality?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/stories?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z&sort=attempts&limit=10",
+        "/projects/pulse/fleet/analytics/jobs?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z&sort=cost&limit=10",
+        "/projects/pulse/fleet/analytics/ingest?from=2026-11-16T08:01:08.143Z&to=2026-12-16T08:01:08.143Z"
+      ],
+      "path": "/pulse/fleet/analytics",
+      "text": "Fleet analytics Where fleet money goes and what it buys. 7 days 30 days 90 days Custom Group by Model Stage Session role Repo Runner Feature Story Total spend - Jobs - Median cost per job - First-pass rate - Escalated at finish - Spending Quality Costly runs Spend over time Could not load this panel. Retry Where it goes: by stage Could not load this panel. Retry Where it goes: by session role Could not load this panel. Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Fleet analytics",
+          "Spend over time",
+          "Where it goes: by stage",
+          "Where it goes: by session role"
+        ],
+        "buttons": [
+          "fleet-analytics-range-7",
+          "fleet-analytics-range-30",
+          "fleet-analytics-range-90",
+          "fleet-analytics-range-custom",
+          "Spending",
+          "Quality",
+          "Costly runs",
+          "fleet-analytics-spend-retry",
+          "fleet-analytics-stage-retry",
+          "fleet-analytics-role-retry"
+        ]
+      },
+      "enabled": [
+        "fleet-analytics-range-7",
+        "fleet-analytics-range-30",
+        "fleet-analytics-range-90",
+        "fleet-analytics-range-custom",
+        "Spending",
+        "Quality",
+        "Costly runs",
+        "fleet-analytics-spend-retry",
+        "fleet-analytics-stage-retry",
+        "fleet-analytics-role-retry"
+      ],
+      "disabled": []
+    }
+  ]
+}

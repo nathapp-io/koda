@@ -1,0 +1,326 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 12,
+      "url": "/pulse/settings",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Project details Manage project details. Name Key Description Brief 0/3000 Save Project Danger zone Deleting a project removes its tickets, settings and history. This cannot be undone. Delete Project",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Project details",
+          "Danger zone"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "Save Project",
+          "project-delete"
+        ]
+      },
+      "enabled": [
+        "General",
+        "Members",
+        "Tools",
+        "Automation",
+        "Keys & tokens",
+        "Memory",
+        "VCS Integration",
+        "Skills",
+        "Knowledge",
+        "Save Project",
+        "project-delete"
+      ],
+      "disabled": []
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=automation",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/fleet/repos",
+        "GET /projects/pulse/fleet/runners"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/fleet/repos?size=100",
+        "/projects/pulse/fleet/runners?size=100"
+      ],
+      "path": "/pulse/settings?tab=automation",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Dispatch defaults The profile chain the Dispatch form starts with. Add Save Thread pull requests Add a koda link to the body of the pull requests a thread opens. Link to koda in thread PRs You do not have permission to change this setting.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Dispatch defaults",
+          "Thread pull requests"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "settings-dispatch-profiles-add",
+          "settings-dispatch-save",
+          "project-thread-pr-koda-link"
+        ]
+      },
+      "enabled": [
+        "General",
+        "Members",
+        "Tools",
+        "Automation",
+        "Keys & tokens",
+        "Memory",
+        "VCS Integration",
+        "Skills",
+        "Knowledge"
+      ],
+      "disabled": [
+        "settings-dispatch-profiles-add",
+        "settings-dispatch-save",
+        "project-thread-pr-koda-link"
+      ]
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=knowledge",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=knowledge",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Knowledge index Repository documents and run outcomes that agents can search for this project. You do not have permission to view this project's knowledge index.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Knowledge index"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "enabled": [
+        "General",
+        "Members",
+        "Tools",
+        "Automation",
+        "Keys & tokens",
+        "Memory",
+        "VCS Integration",
+        "Skills",
+        "Knowledge"
+      ],
+      "disabled": []
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=memory",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/memory/write-mode",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=memory",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Agent memory writes Choose whether agent memory writes apply immediately or wait for human approval. Failed to load data Retry Synthetic access denied",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Agent memory writes"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "General",
+        "Members",
+        "Tools",
+        "Automation",
+        "Keys & tokens",
+        "Memory",
+        "VCS Integration",
+        "Skills",
+        "Knowledge",
+        "Retry"
+      ],
+      "disabled": []
+    },
+    {
+      "id": 12,
+      "url": "/pulse/settings?tab=vcs",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10"
+      ],
+      "path": "/pulse/settings?tab=vcs",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge VCS Integration Settings Configure your Version Control System integration Failed to load data Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "VCS Integration Settings"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge",
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "General",
+        "Members",
+        "Tools",
+        "Automation",
+        "Keys & tokens",
+        "Memory",
+        "VCS Integration",
+        "Skills",
+        "Knowledge",
+        "Retry"
+      ],
+      "disabled": []
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
+import type { Ref } from 'vue'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
@@ -34,14 +35,20 @@ const request = (over: Partial<ApprovalRequestDetail> = {}): ApprovalRequestDeta
   createdAt: '2026-01-01T00:00:00Z', input: { label: 'safe' }, result: null, details: null, decisions: [], ...over,
 })
 
-function mount(detail: ApprovalRequestDetail, userId: string | null = 'viewer', props: Record<string, unknown> = {}) {
+function mount(
+  detail: ApprovalRequestDetail,
+  userId: string | null = 'viewer',
+  props: Record<string, unknown> = {},
+  /** The countdown the panel reads: a fixed clock by default, a moving one for the expiry cases. */
+  now: Ref<Date> = ref(new Date('2026-11-01T00:00:00.000Z')),
+) {
   return mountSfc(webFile('components', 'approvals', 'ApprovalRequestPanel.vue'), {
     props: { request: detail, userId, busy: false, ...props },
     components: { ...uiStubs, ApprovalsApprovalInputPreview: Preview },
     alias: {
       '~/lib/markdown': markdownStub,
-      // A fixed clock: the real countdown ticks with setInterval, and the panel owns no timer of its own.
-      '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: ref(new Date('2026-11-01T00:00:00.000Z')) }) },
+      // The real countdown ticks with setInterval; the panel owns no timer of its own beyond it.
+      '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now }) },
     },
     globals: { ref, useI18n: () => T },
   })
@@ -160,5 +167,77 @@ describe('ApprovalRequestPanel', () => {
     ;(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
     expect(app.emitted('decide')).toHaveLength(2)
     app.unmount()
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-009 (02-01) — a pending request the countdown has run out of time on
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('US-009 AC-3: an expired pending request withholds the decision', () => {
+  const checking = (app: ReturnType<typeof mount>): string[] =>
+    app.find('[data-testid="approval-request-expiry-checking"]').map((node) => app.textOf(node))
+
+  test('AC-3: renders approvals.panel.expiryChecking, no Approve or Reject, and emits expired once', async () => {
+    // The countdown already reads a moment at the request's own expiry: it has run out of time.
+    const now = ref(new Date('2026-11-01T00:00:00.000Z'))
+    const app = mount(request({ actorType: 'AGENT', expiresAt: '2026-11-01T00:00:00.000Z' }), 'viewer', {}, now)
+    await nextTick()
+
+    expect(checking(app)).toEqual([T.t('approvals.panel.expiryChecking')])
+    expect(app.find('[data-testid="approval-request-approve"]')).toHaveLength(0)
+    expect(app.find('[data-testid="approval-request-reject"]')).toHaveLength(0)
+    expect(app.one('form')).toBeUndefined()
+    expect(app.emitted('expired')).toEqual([['r1']])
+
+    // Countdown ticks: the request is still expired, and the panel does not ask the inbox again.
+    now.value = new Date('2026-11-01T00:00:01.000Z')
+    await nextTick()
+    now.value = new Date('2026-11-01T00:00:05.000Z')
+    await nextTick()
+    expect(checking(app)).toEqual([T.t('approvals.panel.expiryChecking')])
+    expect(app.emitted('expired')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('AC-3 (edge): a live request shows the decide form and emits nothing until the clock passes its expiry', async () => {
+    const now = ref(new Date('2026-11-01T00:00:00.000Z'))
+    const app = mount(request({ actorType: 'AGENT', expiresAt: '2026-11-01T00:00:03.000Z' }), 'viewer', {}, now)
+    await nextTick()
+    expect(app.find('[data-testid="approval-request-approve"]')).toHaveLength(1)
+    expect(checking(app)).toEqual([])
+    expect(app.emitted('expired')).toHaveLength(0)
+
+    now.value = new Date('2026-11-01T00:00:03.000Z')
+    await nextTick()
+    expect(checking(app)).toEqual([T.t('approvals.panel.expiryChecking')])
+    expect(app.find('[data-testid="approval-request-approve"]')).toHaveLength(0)
+    expect(app.emitted('expired')).toEqual([['r1']])
+
+    now.value = new Date('2026-11-01T00:00:09.000Z')
+    await nextTick()
+    expect(app.emitted('expired')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('AC-3 (edge): the expiry guard also withholds Cancel on my own pending request', async () => {
+    const now = ref(new Date('2026-11-01T00:00:10.000Z'))
+    const app = mount(request({ actorType: 'USER', actorId: 'viewer', expiresAt: '2026-11-01T00:00:05.000Z' }), 'viewer', {}, now)
+    await nextTick()
+
+    expect(app.find('[data-testid="approval-request-cancel"]')).toHaveLength(0)
+    expect(checking(app)).toEqual([T.t('approvals.panel.expiryChecking')])
+    expect(app.emitted('expired')).toEqual([['r1']])
+    app.unmount()
+  })
+
+  test('AC-3 (edge): a null or unparsable expiry keeps the decide form', async () => {
+    for (const expiresAt of [null, 'not-a-date']) {
+      const app = mount(request({ actorType: 'AGENT', expiresAt }), 'viewer', {}, ref(new Date('2026-11-01T00:00:00.000Z')))
+      await nextTick()
+      expect(app.find('[data-testid="approval-request-approve"]')).toHaveLength(1)
+      expect(app.emitted('expired')).toHaveLength(0)
+      app.unmount()
+    }
   })
 })

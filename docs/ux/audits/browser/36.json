@@ -1,0 +1,485 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 36,
+      "url": "/login?redirect=/pulse/search",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/login?redirect=/pulse/search",
+      "text": "K Koda Tickets, threads and agent runs Email Password Sign in Forgot password?",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 2,
+      "feedback": [
+        ""
+      ],
+      "focus": [
+        "INPUT",
+        "login-email",
+        null,
+        ""
+      ],
+      "after": "K Koda Tickets, threads and agent runs Email Email is required Password Password is required Sign in Forgot password?",
+      "afterPath": "/login?redirect=/pulse/search",
+      "fields": [
+        [
+          "login-email",
+          "email",
+          1
+        ],
+        [
+          "login-password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/login?redirect=/pulse/search",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/login?redirect=/pulse/search",
+      "text": "K Koda 工单、会话与智能体运行 邮箱 密码 登录 忘记密码？",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 2,
+      "feedback": [
+        ""
+      ],
+      "focus": [
+        "INPUT",
+        "login-email",
+        null,
+        ""
+      ],
+      "after": "K Koda 工单、会话与智能体运行 邮箱 请输入邮箱 密码 请输入密码 登录 忘记密码？",
+      "afterPath": "/login?redirect=/pulse/search",
+      "fields": [
+        [
+          "login-email",
+          "email",
+          1
+        ],
+        [
+          "login-password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/login?redirect=/pulse/search",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/login?redirect=/pulse/search",
+      "text": "K Koda Tickets, threads and agent runs Email Password Sign in Forgot password?",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 2,
+      "feedback": [
+        ""
+      ],
+      "focus": [
+        "INPUT",
+        "login-email",
+        null,
+        ""
+      ],
+      "after": "K Koda Tickets, threads and agent runs Email Email is required Password Password is required Sign in Forgot password?",
+      "afterPath": "/login?redirect=/pulse/search",
+      "fields": [
+        [
+          "login-email",
+          "email",
+          1
+        ],
+        [
+          "login-password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/login?redirect=/pulse/search",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/login?redirect=/pulse/search",
+      "text": "K Koda 工单、会话与智能体运行 邮箱 密码 登录 忘记密码？",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 2,
+      "feedback": [
+        ""
+      ],
+      "focus": [
+        "INPUT",
+        "login-email",
+        null,
+        ""
+      ],
+      "after": "K Koda 工单、会话与智能体运行 邮箱 请输入邮箱 密码 请输入密码 登录 忘记密码？",
+      "afterPath": "/login?redirect=/pulse/search",
+      "fields": [
+        [
+          "login-email",
+          "email",
+          1
+        ],
+        [
+          "login-password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1280,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/login?redirect=/pulse/search",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/login?redirect=/pulse/search",
+      "text": "K Koda Tickets, threads and agent runs Email Password Sign in Forgot password?",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "invalid": 2,
+      "feedback": [
+        ""
+      ],
+      "focus": [
+        "INPUT",
+        "login-email",
+        null,
+        ""
+      ],
+      "after": "K Koda Tickets, threads and agent runs Email Email is required Password Password is required Sign in Forgot password?",
+      "afterPath": "/login?redirect=/pulse/search",
+      "fields": [
+        [
+          "login-email",
+          "email",
+          1
+        ],
+        [
+          "login-password",
+          "password",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        1440,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/register",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/register",
+      "text": "K Koda Create your account Registration is closed Ask an administrator to create an account for you. Already have an account? Sign in",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nKoda\n\nCreate your account\n\nR"
+      ],
+      "after": "K Koda Create your account Registration is closed Ask an administrator to create an account for you. Already have an account? Sign in",
+      "afterPath": "/register",
+      "fields": [],
+      "bounds": [
+        0,
+        390,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/register",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/register",
+      "text": "K Koda 创建账户 注册已关闭 请联系管理员为您创建账号。 已有账户？ 登录",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nKoda\n\n创建账户\n\n注册已关闭\n\n请联系管理员为您创"
+      ],
+      "after": "K Koda 创建账户 注册已关闭 请联系管理员为您创建账号。 已有账户？ 登录",
+      "afterPath": "/register",
+      "fields": [],
+      "bounds": [
+        0,
+        320,
+        0,
+        844,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/register",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/register",
+      "text": "K Koda Create your account Registration is closed Ask an administrator to create an account for you. Already have an account? Sign in",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nKoda\n\nCreate your account\n\nR"
+      ],
+      "after": "K Koda Create your account Registration is closed Ask an administrator to create an account for you. Already have an account? Sign in",
+      "afterPath": "/register",
+      "fields": [],
+      "bounds": [
+        0,
+        768,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/register",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/register",
+      "text": "K Koda 创建账户 注册已关闭 请联系管理员为您创建账号。 已有账户？ 登录",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nKoda\n\n创建账户\n\n注册已关闭\n\n请联系管理员为您创"
+      ],
+      "after": "K Koda 创建账户 注册已关闭 请联系管理员为您创建账号。 已有账户？ 登录",
+      "afterPath": "/register",
+      "fields": [],
+      "bounds": [
+        0,
+        1280,
+        0,
+        900,
+        0
+      ]
+    },
+    {
+      "id": 36,
+      "url": "/register",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /auth/registration-status"
+      ],
+      "errors": [],
+      "queries": [],
+      "path": "/register",
+      "text": "K Koda Create your account Registration is closed Ask an administrator to create an account for you. Already have an account? Sign in",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Koda"
+        ],
+        "buttons": []
+      },
+      "axe": [],
+      "feedback": [],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "K\nKoda\n\nCreate your account\n\nR"
+      ],
+      "after": "K Koda Create your account Registration is closed Ask an administrator to create an account for you. Already have an account? Sign in",
+      "afterPath": "/register",
+      "fields": [],
+      "bounds": [
+        0,
+        1440,
+        0,
+        900,
+        0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,437 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 25,
+      "url": "/pulse/search?q=restore",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20",
+        "/projects/pulse/memory?text=restoreSession&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession&limit=20",
+        "/projects/pulse/tickets?search=restoreSession&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Project search Search the sources you can access in this project. Search Results for “restore” All Documents 0 Repository docs 0 Memory 0 Code 0 Tickets 1 Tickets PULSE-42 restoreSessionCreated",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search",
+          "Tickets"
+        ],
+        "buttons": [
+          "Search",
+          "All",
+          "Documents\n0",
+          "Repository docs\n0",
+          "Memory\n0",
+          "Code\n0",
+          "Tickets\n1"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "filteredUrl": "/pulse/search?q=restoreSession",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Tickets\n1"
+      ],
+      "after": "Project search Search the sources you can access in this project. Search Results for “restoreSession” All Documents 0 Repository docs 0 Memory 0 Code 0 Tickets 1 Tickets PULSE-42 restoreSessionCreated",
+      "afterPath": "/pulse/search?q=restoreSession",
+      "fields": [
+        [
+          "Search project knowledge",
+          "search",
+          "Project search"
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        527,
+        0
+      ]
+    },
+    {
+      "id": 25,
+      "url": "/pulse/search?q=restore",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20",
+        "/projects/pulse/memory?text=restoreSession&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession&limit=20",
+        "/projects/pulse/tickets?search=restoreSession&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 “restore”的搜索结果 全部 文档 0 仓库文档 0 记忆 0 代码 0 工单 1 工单 PULSE-42 restoreSession已创建",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目搜索",
+          "工单"
+        ],
+        "buttons": [
+          "搜索",
+          "全部",
+          "文档\n0",
+          "仓库文档\n0",
+          "记忆\n0",
+          "代码\n0",
+          "工单\n1"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "filteredUrl": "/pulse/search?q=restoreSession",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "工单\n1"
+      ],
+      "after": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 “restoreSession”的搜索结果 全部 文档 0 仓库文档 0 记忆 0 代码 0 工单 1 工单 PULSE-42 restoreSession已创建",
+      "afterPath": "/pulse/search?q=restoreSession",
+      "fields": [
+        [
+          "搜索项目知识",
+          "search",
+          "项目搜索"
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        527,
+        0
+      ]
+    },
+    {
+      "id": 25,
+      "url": "/pulse/search?q=restore",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20",
+        "/projects/pulse/memory?text=restoreSession&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession&limit=20",
+        "/projects/pulse/tickets?search=restoreSession&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Project search Search the sources you can access in this project. Search Results for “restore” All Documents 0 Repository docs 0 Memory 0 Code 0 Tickets 1 Tickets PULSE-42 restoreSessionCreated",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search",
+          "Tickets"
+        ],
+        "buttons": [
+          "Search",
+          "All",
+          "Documents\n0",
+          "Repository docs\n0",
+          "Memory\n0",
+          "Code\n0",
+          "Tickets\n1"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "filteredUrl": "/pulse/search?q=restoreSession",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Tickets\n1"
+      ],
+      "after": "Project search Search the sources you can access in this project. Search Results for “restoreSession” All Documents 0 Repository docs 0 Memory 0 Code 0 Tickets 1 Tickets PULSE-42 restoreSessionCreated",
+      "afterPath": "/pulse/search?q=restoreSession",
+      "fields": [
+        [
+          "Search project knowledge",
+          "search",
+          "Project search"
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        479,
+        0
+      ]
+    },
+    {
+      "id": 25,
+      "url": "/pulse/search?q=restore",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20",
+        "/projects/pulse/memory?text=restoreSession&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession&limit=20",
+        "/projects/pulse/tickets?search=restoreSession&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 “restore”的搜索结果 全部 文档 0 仓库文档 0 记忆 0 代码 0 工单 1 工单 PULSE-42 restoreSession已创建",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目搜索",
+          "工单"
+        ],
+        "buttons": [
+          "搜索",
+          "全部",
+          "文档\n0",
+          "仓库文档\n0",
+          "记忆\n0",
+          "代码\n0",
+          "工单\n1"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "filteredUrl": "/pulse/search?q=restoreSession",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "工单\n1"
+      ],
+      "after": "项目搜索 在此项目中搜索你有权访问的来源。 搜索 “restoreSession”的搜索结果 全部 文档 0 仓库文档 0 记忆 0 代码 0 工单 1 工单 PULSE-42 restoreSession已创建",
+      "afterPath": "/pulse/search?q=restoreSession",
+      "fields": [
+        [
+          "搜索项目知识",
+          "search",
+          "项目搜索"
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        479,
+        0
+      ]
+    },
+    {
+      "id": 25,
+      "url": "/pulse/search?q=restore",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /projects/pulse/kb/search",
+        "POST /projects/pulse/knowledge/search",
+        "GET /projects/pulse/memory",
+        "GET /code-intel/symbols",
+        "GET /projects/pulse/tickets",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/memory?text=restore&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restore&limit=20",
+        "/projects/pulse/tickets?search=restore&size=20",
+        "/projects/pulse/memory?text=restoreSession&scope=project&excludePredicate=status&status=active&size=20",
+        "/code-intel/symbols?projectSlug=pulse&q=restoreSession&limit=20",
+        "/projects/pulse/tickets?search=restoreSession&size=20"
+      ],
+      "path": "/pulse/search?q=restore",
+      "text": "Project search Search the sources you can access in this project. Search Results for “restore” All Documents 0 Repository docs 0 Memory 0 Code 0 Tickets 1 Tickets PULSE-42 restoreSessionCreated",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project search",
+          "Tickets"
+        ],
+        "buttons": [
+          "Search",
+          "All",
+          "Documents\n0",
+          "Repository docs\n0",
+          "Memory\n0",
+          "Code\n0",
+          "Tickets\n1"
+        ]
+      },
+      "axe": [],
+      "search": "restoreSession",
+      "filteredUrl": "/pulse/search?q=restoreSession",
+      "feedback": [],
+      "focus": [
+        "BUTTON",
+        "",
+        null,
+        "Tickets\n1"
+      ],
+      "after": "Project search Search the sources you can access in this project. Search Results for “restoreSession” All Documents 0 Repository docs 0 Memory 0 Code 0 Tickets 1 Tickets PULSE-42 restoreSessionCreated",
+      "afterPath": "/pulse/search?q=restoreSession",
+      "fields": [
+        [
+          "Search project knowledge",
+          "search",
+          "Project search"
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        479,
+        0
+      ]
+    }
+  ]
+}

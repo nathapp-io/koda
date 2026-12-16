@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
-import { i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 
 const file = webFile('components', 'SettingsDangerZoneCard.vue')
@@ -12,7 +12,7 @@ const error = jest.fn()
 
 const confirm = jest.fn<(...args: unknown[]) => Promise<boolean>>(async () => true)
 
-function mount(confirmed: boolean, reject = false) {
+function mount(confirmed: boolean, reject = false, i18n: { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } = i18nStub()) {
   confirm.mockResolvedValue(confirmed)
   deleted.mockImplementation(reject ? async () => { throw new Error('delete failed') } : async () => ({}))
   const toast = { ...toastRecorder(), success, error }
@@ -22,14 +22,14 @@ function mount(confirmed: boolean, reject = false) {
     alias: { '~/composables/useApi': apiModule },
     globals: {
       useApi: () => ({ $api: { delete: deleted } }),
-      useI18n: () => i18nStub(), useAppToast: () => toast,
+      useI18n: () => i18n, useAppToast: () => toast,
       useRouter: () => ({ push }),
       useConfirm: () => ({ confirm }),
     },
   })
 }
 
-afterEach(() => { deleted.mockClear(); push.mockClear(); success.mockClear(); error.mockClear(); jest.restoreAllMocks() })
+afterEach(() => { deleted.mockClear(); push.mockClear(); success.mockClear(); error.mockClear(); confirm.mockClear(); jest.restoreAllMocks() })
 
 describe('SettingsDangerZoneCard', () => {
   test('AC-6: renders Danger zone and the Delete Project button', () => {
@@ -44,10 +44,34 @@ describe('SettingsDangerZoneCard', () => {
   test('AC-7: confirms, deletes the project, shows success and navigates home', async () => {
     const app = mount(true)
     await (app.one('[data-testid="project-delete"]')?.props.onClick as () => Promise<void>)()
-    expect(confirm).toHaveBeenCalledWith({ title: 'projects.settings.deleteConfirm', body: 'projects.settings.deleteConfirmBody', confirmLabel: 'projects.settings.delete', destructive: true })
+    expect(confirm).toHaveBeenCalledWith({ title: 'projects.settings.deleteConfirmNamed', body: 'projects.settings.deleteConfirmNamedBody', confirmLabel: 'projects.settings.delete', destructive: true })
     expect(deleted).toHaveBeenCalledWith('/projects/web')
     expect(success).toHaveBeenCalledWith('projects.settings.deleted')
     expect(push).toHaveBeenCalledWith('/')
+    app.unmount()
+  })
+
+  /**
+   * US-007 AC-5 (finding 12-01): the confirmation names the project it deletes. Mounted with the real
+   * en.json copy so the assertion reads the sentence an administrator sees, interpolated — and so an
+   * unreplaced `{name}` / `{slug}` placeholder cannot pass.
+   */
+  test('US-007 AC-5: delete confirms with the project name and slug in a destructive prompt', async () => {
+    const app = mount(true, false, enI18n())
+    await (app.one('[data-testid="project-delete"]')?.props.onClick as () => Promise<void>)()
+    const copy = enI18n()
+    expect(confirm).toHaveBeenCalledWith({
+      title: copy.t('projects.settings.deleteConfirmNamed', { name: 'Web' }),
+      body: copy.t('projects.settings.deleteConfirmNamedBody', { slug: 'web' }),
+      confirmLabel: copy.t('projects.settings.delete'),
+      destructive: true,
+    })
+    const options = confirm.mock.calls.at(-1)?.[0] as { title: string; body: string; destructive: boolean }
+    expect(options.title).toContain('Web')
+    expect(options.title).not.toContain('{')
+    expect(options.body).toContain('web')
+    expect(options.body).not.toContain('{')
+    expect(options.destructive).toBe(true)
     app.unmount()
   })
 

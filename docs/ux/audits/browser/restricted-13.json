@@ -1,0 +1,69 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 13,
+      "url": "/pulse/settings?tab=members",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects/pulse/vcs",
+        "GET /projects/pulse",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/members",
+        "GET /projects/pulse/roles"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?principals=all"
+      ],
+      "path": "/pulse/settings?tab=members",
+      "text": "Project Settings General Members Tools Automation Keys & tokens Memory VCS Integration Skills Knowledge Members (0) People who can see and work on this project. No members yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project Settings",
+          "Members (0)"
+        ],
+        "buttons": [
+          "General",
+          "Members",
+          "Tools",
+          "Automation",
+          "Keys & tokens",
+          "Memory",
+          "VCS Integration",
+          "Skills",
+          "Knowledge"
+        ]
+      },
+      "enabled": [
+        "General",
+        "Members",
+        "Tools",
+        "Automation",
+        "Keys & tokens",
+        "Memory",
+        "VCS Integration",
+        "Skills",
+        "Knowledge"
+      ],
+      "disabled": []
+    }
+  ]
+}

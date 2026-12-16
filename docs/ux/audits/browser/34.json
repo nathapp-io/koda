@@ -1,0 +1,1108 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 34,
+      "url": "/admin/approval-policies",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /approval-policies",
+        "GET /approval-policies/keys",
+        "GET /roles",
+        "POST /approval-policies",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/approval-policies?size=100"
+      ],
+      "path": "/admin/approval-policies",
+      "text": "Approval policies Which actions wait for a decision, and who may give it. New policy Approvable keys (0) Show Policies No policy overrides the defaults yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Approval policies",
+          "Policies"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New approval policy A policy holds an action until someone with the required mode approves it. Permission pattern An exact key such as label.create, or a prefix such as label.* covering every key under it. Applies to Everyone A principal type Mode Only the modes at or above the pattern's floor are offered. Timeout in seconds Leave it blank for no timeout. Between 60 and 2592000 (30 days). When the timeout runs out Reject the action Approve the action The approver must also hold the action's own permission A different principal must approve it Cancel Save",
+      "afterPath": "/admin/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/admin/approval-policies",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /approval-policies",
+        "GET /approval-policies/keys",
+        "GET /roles",
+        "POST /approval-policies",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/approval-policies?size=100"
+      ],
+      "path": "/admin/approval-policies",
+      "text": "审批策略 哪些操作需要等待决策，以及谁可以做出决策。 新建策略 可审批的权限键 (0) 展开 策略 还没有覆盖默认值的策略。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "审批策略",
+          "策略"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建审批策略 策略会让操作暂停，直到持有相应模式的人批准。 权限模式 可以是精确的键（如 label.create），也可以是前缀（如 label.*），覆盖其下的所有键。 适用对象 所有人 某一主体类型 模式 只提供不低于该模式下限的模式。 超时秒数 留空表示不超时，范围为 60 到 2592000（30 天）。 超时后 拒绝该操作 批准该操作 批准者必须同时持有该操作本身的权限 必须由不同的主体批准 取消 保存",
+      "afterPath": "/admin/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        49,
+        795,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/admin/approval-policies",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /approval-policies",
+        "GET /approval-policies/keys",
+        "GET /roles",
+        "POST /approval-policies",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/approval-policies?size=100"
+      ],
+      "path": "/admin/approval-policies",
+      "text": "Approval policies Which actions wait for a decision, and who may give it. New policy Approvable keys (0) Show Policies No policy overrides the defaults yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Approval policies",
+          "Policies"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New approval policy A policy holds an action until someone with the required mode approves it. Permission pattern An exact key such as label.create, or a prefix such as label.* covering every key under it. Applies to Everyone A principal type Mode Only the modes at or above the pattern's floor are offered. Timeout in seconds Leave it blank for no timeout. Between 60 and 2592000 (30 days). When the timeout runs out Reject the action Approve the action The approver must also hold the action's own permission A different principal must approve it Cancel Save",
+      "afterPath": "/admin/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        64,
+        704,
+        103,
+        797,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/admin/approval-policies",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /approval-policies",
+        "GET /approval-policies/keys",
+        "GET /roles",
+        "POST /approval-policies",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/approval-policies?size=100"
+      ],
+      "path": "/admin/approval-policies",
+      "text": "审批策略 哪些操作需要等待决策，以及谁可以做出决策。 新建策略 可审批的权限键 (0) 展开 策略 还没有覆盖默认值的策略。",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "审批策略",
+          "策略"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\n选择项目\n工作区\n仪"
+      ],
+      "after": "新建审批策略 策略会让操作暂停，直到持有相应模式的人批准。 权限模式 可以是精确的键（如 label.create），也可以是前缀（如 label.*），覆盖其下的所有键。 适用对象 所有人 某一主体类型 模式 只提供不低于该模式下限的模式。 超时秒数 留空表示不超时，范围为 60 到 2592000（30 天）。 超时后 拒绝该操作 批准该操作 批准者必须同时持有该操作本身的权限 必须由不同的主体批准 取消 保存",
+      "afterPath": "/admin/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        320,
+        960,
+        103,
+        797,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/admin/approval-policies",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /approval-policies",
+        "GET /approval-policies/keys",
+        "GET /roles",
+        "POST /approval-policies",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/approval-policies?size=100"
+      ],
+      "path": "/admin/approval-policies",
+      "text": "Approval policies Which actions wait for a decision, and who may give it. New policy Approvable keys (0) Show Policies No policy overrides the defaults yet.",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Approval policies",
+          "Policies"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New approval policy A policy holds an action until someone with the required mode approves it. Permission pattern An exact key such as label.create, or a prefix such as label.* covering every key under it. Applies to Everyone A principal type Mode Only the modes at or above the pattern's floor are offered. Timeout in seconds Leave it blank for no timeout. Between 60 and 2592000 (30 days). When the timeout runs out Reject the action Approve the action The approver must also hold the action's own permission A different principal must approve it Cancel Save",
+      "afterPath": "/admin/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        400,
+        1040,
+        103,
+        797,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/pulse/approval-policies",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/approval-policies",
+        "GET /projects/pulse/approval-policies/keys",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/approval-policies",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/approval-policies?size=100"
+      ],
+      "path": "/pulse/approval-policies",
+      "text": "Project approval policies Which actions wait for a decision, and who may give it. New policy Policies No policy overrides the defaults yet. Approvable keys (0) Show",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project approval policies",
+          "Policies"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New approval policy A policy holds an action until someone with the required mode approves it. Permission pattern An exact key such as label.create, or a prefix such as label.* covering every key under it. Applies to Everyone A principal type A role Mode Only the modes at or above the pattern's floor are offered. Timeout in seconds Leave it blank for no timeout. Between 60 and 2592000 (30 days). When the timeout runs out Reject the action Approve the action The approver must also hold the action's own permission A different principal must approve it Cancel Save",
+      "afterPath": "/pulse/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        42,
+        802,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/pulse/approval-policies",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/approval-policies",
+        "GET /projects/pulse/approval-policies/keys",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/approval-policies",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/approval-policies?size=100"
+      ],
+      "path": "/pulse/approval-policies",
+      "text": "项目审批策略 哪些操作需要等待决策，以及谁可以做出决策。 新建策略 策略 还没有覆盖默认值的策略。 可审批的权限键 (0) 展开",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目审批策略",
+          "策略"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\n切换侧栏\n搜索或跳转…\n账户\n退出\nKoda\n"
+      ],
+      "after": "新建审批策略 策略会让操作暂停，直到持有相应模式的人批准。 权限模式 可以是精确的键（如 label.create），也可以是前缀（如 label.*），覆盖其下的所有键。 适用对象 所有人 某一主体类型 某个角色 模式 只提供不低于该模式下限的模式。 超时秒数 留空表示不超时，范围为 60 到 2592000（30 天）。 超时后 拒绝该操作 批准该操作 批准者必须同时持有该操作本身的权限 必须由不同的主体批准 取消 保存",
+      "afterPath": "/pulse/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        49,
+        795,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/pulse/approval-policies",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/approval-policies",
+        "GET /projects/pulse/approval-policies/keys",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/approval-policies",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/approval-policies?size=100"
+      ],
+      "path": "/pulse/approval-policies",
+      "text": "Project approval policies Which actions wait for a decision, and who may give it. New policy Policies No policy overrides the defaults yet. Approvable keys (0) Show",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project approval policies",
+          "Policies"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nToggle sidebar"
+      ],
+      "after": "New approval policy A policy holds an action until someone with the required mode approves it. Permission pattern An exact key such as label.create, or a prefix such as label.* covering every key under it. Applies to Everyone A principal type A role Mode Only the modes at or above the pattern's floor are offered. Timeout in seconds Leave it blank for no timeout. Between 60 and 2592000 (30 days). When the timeout runs out Reject the action Approve the action The approver must also hold the action's own permission A different principal must approve it Cancel Save",
+      "afterPath": "/pulse/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        64,
+        704,
+        103,
+        797,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/pulse/approval-policies",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/approval-policies",
+        "GET /projects/pulse/approval-policies/keys",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/approval-policies",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/approval-policies?size=100"
+      ],
+      "path": "/pulse/approval-policies",
+      "text": "项目审批策略 哪些操作需要等待决策，以及谁可以做出决策。 新建策略 策略 还没有覆盖默认值的策略。 可审批的权限键 (0) 展开",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "项目审批策略",
+          "策略"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "跳到主要内容\nK\nKoda\n切换项目:\nPulse\n工作区\n"
+      ],
+      "after": "新建审批策略 策略会让操作暂停，直到持有相应模式的人批准。 权限模式 可以是精确的键（如 label.create），也可以是前缀（如 label.*），覆盖其下的所有键。 适用对象 所有人 某一主体类型 某个角色 模式 只提供不低于该模式下限的模式。 超时秒数 留空表示不超时，范围为 60 到 2592000（30 天）。 超时后 拒绝该操作 批准该操作 批准者必须同时持有该操作本身的权限 必须由不同的主体批准 取消 保存",
+      "afterPath": "/pulse/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        320,
+        960,
+        103,
+        797,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    },
+    {
+      "id": 34,
+      "url": "/pulse/approval-policies",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /live",
+        "GET /projects/pulse/approval-policies",
+        "GET /projects/pulse/approval-policies/keys",
+        "GET /projects/pulse/roles",
+        "POST /projects/pulse/approval-policies",
+        "POST /auth/refresh",
+        "POST /auth/refresh",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/approval-policies?size=100"
+      ],
+      "path": "/pulse/approval-policies",
+      "text": "Project approval policies Which actions wait for a decision, and who may give it. New policy Policies No policy overrides the defaults yet. Approvable keys (0) Show",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Project approval policies",
+          "Policies"
+        ],
+        "buttons": [
+          "policy-create"
+        ]
+      },
+      "axe": [],
+      "action": "@policy-create",
+      "clicked": true,
+      "pattern": "",
+      "invalid": 0,
+      "feedback": [
+        "Synthetic refusal"
+      ],
+      "focus": [
+        "BODY",
+        "",
+        null,
+        "Skip to content\nK\nKoda\nSwitch "
+      ],
+      "after": "New approval policy A policy holds an action until someone with the required mode approves it. Permission pattern An exact key such as label.create, or a prefix such as label.* covering every key under it. Applies to Everyone A principal type A role Mode Only the modes at or above the pattern's floor are offered. Timeout in seconds Leave it blank for no timeout. Between 60 and 2592000 (30 days). When the timeout runs out Reject the action Approve the action The approver must also hold the action's own permission A different principal must approve it Cancel Save",
+      "afterPath": "/pulse/approval-policies",
+      "fields": [
+        [
+          "policy-pattern",
+          "text",
+          1
+        ],
+        [
+          "policy-subject-kind",
+          "select-one",
+          1
+        ],
+        [
+          "policy-mode",
+          "select-one",
+          1
+        ],
+        [
+          "policy-timeout",
+          "text",
+          1
+        ],
+        [
+          "policy-on-timeout",
+          "select-one",
+          1
+        ],
+        [
+          "policy-must-hold",
+          "checkbox",
+          1
+        ],
+        [
+          "policy-distinct",
+          "checkbox",
+          1
+        ]
+      ],
+      "bounds": [
+        400,
+        1040,
+        103,
+        797,
+        0
+      ],
+      "dialog": true,
+      "dialogAxe": [],
+      "escape": [
+        false,
+        "BUTTON",
+        "policy-create"
+      ]
+    }
+  ]
+}

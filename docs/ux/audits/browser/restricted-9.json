@@ -1,0 +1,87 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 9,
+      "url": "/pulse/flows",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/flows?current=1&size=20"
+      ],
+      "path": "/pulse/flows",
+      "text": "Flows Failed to load data Retry",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Flows"
+        ],
+        "buttons": [
+          "Retry"
+        ]
+      },
+      "enabled": [
+        "Retry"
+      ],
+      "disabled": []
+    },
+    {
+      "id": 9,
+      "url": "/pulse/flows/f1",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /projects/pulse",
+        "GET /me/permissions",
+        "GET /me/permissions",
+        "GET /projects",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /projects/pulse/flows/f1",
+        "GET /projects/pulse/flows/f1/overview",
+        "GET /projects/pulse/members",
+        "GET /live"
+      ],
+      "errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/projects/pulse/members?size=100"
+      ],
+      "path": "/pulse/flows/f1",
+      "text": "Could not load flow",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [],
+        "buttons": []
+      },
+      "enabled": [],
+      "disabled": []
+    }
+  ]
+}

@@ -1,0 +1,490 @@
+{
+  "version": "145.0.7632.6",
+  "results": [
+    {
+      "id": 43,
+      "url": "/admin/audit",
+      "width": 390,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /audit",
+        "GET /audit/keys",
+        "GET /live",
+        "GET /audit",
+        "GET /audit",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /audit"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/audit?current=1&size=50",
+        "/audit?current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z&current=1&size=50"
+      ],
+      "path": "/admin/audit",
+      "text": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys project.update Actor type All actor types User Agent Runner System From (local) To (local) Refresh No audit entries match these filters. Previous Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Audit log"
+        ],
+        "buttons": [
+          "audit-refresh",
+          "audit-prev",
+          "audit-next"
+        ]
+      },
+      "axe": [],
+      "action": "@audit-refresh",
+      "clicked": true,
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "audit-to",
+        "audit-to",
+        ""
+      ],
+      "after": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys project.update Actor type All actor types User Agent Runner System From (local) To (local) Refresh No audit entries match these filters. Previous Next",
+      "afterPath": "/admin/audit?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "audit-key-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-actor-type-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-from",
+          "date",
+          1
+        ],
+        [
+          "audit-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        390,
+        117,
+        705,
+        0
+      ]
+    },
+    {
+      "id": 43,
+      "url": "/admin/audit",
+      "width": 320,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /audit",
+        "GET /audit/keys",
+        "GET /live",
+        "GET /audit",
+        "GET /audit",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /audit"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/audit?current=1&size=50",
+        "/audit?current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z&current=1&size=50"
+      ],
+      "path": "/admin/audit",
+      "text": "审计日志 API 记录的每一次写入，以及涉及的执行者、项目和资源。 操作键 全部操作键 project.update 执行者类型 全部执行者类型 用户 智能体 运行器 系统 开始日期（本地） 结束日期（本地） 刷新 没有符合这些筛选条件的审计记录。 上一页 下一页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "审计日志"
+        ],
+        "buttons": [
+          "audit-refresh",
+          "audit-prev",
+          "audit-next"
+        ]
+      },
+      "axe": [],
+      "action": "@audit-refresh",
+      "clicked": true,
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "audit-to",
+        "audit-to",
+        ""
+      ],
+      "after": "审计日志 API 记录的每一次写入，以及涉及的执行者、项目和资源。 操作键 全部操作键 project.update 执行者类型 全部执行者类型 用户 智能体 运行器 系统 开始日期（本地） 结束日期（本地） 刷新 没有符合这些筛选条件的审计记录。 上一页 下一页",
+      "afterPath": "/admin/audit?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "audit-key-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-actor-type-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-from",
+          "date",
+          1
+        ],
+        [
+          "audit-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        320,
+        117,
+        705,
+        0
+      ]
+    },
+    {
+      "id": 43,
+      "url": "/admin/audit",
+      "width": 768,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /audit",
+        "GET /audit/keys",
+        "GET /live",
+        "GET /audit",
+        "GET /audit",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /audit"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/audit?current=1&size=50",
+        "/audit?current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z&current=1&size=50"
+      ],
+      "path": "/admin/audit",
+      "text": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys project.update Actor type All actor types User Agent Runner System From (local) To (local) Refresh No audit entries match these filters. Previous Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Audit log"
+        ],
+        "buttons": [
+          "audit-refresh",
+          "audit-prev",
+          "audit-next"
+        ]
+      },
+      "axe": [],
+      "action": "@audit-refresh",
+      "clicked": true,
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "audit-to",
+        "audit-to",
+        ""
+      ],
+      "after": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys project.update Actor type All actor types User Agent Runner System From (local) To (local) Refresh No audit entries match these filters. Previous Next",
+      "afterPath": "/admin/audit?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "audit-key-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-actor-type-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-from",
+          "date",
+          1
+        ],
+        [
+          "audit-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        0,
+        768,
+        113,
+        449,
+        0
+      ]
+    },
+    {
+      "id": 43,
+      "url": "/admin/audit",
+      "width": 1280,
+      "lang": "zh",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /audit",
+        "GET /audit/keys",
+        "GET /live",
+        "GET /audit",
+        "GET /audit",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /audit"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/audit?current=1&size=50",
+        "/audit?current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z&current=1&size=50"
+      ],
+      "path": "/admin/audit",
+      "text": "审计日志 API 记录的每一次写入，以及涉及的执行者、项目和资源。 操作键 全部操作键 project.update 执行者类型 全部执行者类型 用户 智能体 运行器 系统 开始日期（本地） 结束日期（本地） 刷新 没有符合这些筛选条件的审计记录。 上一页 下一页",
+      "meta": {
+        "lang": "en",
+        "theme": "dark",
+        "overflow": 0,
+        "headings": [
+          "审计日志"
+        ],
+        "buttons": [
+          "audit-refresh",
+          "audit-prev",
+          "audit-next"
+        ]
+      },
+      "axe": [],
+      "action": "@audit-refresh",
+      "clicked": true,
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "audit-to",
+        "audit-to",
+        ""
+      ],
+      "after": "审计日志 API 记录的每一次写入，以及涉及的执行者、项目和资源。 操作键 全部操作键 project.update 执行者类型 全部执行者类型 用户 智能体 运行器 系统 开始日期（本地） 结束日期（本地） 刷新 没有符合这些筛选条件的审计记录。 上一页 下一页",
+      "afterPath": "/admin/audit?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "audit-key-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-actor-type-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-from",
+          "date",
+          1
+        ],
+        [
+          "audit-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1280,
+        113,
+        449,
+        0
+      ]
+    },
+    {
+      "id": 43,
+      "url": "/admin/audit",
+      "width": 1440,
+      "lang": "en",
+      "calls": [
+        "GET /auth/me",
+        "GET /me/permissions",
+        "GET /me/notifications/unread-count",
+        "GET /me/notifications",
+        "GET /approvals/counts",
+        "GET /audit",
+        "GET /audit/keys",
+        "GET /live",
+        "GET /audit",
+        "GET /audit",
+        "POST /auth/refresh",
+        "GET /live",
+        "GET /audit"
+      ],
+      "errors": [],
+      "queries": [
+        "/me/notifications?current=1&size=10",
+        "/audit?current=1&size=50",
+        "/audit?current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&current=1&size=50",
+        "/audit?from=2026-12-14T16:00:00.000Z&to=2026-12-10T15:59:59.999Z&current=1&size=50"
+      ],
+      "path": "/admin/audit",
+      "text": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys project.update Actor type All actor types User Agent Runner System From (local) To (local) Refresh No audit entries match these filters. Previous Next",
+      "meta": {
+        "lang": "en",
+        "theme": "light",
+        "overflow": 0,
+        "headings": [
+          "Audit log"
+        ],
+        "buttons": [
+          "audit-refresh",
+          "audit-prev",
+          "audit-next"
+        ]
+      },
+      "axe": [],
+      "action": "@audit-refresh",
+      "clicked": true,
+      "dates": [
+        [
+          "2026-12-15",
+          true,
+          null
+        ],
+        [
+          "2026-12-10",
+          true,
+          null
+        ]
+      ],
+      "feedback": [],
+      "focus": [
+        "INPUT",
+        "audit-to",
+        "audit-to",
+        ""
+      ],
+      "after": "Audit log Every write the API recorded, with the actor, project and resource it touched. Key All keys project.update Actor type All actor types User Agent Runner System From (local) To (local) Refresh No audit entries match these filters. Previous Next",
+      "afterPath": "/admin/audit?from=2026-12-15&to=2026-12-10",
+      "fields": [
+        [
+          "audit-key-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-actor-type-filter",
+          "select-one",
+          1
+        ],
+        [
+          "audit-from",
+          "date",
+          1
+        ],
+        [
+          "audit-to",
+          "date",
+          1
+        ]
+      ],
+      "bounds": [
+        224,
+        1440,
+        113,
+        449,
+        0
+      ]
+    }
+  ]
+}
