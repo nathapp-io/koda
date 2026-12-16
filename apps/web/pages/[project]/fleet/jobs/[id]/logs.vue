@@ -2,8 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { createDebouncer } from '~/lib/debounce'
+import { focusById } from '~/lib/focus-target'
 import { startLogDownload } from '~/lib/fleet-log-download'
-import { entriesQuery, hasActiveFilter, logViewQuery, parseLogViewQuery, type LogFilters, type LogViewParams } from '~/lib/fleet-log-query'
+import { entriesQuery, hasActiveFilter, isSearchTruncated, logViewQuery, parseLogViewQuery, type LogFilters, type LogViewParams } from '~/lib/fleet-log-query'
 import { LOG_STREAMS, type FleetJobLogListDto, type LogStream } from '~/lib/fleet-log-types'
 import { createLogViewer, type LogViewer, type LogViewerState } from '~/lib/fleet-log-viewer'
 import { emptyLogState, formatBytes, isNearBottom, logIsEmpty, logNotices } from '~/lib/fleet-log-view'
@@ -68,9 +69,25 @@ const notices = computed(() => logNotices({
   expired: state.value?.expired ?? false,
 }))
 const downloadHref = computed(() => (activeEpoch.value !== null && summary.value && !summary.value.expired && summary.value.sizeBytes > 0
+  && state.value?.expired !== true
   ? logsApi.downloadHref(params.value.stream, activeEpoch.value)
   : null))
 const timelineHref = `/${slug}/fleet/jobs/${jobId}#timeline`
+/** 08-02: the newest attempt of the job, so an older one is never announced as a live stream. */
+const latestEpoch = computed(() => list.value?.attempts[0]?.leaseEpoch ?? job.value?.leaseEpoch ?? null)
+const viewingLatestAttempt = computed(() => activeEpoch.value === null || latestEpoch.value === null || activeEpoch.value === latestEpoch.value)
+/** 08-02: a log that has ended — a finished job, or an attempt a newer one replaced — is Completed, not Following. */
+const logFinished = computed(() => jobTerminal.value || !viewingLatestAttempt.value)
+/**
+ * 08-06: the raw search the filters last submitted. The URL carries the cut value, so the shortening is remembered
+ * here instead of being read back from a query that no longer holds it.
+ */
+const typedSearch = ref('')
+const rawSearchQuery = computed(() => {
+  const q = (route.query as Record<string, string | string[] | null>).q
+  return Array.isArray(q) ? q[0] ?? '' : q ?? ''
+})
+const searchTruncated = computed(() => isSearchTruncated(typedSearch.value) || isSearchTruncated(rawSearchQuery.value))
 /** K17: a refused session probe's message, shown beside the Download control. */
 const downloadError = ref<string | null>(null)
 
@@ -102,17 +119,38 @@ async function onDownload(event: MouseEvent): Promise<void> {
 
 /** Final review #2 (D355): a tab or filter change keeps the attempt being read, even after a requeue reorders the list. */
 function navigate(next: LogViewParams): void {
-  void router.replace({ query: logViewQuery({ ...next, epoch: next.epoch ?? activeEpoch.value }) })
+  const query = logViewQuery({ ...next, epoch: next.epoch ?? activeEpoch.value })
+  // 08-06: the URL carries what the request will, so a pasted search over the cap is cut once and not silently.
+  void router.replace({ query: logViewQuery(parseLogViewQuery(query)) })
 }
 const selectStream = (stream: LogStream): void => navigate({ ...params.value, stream })
 const selectAttempt = (value: string): void => navigate({ ...params.value, epoch: Number(value) })
-const updateFilters = (filters: LogFilters): void => navigate({ ...params.value, filters })
+function updateFilters(filters: LogFilters): void {
+  typedSearch.value = filters.q
+  navigate({ ...params.value, filters })
+}
+
+/** 08-07: one tab stop, ArrowLeft/ArrowRight moving along the stream tabs, focus following the selection. */
+function onStreamKeydown(event: KeyboardEvent, stream: LogStream): void {
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+  event.preventDefault()
+  const index = LOG_STREAMS.indexOf(stream)
+  const step = event.key === 'ArrowRight' ? 1 : -1
+  const next = LOG_STREAMS[(index + step + LOG_STREAMS.length) % LOG_STREAMS.length]
+  selectStream(next)
+  void nextTick(() => { focusById(`fleet-log-tab-${next}`) })
+}
 
 async function scrollToEnd(): Promise<void> {
   await nextTick()
   const el = scroller.value
   if (el) el.scrollTop = el.scrollHeight
 }
+
+/** The stream and attempt an open viewer reads; a filter change keeps it, a new stream or attempt does not. */
+let viewerKey: string | null = null
+/** 08-02: whether the operator wants following; a filter change rebuilds the viewer and must not undo a pause. */
+let followPreference = false
 
 /** One viewer per (stream, attempt, filters): a change disposes the old one, so its late answers are dropped. */
 function startViewer(): void {
@@ -122,6 +160,11 @@ function startViewer(): void {
   const p = params.value
   const epoch = p.epoch ?? list.value?.attempts[0]?.leaseEpoch ?? current.leaseEpoch
   activeEpoch.value = epoch
+  const key = `${p.stream}:${String(epoch)}`
+  if (key !== viewerKey) {
+    viewerKey = key
+    followPreference = isActiveJobState(current.state)
+  }
   state.value = null
   const next = createLogViewer({
     fetchPage: (page) => logsApi.entries(p.stream, entriesQuery(p, epoch, page)),
@@ -129,10 +172,11 @@ function startViewer(): void {
     filtered: hasActiveFilter(p.stream, p.filters),
     onChange: (s) => {
       state.value = s
+      followPreference = s.follow
       if (s.follow) void scrollToEnd()
     },
     describeError: extractApiError,
-  }, { follow: isActiveJobState(current.state) })
+  }, { follow: followPreference })
   viewer = next
   void next.open()
 }
@@ -199,6 +243,7 @@ useProjectEvents(slug, {
       <PageHeader :title="t('fleet.logs.title')" :subtitle="`${jobFeatureLabel(job, t)} | ${codeLabel(t, te, 'fleet.command', job.command)}`">
         <template #actions>
           <span v-if="downloadError" class="text-sm text-status-rejected" data-testid="fleet-log-download-error">{{ downloadError }}</span>
+          <span v-if="downloadHref && filtered" class="text-sm text-muted-foreground" data-testid="fleet-log-download-scope">{{ t('fleet.logs.downloadScope') }}</span>
           <a
             v-if="downloadHref"
             :href="downloadHref"
@@ -206,7 +251,7 @@ useProjectEvents(slug, {
             class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
             data-testid="fleet-log-download"
             @click="onDownload"
-          >{{ t('fleet.logs.download') }}</a>
+          >{{ filtered ? t('fleet.logs.downloadFull') : t('fleet.logs.download') }}</a>
           <NuxtLink :to="`/${slug}/fleet/jobs/${jobId}`" class="inline-flex h-9 items-center px-3 text-sm text-link underline-offset-4 hover:underline" data-testid="fleet-log-back">
             {{ t('fleet.logs.back') }}
           </NuxtLink>
@@ -217,12 +262,15 @@ useProjectEvents(slug, {
         <div class="flex gap-1" role="tablist">
           <Button
             v-for="stream in LOG_STREAMS"
+            :id="`fleet-log-tab-${stream}`"
             :key="stream"
             role="tab"
             size="sm"
             :variant="stream === params.stream ? 'default' : 'outline'"
             :aria-selected="stream === params.stream"
+            :tabindex="stream === params.stream ? 0 : -1"
             :data-testid="`fleet-log-tab-${stream}`"
+            @keydown="onStreamKeydown($event, stream)"
             @click="selectStream(stream)"
           >
             {{ t(`fleet.logs.streams.${stream}`) }}
@@ -234,7 +282,7 @@ useProjectEvents(slug, {
         </label>
       </div>
 
-      <FleetLogFilters v-if="!logEmpty" :stream="params.stream" :filters="params.filters" :stories="stories" @update="updateFilters($event)" />
+      <FleetLogFilters v-if="!logEmpty" :stream="params.stream" :filters="params.filters" :stories="stories" :search-truncated="searchTruncated" @update="updateFilters($event)" />
       <FleetLogNotices :notices="notices" :timeline-href="timelineHref" :truncated-at="view?.size ?? summary?.sizeBytes ?? 0" />
 
       <p v-if="state?.rateLimited" class="text-sm text-muted-foreground" data-testid="fleet-log-rate-limited">{{ t('fleet.logs.rateLimited') }}</p>
@@ -245,7 +293,8 @@ useProjectEvents(slug, {
 
       <section v-if="!state?.expired" class="rounded-md border border-border">
         <div class="flex items-center justify-end gap-2 border-b border-border px-2 py-1 text-xs">
-          <span v-if="state?.follow && !state?.error" class="text-muted-foreground" data-testid="fleet-log-following">{{ t('fleet.logs.following') }}</span>
+          <span v-if="state?.follow && !state?.error && logFinished" class="text-muted-foreground" data-testid="fleet-log-completed">{{ t('fleet.logs.completed') }}</span>
+          <span v-else-if="state?.follow && !state?.error" class="text-muted-foreground" data-testid="fleet-log-following">{{ t('fleet.logs.following') }}</span>
           <Button v-else variant="ghost" size="sm" :disabled="state?.loading" data-testid="fleet-log-jump" @click="viewer?.jumpToLatest()">
             {{ t('fleet.logs.jumpToLatest') }}
           </Button>

@@ -3588,6 +3588,7 @@
       "loadMore": "加载更多",
       "jumpToLatest": "跳到最新",
       "following": "跟随中",
+      "completed": "已完成",
       "searching": {
         "forward": "已搜索到 {scanned} / {size}",
         "backward": "已向前搜索到 {scanned} / {size}",
@@ -3595,6 +3596,9 @@
       },
       "rateLimited": "请求过于频繁，正在重试",
       "download": "下载",
+      "downloadFull": "下载完整日志",
+      "downloadScope": "下载内容不应用筛选条件",
+      "searchTruncated": "搜索最多 {max} 个字符",
       "notice": {
         "bundle": "已从产物包补全（实时上传未完成）",
         "truncated": "已在 {size} 处截断；完整日志请下载产物包",

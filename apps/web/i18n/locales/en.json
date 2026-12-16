@@ -3588,6 +3588,7 @@
       "loadMore": "Load more",
       "jumpToLatest": "Jump to latest",
       "following": "Following",
+      "completed": "Completed",
       "searching": {
         "forward": "Searched up to {scanned} of {size}",
         "backward": "Searched back to {scanned} of {size}",
@@ -3595,6 +3596,9 @@
       },
       "rateLimited": "Rate limited, retrying",
       "download": "Download",
+      "downloadFull": "Download full log",
+      "downloadScope": "Filters are not applied to the download",
+      "searchTruncated": "Search is limited to {max} characters",
       "notice": {
         "bundle": "Filled from the bundle (the live upload did not finish)",
         "truncated": "Truncated at {size}; download the bundle for the full log",

@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 import {
-  EMPTY_LOG_FILTERS, entriesQuery, hasActiveFilter, logViewQuery, parseLogViewQuery, type LogViewParams,
+  EMPTY_LOG_FILTERS, entriesQuery, hasActiveFilter, isSearchTruncated, logViewQuery, MAX_Q, parseLogViewQuery, type LogViewParams,
 } from '~/lib/fleet-log-query'
 
 const params = (over: Partial<LogViewParams> = {}): LogViewParams => ({ stream: 'run', epoch: null, filters: EMPTY_LOG_FILTERS, ...over })
@@ -35,6 +35,35 @@ describe('parseLogViewQuery cuts never split a character (final review #6)', () 
     expect(p.filters.q).toBe('a'.repeat(255))
     expect(p.filters.storyId).toBe('s'.repeat(127))
     expect(() => encodeURIComponent(p.filters.q)).not.toThrow()
+  })
+})
+
+describe('isSearchTruncated (08-06: the cap is 256 characters)', () => {
+  test('AC-8: a 257-character search is over the cap and a 256-character one is not', () => {
+    expect(MAX_Q).toBe(256)
+    expect(isSearchTruncated('y'.repeat(257))).toBe(true)
+    expect(isSearchTruncated('y'.repeat(256))).toBe(false)
+  })
+
+  test('a pasted 256 x-characters plus a distinguishing suffix is truncated; the emoji cut stays safe', () => {
+    expect(isSearchTruncated(`${'x'.repeat(256)}UNIQUE`)).toBe(true)
+    expect(isSearchTruncated(`${'a'.repeat(255)}\u{1F600}`)).toBe(true)
+    // Cutting an emoji that straddles the cap yields 255 units, which is under the cap but was still shortened.
+    expect(parseLogViewQuery({ q: `${'a'.repeat(255)}\u{1F600}` }).filters.q).toHaveLength(255)
+  })
+
+  test('the field value is trimmed first, so padded 256 characters are not reported as shortened', () => {
+    expect(isSearchTruncated(`  ${'y'.repeat(256)}  `)).toBe(false)
+    expect(isSearchTruncated(`  ${'y'.repeat(257)}  `)).toBe(true)
+  })
+
+  test('anything that is not a string, and the first value of an array, are read like the query parser', () => {
+    expect(isSearchTruncated(undefined)).toBe(false)
+    expect(isSearchTruncated(null)).toBe(false)
+    expect(isSearchTruncated(257)).toBe(false)
+    expect(isSearchTruncated(['y'.repeat(257)])).toBe(true)
+    expect(isSearchTruncated(['y'.repeat(256)])).toBe(false)
+    expect(isSearchTruncated([])).toBe(false)
   })
 })
 
