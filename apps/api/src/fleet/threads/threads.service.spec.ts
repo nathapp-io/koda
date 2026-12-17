@@ -554,7 +554,7 @@ describe('ThreadsService.create (US-003)', () => {
     expect(findAnchor).toHaveBeenCalledWith('p1');
     expect(findById).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledWith({
-      kind: 'PROJECT', projectId: 'p1', repoId: null, baseRef: null, feature: null, title: 'Brainstorm',
+      kind: 'PROJECT', mode: 'read', projectId: 'p1', repoId: null, baseRef: null, feature: null, title: 'Brainstorm',
       createdById: 'u1', backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '10', ticketId: null,
     });
   });
@@ -993,7 +993,7 @@ describe('ThreadsService.assertModeServed (US-001)', () => {
   it('judges a REPO thread by its own runner and the mode rule alone', async () => {
     const { service, threadServeMisfit } = build();
     await service.assertModeServed('p1', 't1', 'ask');
-    expect(threadServeMisfit).toHaveBeenCalledWith({ backend: { kind: 'native', model: 'm1' }, kind: 'REPO', mode: 'ask', runnerId: 'runner-1', modesOnly: true });
+    expect(threadServeMisfit).toHaveBeenCalledWith({ backend: { kind: 'native', model: 'm1' }, kind: 'REPO', mode: 'ask', runnerId: 'runner-1', modesOnly: true, worktreeCount: 1 });
   });
 
   it('refuses a mode the thread\'s runner cannot host with 409 threads.modeUnavailable', async () => {
@@ -1006,10 +1006,18 @@ describe('ThreadsService.assertModeServed (US-001)', () => {
     await expect(service.assertModeServed('p1', 'missing', 'ask')).rejects.toMatchObject({ code: 404, prefix: 'threads.notFound' });
   });
 
-  it('leaves a non-REPO thread to the existing mode validation', async () => {
-    const { service, threadServeMisfit } = build({ get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT' }) });
+  it('US-008: judges a PROJECT thread by its own runner, its mode and its worktree count', async () => {
+    const { service, threadServeMisfit } = build({ get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', mode: 'read' }) });
     await expect(service.assertModeServed('p1', 't1', 'ask')).resolves.toBeUndefined();
-    expect(threadServeMisfit).not.toHaveBeenCalled();
+    expect(threadServeMisfit).toHaveBeenCalledWith({ backend: { kind: 'native', model: 'm1' }, kind: 'PROJECT', mode: 'ask', runnerId: null, modesOnly: true, worktreeCount: 1 });
+  });
+
+  it('US-008: refuses a PROJECT mode change with 409 threads.worktreesUnavailable when its runner lacks threadWorktrees', async () => {
+    const { service } = build({
+      get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', mode: 'read' }),
+      threadServeMisfit: vi.fn().mockResolvedValue('thread_worktrees'),
+    });
+    await expect(service.assertModeServed('p1', 't1', 'ask')).rejects.toMatchObject({ code: 409, prefix: 'threads.worktreesUnavailable' });
   });
 });
 

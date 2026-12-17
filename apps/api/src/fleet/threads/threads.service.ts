@@ -68,29 +68,31 @@ export class ThreadsService {
    * US-001 (#424): a mode change to `ask`/`full` needs a runner that can host that mode. The thread's own runner is
    * judged when it has one, because every later turn is pinned to it; a thread that has not run yet is judged
    * against the fleet. `read` is never refused by this check.
+   *
+   * thread-grow-in-place US-008: a PROJECT thread is judged like a REPO thread, and its worktree count goes with the
+   * need because a PROJECT thread needs a runner that can drive its worktrees.
    */
   async assertModeServed(projectId: string, threadId: string, mode: ThreadMode): Promise<void> {
     if (mode === 'read') return;
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    // A PROJECT thread has no ask/full mode: the existing 400 answers instead of this check.
-    if (thread.kind !== 'REPO') return;
-    await assertThreadServed(this.threads, { backend: thread.backend, kind: 'REPO', mode, runnerId: thread.runnerId, modesOnly: true });
+    await assertThreadServed(this.threads, { backend: thread.backend, kind: thread.kind, mode, runnerId: thread.runnerId, modesOnly: true, worktreeCount: thread.worktrees.length });
   }
 
   async create(projectId: string, principal: KodaPrincipal, input: CreateThreadInput): Promise<ChatThreadRecord> {
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     const normalized = validateCreateThread(input, input.baseRef ?? 'main');
-    if (normalized.kind === 'REPO') await this.assertModeAllowed(projectId, principal, normalized.mode);
+    // thread-grow-in-place US-008: a PROJECT thread's mode needs its key like a REPO thread's.
+    await this.assertModeAllowed(projectId, principal, normalized.mode);
     const userId = principal.id;
     // S5b-R3: a PROJECT thread has no repo, worktree or feature. The anchor repo is bookkeeping only (S5b-R13).
     if (normalized.kind === 'PROJECT') {
       const anchor = await this.repos.findAnchor(projectId);
       if (!anchor) throw new ConflictAppException({}, 'threads.noFleetRepo');
-      // #399, US-001, again at execution: the fleet may have changed.
-      await this.assertThreadServed({ backend: normalized.backend, kind: 'PROJECT', mode: 'read' });
+      // #399, US-001, again at execution: the fleet may have changed. US-008: judged in the thread's own mode.
+      await this.assertThreadServed({ backend: normalized.backend, kind: 'PROJECT', mode: normalized.mode });
       const skills = await this.skills.snapshotForProject(projectId);
-      return this.threads.create({ kind: 'PROJECT', projectId, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: userId, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
+      return this.threads.create({ kind: 'PROJECT', mode: normalized.mode, projectId, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: userId, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
     }
     const repo = await this.repos.findById(normalized.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
@@ -188,7 +190,8 @@ export class ThreadsService {
     if (principal.actorType === 'runner') throw new ForbiddenAppException({}, 'permissions');
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    if (thread.kind !== 'REPO' && mode !== 'read') throw new ValidationAppException({ reason: 'mode' }, 'threads.input');
+    // thread-grow-in-place US-008: a PROJECT thread takes any mode; a WORKSPACE thread stays read-only.
+    if (thread.kind === 'WORKSPACE' && mode !== 'read') throw new ValidationAppException({ reason: 'mode' }, 'threads.input');
     const [anyRow, target] = await Promise.all([
       this.permissions.can(principal, 'thread.cap.update', { projectId }),
       this.permissions.can(principal, threadModeKey(mode), {

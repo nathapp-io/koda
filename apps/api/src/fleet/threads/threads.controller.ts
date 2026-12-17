@@ -50,16 +50,15 @@ export class ThreadsController {
   @ApiOperation({ summary: 'Create a chat thread (thread.create)' })
   @ApiResponse({ status: 201, type: ThreadDto })
   @ApiResponse({ status: 403, description: 'thread.create is missing' })
-  @ApiResponse({ status: 409, description: 'threads.backendUnavailable: no enabled thread-capable runner offers backend.model, backend.agent or (no model) any native model (#399); threads.projectThreadsUnavailable: no enabled thread-capable runner can host a PROJECT thread; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424)' })
+  @ApiResponse({ status: 409, description: 'threads.backendUnavailable: no enabled thread-capable runner offers backend.model, backend.agent or (no model) any native model (#399); threads.projectThreadsUnavailable: no enabled thread-capable runner can host a PROJECT thread; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424); threads.worktreesUnavailable: no enabled runner can manage a PROJECT thread\'s worktrees (US-008)' })
   @ApprovalGated()
   async create(@Body() dto: CreateThreadDto, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const normalized = validateCreateThread(dto, dto.baseRef ?? 'main');
-    if (normalized.kind === 'REPO' && normalized.mode !== 'read') {
-      await this.threads.assertModeAllowed(ctx.project.id, principal, normalized.mode);
-    }
+    // thread-grow-in-place US-008: a PROJECT thread's mode is authorized like a REPO thread's.
+    if (normalized.mode !== 'read') await this.threads.assertModeAllowed(ctx.project.id, principal, normalized.mode);
     // #399, US-001: before the gate, so no approver is asked to approve a thread that could never run.
-    await this.threads.assertThreadServed({ backend: normalized.backend, kind: normalized.kind, mode: normalized.kind === 'REPO' ? normalized.mode : 'read' });
-    const alsoKeys = normalized.kind === 'REPO' && normalized.mode !== 'read' ? [`thread.mode.${normalized.mode}`] : [];
+    await this.threads.assertThreadServed({ backend: normalized.backend, kind: normalized.kind, mode: normalized.mode });
+    const alsoKeys = normalized.mode !== 'read' ? [`thread.mode.${normalized.mode}`] : [];
     const outcome = await this.routeGate.run<ChatThreadRecord>({
       ...(alsoKeys.length ? { alsoKeys } : {}),
       key: 'thread.create', variant: THREAD_ROUTE_VARIANTS.create, projectId: ctx.project.id,
@@ -149,9 +148,9 @@ export class ThreadsController {
   @Requires(['thread.mode.ask', 'thread.mode.full', 'thread.cap.update'], { mode: 'any', enforcedBy: 'service' })
   @ApiOperation({ summary: 'Change a repository thread mode between turns' })
   @ApiResponse({ status: 200, type: ThreadDto })
-  @ApiResponse({ status: 400, description: 'Invalid mode; ask and full require a REPO thread' })
+  @ApiResponse({ status: 400, description: 'Invalid mode; ask and full need a REPO or PROJECT thread (a WORKSPACE thread stays read-only)' })
   @ApiResponse({ status: 403, description: 'Target mode key or creator/any-row thread.cap.update authority is missing' })
-  @ApiResponse({ status: 409, description: 'threads.turnRunning or threads.busy; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424)' })
+  @ApiResponse({ status: 409, description: 'threads.turnRunning or threads.busy; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424); threads.worktreesUnavailable: no enabled runner can manage a PROJECT thread\'s worktrees (US-008)' })
   @ApprovalGated()
   async changeMode(@Param('id') id: string, @Body() dto: ChangeThreadModeDto, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const mode = validateThreadMode(dto.mode);

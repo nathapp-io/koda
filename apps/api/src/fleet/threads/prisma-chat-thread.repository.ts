@@ -20,7 +20,7 @@ import { FleetCommandType, FleetJobState } from '../../common/enums';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { actorTypeFor, type ActorType } from '../../action-context/action-context';
 import { DEFAULT_APPROVAL_TIMEOUT_SEC, type RunnerCapabilities } from '../common/protocol';
-import { threadCapabilityMisfit, threadModeMisfit, THREAD_MISFIT_ORDER, type ThreadCapabilityMisfit } from '../jobs/placement-rules';
+import { threadCapabilityMisfit, threadModeMisfit, threadWorktreesMisfit, THREAD_MISFIT_ORDER, type ThreadCapabilityMisfit } from '../jobs/placement-rules';
 import { isRunnerOnline } from '../common/runner-online';
 import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { ACTIVE_STATES } from '../jobs/job-state';
@@ -225,9 +225,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * when no runner can host it.
    *
    * A `runnerId` narrows the judgement to that runner alone (any `enabled` value — a thread's own runner is judged
-   * even when it is disabled, because every later turn is pinned to it), and `modesOnly` judges the mode rule alone,
-   * so a backend the runner no longer offers never refuses a mode change. #436: a send also sets `enabledOnly`, so a
-   * disabled pinned runner is unserved; a `runnerId` naming no runner row is judged against the fleet.
+   * even when it is disabled, because every later turn is pinned to it), and `modesOnly` judges the mode rule alone
+   * (thread-grow-in-place US-008: plus the `thread_worktrees` rule for a PROJECT thread, asked with the thread's own
+   * kind, mode and worktree count), so a backend the runner no longer offers never refuses a mode change. #436: a
+   * send also sets `enabledOnly`, so a disabled pinned runner is unserved; a `runnerId` naming no runner row is judged
+   * against the fleet.
    *
    * #399: with no thread-capable runner enrolled, the fleet is not set up yet and there is nothing to judge against;
    * the thread is accepted and queues as before. Stored capabilities were validated by parseCapabilities at enroll/sync.
@@ -249,7 +251,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // A disabled pinned runner is the same cause as one that dropped the backend: nothing enabled offers it.
       if (need.enabledOnly && !runner.enabled && pinned.length > 0) return 'thread_backend';
       const misfit = need.modesOnly
-        ? threadModeMisfit(need.mode, capabilities)
+        ? threadModeMisfit(need.mode, capabilities) ?? threadWorktreesMisfit(need.kind, need.mode, need.worktreeCount, capabilities)
         : threadCapabilityMisfit({
           backend: need.backend, kind: need.kind, mode: need.mode, enabled: true, action: 'SESSION',
           ...(need.images ? { images: true as const } : {}),
@@ -597,7 +599,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const thread = await this.prisma.client.chatThread.findFirst({ where, include: threadInclude() });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       assertOwner(thread);
-      if (mapThreadKind(thread.kind) !== 'REPO' && mode !== 'read') throw new ValidationAppException({ reason: 'mode' }, 'threads.input');
+      if (mapThreadKind(thread.kind) === 'WORKSPACE' && mode !== 'read') throw new ValidationAppException({ reason: 'mode' }, 'threads.input');
       const active = await this.activeThreadJob(threadId);
       if ((current?.id ?? null) !== (active?.id ?? null)) throw new ConflictAppException({}, 'threads.busy');
       // A no-op is harmless even during a turn; it never closes or annotates the session.

@@ -234,6 +234,11 @@ export interface ThreadServeNeed {
    * text-only need, which every runner hosting the session satisfies.
    */
   images?: true;
+  /**
+   * thread-grow-in-place US-008: the thread's open worktree count, so a `modesOnly` PROJECT judgement (a mode change)
+   * refuses a runner without `threadWorktrees` exactly as placement would. Absent means none.
+   */
+  worktreeCount?: number;
 }
 
 /**

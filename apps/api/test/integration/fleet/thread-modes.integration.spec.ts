@@ -111,22 +111,43 @@ describeDb('thread modes persistence and authorization', () => {
       await app.get(PermissionCache).invalidate();
     }
   });
-  it.each(['PROJECT', 'WORKSPACE'])('AC-12: %s refuses ask with mode in the validation response', async (kind) => {
-    const res = kind === 'PROJECT'
-      ? await create({ kind, mode: 'ask', title: 'No worktree', backend: { kind: 'native' } }).expect(400)
-      : await request(app.getHttpServer()).post('/api/threads').set(auth(world.tokens.dev)).send({ kind, mode: 'ask', title: 'No worktree', backend: { kind: 'native' } }).expect(400);
+  it('AC-12: a WORKSPACE thread still refuses ask with mode in the validation response', async () => {
+    const res = await request(app.getHttpServer()).post('/api/threads').set(auth(world.tokens.dev)).send({ kind: 'WORKSPACE', mode: 'ask', title: 'No worktree', backend: { kind: 'native' } }).expect(400);
     expect(JSON.stringify(res.body)).toContain('mode');
   });
-  it.each([
-    ['PROJECT', 'ask'], ['PROJECT', 'full'], ['WORKSPACE', 'ask'], ['WORKSPACE', 'full'],
-  ] as const)('F2: approval-gated agent gets mode validation for %s %s before opening a request', async (kind, mode) => {
-    const policy = await seedWaitPolicy(db, kind === 'WORKSPACE' ? 'thread.workspace.create' : 'thread.create', kind === 'WORKSPACE' ? null : world.projectId);
+  // thread-grow-in-place US-008: a PROJECT thread takes ask under the mode key, and is refused without it.
+  it('US-008: a PROJECT thread accepts ask for a principal holding thread.mode.ask', async () => {
+    const row = data<{ id: string; mode: string }>(await create({ kind: 'PROJECT', mode: 'ask', title: 'Project ask', backend: { kind: 'native' } }).expect(201));
+    expect(row.mode).toBe('ask');
+    expect(await db.chatThread.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ kind: 'PROJECT', mode: 'ask' });
+  });
+  it('US-008: a PROJECT thread refuses ask for a principal without thread.mode.ask and writes nothing', async () => {
+    const title = `Project ask denied ${++n}`;
+    await request(app.getHttpServer()).post(path).set(auth(noModesAgent.apiKey)).send({ kind: 'PROJECT', mode: 'ask', title, backend: { kind: 'native' } }).expect(403);
+    expect(await db.chatThread.count({ where: { title } })).toBe(0);
+  });
+  it.each(['ask', 'full'] as const)('F2: an approval-gated agent gets mode validation for WORKSPACE %s before opening a request', async (mode) => {
+    const policy = await seedWaitPolicy(db, 'thread.workspace.create', null);
     try {
       const approvalsBefore = await db.approvalRequest.count();
       const threadsBefore = await db.chatThread.count();
-      const res = await request(app.getHttpServer()).post(kind === 'WORKSPACE' ? '/api/threads' : path)
-        .set(auth(noModesAgent.apiKey)).send({ kind, mode, title: 'Invalid mode', backend: { kind: 'native' } }).expect(400);
+      const res = await request(app.getHttpServer()).post('/api/threads')
+        .set(auth(noModesAgent.apiKey)).send({ kind: 'WORKSPACE', mode, title: 'Invalid mode', backend: { kind: 'native' } }).expect(400);
       expect(JSON.stringify(res.body)).toContain('mode');
+      expect(await db.approvalRequest.count()).toBe(approvalsBefore);
+      expect(await db.chatThread.count()).toBe(threadsBefore);
+    } finally {
+      await db.approvalPolicy.delete({ where: { id: policy.id } });
+    }
+  });
+  // thread-grow-in-place US-008: the mode key decides for PROJECT, and no approval request opens without it.
+  it.each(['ask', 'full'] as const)('US-008: an approval-gated agent without the mode key is refused 403 for PROJECT %s before opening a request', async (mode) => {
+    const policy = await seedWaitPolicy(db, 'thread.create', world.projectId);
+    try {
+      const approvalsBefore = await db.approvalRequest.count();
+      const threadsBefore = await db.chatThread.count();
+      await request(app.getHttpServer()).post(path)
+        .set(auth(noModesAgent.apiKey)).send({ kind: 'PROJECT', mode, title: 'No mode key', backend: { kind: 'native' } }).expect(403);
       expect(await db.approvalRequest.count()).toBe(approvalsBefore);
       expect(await db.chatThread.count()).toBe(threadsBefore);
     } finally {

@@ -204,6 +204,19 @@ export function threadModeMisfit(mode: ThreadMode | undefined, capabilities: Run
 }
 
 /**
+ * thread-grow-in-place US-007: a PROJECT thread needs a runner that can open and drive its worktrees —
+ * `threadWorktrees` — for a non-read mode or any worktree. REPO and WORKSPACE threads never do.
+ *
+ * US-008 reuses this rule for a mode change: the `modesOnly` judgement of a create or a mode change asks it with the
+ * thread's own kind, mode and worktree count, so a PROJECT thread refused here is refused with the same cause
+ * placement would report.
+ */
+export function threadWorktreesMisfit(kind: ChatThreadKind | undefined, mode: ThreadMode | undefined, worktreeCount: number | undefined, capabilities: RunnerCapabilities): 'thread_worktrees' | null {
+  return kind === 'PROJECT' && capabilities.threadWorktrees !== true && ((mode ?? 'read') !== 'read' || (worktreeCount ?? 0) > 0)
+    ? 'thread_worktrees' : null;
+}
+
+/**
  * US-001 (#424): placement's rule order, used to name the runner that got furthest when every runner misfits. The
  * two kind rules share a rank (a runner is asked for one kind at a time), then the mode rule, then the backend rule.
  * thread-images US-007 inserts `thread_images` after the backend rule: a runner that cannot host the session at all
@@ -235,8 +248,8 @@ export function threadCapabilityMisfit(thread: PlacementThread, capabilities: Ru
   if (action === 'SESSION') {
     const mode = threadModeMisfit(thread.mode, capabilities);
     if (mode) return mode;
-    if (thread.kind === 'PROJECT' && capabilities.threadWorktrees !== true
-      && ((thread.mode ?? 'read') !== 'read' || (thread.worktreeCount ?? 0) > 0)) return 'thread_worktrees';
+    const worktrees = threadWorktreesMisfit(thread.kind, thread.mode, thread.worktreeCount, capabilities);
+    if (worktrees) return worktrees;
     if (!servesThreadBackend(capabilities.threadBackends, thread.backend, capabilities.threadNativeCatalog, capabilities.threadAcpModelEfforts)) return 'thread_backend';
     // thread-images US-007: an image turn is refused only after the backend, so a runner that cannot host the
     // session at all names that cause instead. Recoverable: a runner upgrade (US-011) advertises the capability.
