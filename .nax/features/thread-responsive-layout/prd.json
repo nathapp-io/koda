@@ -3,7 +3,7 @@
   "feature": "thread-responsive-layout",
   "branchName": "feat/thread-responsive-layout",
   "createdAt": "2026-12-17T06:25:44.164Z",
-  "updatedAt": "2026-12-17T06:45:33.800Z",
+  "updatedAt": "2026-12-17T06:52:30.715Z",
   "userStories": [
     {
       "id": "US-001",
@@ -147,14 +147,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Localized additive rendering and deterministic pure helpers over an upstream nullable data contract; uses existing Vue/Jest/i18n patterns without new integration or security behavior."
+        "reasoning": "Localized additive rendering and deterministic pure helpers over an upstream nullable data contract; uses existing Vue/Jest/i18n patterns without new integration or security behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/thread-view.ts",
@@ -204,7 +207,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "1cab2419585aaadf7ef1a578e07d0b6b159eb0df"
     },
     {
       "id": "US-003",
