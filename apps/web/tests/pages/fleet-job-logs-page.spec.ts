@@ -23,10 +23,11 @@ const logEvent = (over: Partial<LiveFleetLogEvent> = {}): LiveFleetLogEvent => (
 })
 
 /** A promise the test settles by hand, so the session probe's timing is the test's to control. */
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (reason: unknown) => void } {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((res) => { resolve = res })
-  return { promise, resolve }
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
 }
 
 interface RecordedAnchor { href: string; attributes: Record<string, string>; clicks: number }
@@ -305,6 +306,34 @@ describe('Job logs page (spec §4.1)', () => {
     expect(p.byId('fleet-log-download-error')).toHaveLength(1)
     expect(p.app.textOf(p.byId('fleet-log-download-error')[0])).toBe('Your session expired. Sign in again.')
     expect(p.byId('fleet-log-download')).toHaveLength(1)
+    p.app.unmount()
+  })
+
+  test('AC-2: a route change clears a refused download error', async () => {
+    installDocument()
+    const p = mountPage()
+    await p.settle()
+    p.armListReject(new ApiError(401, 'refused'))
+    p.clickControl('fleet-log-download')
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(1)
+    await p.replace({ query: { stream: 'stdout', epoch: '1' } })
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('AC-3: late refused probe after route change does not render an error', async () => {
+    installDocument()
+    const probe = deferred<FleetJobLogListDto>()
+    const p = mountPage({ lists: [list(), probe.promise] })
+    await p.settle()
+    p.clickControl('fleet-log-download')
+    await p.replace({ query: { stream: 'stdout', epoch: '1' } })
+    await p.settle()
+    probe.reject(new ApiError(401, 'refused'))
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(0)
     p.app.unmount()
   })
 
