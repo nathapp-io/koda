@@ -1656,6 +1656,22 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(worktree).toMatchObject({ id: 'tw1', repo: 'acme/app', feature: 'f' });
   });
 
+  it('threadGate answers the thread\'s kind and status for the open-worktree route', async () => {
+    const findUnique = vi.fn(async () => ({ kind: 'PROJECT', status: 'ACTIVE' }));
+    const repo = repositoryOf({ chatThread: { findUnique } });
+
+    await expect(repo.threadGate('T')).resolves.toEqual({ kind: 'PROJECT', status: 'ACTIVE' });
+    expect(findUnique).toHaveBeenCalledWith({ where: { id: 'T' }, select: { kind: true, status: true } });
+  });
+
+  it('threadGate reads an unknown kind as REPO and answers null for a missing thread', async () => {
+    const legacy = repositoryOf({ chatThread: { findUnique: vi.fn(async () => ({ kind: 'LEGACY', status: 'ACTIVE' })) } });
+    const missing = repositoryOf({ chatThread: { findUnique: vi.fn(async () => null) } });
+
+    await expect(legacy.threadGate('T')).resolves.toEqual({ kind: 'REPO', status: 'ACTIVE' });
+    await expect(missing.threadGate('T')).resolves.toBeNull();
+  });
+
   it('insertWorktree writes the row and answers it with its repository', async () => {
     const create = vi.fn(async () => worktreeRow({ id: 'tw2', feature: 'new-feature' }));
     const repo = repositoryOf({ threadWorktree: { create } });

@@ -342,6 +342,19 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
+   * thread-grow-in-place US-009: the thread's kind and status for the runner's open-worktree route — the two fields
+   * `thread_not_project` reads. A kind the column does not know reads as REPO, as `findThreadTokenScope` maps it, so
+   * a legacy row can never open a worktree.
+   */
+  async threadGate(threadId: string): Promise<{ kind: ChatThreadKind; status: string } | null> {
+    const row = await this.prisma.client.chatThread.findUnique({
+      where: { id: threadId }, select: { kind: true, status: true },
+    });
+    if (!row) return null;
+    return { kind: mapThreadKind(row.kind), status: row.status };
+  }
+
+  /**
    * thread-grow-in-place US-002: the repository row lock every feature claim takes before it looks for a holder. It
    * must run inside a transaction to mean anything, and every caller (`create`, US-009's open route) is one.
    */

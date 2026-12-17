@@ -6527,6 +6527,20 @@ describeIntegration('API Integration Tests', () => {
     });
   });
 
+  describe('US-009 Open-worktree runner route', () => {
+    it('refuses a user token on the open-worktree route with 401 fleet.runnerAuth', async () => {
+      // The happy path needs a runner key holding a job, which this suite has no runner-key route for (the DB-backed
+      // route tests live in test/integration/fleet/thread-open-worktree.integration.spec.ts); this pins the failure
+      // direction of the fail-closed guard on the new route: a user JWT is refused as a runner credential.
+      const res = await request(httpServer)
+        .post('/api/fleet/runner/jobs/does-not-exist/thread-worktrees?leaseEpoch=1')
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ repo: 'acme/app', feature: 'f' })
+        .expect(401);
+      refusal(res, 'fleet.runnerAuth.40000');
+    });
+  });
+
   describe('S5b US-002 knowledge search route', () => {
     const HIT: KnowledgeHit = {
       source: 'repo', repoId: 'stub-repo', owner: 'o', name: 'n', path: 'docs/adr/1.md', sha: 'abc1234', anchor: 'adr-1',

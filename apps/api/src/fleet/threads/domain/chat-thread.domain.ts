@@ -443,6 +443,12 @@ export interface ChatThreadRepository {
    */
   listWorktrees(threadId: string): Promise<ThreadWorktreeRecord[]>;
   /**
+   * thread-grow-in-place US-009: the two fields the runner's open-worktree route judges the thread by — its kind
+   * (only a PROJECT thread opens worktrees) and whether it is still ACTIVE (an archived thread opens none). Null
+   * when the thread row is gone. A kind the column does not know reads as REPO, as every other read maps it.
+   */
+  threadGate(threadId: string): Promise<{ kind: ChatThreadKind; status: string } | null>;
+  /**
    * thread-grow-in-place US-002: `SELECT … FOR UPDATE` on the repository row, inside the caller's transaction. Every
    * path that claims a feature for a repository (a REPO thread's create, US-009's open route) takes it before
    * `findActiveWorktreeHolder`, so two claims of the same feature serialize on the repository and the second sees the

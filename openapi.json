@@ -16774,6 +16774,55 @@
         ]
       }
     },
+    "/api/fleet/runner/jobs/{jobId}/thread-worktrees": {
+      "post": {
+        "operationId": "RunnerThreadWorktreeController_open",
+        "parameters": [
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "leaseEpoch",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ ok: true, worktree, created } or { ok: false, reason } — a domain refusal is data, not an HTTP error"
+          },
+          "400": {
+            "description": "Invalid leaseEpoch or malformed body"
+          },
+          "401": {
+            "description": "Runner authentication failed"
+          },
+          "404": {
+            "description": "No such job"
+          },
+          "409": {
+            "description": "Threads disabled, stale lease, not a THREAD job, the job is not RUNNING, a pending THREAD_CLOSE, or a turn that is not SESSION"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open one worktree of the thread of the held job at its lease (thread-grow-in-place US-009)",
+        "tags": [
+          "fleet-runner"
+        ]
+      }
+    },
     "/api/admin/skills/sources": {
       "get": {
         "operationId": "AdminSkillsController_list",
