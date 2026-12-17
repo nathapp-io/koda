@@ -936,16 +936,20 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
   /**
    * thread-publish-pr US-005: the review outcome on the thread. A job id also clears `prReviewError`, so the
-   * thread never shows an old refusal beside a live review job. Written without a lock: the row it touches is
-   * this thread's own bookkeeping and nothing else reads it inside a transaction.
+   * thread never shows an old refusal beside a live review job.
+   *
+   * thread-grow-in-place US-003: the thread row and its only worktree row are written in one transaction, so a
+   * failed second write never leaves the two representations disagreeing. Still no row lock: the rows it touches
+   * are this thread's own bookkeeping and nothing else reads them inside a transaction.
    */
   async recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void> {
     const data = 'jobId' in update
       ? { prReviewJobId: update.jobId, prReviewError: null }
       : { prReviewError: update.error };
-    await this.prisma.client.chatThread.update({ where: { id: threadId }, data });
-    // thread-grow-in-place US-003: the thread's only worktree row carries the same review outcome.
-    await this.prisma.client.threadWorktree.updateMany({ where: { threadId }, data });
+    await this.txManager.run(async () => {
+      await this.prisma.client.chatThread.update({ where: { id: threadId }, data });
+      await this.prisma.client.threadWorktree.updateMany({ where: { threadId }, data });
+    });
   }
 
   /**

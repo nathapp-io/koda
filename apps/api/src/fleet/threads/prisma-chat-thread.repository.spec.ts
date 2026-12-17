@@ -1440,20 +1440,21 @@ describe('PrismaChatThreadRepository.threadServeMisfit pinned runner (#436)', ()
  * settings, and `recordPrReview` stores the outcome on the thread row.
  */
 describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-publish-pr US-005)', () => {
-  function build(thread: object | null, repo: object | null = null) {
+  function build(thread: object | null, repo: object | null = null, txManagerArg?: { run: ReturnType<typeof vi.fn> }) {
     const chatThread = {
       findUnique: vi.fn(async () => thread),
       update: vi.fn(async () => ({})),
     };
     const fleetRepo = { findUnique: vi.fn(async () => repo) };
     const threadWorktree = { updateMany: vi.fn(async () => ({ count: 1 })) };
+    const txManager = txManagerArg ?? { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
     const prisma = { client: { chatThread, fleetRepo, threadWorktree } };
     const repository = new PrismaChatThreadRepository(
-      prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      prisma as never, {} as never, txManager as never, {} as never, {} as never, {} as never, {} as never,
       { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(),
  mockPermissionService,
     );
-    return { repository, chatThread, fleetRepo };
+    return { repository, chatThread, fleetRepo, threadWorktree, txManager };
   }
 
   it('AC-12: a thread whose repo row was deleted answers repoId null, with no profiles and a zero cap', async () => {
@@ -1498,6 +1499,32 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
     expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: 'T' }, data: { prReviewError: 'dispatch_refused' },
     });
+  });
+
+  it('F1: runs the thread and worktree review writes in one transaction, so the two never disagree', async () => {
+    const order: string[] = [];
+    const txManager = {
+      run: vi.fn(async (fn: () => Promise<unknown>) => {
+        order.push('begin');
+        try { return await fn(); } finally { order.push('end'); }
+      }),
+    };
+    const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' }, null, txManager);
+    chatThread.update.mockImplementation(async () => { order.push('thread'); return {}; });
+    threadWorktree.updateMany.mockImplementation(async () => { order.push('worktree'); return { count: 1 }; });
+
+    await repository.recordPrReview('T', { jobId: 'J1' });
+
+    expect(txManager.run).toHaveBeenCalledOnce();
+    expect(order).toEqual(['begin', 'thread', 'worktree', 'end']);
+  });
+
+  it('F1: a rejected worktree write rejects the review record instead of leaving only the thread updated', async () => {
+    const { repository, threadWorktree, txManager } = build({ projectId: 'P', repoId: 'R' });
+    threadWorktree.updateMany.mockRejectedValue(new Error('worktree write failed'));
+
+    await expect(repository.recordPrReview('T', { jobId: 'J1' })).rejects.toThrow('worktree write failed');
+    expect(txManager.run).toHaveBeenCalledOnce();
   });
 });
 
