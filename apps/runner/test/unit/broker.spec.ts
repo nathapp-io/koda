@@ -2,7 +2,7 @@ import { isNaxSandboxed } from '../helpers/test-environment';
 // apps/runner/test/unit/broker.spec.ts
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CredentialBroker, type BrokerTiming } from '../../src/credentials/broker';
 import { requestCredential } from '../../src/credentials/git-credential';
@@ -220,7 +220,7 @@ async function repoWorld() {
 
 // The nax sandbox withholds real Unix socket binding.
 
-test.skipIf(isNaxSandboxed())('project code AC-11: repository helper serves the repository token without shims', async () => {
+test.skipIf(isNaxSandboxed())('project code AC-11: repository helper serves the repository token with its own forge shims', async () => {
   const w = await repoWorld();
   try {
     const pending = w.acquire('r1');
@@ -228,9 +228,18 @@ test.skipIf(isNaxSandboxed())('project code AC-11: repository helper serves the 
     const result = await pending;
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.reason);
-    expect(result.credentials.binDir).toBeNull();
+    // Branch fix B3: repository credentials carry `gh` / `glab` shims wired to that repository's socket,
+    // in a per-repository directory, so a PROJECT worktree's PR step runs with its own token.
+    const repoBin = result.credentials.binDir as string;
+    expect(repoBin.startsWith(join(w.row.jobDir, 'repo-bin'))).toBe(true);
+    const repoSocket = socketPathFor(w.socketDir, 'r1', 'j1', 1, 'r1');
+    for (const tool of ['gh', 'glab']) {
+      expect((await stat(join(repoBin, tool))).mode & 0o777).toBe(0o700);
+      expect(await readFile(join(repoBin, tool), 'utf8')).toContain(repoSocket);
+    }
     expect(result.credentials.helper).toBeTruthy();
     expect(await helperGet(requiredHelper(result.credentials.helper))).toBe('username=x-access-token\npassword=repo-r1\n');
+    // The job-wide shim directory stays untouched: only the repository-scoped shims were written.
     await expect(stat(join(w.row.jobDir, 'bin'))).rejects.toThrow();
   } finally { await w.broker.closeAll(); }
 });
