@@ -1,24 +1,11 @@
 import { closeSync, constants, fstatSync, ftruncateSync, mkdirSync, openSync, realpathSync, writeFileSync } from 'node:fs';
-import { lstat } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { isAllowedThreadDocPath, THREAD_DOC_LIMITS } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../../diagnostics';
-import { fieldOf, refused, refuseInvalidInput } from './shared';
+import { fieldOf, refused, refuseInvalidInput, symlinkOnPath } from './shared';
 import type { ThreadTool, ThreadToolContext, ThreadToolResult } from './types';
 
 const encoder = new TextEncoder();
-
-/** The first existing symlink on `path` (each directory, then the file), relative to `root`; a missing segment ends the walk. */
-async function symlinkOnPath(root: string, path: string): Promise<string | null> {
-  let current = root;
-  for (const segment of path.split('/')) {
-    current = join(current, segment);
-    const info = await lstat(current).catch(() => null);
-    if (info === null) return null;
-    if (info.isSymbolicLink()) return relative(root, current);
-  }
-  return null;
-}
 
 async function write(ctx: ThreadToolContext, input: unknown, turnSignal?: AbortSignal): Promise<ThreadToolResult> {
   if (ctx.sessionSignal?.aborted || turnSignal?.aborted) return refused('write cancelled');

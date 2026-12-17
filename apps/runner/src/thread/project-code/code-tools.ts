@@ -7,7 +7,7 @@ import { runGitRecords } from '../../executor/git-records';
 import { firstLine } from '../../errors';
 import { assertRelativePath } from '../../paths/safe-segment';
 import type { ProjectWorktreeEntry, ProjectWorktreeSet } from '../project-worktrees';
-import { CappedLines, checkGlob, fieldOf, FileListing, InvalidToolInput, joinCapped, refused, refuseInvalidInput } from '../tools/shared';
+import { CappedLines, checkGlob, fieldOf, FileListing, InvalidToolInput, joinCapped, refused, refuseInvalidInput, symlinkOnPath } from '../tools/shared';
 import { checkFixed, checkMax, checkPattern, collectGrep, GREP_ARGS, SEARCH_MAX_BYTES } from '../tools/grep-output';
 import type { ThreadToolResult } from '../tools/types';
 
@@ -181,11 +181,14 @@ type DiskRead = { readonly ok: true; readonly lines: readonly string[]; readonly
  * requested window is kept under the same byte cap while the rest of the file is only counted.
  */
 async function readWorktreeFile(
-  full: string, startLine: number, endLine: number | undefined,
+  root: string, path: string, startLine: number, endLine: number | undefined,
 ): Promise<DiskRead | { readonly ok: false; readonly reason: string }> {
+  // Every component of the path is checked: a symlinked directory in the middle of it leaves the worktree just as a
+  // symlinked file does, and neither is a file of this checkout (the mirror's tree answers `not a file` for both).
+  if (await symlinkOnPath(root, path) !== null) return { ok: false, reason: 'not a file' };
+  const full = join(root, path);
   const info = await lstat(full).catch(() => null);
   if (info === null) return { ok: false, reason: 'not found' };
-  // A symlink is not a file of the checkout: its content is a path, and reading it would leave the worktree.
   if (!info.isFile()) return { ok: false, reason: 'not a file' };
 
   const lines: string[] = [];
@@ -240,7 +243,7 @@ async function readFile(ctx: ProjectCodeToolContext, input: unknown): Promise<Th
   const target = targetFor(ctx, fieldOf(input, 'repo'));
   if (target === undefined) return refused('unknown repo');
   if (target.kind === 'worktree') {
-    const read = await readWorktreeFile(join(target.entry.dir, path), startLine, endLine);
+    const read = await readWorktreeFile(target.entry.dir, path, startLine, endLine);
     if (!read.ok) return refused(read.reason);
     return fileWindow(target.entry.repo, path, 'worktree', read.lines, read.total, read.cut, startLine, endLine);
   }

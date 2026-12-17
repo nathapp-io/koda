@@ -1,3 +1,5 @@
+import { lstat } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import type { ThreadToolResult } from './types';
@@ -27,6 +29,22 @@ export function checkGlob(value: unknown): string {
 
 export function refused(content: string): ThreadToolResult {
   return { content, isError: true };
+}
+
+/**
+ * The first existing symlink on `path` (each directory component, then the file), relative to `root`; a missing segment
+ * ends the walk. Every component is checked, because a symlinked directory in the middle of the path leaves the root
+ * just as a symlinked file does.
+ */
+export async function symlinkOnPath(root: string, path: string): Promise<string | null> {
+  let current = root;
+  for (const segment of path.split('/')) {
+    current = join(current, segment);
+    const info = await lstat(current).catch(() => null);
+    if (info === null) return null;
+    if (info.isSymbolicLink()) return relative(root, current);
+  }
+  return null;
 }
 
 /** Turns any failure of a tool call into an error result, so the agent sees it rather than a rejected run(). */

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ThreadOpenWorktreeResponse, ThreadWorktreeAssign } from '@nathapp/fleet-protocol';
@@ -361,6 +361,20 @@ describe('worktree-aware PROJECT code tools (US-012)', () => {
     const result = await f.code('search_repo', { pattern: 'readme' });
 
     expect(result.content.split('\n')).toEqual(['acme/app:README.md:1:worktree readme']);
+  });
+
+  test('AC-7: read_file refuses a path through a symlink, which would leave the worktree', async () => {
+    const f = await projectFixture();
+    const outside = join(f.root, 'outside');
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, 'secret.txt'), 'outside secret\n');
+    await symlink(outside, join(f.dir, 'linked'));
+    await symlink(join(outside, 'secret.txt'), join(f.dir, 'link.txt'));
+
+    for (const path of ['linked/secret.txt', 'link.txt']) {
+      const result = await f.code('read_file', { repo: 'acme/app', path });
+      expect({ path, ...result }).toEqual({ path, content: 'not a file', isError: true });
+    }
   });
 
   test('AC-9: list_files for a repository without a worktree reads its pinned mirror', async () => {
