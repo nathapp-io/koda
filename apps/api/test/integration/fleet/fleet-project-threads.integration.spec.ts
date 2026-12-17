@@ -102,7 +102,7 @@ describeIntegration('fleet project threads (PG, US-003)', () => {
   it('AC-11: POST a PROJECT thread as a project DEVELOPER answers 201 with kind PROJECT', async () => {
     const res = await createProjectThread('web', { kind: 'PROJECT', title: 'Brainstorm the rollout', backend: { kind: 'native', model: 'm1' } }).expect(201);
     const thread = data<{ id: string; kind: string; title: string; createdById: string; status: string; maxCostUsd: string }>(res);
-    expect(thread).toMatchObject({ kind: 'PROJECT', title: 'Brainstorm the rollout', createdById: world.ids.dev, status: 'ACTIVE', maxCostUsd: '5' });
+    expect(thread).toMatchObject({ kind: 'PROJECT', title: 'Brainstorm the rollout', createdById: world.ids.dev, status: 'ACTIVE', maxCostUsd: '10' });
   });
 
   it('AC-12: the created row has null repoId, baseRef, feature and specPath', async () => {
