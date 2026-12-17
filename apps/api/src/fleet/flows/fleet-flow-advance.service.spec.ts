@@ -14,7 +14,8 @@ import type { FleetFlowFeatureRecord, FleetFlowRecord, IFleetFlowRepository } fr
 import type { CreatorAccess, IFleetFlowStepRepository, LatestFlowJob } from './domain/fleet-flow-step.domain';
 import type { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
-import type { FlowStepInput } from './flow-step-decision';
+import type { FlowStepAction, FlowStepInput } from './flow-step-decision';
+import { FLEET_THREAD_OUTCOME, parseThreadOutcomePayload } from '../common/thread-outcome-events';
 import { FLOW_PRD_EDITS_INSTRUCTION, FLOW_STOP_DETAIL_MAX } from './flow-steps';
 import { FLOW_CALL_TEXT_MAX } from './flow-calls';
 import { FleetFlowAdvanceService } from './fleet-flow-advance.service';
@@ -24,17 +25,19 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { FleetReviewClaimService, HeadClaim } from '../reviews/fleet-review-claim.service';
 
 /** Observe decision inputs while still exercising the real decision engine on every pass. */
-const decisions = vi.hoisted(() => ({ inputs: [] as FlowStepInput[] }));
+const decisions = vi.hoisted(() => ({ inputs: [] as FlowStepInput[], forced: null as FlowStepAction | null }));
 vi.mock('./flow-step-decision', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./flow-step-decision')>();
   return {
     ...actual,
     decideFlowStep: (input: FlowStepInput) => {
       decisions.inputs.push(input);
-      return actual.decideFlowStep(input);
+      return decisions.forced ?? actual.decideFlowStep(input);
     },
   };
 });
+
+afterEach(() => { decisions.forced = null; });
 
 const NOW = new Date('2026-11-07T12:30:00.000Z');
 const APPROVED_AT = new Date('2026-11-07T12:00:00.000Z');
@@ -122,6 +125,7 @@ function build(opts: HarnessOptions = {}) {
     complete: vi.fn(async () => undefined),
     markFeatureState: vi.fn(async () => undefined),
     setFlowState: vi.fn(async () => undefined),
+    setWaiting: vi.fn(async () => undefined),
     markStep: vi.fn<IFleetFlowStepRepository['markStep']>(async () => undefined),
     creatorAccess: vi.fn(async () => opts.creatorAccess ?? { exists: true, disabled: false }),
     listAdvanceable: vi.fn(async () => []),
@@ -205,6 +209,7 @@ function build(opts: HarnessOptions = {}) {
   /** Every write the pass could make; each AC's "writes nothing" claim holds over all of them. */
   const wrote = (): boolean => [
     flows.stop, steps.setSpent, steps.complete, steps.markStep, activity.record, audit.record, flowService.reaskLocked,
+    outbox.record,
   ].some((fn) => fn.mock.calls.length > 0);
 
   return { service, flows, steps, threads, repos, reviews, activity, audit, txManager, jobs, permissions, flowService, github,
@@ -1337,5 +1342,202 @@ describe('FleetFlowAdvanceService.advance, handoff flows (US-006)', () => {
     expect(h.jobs.dispatch).toHaveBeenCalledTimes(1);
     expect(h.jobs.dispatch.mock.calls[0]?.[3]).not.toHaveProperty('handoff');
     expect(Object.keys(h.jobs.dispatch.mock.calls[0]?.[3] ?? {})).not.toContain('handoff');
+  });
+});
+
+/**
+ * US-006: a flow started from a thread records one `fleet_thread_outcome` event per flow activity it
+ * writes. The note text is built by the pure builders in `flow-thread-notes.ts`; these cases drive
+ * the real decision engine into each activity and check the payload the outbox commits.
+ */
+describe('FleetFlowAdvanceService thread outcomes (US-006)', () => {
+  const outcomeEvents = (h: ReturnType<typeof build>) => h.outbox.record.mock.calls
+    .map(([event]) => event)
+    .filter((event) => event.type === FLEET_THREAD_OUTCOME);
+  const outcome = (h: ReturnType<typeof build>, eventId: string) =>
+    outcomeEvents(h).find((event) => event.metadata.eventId === eventId);
+
+  it('AC-1: a stop decision records one thread outcome naming the stop reason and detail', async () => {
+    const h = build({ flow: { threadId: 't1', createdByType: 'USER', createdById: 'u1', state: 'RUNNING' } });
+    h.outbox.record.mockImplementation(async () => { expect(h.inTransaction()).toBe(true); });
+    decisions.forced = { kind: 'stop', reason: 'step_failed', detail: 'PLAN failed' };
+
+    await h.service.advance('flow-1', NOW);
+
+    const events = outcomeEvents(h);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:stopped' });
+    expect(parseThreadOutcomePayload(events[0]?.payload)).toEqual({
+      eventId: 'flow-1:stopped', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 (f) stopped: step_failed — PLAN failed',
+      wake: true, requester: { type: 'USER', id: 'u1' },
+    });
+    expect(h.outbox.record).toHaveBeenCalledWith(expect.objectContaining({ type: 'fleet_flow_stopped' }));
+  });
+
+  it('AC-3: a wait_answer decision records the questions outcome for the flow thread', async () => {
+    const findings = [
+      { id: 'a1', class: 'ambiguous', summary: 'Need bound', question: 'Which bound?' },
+      { id: 'a2', class: 'ambiguous', summary: 'Need owner', question: 'Who owns it?' },
+    ];
+    const h = build({
+      flow: { threadId: 't1', state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'PRD_REVIEW' })] },
+      snapshot: { job: job({ id: 'q9', flowStep: 'PRD_REVIEW', command: 'AGENT', state: 'COMPLETED',
+        agentResult: { status: 'completed', output: JSON.stringify({ findings }) } }), ingestSettled: true },
+    });
+
+    await h.service.advance('flow-1', NOW);
+
+    const events = outcomeEvents(h);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:questions:q9' });
+    expect(parseThreadOutcomePayload(events[0]?.payload)).toEqual({
+      eventId: 'flow-1:questions:q9', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 (f) is waiting for an answer at PRD_REVIEW: 2 question(s). Answer them on the flow page.',
+      wake: true, requester: { type: 'USER', id: 'u1' },
+    });
+    expect(h.outbox.record).toHaveBeenCalledWith(expect.objectContaining({ type: 'fleet_flow_questions' }));
+  });
+
+  it('AC-4: completing the last feature in writeDecision records the completed outcome with its PR', async () => {
+    const h = build({
+      flow: { threadId: 't1', state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'FIX', prNumber: 7 })] },
+      snapshot: { job: job({ flowStep: 'FIX', command: 'FIX', fixReady: { markedReady: true } }), ingestSettled: false },
+    });
+
+    await h.service.advance('flow-1', NOW);
+
+    const completed = outcome(h, 'flow-1:completed');
+    expect(completed?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:completed' });
+    expect(parseThreadOutcomePayload(completed?.payload)).toEqual({
+      eventId: 'flow-1:completed', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 (f) completed. PR #7.',
+      wake: true, requester: { type: 'USER', id: 'u1' },
+    });
+  });
+
+  it('AC-5: advance with no active feature and every feature READY records the first-feature completion', async () => {
+    const h = build({
+      flow: { threadId: 't1', state: 'RUNNING', features: [
+        feature({ id: 'feature-2', position: 1, feature: 'g', state: 'READY' }),
+        feature({ state: 'READY' }),
+      ] },
+    });
+
+    await h.service.advance('flow-1', NOW);
+
+    expect(h.steps.complete).toHaveBeenCalledWith('flow-1', NOW);
+    const events = outcomeEvents(h);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:completed' });
+    expect(parseThreadOutcomePayload(events[0]?.payload)).toEqual({
+      eventId: 'flow-1:completed', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 (f) completed.',
+      wake: true, requester: { type: 'USER', id: 'u1' },
+    });
+  });
+
+  it('AC-6: recording a PLAN step records a step outcome naming the step feature', async () => {
+    const h = build({
+      flow: { threadId: 't1', state: 'RUNNING', features: [
+        feature({ state: 'READY' }),
+        feature({ id: 'feature-2', position: 1, feature: 'g', state: 'RUNNING', currentStep: 'SPEC_REVIEW' }),
+      ] },
+    });
+    h.jobs.dispatch.mockResolvedValue({ job: { id: 'j9' } });
+
+    await h.service.advance('flow-1', NOW);
+
+    const step = outcome(h, 'flow-1:step:j9');
+    expect(step?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:step:j9' });
+    expect(parseThreadOutcomePayload(step?.payload)).toEqual({
+      eventId: 'flow-1:step:j9', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 (g): step PLAN started, job j9.',
+      wake: false, requester: { type: 'USER', id: 'u1' },
+    });
+  });
+
+  it('AC-7: recording flow.started records a started outcome for the flow thread', async () => {
+    const h = build({ flow: { threadId: 't1', state: 'APPROVED' } });
+
+    await h.service.advance('flow-1', NOW);
+
+    const started = outcome(h, 'flow-1:started');
+    expect(started?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:started' });
+    expect(parseThreadOutcomePayload(started?.payload)).toEqual({
+      eventId: 'flow-1:started', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 (f) started.',
+      wake: false, requester: { type: 'USER', id: 'u1' },
+    });
+    expect(outcomeEvents(h).map((event) => event.metadata.eventId))
+      .toEqual(['flow-1:started', 'flow-1:step:j1']);
+  });
+
+  it('AC-8: a ready feature waiting for merge records ready and waiting_merge outcomes with the READY count', async () => {
+    const h = build({
+      flow: { threadId: 't1', state: 'RUNNING', features: [
+        feature({ state: 'RUNNING', currentStep: 'FIX', prNumber: 7 }),
+        feature({ id: 'feature-2', position: 1, feature: 'g', dependsOn: ['f'], state: 'PENDING' }),
+      ] },
+      snapshot: { job: job({ flowStep: 'FIX', command: 'FIX', fixReady: { markedReady: true } }), ingestSettled: false },
+    });
+
+    await h.service.advance('flow-1', NOW);
+
+    const events = outcomeEvents(h);
+    expect(events.map((event) => event.metadata.eventId)).toEqual([
+      'flow-1:ready:feature-1', 'flow-1:waiting_merge:1',
+    ]);
+    expect(parseThreadOutcomePayload(events[0]?.payload)).toEqual({
+      eventId: 'flow-1:ready:feature-1', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1: feature f is ready (PR #7).',
+      wake: false, requester: { type: 'USER', id: 'u1' },
+    });
+    expect(parseThreadOutcomePayload(events[1]?.payload)).toEqual({
+      eventId: 'flow-1:waiting_merge:1', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 is waiting for its pull requests to be merged.',
+      wake: false, requester: { type: 'USER', id: 'u1' },
+    });
+  });
+
+  it('AC-8: the decide waiting_merge site counts every READY feature of the locked view', async () => {
+    const h = build({
+      flow: { threadId: 't1', state: 'RUNNING', features: [
+        feature({ state: 'READY' }),
+        feature({ id: 'feature-2', position: 1, feature: 'g', state: 'READY' }),
+        feature({ id: 'feature-3', position: 2, feature: 'h', dependsOn: ['f', 'g'], state: 'PENDING' }),
+      ] },
+    });
+
+    await h.service.advance('flow-1', NOW);
+
+    const events = outcomeEvents(h);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:waiting_merge:2' });
+    expect(parseThreadOutcomePayload(events[0]?.payload)).toEqual({
+      eventId: 'flow-1:waiting_merge:2', threadId: 't1', projectId: 'p1',
+      note: 'Flow flow-1 is waiting for its pull requests to be merged.',
+      wake: false, requester: { type: 'USER', id: 'u1' },
+    });
+  });
+
+  it('AC-9: null-thread stop and wait_answer decisions record no thread outcome', async () => {
+    const stopped = build({ flow: { threadId: null, state: 'RUNNING' } });
+    decisions.forced = { kind: 'stop', reason: 'step_failed', detail: 'PLAN failed' };
+    await stopped.service.advance('flow-1', NOW);
+    expect(outcomeEvents(stopped)).toEqual([]);
+    expect(stopped.outbox.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'fleet_flow_stopped' }));
+
+    decisions.forced = null;
+    const waited = build({
+      flow: { threadId: null, state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'PRD_REVIEW' })] },
+      snapshot: { job: job({ id: 'q1', flowStep: 'PRD_REVIEW', command: 'AGENT', state: 'COMPLETED',
+        agentResult: { status: 'completed', output: JSON.stringify({ findings: [
+          { id: 'a1', class: 'ambiguous', summary: 'Need bound', question: 'Which bound?' },
+        ] }) } }), ingestSettled: true },
+    });
+    await waited.service.advance('flow-1', NOW);
+    expect(outcomeEvents(waited)).toEqual([]);
+    expect(waited.outbox.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'fleet_flow_questions' }));
   });
 });

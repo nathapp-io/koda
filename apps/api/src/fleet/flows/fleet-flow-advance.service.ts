@@ -43,6 +43,11 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { isTerminal } from '../jobs/job-state';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
 import { FLEET_FLOW_QUESTIONS, FLEET_FLOW_STOPPED } from '../../notifications/fleet/fleet-notification-events';
+import { FLEET_THREAD_OUTCOME, type ThreadOutcomePayload } from '../common/thread-outcome-events';
+import {
+  flowCompletedNote, flowFeatureReadyNote, flowQuestionsNote, flowStartedNote, flowStepNote,
+  flowStoppedNote, flowWaitingMergeNote,
+} from './flow-thread-notes';
 
 type DispatchAction = Extract<FlowStepAction, { kind: 'dispatch' }>;
 /** US-011: a later feature starts on its own branch; the start pass creates it outside a transaction. */
@@ -597,12 +602,22 @@ export class FleetFlowAdvanceService {
       await this.record(flow, 'flow started', 'flow.started', {
         approvalMode: flow.approvalMode, approverId: flow.approverId,
       });
+      await this.recordThreadOutcome(flow, {
+        eventId: `${flow.id}:started`,
+        note: () => flowStartedNote(flow.id, this.firstFeatureName(flow)),
+        wake: false,
+      });
     }
     await this.record(flow, `flow step ${step}`, 'flow.step', {
       step, jobId,
       ...(accepted && accepted.length > 0 ? {
         accepted: accepted.map((finding) => truncateFlowText(safeFlowJsonText(finding.summary), FLOW_CALL_TEXT_MAX)),
       } : {}),
+    });
+    await this.recordThreadOutcome(flow, {
+      eventId: `${flow.id}:step:${jobId}`,
+      note: () => flowStepNote(flow.id, this.featureName(flow, featureId), step, jobId),
+      wake: false,
     });
   }
 
@@ -643,11 +658,21 @@ export class FleetFlowAdvanceService {
         if (next.kind === 'complete') {
           await this.steps.complete(current.id, now);
           await this.record(current, 'flow completed', 'flow.completed', { flowId: current.id, step: null, jobId: null });
+          await this.recordThreadOutcome(current, {
+            eventId: `${current.id}:completed`,
+            note: () => flowCompletedNote(current.id, this.firstFeatureName(current), null),
+            wake: true,
+          });
           return;
         }
         if (next.kind === 'wait_merge') {
           await this.steps.setFlowState(current.id, 'WAITING_MERGE');
           await this.record(current, 'flow waiting merge', 'flow.waiting_merge', { featureIds: next.featureIds });
+          await this.recordThreadOutcome(current, {
+            eventId: `${current.id}:waiting_merge:${this.readyFeatureCount(current.features)}`,
+            note: () => flowWaitingMergeNote(current.id),
+            wake: false,
+          });
           return;
         }
         // A later feature starts on its own branch. The branch is created outside this transaction,
@@ -983,6 +1008,11 @@ export class FleetFlowAdvanceService {
         },
         metadata: { projectId: flow.projectId, eventId: `${flow.id}:stopped` },
       });
+      await this.recordThreadOutcome(flow, {
+        eventId: `${flow.id}:stopped`,
+        note: () => flowStoppedNote(flow.id, feature.feature, action.reason, detail),
+        wake: true,
+      });
       return;
     }
     if (action.kind === 'wait_answer') {
@@ -1004,6 +1034,11 @@ export class FleetFlowAdvanceService {
         },
         metadata: { projectId: flow.projectId, eventId: `${flow.id}:questions:${action.jobId}` },
       });
+      await this.recordThreadOutcome(flow, {
+        eventId: `${flow.id}:questions:${action.jobId}`,
+        note: () => flowQuestionsNote(flow.id, feature.feature, action.step, action.questions.length),
+        wake: true,
+      });
       return;
     }
     if (action.kind === 'complete') {
@@ -1013,6 +1048,11 @@ export class FleetFlowAdvanceService {
       await this.record(flow, 'flow feature ready', 'flow.feature_ready', {
         feature: feature.feature, featureId: feature.id, prNumber: feature.prNumber,
       });
+      await this.recordThreadOutcome(flow, {
+        eventId: `${flow.id}:ready:${feature.id}`,
+        note: () => flowFeatureReadyNote(flow.id, feature.feature, feature.prNumber),
+        wake: false,
+      });
       const updated = flow.features.map((item) => item.id === feature.id ? { ...item, state: 'READY' } : item);
       const next = nextFlowFeature(updated);
       if (next.kind === 'complete') {
@@ -1020,11 +1060,59 @@ export class FleetFlowAdvanceService {
         await this.record(flow, 'flow completed', 'flow.completed', {
           flowId: flow.id, step: job?.flowStep ?? null, jobId: job?.id ?? null,
         });
+        await this.recordThreadOutcome(flow, {
+          eventId: `${flow.id}:completed`,
+          note: () => flowCompletedNote(flow.id, feature.feature, feature.prNumber),
+          wake: true,
+        });
       } else if (next.kind === 'wait_merge') {
         await this.steps.setFlowState(flow.id, 'WAITING_MERGE');
         await this.record(flow, 'flow waiting merge', 'flow.waiting_merge', { featureIds: next.featureIds });
+        await this.recordThreadOutcome(flow, {
+          eventId: `${flow.id}:waiting_merge:${this.readyFeatureCount(updated)}`,
+          note: () => flowWaitingMergeNote(flow.id),
+          wake: false,
+        });
       }
     }
+  }
+
+  /** US-006: the flow's first feature name by position (started and decide-phase completion name it). */
+  private firstFeatureName(flow: FleetFlowRecord): string {
+    const first = this.orderedFeatures(flow)[0];
+    if (!first) throw new Error(`Flow ${flow.id} has no features`);
+    return first.feature;
+  }
+
+  /** US-006: the name of the feature a flow step records for, never a stale first-feature default. */
+  private featureName(flow: FleetFlowRecord, featureId: string): string {
+    return flow.features.find(({ id }) => id === featureId)?.feature ?? featureId;
+  }
+
+  /** US-006: the READY features in the view a waiting-merge event id counts. */
+  private readyFeatureCount(features: readonly FleetFlowFeatureRecord[]): number {
+    return features.filter(({ state }) => state === 'READY').length;
+  }
+
+  /**
+   * US-006: the `fleet_thread_outcome` event one flow activity records for the thread the flow
+   * started from. A flow without a thread records nothing; the note is built only when recorded.
+   */
+  private async recordThreadOutcome(
+    flow: FleetFlowRecord,
+    event: { eventId: string; note: () => string; wake: boolean },
+  ): Promise<void> {
+    if (flow.threadId === null) return;
+    const payload: ThreadOutcomePayload = {
+      eventId: event.eventId, threadId: flow.threadId, projectId: flow.projectId,
+      note: event.note(), wake: event.wake,
+      requester: { type: flow.createdByType, id: flow.createdById },
+    };
+    await this.outbox.record({
+      type: FLEET_THREAD_OUTCOME,
+      payload,
+      metadata: { projectId: flow.projectId, eventId: event.eventId },
+    });
   }
 
   private async record(

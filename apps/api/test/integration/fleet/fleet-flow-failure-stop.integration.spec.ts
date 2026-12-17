@@ -81,6 +81,25 @@ integration('fleet flow failure stop', () => {
     expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ state: 'STOPPED', stopReason: 'internal_error' });
   });
 
+  it('US-006 AC-10: stopFailedFlow commits STOPPED together with one thread outcome outbox row', async () => {
+    const flow = await createFlow();
+    await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING' } });
+
+    expect(await runAsSystem('flow', () => engine.stopFailedFlow(flow.id, 'boom', now), { onBehalfOf: { type: 'USER', id: creatorId } })).toBe(true);
+
+    expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({
+      state: 'STOPPED', stopReason: 'internal_error', stopDetail: 'boom',
+    });
+    const events = await db.outboxEvent.findMany({ where: { type: 'fleet_thread_outcome', eventId: `${flow.id}:stopped` } });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.projectId).toBe(projectId);
+    expect(JSON.parse(events[0]?.payload ?? '{}')).toEqual({
+      eventId: `${flow.id}:stopped`, threadId, projectId,
+      note: `Flow ${flow.id} (flow) stopped: internal_error — boom`,
+      wake: true, requester: { type: 'USER', id: creatorId },
+    });
+  });
+
   it('AC-5/10: returns false without changing a stopped or missing flow', async () => {
     const flow = await createFlow();
     await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'STOPPED', stopReason: 'step_failed', endedAt: now } });
