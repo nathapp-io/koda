@@ -152,7 +152,7 @@
     @apply list-disc pl-5;
   }
   .markdown-body ol {
-    @apply list-decimal pl-5;
+    @apply list-decimal ps-[2.5em];
   }
   .markdown-body li {
     @apply my-1;

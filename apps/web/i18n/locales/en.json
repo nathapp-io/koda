@@ -2169,6 +2169,7 @@
         "tooLong": "Message must be 32768 bytes or fewer.",
         "system": "System note",
         "you": "You",
+        "wake": "Koda (automatic)",
         "assistant": "Assistant",
         "timing": {
           "both": "First text {first} s · done in {total} s",

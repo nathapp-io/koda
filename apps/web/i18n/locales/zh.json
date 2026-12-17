@@ -2169,6 +2169,7 @@
         "tooLong": "消息长度不能超过 32768 字节。",
         "system": "系统消息",
         "you": "你",
+        "wake": "Koda（自动）",
         "assistant": "助手",
         "timing": {
           "both": "首个回复 {first} 秒 · 用时 {total} 秒",
