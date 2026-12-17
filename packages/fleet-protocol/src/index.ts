@@ -109,6 +109,8 @@ export interface RunnerCapabilities {
   threadSteer?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
   workspaceThreads?: true;
+  /** The runner supports PROJECT thread worktrees. Absent on older runners. */
+  threadWorktrees?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
   botReview?: true;
   /** Fleet PR fix: nax supports `nax bot fix --no-rereview` in addition to bot review. */

@@ -97,6 +97,34 @@ export interface ProjectRepoAssign {
   cloneUrl: string;
 }
 
+/** A project repository worktree assigned to a thread session. */
+export interface ThreadWorktreeAssign {
+  repoId: string;
+  owner: string;
+  name: string;
+  defaultBranch: string;
+  cloneUrl: string;
+  feature: string;
+  baseRef: string;
+}
+
+/** Request a PROJECT thread worktree from the runner. */
+export interface ThreadOpenWorktreeRequest { repo: string; feature: string; baseRef?: string }
+
+export type ThreadOpenWorktreeRefusal =
+  | 'thread_not_project'
+  | 'repo_unknown'
+  | 'repo_not_fetchable'
+  | 'feature_invalid'
+  | 'baseRef_invalid'
+  | 'forbidden'
+  | 'worktree_exists'
+  | 'feature_taken';
+
+export type ThreadOpenWorktreeResponse =
+  | { ok: true; worktree: ThreadWorktreeAssign; created: boolean }
+  | { ok: false; reason: ThreadOpenWorktreeRefusal };
+
 /** A project repository the session cannot read, with the reason the agent is told. */
 export interface ProjectRepoUnavailable {
   owner: string;
@@ -157,7 +185,7 @@ export type ThreadPublishedPr =
   | { url: string; number: number; created: boolean }
   | { error: ThreadPrError; detail?: string };
 
-export type ThreadPublishPayload = Record<string, never> | { openPr: true; prBody: string };
+export type ThreadPublishPayload = { repoId?: string } | { repoId?: string; openPr: true; prBody: string };
 
 export const THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 } as const;
 
@@ -195,6 +223,10 @@ export interface ThreadAssign {
   projectRepos?: ProjectRepoAssign[];
   /** Fleet S5b 1c-b: project repositories this session cannot read; at most PROJECT_CODE_LIMITS.maxUnavailable. */
   projectReposUnavailable?: ProjectRepoUnavailable[];
+  /** Worktrees the PROJECT session can write; absent on older runners or without the capability. */
+  worktrees?: ThreadWorktreeAssign[];
+  /** Repository addressed by a PUBLISH or DISCARD assignment on a worktree-capable runner. */
+  targetRepoId?: string;
 }
 
 export interface ThreadInputPayload { messageId: string; text: string; images?: ThreadImageRef[] }
@@ -296,7 +328,7 @@ export const THREAD_INPUT_EXPANDED_LIMITS = { maxMentions: 50, refMaxChars: 1200
 
 /** Lines the runner writes itself; other stream lines are nax-agent SessionEvents. */
 export type ThreadRunnerLine =
-  | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true }
+  | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true; staleRepoIds?: string[] }
   | { type: 'session_closed'; at: string; reason: ThreadCloseReason }
   | { type: 'input_consumed'; at: string; messageId: string }
   /**
@@ -308,11 +340,11 @@ export type ThreadRunnerLine =
   | { type: 'turn_stopped'; at: string; messageId: string }
   | { type: 'steer_result'; at: string; messageId: string; applied: boolean }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
-  | { type: 'write_doc'; at: string; path: string; bytes: number }
-  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }
-  | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason }
+  | { type: 'write_doc'; at: string; path: string; bytes: number; repoId?: string }
+  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr; repoId?: string }
+  | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason; repoId?: string }
   | ThreadMcpStatusLine
   | ThreadMcpCatalogLine
   | ThreadInputExpandedLine
-  | { type: 'discarded'; at: string; tipSha: string }
-  | { type: 'discard_failed'; at: string; reason: ThreadDiscardFailReason };
+  | { type: 'discarded'; at: string; tipSha: string; repoId?: string }
+  | { type: 'discard_failed'; at: string; reason: ThreadDiscardFailReason; repoId?: string };
