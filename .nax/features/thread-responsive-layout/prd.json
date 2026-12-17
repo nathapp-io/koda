@@ -1,0 +1,316 @@
+{
+  "project": "koda",
+  "feature": "thread-responsive-layout",
+  "branchName": "feat/thread-responsive-layout",
+  "createdAt": "2026-12-17T06:25:44.164Z",
+  "updatedAt": "2026-12-17T06:25:44.164Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Record turn timings and raise the default thread cap",
+      "description": "**Goal** — Persist API-clock first-text and turn-end measurements, expose them on both thread message listings, and default newly validated thread caps to $10.\n\n**Motivation** — Turn duration and time to first text are recorded nowhere.\n\n**Approach** — **Timings are fold times.** The API stamps `firstTextAt` when it folds the first non-empty `text_delta` of a turn and `turnEndedAt` when it folds the turn's `turn_end`, using the API clock. No runner protocol change. The turn's start is the assistant row's existing `createdAt` (written when `turn_start` is folded). Precision is the runner's line delivery latency (about a second), which is enough to tell session start, model time and tool time apart.\n\n`foldAssistantLine(batch, threadId, line)` in `apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts`: creates the assistant row on `turn_start`, appends text on `text_delta`, finalizes status on `turn_end`. Uses `new Date()` for times elsewhere in the file (no injected clock). The stamp ACs fold lines through the repository's public `fold(batch)` method (`foldAssistantLine` is private). Stamp `firstTextAt` on the first non-empty `text_delta` and `turnEndedAt` on `turn_end`, each only while the stored value is `null` or absent (compare with `== null`). An empty text delta does not stamp; later deltas omit the firstTextAt update key. Every turn_end status, including errored and cancelled, stamps once; repeat end lines keep the first value. Preserve stream rounds, resets, final-output correction and existing status/error/event logic.\n\n`ChatMessage` (Prisma model, `apps/api/prisma/schema.prisma`). Baseline: no timing columns. Target: adds `firstTextAt DateTime?` and `turnEndedAt DateTime?`, by a new migration named after the latest one (`20270117090000_approval_ticket_snapshot`), e.g. `20270118090000_chat_message_turn_timings`. Use that migration path for this story. Existing messages receive nulls, with no historical backfill.\n\n`ChatMessageRecord` (`apps/api/src/fleet/threads/domain/chat-thread.domain.ts`) and `ChatMessageDto` (`apps/api/src/fleet/threads/dto/thread.dto.ts`). Baseline: no timing fields. Target: the record gains optional `firstTextAt?: Date | null` and `turnEndedAt?: Date | null` (optional so existing typed `ChatMessageRecord` fixtures stay valid; `mapMessage` always fills them from the row), and the DTO gains required nullable `firstTextAt` and `turnEndedAt`, documented in OpenAPI as nullable date-times; `openapi.json` and the CLI client regenerated with `bun run generate`.\n\n`mapMessage(row)` in `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` spreads every `ChatMessage` column into the record, so new columns pass through once the record type carries them. Verify via public messages() rather than changing its visibility. Message listing routes: `GET` `:id/messages` in `apps/api/src/fleet/threads/threads.controller.ts` and `apps/api/src/fleet/threads/workspace-threads.controller.ts`. Real HTTP responses must carry both fields as ISO date-time strings or null, including nulls on user items. The web consumes these fields from listing responses and the existing per-message re-read on a `message` event.\n\n`validateCreateThread` and `validateCreateWorkspaceThread` in `apps/api/src/fleet/threads/thread-input.ts`; the workspace path delegates to `validateCreateThread`, so one default covers REPO, PROJECT and WORKSPACE threads. `validateCreateThread` default. Baseline: `value.maxCostUsd ?? 5`. Target: `value.maxCostUsd ?? 10`. Preserve explicit caps, including 5.\n\nFailure behavior: a person stopping a turn sends cancelled turn_end and receives an end stamp. A turn ending without turn_end (runner crash/session failure, streaming row marked errored by job cleanup) keeps turnEndedAt null. A tool-only turn keeps firstTextAt null. Old rows keep both null. Repeated turn_end never replaces the existing end stamp.\n\n**Scope** — In: schema/migration, ingestion stamps, optional domain record fields, required nullable DTO fields, both listing contracts, generated OpenAPI/CLI artifacts, validator fallback and affected existing default expectations. Out: timing/activity rendering and web DTO helpers (US-002), full-width layout/theme/form defaults (US-003). No runner protocol change: `turn_start`, `text_delta` and `turn_end` lines gain no timestamp fields; timings are API fold times. Stamping `turnEndedAt` when a turn's job ends without a `turn_end` line (runner crash, session failure) is not done; that row keeps `turnEndedAt` null. The `ChatThread.maxCostUsd` column default `@default(5)` is unchanged: every create path passes the validated value. The Plan/Run handoff default (`THREAD_HANDOFF_DEFAULT_MAX_COST_USD = 5`) and the dispatch form default (`DISPATCH_DEFAULTS.maxCostUsd = 5`) are unchanged. No queue-wait or session-start timing per message; the job's existing `queuedAt` / `assignedAt` / `startedAt` columns stay the only record of them. Slot accounting is unchanged: idle sessions are already released on demand by #652 (`releaseIdleThread`, `fillRunnerThreads`, `threadCapacityPressure`); releasing several idle sessions in one sync is not done here. The runner's `threadCapacity` value: raising runner-prod from 2 to 3 is a manual admin step on the runner page, not part of this feature, and the schema default `@default(2)` is unchanged.\n\n**Interface** — Prisma additions: `firstTextAt DateTime?` and `turnEndedAt DateTime?`. Record additions: `firstTextAt?: Date | null` and `turnEndedAt?: Date | null`. API DTO additions: `firstTextAt: Date | null` and `turnEndedAt: Date | null`, both required nullable date-times in OpenAPI.\n\n**Implementation tests** — Extend ingest/prisma-thread-ingest.repository.spec.ts: its fake Msg row gains optional Date|null properties and chatMessage.create defaults both to null; existing assertions remain unchanged. Fix the system time for folds and inspect update payloads to prove no restamp. Extend prisma-chat-thread.repository.spec.ts for row mapping. Add test/integration/fleet/thread-turn-timing.integration.spec.ts for fold-to-HTTP behavior across project and workspace scopes with the existing PostgreSQL fixtures/DB gate. Update omitted-cap expectations only in thread-input.spec.ts, workspace-thread-input.spec.ts, threads.service.spec.ts and workspace-threads.service.spec.ts. Regenerate Prisma locally and run root bun run generate; never hand-edit apps/cli/src/generated/.",
+      "acceptanceCriteria": [
+        "[unit] Folding a turn_start line through PrismaThreadIngestRepository.fold(batch) creates the assistant row with firstTextAt null and turnEndedAt null.",
+        "[unit] With the system time fixed at 2026-12-17T10:00:03.200Z, folding the turn's first text_delta whose text is non-empty updates the assistant row with firstTextAt equal to that time.",
+        "[unit] Folding a second non-empty text_delta for the same turn, at a later fixed time, leaves firstTextAt at the first value: the chatMessage.update data for that fold has no firstTextAt key.",
+        "[unit] Folding a text_delta whose text is the empty string, on a row whose firstTextAt is null, leaves firstTextAt null.",
+        "[unit] With the system time fixed at 2026-12-17T10:00:41.000Z, folding a turn_end with status completed updates the assistant row with turnEndedAt equal to that time.",
+        "[unit] Folding a turn_end with status errored, and one with status cancelled (a turn the person stopped), each sets turnEndedAt to the fold time.",
+        "[unit] Folding a turn_end for a row whose turnEndedAt is already set leaves turnEndedAt at the existing value.",
+        "[unit] mapMessage maps a row with firstTextAt and turnEndedAt set to a record carrying both as the same Date values, and a row with both null to a record carrying both as null.",
+        "[integration] After turn_start, a non-empty text_delta and turn_end lines are folded through fold(batch), GET /projects/:slug/threads/:id/messages returns each assistant item with firstTextAt and turnEndedAt as ISO date-time strings when set and null when not, and each user item with both null.",
+        "[integration] GET /threads/:id/messages (the workspace thread listing in workspace-threads.controller.ts) returns an assistant item with firstTextAt and turnEndedAt as ISO date-time strings when set.",
+        "[unit] validateCreateThread with kind PROJECT and no maxCostUsd returns maxCostUsd: '10'.",
+        "[unit] validateCreateThread with kind REPO and no maxCostUsd returns maxCostUsd: '10'.",
+        "[unit] validateCreateWorkspaceThread with no maxCostUsd returns maxCostUsd: '10'.",
+        "[unit] validateCreateThread with maxCostUsd: 5 returns maxCostUsd: '5' (an explicit cap is kept)."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "prisma",
+        "threads",
+        "openapi"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Adds two nullable columns and guarded timestamp assignments in existing serialized folds; mapping, both HTTP routes and workspace cap validation already share the required paths, so standard unit-first tests plus existing PostgreSQL HTTP fixtures suffice without a new abstraction or security change."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/src/fleet/threads/thread-input.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270118090000_chat_message_turn_timings/migration.sql",
+        "apps/api/test/integration/fleet/thread-turn-timing.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`ChatMessage` gains `firstTextAt DateTime?` and `turnEndedAt DateTime?`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "`foldAssistantLine` stamps `firstTextAt` on the first non-empty `text_delta` and `turnEndedAt` on `turn_end`, each only while the stored value is `null` or absent (compare with `== null`)."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`ChatMessageRecord` gains optional `firstTextAt?: Date | null` and `turnEndedAt?: Date | null`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "`ChatMessageDto` gains the two nullable date-time properties."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-input.ts",
+          "reason": "the absent-`maxCostUsd` default changes from 5 to 10."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-input.spec.ts",
+          "reason": "The normalized-result expectations for inputs that omit `maxCostUsd` (lines 31, 57, 65) expect `maxCostUsd: '10'` instead of `'5'`; inputs that pass a cap keep their value."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-thread-input.spec.ts",
+          "reason": "The expectation for an input that omits `maxCostUsd` (line 23) expects `'10'` instead of `'5'`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.spec.ts",
+          "reason": "The PROJECT create expectation whose input omits `maxCostUsd` (around line 523) expects `maxCostUsd: '10'`; fixtures that set `'5'` explicitly stay."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-threads.service.spec.ts",
+          "reason": "Create expectations whose input omits `maxCostUsd` (around line 123) expect `maxCostUsd: '10'`; fixtures that set `'5'` explicitly stay."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+          "reason": "The fake `Msg` row type (lines 9-15) gains optional `firstTextAt?: Date | null` and `turnEndedAt?: Date | null`, and the in-memory `chatMessage.create` default row (around lines 108-110) may set both to `null`; the new US-001 ACs are added in this file; existing assertions are unchanged."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the two new `ChatMessageDto` properties."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "The new US-001 `mapMessage` AC (both timings set, and both null) is added here; existing assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Show turn timings and the turn activity line",
+      "description": "**Goal** — Show assistant first-text/total timings and an accessible starting/working indication derived solely from thread messages.\n\n**Motivation** — Between a sent message and the first text, the transcript shows nothing, so a starting session and a working agent look the same as a stuck one.\n\n**Approach** — **The web derives everything from messages.** Two pure helpers in `apps/web/lib/thread-view.ts`: `turnTiming` (seconds from the row's `createdAt` to `firstTextAt` and to `turnEndedAt`) and `turnActivity` (`'starting'`, `'working'` or `null` from message statuses). Live updates already re-read a message on every `message` event, so the new fields arrive without an SSE change.\n\nWeb `ChatMessageDto` (`apps/web/lib/thread-types.ts`). Target: adds optional `firstTextAt?: string | null` and `turnEndedAt?: string | null` (optional so older fixtures stay valid).\n\nNew web helpers in `apps/web/lib/thread-view.ts`: `turnTiming(message: ChatMessageDto): { firstTextSeconds: number | null; totalSeconds: number | null } | null` and `turnActivity(messages: readonly ChatMessageDto[]): 'starting' | 'working' | null`, plus `formatTurnSeconds(seconds: number): string`: round to one decimal; if the rounded value is below 10 print it with one decimal, otherwise print the value rounded to a whole number.\n\nDerive each timing independently from createdAt, in seconds. Return null for user/system rows and assistant rows with both timing fields null or absent, including messages written before the migration. A reply with only firstTextAt shows first-text timing; one with only turnEndedAt shows total timing, including tool-only turns. A turn that fails without turn_end has no total: show only first-text timing if available, otherwise no line. Do not synthesize missing timestamps from status, content, tools or the browser clock.\n\nActivity precedence: any user pending message produces starting, including optimistic local: entries and pending messages older than the latest reply. Otherwise find the assistant message with highest seq; return working only when it is streaming and content is empty. Return null for no assistant, latest streaming assistant with non-empty content, latest complete assistant, and an empty message array. Ignore steering/waiting user messages; they do not override a working assistant or produce starting on their own. Do not fill the short input_consumed-to-turn_start gap.\n\n`ThreadMessage.vue` renders `data-testid=\"thread-turn-timing\"` under an assistant reply when `turnTiming` is not null. Use formatTurnSeconds for the available numbers and choose the both/firstOnly/totalOnly localized variant. Keep all existing content rendering and status/tool decorations unchanged. `ThreadTimeline.vue` renders `data-testid=\"thread-activity\"` (`role=\"status\"`) as the last child of the transcript when `turnActivity` is not null. It must sit inside the existing observed transcript, after all messages and interleaved markers/cards, not outside the viewport.\n\nAdd exactly these locale keys and copy in apps/web/i18n/locales/en.json and zh.json: fleet.threads.message.timing.both — en \"First text {first} s · done in {total} s\", zh \"首个回复 {first} 秒 · 用时 {total} 秒\"; fleet.threads.message.timing.firstOnly — en \"First text {first} s\", zh \"首个回复 {first} 秒\"; fleet.threads.message.timing.totalOnly — en \"Done in {total} s\", zh \"用时 {total} 秒\"; fleet.threads.activity.starting — en \"Starting agent…\", zh \"正在启动智能体…\"; fleet.threads.activity.working — en \"Working…\", zh \"处理中…\". Render this UI text through i18n and interpolation.\n\n**Scope** — In: optional web DTO timing fields, three pure helpers, assistant timing line, transcript-last activity line and both locale files. Out: persistence, API DTOs, generated contracts and API cap validation (US-001); fillHeight layout, scrollbar/CSS work, page/form defaults and browser geometry journey (US-003). The short gap between `input_consumed` (the user message becomes `complete`) and `turn_start` (the assistant row appears), typically well under a second, shows no activity line. A `pending` `user` message always yields `'starting'` in `turnActivity`, including an optimistic `local:` message and one older than the latest reply: `pending` means no session has consumed it yet. No spec panel, worktree, flow or outcome-note work: those are features 2-4 of the design.\n\n**Interface** —\n```typescript\nturnTiming(message: ChatMessageDto): { firstTextSeconds: number | null; totalSeconds: number | null } | null\nturnActivity(messages: readonly ChatMessageDto[]): 'starting' | 'working' | null\nformatTurnSeconds(seconds: number): string\n```\nWeb ChatMessageDto additions: `firstTextAt?: string | null` and `turnEndedAt?: string | null`.\n\n**Implementation tests** — Create tests/lib/thread-turn-timing.spec.ts for pure helpers and formatting boundaries. Extend tests/components/thread-message.spec.ts and tests/components/thread-timeline.spec.ts with real helpers, real components and English locale copy; helper stubs are forbidden at these seams. Verify locale parity and differing zh values. Existing lib/thread-timeline.spec.ts covers timeline building, not component presentation. Preserve existing snapshot/delta merge behavior and US-003's concurrent additive viewport edits to ThreadTimeline.vue.",
+      "acceptanceCriteria": [
+        "[unit] turnTiming for an assistant message with createdAt 2026-12-17T10:00:00.000Z, firstTextAt 2026-12-17T10:00:03.200Z and turnEndedAt 2026-12-17T10:00:41.000Z returns { firstTextSeconds: 3.2, totalSeconds: 41 }.",
+        "[unit] turnTiming for an assistant message with createdAt 2026-12-17T10:00:00.000Z, firstTextAt null and turnEndedAt 2026-12-17T10:00:41.000Z returns { firstTextSeconds: null, totalSeconds: 41 }, including a tool-only turn that produces no text.",
+        "[unit] turnTiming returns null for an assistant message whose firstTextAt and turnEndedAt are both null or absent, including messages written before the migration, and for any user or system message.",
+        "[unit] formatTurnSeconds(3.24) returns '3.2', formatTurnSeconds(41.4) returns '41', and formatTurnSeconds(9.96) returns '10'.",
+        "[unit] ThreadMessage mounted with an assistant message carrying both timings renders thread-turn-timing with the text \"First text 3.2 s · done in 41 s\" from en.json fleet.threads.message.timing.both.",
+        "[unit] ThreadMessage mounted with an assistant message carrying only turnEndedAt renders thread-turn-timing with \"Done in 41 s\" (fleet.threads.message.timing.totalOnly), and one carrying only firstTextAt renders \"First text 3.2 s\" (fleet.threads.message.timing.firstOnly), including a reply errored by a runner crash or session failure without a turn_end line whose turnEndedAt stays null.",
+        "[unit] ThreadMessage mounted with an assistant message without timings, and with a user message, renders no thread-turn-timing element; assistant cases include historical messages with both columns null and a runner-crash/session-failure reply with neither firstTextAt nor turnEndedAt.",
+        "[unit] turnActivity returns 'starting' when the messages include a user message with status pending.",
+        "[unit] turnActivity returns 'working' when no user message is pending and the highest-seq assistant message has status streaming and empty content.",
+        "[unit] turnActivity returns null when the highest-seq assistant message is streaming with non-empty content, when every message is complete, and for an empty array.",
+        "[unit] turnActivity ignores user messages with status steering or waiting (input already handed to, or queued behind, a running turn): with such a message and the highest-seq assistant message streaming with empty content it returns 'working', and with every assistant message complete it returns null.",
+        "[unit] ThreadTimeline mounted with messages for which turnActivity is 'starting' renders thread-activity with role=\"status\" and the text \"Starting agent…\" (fleet.threads.activity.starting) as the transcript's last child.",
+        "[unit] ThreadTimeline mounted with messages for which turnActivity is 'working' renders thread-activity with \"Working…\" (fleet.threads.activity.working), and with all messages complete renders no thread-activity element.",
+        "[unit] en.json and zh.json both define fleet.threads.message.timing.both, fleet.threads.message.timing.firstOnly, fleet.threads.message.timing.totalOnly, fleet.threads.activity.starting and fleet.threads.activity.working, and each zh value differs from its en value."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "threads",
+        "i18n",
+        "accessibility"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Localized additive rendering and deterministic pure helpers over an upstream nullable data contract; uses existing Vue/Jest/i18n patterns without new integration or security behavior."
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-view.ts",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/components/fleet/threads/ThreadMessage.vue",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/tests/lib/thread-timeline.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/thread-turn-timing.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "`ChatMessageDto` gains optional `firstTextAt` and `turnEndedAt` (`string | null`)."
+        },
+        {
+          "path": "apps/web/lib/thread-view.ts",
+          "reason": "adds `turnTiming`, `formatTurnSeconds` and `turnActivity`."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadMessage.vue",
+          "reason": "renders `data-testid=\"thread-turn-timing\"` under an assistant reply when `turnTiming` is not null."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadTimeline.vue",
+          "reason": "renders `data-testid=\"thread-activity\"` (`role=\"status\"`) as the last child of the transcript when `turnActivity` is not null."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "Add `fleet.threads.message.timing.both` (\"First text {first} s · done in {total} s\"), `fleet.threads.message.timing.firstOnly` (\"First text {first} s\"), `fleet.threads.message.timing.totalOnly` (\"Done in {total} s\"), `fleet.threads.activity.starting` (\"Starting agent…\"), `fleet.threads.activity.working` (\"Working…\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "Add the same keys: `fleet.threads.message.timing.both` (\"首个回复 {first} 秒 · 用时 {total} 秒\"), `fleet.threads.message.timing.firstOnly` (\"首个回复 {first} 秒\"), `fleet.threads.message.timing.totalOnly` (\"用时 {total} 秒\"), `fleet.threads.activity.starting` (\"正在启动智能体…\"), `fleet.threads.activity.working` (\"处理中…\")."
+        },
+        {
+          "path": "apps/web/tests/components/thread-message.spec.ts",
+          "reason": "The new US-002 timing-line ACs for `ThreadMessage` are added here; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/lib/thread-timeline.spec.ts",
+          "reason": "The new US-002 `thread-activity` ACs for `ThreadTimeline` may be added here; existing assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Use a full-width single-scroll thread layout and $10 form defaults",
+      "description": "**Goal** — Give both thread detail pages a full-width viewport-owned layout with a themed transcript scroller, and initialize both new-thread forms with a $10 cap.\n\n**Motivation** — The thread page is a `max-w-5xl` column on a wide screen, and the transcript is its own `max-h-[58dvh]` scroller inside a page that also scrolls: two scrollbars.\n\n**Approach** — **Single scroll area.** The app layout (`apps/web/layouts/default.vue`) stacks a sticky `h-14` header, an optional breadcrumb bar (`v-if=\"breadcrumbItems.length > 1\"`, present on thread pages) and `<main class=\"px-4 py-4 sm:px-6\">` inside a main-area column (`flex min-w-0 flex-1 flex-col`). A fixed `calc()` budget would break whenever that chrome changes, so the layout owns the height: a page opts in with `definePageMeta({ layout: 'default', fillHeight: true })`, and when `route.meta.fillHeight` is true the layout adds `h-dvh` to the main-area column and `flex flex-1 flex-col min-h-0` to `<main>`. Pages without the flag render exactly as today. Both thread detail pages set the flag; their root becomes a full-width flex item `flex flex-1 flex-col min-h-0 overflow-y-auto` (no `mx-auto`, no `max-w-5xl`). Inside it the header, controls and notices keep their natural height; `ThreadTimeline`'s first root element takes the remaining height (`flex-1` with a `min-h-64` floor) and its viewport fills it (`h-full overflow-y-auto`), so the existing follow/Latest logic, which reads the viewport's `scrollTop`/`scrollHeight`, is unchanged. Everything after the timeline (review, todo, composer, flows, start flow, costs) keeps its order and natural height below it. In the common case (no open review and no flows) the root does not overflow and the timeline is the only scroll area; only when the fixed sections exceed the viewport does the page root scroll as a whole, and the timeline never shrinks below its floor. The window itself never scrolls on a thread page.\n\n**Dark scrollbar.** The timeline viewport carries `[scrollbar-width:thin]`, `[scrollbar-color:hsl(var(--border))_transparent]` and `dark:[color-scheme:dark]`. `globals.css` also adds `color-scheme: light` on `:root` and `color-scheme: dark` on `.dark`, inside the first `@layer base` block (the one that defines `:root` and `.dark`, line 5) so every other native scroller follows the theme.\n\nModify both apps/web/pages/[project]/threads/[id].vue and apps/web/pages/threads/[id].vue: add fillHeight: true to definePageMeta and data-testid=\"thread-page\" to the root; remove mx-auto and all root max-w-* constraints; retain min-w-0 and the required flex classes. Keep page panels in their existing order and with their existing behavior. In layouts/default.vue, add conditional height/flex classes to the existing main-area column and main#main only when route.meta.fillHeight is true; preserve sidebar margin, header, breadcrumbs, padding, tabindex and inline navigation order. Make fixed sections retain natural heights instead of shrinking to satisfy the flex budget.\n\nThreadTimeline.vue's first root gains flex-1 and min-h-64, its thread-timeline viewport drops max-h-[58dvh], gains h-full and the scrollbar classes, and keeps overflow-y-auto, tabindex=\"0\", its translated aria-label and scroll handler. Retain the existing ResizeObserver-follow, 48px threshold, Latest focus/scroll behavior and conditional question-card root. Do not replace its scrolling logic or use window scrolling.\n\nProjectThreadForm.vue and WorkspaceThreadForm.vue initial maxCostUsd change from 5 to 10. Preserve ...draft.initial precedence and explicit user values. Update only untouched-default expectations: the two workspace new-page submit assertions that type only a title and the PROJECT creation expectation in fleet-threads.e2e.spec.ts become 10.\n\n**Scope** — In: opt-in layout metadata, both detail roots, flexible transcript sizing and native theme, both form defaults, regression harness updates and browser geometry journey. Include the required Status table/Decisions log update in docs/ux/redesign/MASTER-PLAN.md alongside implementation. Out: Prisma/API timing persistence and validator fallback/generated contracts (US-001), timing/activity helpers and translations/rendering (US-002). No spec panel, worktree, flow or outcome-note work: those are features 2-4 of the design. The order of the sections below the transcript (review, todo, composer, flows, start flow, costs) is unchanged. The Plan/Run handoff default (`THREAD_HANDOFF_DEFAULT_MAX_COST_USD = 5`) and the dispatch form default (`DISPATCH_DEFAULTS.maxCostUsd = 5`) are unchanged. The runner's `threadCapacity` value: raising runner-prod from 2 to 3 is a manual admin step on the runner page, not part of this feature, and the schema default `@default(2)` is unchanged. Slot accounting is unchanged: idle sessions are already released on demand by #652 (`releaseIdleThread`, `fillRunnerThreads`, `threadCapacityPressure`); releasing several idle sessions in one sync is not done here.\n\n**Interface** — `definePageMeta({ layout: 'default', fillHeight: true })`; the default layout reads `route.meta.fillHeight`. Both page roots expose `data-testid=\"thread-page\"`; preserve existing `thread-timeline`, `thread-composer` and `thread-latest` hooks. No API or runner interface change.\n\n**Implementation tests** — Add fillHeight-on/off rendered assertions in tests/layouts/default.spec.ts without changing existing assertions. Add project/workspace root assertions in tests/pages/threads-detail-page.spec.ts and tests/pages/workspace-thread-detail-page.spec.ts, including project transcript/composer document order. Extend tests/components/thread-timeline.spec.ts for sizing/theme classes, focusability/aria-label and the existing Latest behavior using scrollHeight 2000, clientHeight 500, scrollTop 0. Mount both new-thread forms with no draft to check input value 10. Create tests/e2e/thread-layout.e2e.spec.ts: Playwright: at 1440x900, for a PROJECT thread with no review or flows whose transcript is made longer than the viewport by two turns the scripted runner answers with a 150-line reply each (the `ScriptedRunner` session flow used by `fleet-threads.e2e.spec.ts`), `document.documentElement.scrollHeight <= document.documentElement.clientHeight`, the `thread-timeline` viewport has `scrollHeight > clientHeight`, the composer box is inside the viewport, and after `document.documentElement.classList.add('dark')` (the pattern in `tests/e2e/a11y.spec.ts:79`) the computed `color-scheme` of `document.documentElement` is `dark`. Reuse fixture patterns with a unique advertised model; use hydration and observable waits, not networkidle. Coordinate additive edits to ThreadTimeline.vue with US-002; neither story depends on the other's implementation.",
+      "acceptanceCriteria": [
+        "[unit] The project thread page mounted with a loaded thread renders a root element with data-testid=\"thread-page\" whose classes include flex, flex-1, flex-col, min-h-0 and overflow-y-auto, and include no class starting with max-w- and no mx-auto.",
+        "[unit] The workspace thread page mounted with a loaded thread renders the same thread-page root with flex, flex-1, flex-col, min-h-0 and overflow-y-auto, and no class starting with max-w- and no mx-auto.",
+        "[unit] ThreadTimeline renders its first root element with classes flex-1 and min-h-64, and its thread-timeline viewport with classes h-full and overflow-y-auto and no class starting with max-h-.",
+        "[unit] The thread-timeline viewport carries the classes [scrollbar-width:thin], [scrollbar-color:hsl(var(--border))_transparent] and dark:[color-scheme:dark].",
+        "[unit] Regression guard: the thread-timeline viewport keeps tabindex=\"0\" and aria-label equal to the en.json value of fleet.threads.timeline.transcriptLabel.",
+        "[unit] Regression guard: with the viewport's scrollHeight 2000, clientHeight 500 and scrollTop 0, firing its scroll event shows the thread-latest button, and activating it sets the viewport's scrollTop to its scrollHeight.",
+        "[unit] On the project thread page, the thread-composer element follows the thread-timeline element in document order and both are inside thread-page.",
+        "[unit] The project new-thread form (ProjectThreadForm) mounted with no draft shows the cost cap input with value 10.",
+        "[unit] The workspace new-thread form (WorkspaceThreadForm) mounted with no draft shows the cost cap input with value 10.",
+        "[unit] The default layout mounted with route.meta.fillHeight true renders the main-area column with class h-dvh and the main#main element with classes flex, flex-1, flex-col and min-h-0.",
+        "[unit] Regression guard: the default layout mounted with no fillHeight in route.meta renders the main-area column without h-dvh and main#main without flex-1 or min-h-0."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "threads",
+        "layout",
+        "accessibility"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "An opt-in shared-shell height contract spans two pages, a multi-root scroll component, global native-control theming, forms and real-browser geometry. Cross-page regressions and CSS overflow require unit guards plus the scripted-runner Playwright journey; no access-control or security-critical session behavior changes."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/pages/threads/[id].vue",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/tests/pages/threads-detail-page.spec.ts",
+        "apps/web/tests/e2e/fleet-threads.e2e.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/e2e/thread-layout.e2e.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "`definePageMeta` gains `fillHeight: true`; the root element gets `data-testid=\"thread-page\"`, drops `mx-auto` and `max-w-5xl`, and becomes `flex flex-1 flex-col min-h-0 overflow-y-auto`; the timeline sits in the flexible region."
+        },
+        {
+          "path": "apps/web/pages/threads/[id].vue",
+          "reason": "Same `fillHeight: true` page meta and root change as the project thread page."
+        },
+        {
+          "path": "apps/web/layouts/default.vue",
+          "reason": "When `route.meta.fillHeight` is true, the main-area column (`flex min-w-0 flex-1 flex-col`) adds `h-dvh` and `<main id=\"main\">` adds `flex flex-1 flex-col min-h-0`; otherwise both render as today."
+        },
+        {
+          "path": "apps/web/tests/layouts/default.spec.ts",
+          "reason": "The new US-003 layout ACs (fillHeight on and off) are added here; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/workspace-threads-new-page.spec.ts",
+          "reason": "The two submit expectations that type only a title (around lines 421 and 437) expect `maxCostUsd: 10` instead of `5`, because the untouched form now defaults to 10."
+        },
+        {
+          "path": "apps/web/tests/e2e/fleet-threads.e2e.spec.ts",
+          "reason": "The PROJECT thread creation expectation that submits the untouched cap (around line 370) expects `maxCostUsd: 10` instead of `5`."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadTimeline.vue",
+          "reason": "The first root element gains `flex-1` and `min-h-64`; the `thread-timeline` viewport drops `max-h-[58dvh]`, gains `h-full`, `[scrollbar-width:thin]`, `[scrollbar-color:hsl(var(--border))_transparent]` and `dark:[color-scheme:dark]`, and keeps `overflow-y-auto`, `tabindex=\"0\"`, the `aria-label` and the scroll handler."
+        },
+        {
+          "path": "apps/web/assets/css/globals.css",
+          "reason": "Adds `color-scheme: light` on `:root` and `color-scheme: dark` on `.dark` inside the first `@layer base` block (line 5, which defines `:root` and `.dark`)."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ProjectThreadForm.vue",
+          "reason": "initial `maxCostUsd` changes from 5 to 10."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/WorkspaceThreadForm.vue",
+          "reason": "initial `maxCostUsd` changes from 5 to 10."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "The new US-003 page-root ACs are added here; no existing assertion pins the root classes, so none is expected to change."
+        },
+        {
+          "path": "apps/web/tests/pages/workspace-thread-detail-page.spec.ts",
+          "reason": "The new US-003 workspace page-root AC is added here; no existing assertion pins the root classes, so none is expected to change."
+        },
+        {
+          "path": "docs/ux/redesign/MASTER-PLAN.md",
+          "reason": "`apps/web/CLAUDE.md` requires layout changes to update this plan's Status table and Decisions log in the same PR: record the thread page `fillHeight` single-scroll layout and the dark scrollbar."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "This is an enhancement of existing thread ingestion and Nuxt UI, not greenfield work. Navigation used direct reads and text searches because codebase-memory MCP is unavailable in this session. Findings below cite the inspected baseline; line numbers can move during implementation. The supplied Next.js detection is incorrect: apps/web is Nuxt 4 SSR with Vue SFCs, handwritten API composables, Jest component/pure-function tests, Tailwind and Playwright. The API is NestJS/Fastify with Prisma 7/PostgreSQL and Vitest. Read .nax/mono/apps/{api,web}/context.md; use the Nathapp capability guidance before writing NestJS code. No runner code, protocol dependency, new service, authentication change or new endpoint is required.\n\nUS-001 persistence and ingestion: ChatMessage currently ends its stream bookkeeping with createdAt and has no timing columns (apps/api/prisma/schema.prisma:1730-1758). Add nullable firstTextAt and turnEndedAt without defaults or backfill in apps/api/prisma/migrations/20270118090000_chat_message_turn_timings/migration.sql, after the existing 20270117090000_approval_ticket_snapshot migration. Existing rows and non-assistant rows consequently read null. Regenerate the local Prisma client before compiling/exporting the contract; deploy the additive migration before code that reads the new columns. ChatThread.maxCostUsd remains @default(5) (apps/api/prisma/schema.prisma:1685). PrismaThreadIngestRepository.foldAssistantLine creates streaming assistant rows on turn_start, concatenates text while tracking stream rounds on text_delta, truncates provisional text on stream_reset, and finalizes output/status on turn_end (apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:560-607). Timestamp only the designated branches using new Date(), not runner timestamps, status inference or final-output presence. Compare stored values with == null so both absent test-double fields and database null are supported. Exclude firstTextAt from later delta update data, and retain the first turnEndedAt on repeated end lines. Keep stream-reset, final-output replacement, rejected-model content cleanup, errorReason, usage and existing locking/event behavior unchanged. Crash/session cleanup is a separate path (same file:698 onward); do not add end stamps there. These are fold-latency measurements, approximately one second precision, not model-token telemetry or queue/session latency.\n\nThe domain record currently declares createdAt without timings (apps/api/src/fleet/threads/domain/chat-thread.domain.ts:298-301). Add optional Date|null fields to preserve typed fixtures. mapMessage already strips only internal columns and spreads the remaining row (apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1714-1736), so real database timing columns pass through without an unnecessary mapping rewrite. Verify this through public messages() in prisma-chat-thread.repository.spec.ts, where existing tests check stripped fields and cost normalization (:437-448). The API ChatMessageDto is shared by list/send/discard responses and currently exposes createdAt at apps/api/src/fleet/threads/dto/thread.dto.ts:225-251; its new properties must be required, nullable date-times in OpenAPI, unlike the optional fixture-compatible domain fields. Both listing services forward repository records (threads.service.ts:139-142; workspace-threads.service.ts:166-168), and the controllers wrap them in JsonResponse.Ok (threads.controller.ts:405-414; workspace-threads.controller.ts:131-135). Test actual HTTP JSON envelopes rather than DTO declarations alone. root package.json:20-23 defines bun run generate as API build/spec export followed by CLI generation; regenerate openapi.json and apps/cli/src/generated/, never hand-edit generated clients. Binding workdir remains apps/api even though these required generated artifacts live outside it.\n\nThe shared creation validator uses value.maxCostUsd ?? 5 (apps/api/src/fleet/threads/thread-input.ts:97) and stringifies the validated number (:110-111). validateCreateWorkspaceThread delegates to the PROJECT validator in that same file (:9-13); there is no separate workspace-thread-input.ts implementation. Change only this fallback to 10. Update omitted-cap expectations in thread-input.spec.ts, workspace-thread-input.spec.ts, threads.service.spec.ts and workspace-threads.service.spec.ts, leaving explicit '5' fixtures untouched. Ingestion tests already provide a fake Prisma client, fold(batch) helper, start/delta/end constructors and mutable Msg rows (apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts:9-16,65-140,148-167). Extend the fake row type/defaults for the nullable fields and use fixed Vitest system times, restoring clock state after tests; never call the private foldAssistantLine directly. Add a dedicated test/integration/fleet/thread-turn-timing.integration.spec.ts for both listing contracts using real fold(batch) and PostgreSQL. Existing infrastructure patterns are thread-ingest-stream.integration.spec.ts:1-59 (DB gate, bootHttpApp, fixtureDb and thread fixtures) and thread-images-read.integration.spec.ts:45-93 (project/workspace HTTP setup). Use action-context-aware fixtures and the existing application listener. DB tests require the host named RunCommand testScoped capability when sandboxed; sandbox skips are not successful verification. Do not provision an alternate database, bypass locks or unset sandbox markers.\n\nUS-002 client derivation: apps/web/lib/thread-types.ts:359-376 declares the current ChatMessageDto; optional string|null fields keep older fixtures/API snapshots readable. apps/web/lib/thread-view.ts:1-100 is the established pure, non-mutating display-state module with pending/streaming/steering/waiting constants, optimistic local: messages and snapshot merging. New helpers belong here, not in a controller or component. turnTiming measures each available timestamp from createdAt in seconds and returns null for non-assistants or no measurements. formatTurnSeconds first rounds to one decimal, chooses its below-10 display rule from that rounded value, then emits one decimal below 10 or whole seconds otherwise; 9.96 must display '10'. turnActivity gives any pending user message precedence, irrespective of age or local: identity; otherwise select the highest-seq assistant, not merely the last array element or any older streaming assistant. Only an empty streaming latest assistant yields working. steering/waiting users do not start an activity indication, and the input_consumed-to-turn_start gap intentionally yields null.\n\nThreadMessage.vue currently renders the creation time, sanitized assistant markdown, streaming/status decorations and tool details (apps/web/components/fleet/threads/ThreadMessage.vue:68-113,151-194). Add an assistant-only timing line without changing markdown sanitization, image policy, state labels, discard authority or terminal messages. Use interpolation and the three timing translation variants. ThreadTimeline.vue builds timestamp-interleaved entries (:49), renders them inside the transcript (:101-141), and already tracks user scroll intent through ResizeObserver and a 48px near-bottom threshold (:61-95). Append the accessible activity element after all transcript entries, not after the viewport or Latest button; real helper/component mounts must cover this seam. Existing live reads already merge all snapshot fields (apps/web/lib/thread-controller.ts:229-255) and a message event triggers a named-message refresh (:337-339), so no SSE change is needed. Retain delta/snapshot race protections. Existing helper tests are tests/lib/thread-view.spec.ts and tests/lib/thread-timeline.spec.ts; real component harnesses live in tests/components/thread-message.spec.ts:1-42 and tests/components/thread-timeline.spec.ts:1-29. Add tests/lib/thread-turn-timing.spec.ts and extend those component tests using real thread-view helpers and English locale interpolation, not helper stubs. Both locale JSONs must receive all five keys with distinct Chinese translations.\n\nUS-003 layout: both detail pages currently opt into default layout without fillHeight (apps/web/pages/[project]/threads/[id].vue:28; apps/web/pages/threads/[id].vue:28), and their roots are centered max-w-5xl space-y-4 columns (:200 and :172 respectively). Their templates already put the timeline before review, todo and composer, with additional project flow/start-flow/cost panels afterwards (project page:251-297; workspace page:202-236). Preserve this order, permissions, handlers, loading branches and component props. Add thread-page to each full-width flex root. The layout main-area column at apps/web/layouts/default.vue:589 contains the sticky h-14 header (:591), optional breadcrumb bar (:636-643) and padded main (:645); parent-owned flex height avoids brittle calc() subtraction and must activate only for route.meta.fillHeight. Non-opted-in pages retain current classes/flow. Use min-h-0 through the flex chain, retain natural heights for fixed sections, and keep the timeline floor min-h-64. Its first root is currently relative min-w-0 and its viewport max-h-[58dvh] overflow-y-auto (ThreadTimeline.vue:100-101). The component has another conditional root for a separate-review question card (:148-153), so target the first root explicitly instead of assuming inherited classes on a single-root component. Retain scroll listeners, tabindex, aria-label, follow intent, focus behavior and Latest position. In normal no-review/no-flow layout the transcript alone scrolls; if fixed sections exceed available height the page root may scroll, never the window.\n\nThe first CSS base layer defines :root and .dark without color-scheme (apps/web/assets/css/globals.css:5-6,66), followed by a separate base layer (:108); put light/dark color-scheme in the first definitions and theme the timeline scrollbar with border tokens. This intentionally affects other native controls/scrollers but not their layout. ProjectThreadForm initializes maxCostUsd:5 before ...draft.initial (apps/web/components/fleet/threads/ProjectThreadForm.vue:96-97), as does WorkspaceThreadForm (:60). Change the initial value only, preserving draft override precedence. Update untouched-cap expectations in tests/pages/workspace-threads-new-page.spec.ts and tests/e2e/fleet-threads.e2e.spec.ts; explicit user-selected caps remain unchanged.\n\nLayout tests pin inline navigation and source order; preserve them and add fillHeight true/absent rendered tests in tests/layouts/default.spec.ts (existing source guards:1-85). Page harnesses support real component mounts (tests/pages/threads-detail-page.spec.ts:17-25; tests/pages/workspace-thread-detail-page.spec.ts:20-30). Add root/DOM-order assertions there and viewport/follow regression assertions to tests/components/thread-timeline.spec.ts. Fake-renderer class tests cannot prove scrolling geometry: create tests/e2e/thread-layout.e2e.spec.ts at 1440x900 using the ScriptedRunner session flow in tests/e2e/fleet-threads.e2e.spec.ts:17-115, unique advertised model, threadCapacity setup and two turns of 150-line replies. Assert document height is bounded, transcript overflow exists, composer bounding box is on-screen and computed document color-scheme becomes dark after classList.add('dark'); the existing theme pattern is tests/e2e/a11y.spec.ts:73-80. Use hydration/observable waits, never networkidle because authenticated pages keep SSE streams open. Read docs/ux/redesign/MASTER-PLAN.md and update its Status table and Decisions log with this layout change as required by web guidance.\n\nExecution and risk: retain exactly US-001 (API, no dependency), US-002 (web, depends on US-001), US-003 (web, independent). US-002 and US-003 both edit ThreadTimeline.vue; integrate their additive changes without overwriting activity or viewport work. The primary risks are repeated-fold timestamp overwrite, forgetting nullable JSON fields in one route, optional fixture compatibility, accidentally changing explicit caps or handoff/dispatch defaults, nested flex overflow, shrinking natural-height panels and changing layouts outside thread pages. Failure handling is covered by the declared stamp/presentation criteria: cancelled and errored ends still stamp; tool-only ends show total only; historical nulls show no line; repeated ends retain their first stamp; job/session failure without an end line retains null and shows at most first-text timing. The failure table's crash/session-failure row is covered by US-002's first-only and no-timing presentation criteria, as the spec directs, without broadening cleanup scope. No runtime tests or generators were executed during PRD drafting; this is repository inspection and implementation planning only.\n\nRefine-pass audit: all 39 numbered spec ACs remain in their original stories and original order (14/14/11); no binding ID, workdir or dependency changed. Enumeration of the preserved assertions: US-001: 1 start nulls; 2 fixed first-text timestamp; 3 later delta preserves first stamp and omits update key; 4 empty delta does not stamp; 5 completed end timestamp; 6 errored/cancelled end timestamps, including a person stopping the turn; 7 repeated end preserves timestamp; 8 mapping preserves set Date values and nulls; 9 project listing serializes set/null assistant timings and user nulls after public folding; 10 workspace listing serializes set timings; 11 PROJECT fallback 10; 12 REPO fallback 10; 13 WORKSPACE fallback 10; 14 explicit cap 5 preserved. US-002: 1 both timing durations; 2 null first-text and total-only duration; 3 no timings/non-assistant returns null; 4 all three formatting examples; 5 localized both-timing component line; 6 localized total-only/first-only lines; 7 no line for untimed assistant/user; 8 pending user starts; 9 highest-seq empty streaming assistant works; 10 non-empty/all-complete/empty-array inactivity; 11 steering/waiting ignored with the original already-handed-or-queued qualification; 12 starting status is transcript-last; 13 working status and completed disappearance; 14 both locale key sets and distinct Chinese values. US-003: 1 project root classes and removal of width constraints; 2 workspace root equivalent; 3 first-root floor/flex and viewport sizing; 4 scrollbar classes; 5 unchanged keyboard/translated label contract; 6 unchanged Latest scroll contract; 7 composer follows transcript inside page; 8 project default input 10; 9 workspace default input 10; 10 opt-in layout classes; 11 absent-flag layout preserves previous behavior. Each assertion is observable in fold state/update payloads, function return values, HTTP JSON, rendered DOM/classes/text, or locale JSON; no quality-gate AC was substituted. US-002 AC-2 now names dates and totalSeconds 41 rather than an unspecified total, and AC-6/7 explicitly connect the existing presentation assertions to failure-table cases. Negative paths already exist in every story: US-001 AC-4/6/7, US-002 AC-3/7/10/11, and US-003 AC-11. Regression anchors remain, especially the repeated-fold update-key omission, explicit cap, ignored queued-input semantics, transcript last-child ordering, viewport focus/aria label, Latest behavior and layout flag off-path. All five failure-table rows are represented: cancelled end by US-001 AC-6; crash without end by US-002 AC-6/7; no text by US-002 AC-2/6; historical nulls by US-002 AC-3/7; duplicate end by US-001 AC-7. All 11 feature-level exclusions remain verbatim in outOfScope; no story-local exclusion was hoisted. Context lists now match the spec's five recommended files per story, while additional existing component/layout test harnesses remain documented above. US-001 routing was reduced to medium/tdd-simple because the inspected fold, mapper, shared validator and listing paths already supply all required seams; US-003 retains complex/three-session-tdd-lite for the shared-shell height contract and browser overflow verification. Descriptions were checked against all retained ACs: API fold times, nullable contracts, pending-first/highest-seq activity, optional layout flag and natural-height overflow behavior remain consistent.",
+  "outOfScope": [
+    "Slot accounting is unchanged: idle sessions are already released on demand by #652 (`releaseIdleThread`, `fillRunnerThreads`, `threadCapacityPressure`); releasing several idle sessions in one sync is not done here.",
+    "The runner's `threadCapacity` value: raising runner-prod from 2 to 3 is a manual admin step on the runner page, not part of this feature, and the schema default `@default(2)` is unchanged.",
+    "No runner protocol change: `turn_start`, `text_delta` and `turn_end` lines gain no timestamp fields; timings are API fold times.",
+    "The short gap between `input_consumed` (the user message becomes `complete`) and `turn_start` (the assistant row appears), typically well under a second, shows no activity line.",
+    "A `pending` `user` message always yields `'starting'` in `turnActivity`, including an optimistic `local:` message and one older than the latest reply: `pending` means no session has consumed it yet.",
+    "Stamping `turnEndedAt` when a turn's job ends without a `turn_end` line (runner crash, session failure) is not done; that row keeps `turnEndedAt` null.",
+    "No queue-wait or session-start timing per message; the job's existing `queuedAt` / `assignedAt` / `startedAt` columns stay the only record of them.",
+    "The `ChatThread.maxCostUsd` column default `@default(5)` is unchanged: every create path passes the validated value.",
+    "The Plan/Run handoff default (`THREAD_HANDOFF_DEFAULT_MAX_COST_USD = 5`) and the dispatch form default (`DISPATCH_DEFAULTS.maxCostUsd = 5`) are unchanged.",
+    "No spec panel, worktree, flow or outcome-note work: those are features 2-4 of the design.",
+    "The order of the sections below the transcript (review, todo, composer, flows, start flow, costs) is unchanged."
+  ],
+  "routingProfile": "native-codex-ds"
+}
