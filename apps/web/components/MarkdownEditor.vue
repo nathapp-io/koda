@@ -98,8 +98,8 @@ function handleKeydown(event: KeyboardEvent) {
 <template>
   <Tabs v-model="activeTab" class="w-full">
     <TabsList class="w-full justify-start border-b rounded-none bg-muted/50">
-      <TabsTrigger value="write">Write</TabsTrigger>
-      <TabsTrigger value="preview">Preview</TabsTrigger>
+      <TabsTrigger value="write">{{ t('common.editor.write') }}</TabsTrigger>
+      <TabsTrigger value="preview">{{ t('common.editor.preview') }}</TabsTrigger>
     </TabsList>
     <TabsContent value="write" class="mt-2">
       <div class="relative">

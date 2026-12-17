@@ -72,6 +72,7 @@
     "automation": "自动化"
   },
   "common": {
+    "editor": { "write": "编写", "preview": "预览" },
     "dateRange": { "reversed": "开始日期必须早于或等于结束日期" },
     "logout": "退出",
     "cancel": "取消",
@@ -310,6 +311,7 @@
     "approvalPolicies": "审批策略"
   },
   "palette": {
+    "inputLabel": "搜索页面、项目和工单",
     "searchProject": "在此项目中搜索“{query}”",
     "trigger": "搜索或跳转…",
     "title": "命令面板",
@@ -771,6 +773,7 @@
       }
     },
     "members": {
+      "addEmailLabel": "通过邮箱添加已有用户",
       "title": "成员",
       "subtitle": "可以查看和参与此项目的人员。",
       "addEmail": "已有用户的邮箱",
@@ -809,6 +812,7 @@
       }
     },
     "invites": {
+      "emailLabel": "通过邮箱邀请",
       "title": "邀请",
       "subtitle": "通过邮箱邀请他人；邮件不可用时也可分享一次性链接。",
       "emailPlaceholder": "new{'@'}example.com",

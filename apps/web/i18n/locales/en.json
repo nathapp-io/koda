@@ -72,6 +72,7 @@
     "automation": "Automation"
   },
   "common": {
+    "editor": { "write": "Write", "preview": "Preview" },
     "dateRange": { "reversed": "The start date must be on or before the end date" },
     "logout": "Logout",
     "cancel": "Cancel",
@@ -310,6 +311,7 @@
     "approvalPolicies": "Approval policies"
   },
   "palette": {
+    "inputLabel": "Search pages, projects and tickets",
     "searchProject": "Search this project for “{query}”",
     "trigger": "Search or jump to…",
     "title": "Command palette",
@@ -771,6 +773,7 @@
       }
     },
     "members": {
+      "addEmailLabel": "Add an existing user by email",
       "title": "Members",
       "subtitle": "People who can see and work on this project.",
       "addEmail": "Email of an existing user",
@@ -809,6 +812,7 @@
       }
     },
     "invites": {
+      "emailLabel": "Invite by email",
       "title": "Invites",
       "subtitle": "Invite someone by email, or share a one-time link when email is unavailable.",
       "emailPlaceholder": "new{'@'}example.com",

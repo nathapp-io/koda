@@ -239,6 +239,7 @@ function onKeydown(e: KeyboardEvent) {
     <DialogContent class="top-[20%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl" @keydown="onKeydown">
       <DialogTitle class="sr-only">{{ t('palette.title') }}</DialogTitle>
       <DialogDescription class="sr-only">{{ projectSlug ? t('palette.description') : t('palette.descriptionNoProject') }}</DialogDescription>
+      <span id="palette-input-hint" class="sr-only">{{ projectSlug ? t('palette.description') : t('palette.descriptionNoProject') }}</span>
       <div class="flex items-center gap-2 border-b border-border px-4">
         <Search class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -247,6 +248,8 @@ function onKeydown(e: KeyboardEvent) {
           @input="onQueryInput"
           type="text"
           role="combobox"
+          :aria-label="t('palette.inputLabel')"
+          aria-describedby="palette-input-hint"
           aria-expanded="true"
           aria-controls="palette-list"
           :aria-activedescendant="results[active] ? `palette-${results[active].id}` : undefined"
