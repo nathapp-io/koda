@@ -31214,6 +31214,14 @@
             "type": "string",
             "nullable": true
           },
+          "origin": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "wake"
+            ],
+            "description": "What wrote a user message the person did not type: `wake` for the message a thread outcome's wake inserted (thread-pipeline-awareness US-007); null for every message a person or an agent sent"
+          },
           "content": {
             "type": "string"
           },
@@ -31305,6 +31313,7 @@
           "role",
           "authorUserId",
           "clientMessageId",
+          "origin",
           "content",
           "toolSummary",
           "status",

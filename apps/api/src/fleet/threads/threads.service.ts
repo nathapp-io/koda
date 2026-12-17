@@ -265,12 +265,14 @@ export class ThreadsService {
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
     const ticket = thread.ticket;
     const linkableTicket = ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket : null;
+    // US-003: the thread is recorded as the job's origin thread as well as its owner, so it hears how the job
+    // ended — the origin link never binds the job to the thread the way `threadId` does.
     return this.fleetJobs.dispatch(userId, projectId, {
       repoId, command: 'PLAN', ref: `feat/${feature}`, feature,
       planFrom: specPath, profiles: input.profiles, maxCostUsd: input.maxCostUsd ?? THREAD_HANDOFF_DEFAULT_MAX_COST_USD,
       pinnedRunnerId: thread.runnerId ?? undefined,
       ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
-    }, { threadId, auditKey: 'thread.plan', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
+    }, { threadId, originThreadId: threadId, auditKey: 'thread.plan', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
   /** US-007: dispatches the thread's RUN after its latest PLAN completed. Same gates and cap default as Plan. */
@@ -294,7 +296,7 @@ export class ThreadsService {
       bashMode: input.bashMode, pinnedRunnerId: thread.runnerId ?? undefined,
       ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
       ...(input.acknowledgeOpenPr === true ? { acknowledgeOpenPr: true } : {}),
-    }, { threadId, auditKey: 'thread.run', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
+    }, { threadId, originThreadId: threadId, auditKey: 'thread.run', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
   publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {

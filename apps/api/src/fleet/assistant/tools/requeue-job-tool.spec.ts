@@ -19,11 +19,14 @@ const ctx = {
   projectId: 'p-web',
   projectSlug: 'web',
   actor: { id: 'dev-1', actorType: 'user', email: 'dev@koda.test' },
-  threadId: 'thread-1',
+  threadId: 't1',
   jobId: 'job-thread',
   now: new Date('2026-10-23T09:00:00.000Z'),
   data: (text: string) => text,
 } as unknown as ToolContext;
+
+/** An MCP call: it runs in the project but from no thread, so there is no origin thread to record. */
+const mcpCtx = { ...ctx, threadId: null, jobId: null } as unknown as ToolContext;
 
 /** The project's one repository, as `KnowledgeIndexService.resolveProjectRepo` would answer it (2b2-D4). */
 const REPO: KnowledgeRepoRef = {
@@ -264,7 +267,24 @@ describe('koda_requeue_job execute (US-004)', () => {
 
     await tool.execute(ctx, tool.parse({ jobId: 'j1' }));
 
+    expect(requeue.mock.calls).toEqual([['dev-1', 'p-web', 'j1', { originThreadId: 't1' }]]);
+  });
+
+  it('AC-8 (thread-pipeline-awareness): names the calling thread as the requeue\'s origin thread, so that thread hears about the new attempt', async () => {
+    const { requeue, tool } = harness();
+
+    await tool.execute(ctx, tool.parse({ jobId: 'j1' }));
+
+    expect(requeue.mock.calls[0]?.[3]).toEqual({ originThreadId: 't1' });
+  });
+
+  it('AC-13 (thread-pipeline-awareness): with no thread it calls the service with exactly three arguments and no options', async () => {
+    const { requeue, tool } = harness();
+
+    await tool.execute(mcpCtx, tool.parse({ jobId: 'j1' }));
+
     expect(requeue.mock.calls).toEqual([['dev-1', 'p-web', 'j1']]);
+    expect(requeue.mock.calls[0]).toHaveLength(3);
   });
 
   it('AC-8: answers the requeued job and the path a human can open', async () => {

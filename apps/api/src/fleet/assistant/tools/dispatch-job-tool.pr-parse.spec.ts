@@ -3,7 +3,7 @@ import type { KnowledgeIndexService } from '../../knowledge/knowledge-index.serv
 import { ToolInputError } from '../assistant-tool.types';
 import { dispatchJobTool } from './dispatch-job-tool';
 
-const tool = dispatchJobTool({} as FleetJobsService, {} as KnowledgeIndexService);
+const tool = dispatchJobTool({} as FleetJobsService, {} as KnowledgeIndexService, {} as import('../../repo-config/dispatch-pre-check.service').DispatchPreCheckService);
 
 /** The reason a parser refuses with; fails loudly when it accepts or throws something else. */
 function reasonOf(run: () => unknown): string {

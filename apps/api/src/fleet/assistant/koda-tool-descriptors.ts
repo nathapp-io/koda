@@ -610,8 +610,12 @@ export const KODA_DISPATCH_JOB: KodaToolDescriptor = {
     '`PLAN` to plan only. `REVIEW` reviews an open pull request; `FIX` reviews then fixes an open pull request. ' +
     'For `REVIEW` and `FIX`, provide `prNumber` instead of `feature`. `maxCostUsd` is the cost cap in USD, ' +
     'at least 0.0001, at most 10000 and at most 4 ' +
-    'decimal places. The job is started only after the user approves it: this call proposes it and the user ' +
-    'decides it, so tell the user it is waiting for their approval and do not call this tool again for the same job.',
+    'decimal places. PLAN needs its spec committed at `ref` and named by `planFrom`. RUN needs ' +
+    '`.nax/features/<feature>/prd.json` committed at `ref`; a completed PLAN commits it to its branch (usually ' +
+    '`feat/<feature>`), so use that branch as the RUN ref. Work several tickets as one by writing and committing ' +
+    'one spec for them, then PLAN and RUN that one feature. A proposal whose file is missing is refused. The job is ' +
+    'started only after the user approves it: this call proposes it and the user decides it, so tell the user it is ' +
+    'waiting for their approval and do not call this tool again for the same job.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

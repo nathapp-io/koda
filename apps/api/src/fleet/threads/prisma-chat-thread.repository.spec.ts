@@ -3,7 +3,7 @@ import { ThreadEventBus } from '../../live/thread-event-bus';
 import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
-import { DELIVERABLE_STATUSES, DELIVERY_HEADER, deliveryText } from '../assistant/actions/outcome-delivery';
+import { DELIVERABLE_STATUSES, DELIVERY_HEADER, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
 import type { ApprovalRequestStatus } from '../../../approvals/domain/approval.domain';
 import { THREAD_LIMITS } from '../common/thread-jobs';
@@ -760,6 +760,7 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
         fleetRepo: { findUnique: repoFindUnique, findFirst: anchorFindFirst },
         project: { findUnique: projectFindUnique },
         assistantActionRequest: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
+        threadOutcome: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
         $queryRaw: vi.fn(async () => [{ nextSeq: 1 }]),
       },
     };
@@ -913,6 +914,47 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
   });
 
   /**
+   * thread-pipeline-awareness US-005: a `ThreadOutcome` ledger row as the delivery reads it — its own note text and
+   * its own delivery marks. `outcomeStore()` is the threadOutcome counterpart of `pendingStore()`: the same queue of
+   * undelivered text, the same oldest-first order and the same once-only marking, so the merged hand-off is
+   * observable without PG.
+   */
+  interface StoredOutcome {
+    id: string; threadId: string; content: string;
+    deliveredAt: Date | null; deliveredMessageId: string | null; createdAt: Date;
+  }
+
+  const outcome = (over: Partial<StoredOutcome> & { id: string }): StoredOutcome => ({
+    threadId: 'T', content: 'Job j1 (RUN f in acme/app) ended FAILED: boom. Cost $0.',
+    deliveredAt: null, deliveredMessageId: null, createdAt: new Date('2026-01-01T00:00:00.000Z'), ...over,
+  });
+
+  function outcomeStore(rows: readonly StoredOutcome[]) {
+    const all = [...rows];
+    const findMany = vi.fn(async (args: {
+      where: { threadId: string; deliveredAt: null }; orderBy: readonly unknown[]; take: number;
+    }) => all
+      .filter((row) => row.threadId === args.where.threadId && row.deliveredAt === null)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .slice(0, args.take)
+      .map((row) => ({ id: row.id, content: row.content })));
+    const updateMany = vi.fn(async (args: {
+      where: { id: { in: string[] }; deliveredAt: null }; data: { deliveredAt: Date; deliveredMessageId: string };
+    }) => {
+      let count = 0;
+      for (const row of all) {
+        if (args.where.id.in.includes(row.id) && row.deliveredAt === null) {
+          row.deliveredAt = args.data.deliveredAt;
+          row.deliveredMessageId = args.data.deliveredMessageId;
+          count += 1;
+        }
+      }
+      return { count };
+    });
+    return { all, findMany, updateMany };
+  }
+
+  /**
    * A repository driving one send. `live` queues a `THREAD_INPUT` on a RUNNING SESSION job instead of creating a
    * turn; `inFlight` makes the refusal gate see a `pending` message (a turn really running) and `waiting` gives the
    * thread a queued `waiting` message; `threads: false` turns the S5a kill switch off (the state every test run boots
@@ -922,8 +964,9 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
    * The runner's stored capabilities carry no `threadSteer`, so a send into a running turn is stored `waiting` here —
    * the steering branch is covered over PG by `thread-steer-send.integration.spec.ts`.
    */
-  function deliveryRepo(opts: { actions?: readonly StoredAction[]; live?: boolean; thread?: Record<string, unknown>; inFlight?: boolean; waiting?: boolean; threads?: boolean } = {}) {
+  function deliveryRepo(opts: { actions?: readonly StoredAction[]; outcomes?: readonly StoredOutcome[]; live?: boolean; thread?: Record<string, unknown>; inFlight?: boolean; waiting?: boolean; threads?: boolean } = {}) {
     const store = pendingStore(opts.actions ?? []);
+    const outcomes = outcomeStore(opts.outcomes ?? []);
     const thread = threadRow(opts.thread);
     const job = { id: 'J', state: 'RUNNING', runnerId: 'R', leaseEpoch: 4, command: 'THREAD', threadTurn: { action: 'SESSION' }, requestedById: 'U', requestedByType: 'USER' };
     const created = new Map<string, Record<string, unknown>>();
@@ -963,6 +1006,7 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
         runner: { findUnique: vi.fn(async () => ({ lastSeenAt: new Date(), protocolVersion: 5, capabilities: {} })) },
         fleetCommand: { findFirst: vi.fn(async () => null) },
         assistantActionRequest: { findMany: store.findMany, updateMany: store.updateMany },
+        threadOutcome: { findMany: outcomes.findMany, updateMany: outcomes.updateMany },
         $queryRaw: vi.fn(async () => [{ nextSeq: 2 }]),
       },
     };
@@ -976,11 +1020,19 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
      */
     const txRun = vi.fn(async (fn: () => Promise<unknown>) => {
       const before = new Map(store.all.map((row) => [row.id, { deliveredAt: row.deliveredAt, deliveredMessageId: row.deliveredMessageId }]));
+      const outcomeBefore = new Map(outcomes.all.map((row) => [row.id, { deliveredAt: row.deliveredAt, deliveredMessageId: row.deliveredMessageId }]));
       try {
         return await fn();
       } catch (error) {
         for (const row of store.all) {
           const previous = before.get(row.id);
+          if (previous) {
+            row.deliveredAt = previous.deliveredAt;
+            row.deliveredMessageId = previous.deliveredMessageId;
+          }
+        }
+        for (const row of outcomes.all) {
+          const previous = outcomeBefore.get(row.id);
           if (previous) {
             row.deliveredAt = previous.deliveredAt;
             row.deliveredMessageId = previous.deliveredMessageId;
@@ -996,7 +1048,7 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
       mockAuditRecorder, new ThreadEventBus(),
       mockPermissionService,
     );
-    return { repo, store, jobs, messageCreate, commandCreate, jobCreate };
+    return { repo, store, outcomes, jobs, messageCreate, commandCreate, jobCreate };
   }
 
   const send = (repo: PrismaChatThreadRepository, text: string, clientMessageId = 'c1') =>
@@ -1211,6 +1263,79 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
     expect(jobCreate).not.toHaveBeenCalled();
     expect(rejected.deliveredAt).toBeNull();
     expect(rejected.deliveredMessageId).toBeNull();
+  });
+
+  /**
+   * thread-pipeline-awareness US-005: the ledger joins the hand-off. An undelivered outcome row's own text rides the
+   * same delivery text after the action notes, oldest first, and is marked on the same message.
+   */
+  it('US-005: an undelivered outcome note rides the delivery text after the action notes and is marked once', async () => {
+    const executed = action({ id: 'A1', createdAt: new Date('2026-01-01T00:00:00.000Z') });
+    const ledger = outcome({ id: 'O1', content: 'Job j1 (RUN f in acme/app) ended FAILED. Cost $0.' });
+    const { repo, outcomes, commandCreate } = deliveryRepo({ actions: [executed], outcomes: [ledger], live: true });
+
+    await send(repo, 'hello');
+
+    expect(payloadTexts(commandCreate)).toEqual([`${DELIVERY_HEADER}\n${noteOf(executed)}\n${ledger.content}\n\nhello`]);
+    expect(ledger.deliveredMessageId).toBe('M');
+    expect(outcomes.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['O1'] }, deliveredAt: null }, data: { deliveredAt: expect.any(Date), deliveredMessageId: 'M' },
+    });
+  });
+
+  /**
+   * US-005 AC-8 (the preservation half): with no undelivered outcome rows the hand-off is exactly US-001's — the
+   * action notes alone, in age order, above the user text, through `deliveryText`. The ledger is still read: that
+   * read is what makes the outcome table part of the same hand-off.
+   */
+  it('US-005 AC-8: with no undelivered outcome rows the delivered text is deliveryText of the action notes alone', async () => {
+    const executed = action({ id: 'A1', result: 'done' });
+    const { repo, outcomes, commandCreate } = deliveryRepo({ actions: [executed], live: true });
+
+    await send(repo, 'hello');
+
+    const expected = deliveryText([noteOf(executed)], 'hello', THREAD_LIMITS.messageMaxBytes);
+    expect(expected.delivered).toBe(1);
+    expect(payloadTexts(commandCreate)).toEqual([expected.text]);
+    expect(outcomes.findMany).toHaveBeenCalledWith({
+      where: { threadId: 'T', deliveredAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_DELIVERED_NOTES - 1, select: { id: true, content: true },
+    });
+    expect(outcomes.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('US-005 AC-8: the outcome read takes only what the action links left of the 20 notes', async () => {
+    const many = Array.from({ length: 15 }, (_unused, i) => action({
+      id: `A${String(i).padStart(2, '0')}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+    }));
+    const { repo, outcomes } = deliveryRepo({ actions: many, outcomes: [outcome({ id: 'O1' })], live: true });
+
+    await send(repo, 'hello');
+
+    expect(outcomes.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: MAX_DELIVERED_NOTES - 15 }));
+  });
+
+  /**
+   * US-005: the byte budget bounds the ledger too. The first outcome note that does not fit stops the list, and only
+   * the delivered prefix is marked — a later send hands the rest over.
+   */
+  it('US-005: an outcome note that does not fit the byte budget stays undelivered', async () => {
+    const first = outcome({ id: 'O1', content: 'first note', createdAt: new Date('2026-01-01T00:00:00.000Z') });
+    const second = outcome({ id: 'O2', content: 'second note', createdAt: new Date('2026-01-01T00:01:00.000Z') });
+    const { repo, outcomes, commandCreate } = deliveryRepo({ outcomes: [first, second], live: true });
+    const oneNote = `${DELIVERY_HEADER}\n${first.content}\n\n`;
+    // The user text is sized with the delivery helper: the whole text fills the budget with one note only.
+    const text = 'x'.repeat(THREAD_LIMITS.messageMaxBytes - Buffer.byteLength(oneNote, 'utf8'));
+
+    expect(deliveryText([first.content, second.content], text, THREAD_LIMITS.messageMaxBytes)).toEqual({ text: oneNote + text, delivered: 1 });
+    await send(repo, text);
+
+    expect(first.deliveredAt).not.toBeNull();
+    expect(second.deliveredAt).toBeNull();
+    expect(outcomes.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['O1'] }, deliveredAt: null }, data: { deliveredAt: expect.any(Date), deliveredMessageId: 'M' },
+    });
+    expect(payloadTexts(commandCreate)).toEqual([oneNote + text]);
   });
 });
 

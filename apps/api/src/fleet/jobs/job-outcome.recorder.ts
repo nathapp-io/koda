@@ -8,6 +8,7 @@ import { FLEET_JOB_REPOSITORY, FleetJobRecord, IFleetJobRepository } from './dom
 import { isThreadKind } from '../common/thread-jobs';
 import { buildFixFollowUpPayload, FIX_FOLLOW_UP, fixFollowUpEventId } from '../common/fix-follow-up-events';
 import { prNumberOfReviewFeature } from '../common/review-jobs';
+import { FLEET_THREAD_OUTCOME, jobThreadNote } from '../common/thread-outcome-events';
 
 /** US-002: an agent requested the job, so nothing that reads a user is meaningful for its requester. */
 const isAgentRequested = (job: Pick<FleetJobRecord, 'requestedByType'>): boolean => job.requestedByType === 'AGENT';
@@ -28,6 +29,24 @@ export class FleetJobOutcomeRecorder {
   ) {}
 
   async onTerminal(job: FleetJobRecord): Promise<void> {
+    if (typeof job.originThreadId === 'string' && job.originThreadId.length > 0 &&
+      (job.flowId === null || job.flowId === undefined) && !isThreadKind(job.command)) {
+      const repo = await this.repo.findRepo(job.repoId);
+      const requestedByType = job.requestedByType === 'AGENT' ? 'AGENT' : 'USER';
+      await this.outbox.record({
+        type: FLEET_THREAD_OUTCOME,
+        payload: {
+          eventId: `${job.id}:${job.leaseEpoch}:thread`,
+          threadId: job.originThreadId,
+          projectId: job.projectId,
+          note: jobThreadNote(job, repo),
+          wake: job.state === FleetJobState.FAILED || job.state === FleetJobState.CRASHED ||
+            job.state === FleetJobState.ESCALATED || job.state === FleetJobState.CANCELLED,
+          requester: { type: requestedByType, id: job.requestedById },
+        },
+        metadata: { projectId: job.projectId, eventId: `${job.id}:${job.leaseEpoch}:thread` },
+      });
+    }
     if (job.command === 'FIX' && job.state === FleetJobState.COMPLETED && job.fixOutcome === 'pushed' && job.resultSha !== null) {
       const prNumber = prNumberOfReviewFeature(job.feature);
       if (prNumber !== null) {

@@ -1,0 +1,677 @@
+{
+  "project": "koda",
+  "feature": "thread-pipeline-awareness",
+  "branchName": "feat/thread-pipeline-awareness",
+  "createdAt": "2026-12-17T09:33:09.250Z",
+  "updatedAt": "2026-12-17T11:08:58.840Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Extract repository file readers and add dispatch presence pre-check",
+      "description": "**Goal** — Add a reusable, controller-free repository-files module and a presence-only dispatch pre-check service.\n\n**Motivation** — The agent proposed a RUN through `koda_dispatch_job`; nothing told it that RUN needs `.nax/features/<f>/prd.json` committed at the ref, so the approved job failed at checkout (`checkout: no prd.json at ref`, $0).\n\n**Approach** — A new `DispatchPreCheckService` with `check(input: { repoId: string; command: 'RUN' | 'PLAN' | 'REVIEW' | 'FIX'; feature?: string; ref?: string; planFrom?: string }): Promise<DispatchPreCheck>` looks the repository up with `IFleetJobRepository.findRepo(repoId)` and reads one file through the existing `FleetRepoFilesReader.read(repo, path, ref)` (GitHub and GitLab contents API, the App or project token it already uses). For RUN the path is `.nax/features/<feature>/prd.json`; for PLAN it is `planFrom`; REVIEW and FIX are not checked. The ref is the input's `ref`, or the repository's default branch when absent. The service answers `{ kind: 'ok' }` when the file is read (or exists but is unreadable as text: `NaxFileUnreadableException`), `{ kind: 'missing', path, ref }` on `NotFoundAppException`, and `{ kind: 'unchecked' }` on any other error (forge down, token refused, repository row gone), logging the error class only.\n\nThe reader providers (`GithubFleetRepoFilesReader`, `GitlabFleetRepoFilesReader`, `FleetRepoFilesRouter`, `FakeFleetRepoFilesReader` and the `FLEET_REPO_FILES_READER` factory) move out of `RepoConfigModule` into a new controller-free `RepoFilesModule` (`apps/api/src/fleet/repo-config/repo-files.module.ts`), which imports `GitBrokerModule` and `FleetJobsModule`, also provides `DispatchPreCheckService`, and exports `FLEET_REPO_FILES_READER`, `FakeFleetRepoFilesReader` (which `FleetConfigTestHooksController` injects) and `DispatchPreCheckService`. `selectRepoFilesReader` moves with the factory and stays importable from `repo-config.module.ts` through a re-export (`fleet.module.spec.ts` imports it from there). `RepoConfigModule` imports `RepoFilesModule` in place of the moved providers, so `ConfigJobsService` and `FleetConfigTestHooksController` resolve the same instances; `AssistantModule` imports `RepoFilesModule`, never `RepoConfigModule`.\n\n**Scope** — In: create the service/result type and unit specs, extract readers/factory, re-export the selector and update RepoConfigModule; preserve the two-flag fake-reader safety gate and singleton instances. Out: AssistantModule/tool/descriptor wiring belongs to US-002; provenance and schema belong to US-003; no content validation, new token machinery or runner request.\n\n**Interface** — `check(input: { repoId: string; command: 'RUN' | 'PLAN' | 'REVIEW' | 'FIX'; feature?: string; ref?: string; planFrom?: string }): Promise<DispatchPreCheck>`. Existing seam: `FleetRepoFilesReader.read(repo: FleetRepoRef, path: string, ref: string): Promise<NaxFileContent>` and `IFleetJobRepository.findRepo(repoId): Promise<FleetRepoRef | null>`.\n\n**Verification** — Write failing unit tests with fake reader/repository before implementation. Compile RepoFilesModule and RepoConfigModule with GlobalStubsModule without a database; preserve the existing FleetModule selector tests. Treat lookup errors as unchecked and avoid logging forge/token error text.",
+      "acceptanceCriteria": [
+        "[unit] DispatchPreCheckService.check({ repoId: 'r1', command: 'RUN', feature: 'f', ref: 'feat/f' }), whose fake reader resolves for that path, returns { kind: 'ok' } after calling read once with path .nax/features/f/prd.json and ref feat/f.",
+        "[unit] DispatchPreCheckService.check for a RUN whose fake reader throws NotFoundAppException returns { kind: 'missing', path: '.nax/features/f/prd.json', ref: 'feat/f' }.",
+        "[unit] DispatchPreCheckService.check for a PLAN with planFrom docs/spec.md and no ref reads docs/spec.md at the repository's defaultBranch.",
+        "[unit] DispatchPreCheckService.check returns { kind: 'ok' } when the reader throws NaxFileUnreadableException.",
+        "[unit] DispatchPreCheckService.check returns { kind: 'unchecked' } when the reader throws ForgeErrorException.",
+        "[unit] DispatchPreCheckService.check returns { kind: 'unchecked' } when the reader throws RepoUnreachableException.",
+        "[unit] DispatchPreCheckService.check returns { kind: 'unchecked' } when the repository lookup answers null, without calling read.",
+        "[unit] DispatchPreCheckService.check for a REVIEW returns { kind: 'ok' } without calling read.",
+        "[unit] RepoFilesModule compiled with GlobalStubsModule resolves DispatchPreCheckService, FLEET_REPO_FILES_READER and FakeFleetRepoFilesReader.",
+        "[unit] RepoConfigModule compiled with GlobalStubsModule resolves FleetConfigTestHooksController and ConfigJobsService.",
+        "[unit] selectRepoFilesReader imported from repo-config.module returns the fake reader when the fake-files flag is on (testHooksEnabled and testFakeNaxFiles are both true) and the router otherwise, including when either flag is false."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "dispatch",
+        "dependency-injection"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small presence-check service and provider extraction reuse existing readers and standard Nest DI; token handling and the two-flag reader-selection rule remain unchanged.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repo-config/repo-config.module.ts",
+        "apps/api/src/fleet/repo-config/fleet-repo-files.reader.ts",
+        "apps/api/src/fleet/repo-config/fleet-config-test-hooks.controller.ts",
+        "apps/api/src/fleet/repo-config/config-jobs.service.ts",
+        "apps/api/src/fleet/fleet.module.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/repo-config/dispatch-pre-check.service.ts",
+        "apps/api/src/fleet/repo-config/dispatch-pre-check.service.spec.ts",
+        "apps/api/src/fleet/repo-config/repo-files.module.ts",
+        "apps/api/src/fleet/repo-config/repo-files.module.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "DispatchPreCheckService.check for a FIX returns { kind: 'ok' } without reading a file.",
+        "DispatchPreCheckService.check returns { kind: 'unchecked' } when findRepo throws an unexpected error.",
+        "When a pre-check fails with an exception containing a token in its message, its log includes only the error class and does not include the exception message."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repo-config/repo-config.module.ts",
+          "reason": "imports `RepoFilesModule`, drops the reader providers and the `FLEET_REPO_FILES_READER` factory that moved there, and re-exports `selectRepoFilesReader` from the new repo-files module file; controllers and `ConfigJobsService` are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "ef2716e40fbfe33e10fc32618c1c375fb571268c"
+    },
+    {
+      "id": "US-002",
+      "title": "Refuse missing pipeline inputs before dispatch approval",
+      "description": "**Goal** — Run the pre-check in dispatch previews and teach assistant/MCP callers the committed-file pipeline.\n\n**Motivation** — The agent proposed a RUN through `koda_dispatch_job`; nothing told it that RUN needs `.nax/features/<f>/prd.json` committed at the ref, so the approved job failed at checkout (`checkout: no prd.json at ref`, $0).\n\n**Approach** — `dispatchJobTool`'s `preview` calls it after `assertDispatchable`: `missing` throws `ToolInputError` (no approval request is created, because preview runs before one exists), `unchecked` appends the line `pre-check: not run (repository host unavailable)` to the preview text, `ok` adds nothing. `execute` does not re-check; the runner's checkout check stays the backstop. The refusal texts stay short, because `ToolInputError` cuts its detail at 200 characters: `prd_missing` with detail `<path> at <ref>`, and `spec_missing` with detail `<planFrom> at <ref>`; the guidance on what to do lives in the descriptor.\n\n`KODA_DISPATCH_JOB.description` and the MCP description of `koda_dispatch_job` add the order: a PLAN needs its spec committed at `ref` and named by `planFrom`; a RUN needs `.nax/features/<feature>/prd.json` committed at `ref`, which a completed PLAN commits to its branch (usually `feat/<feature>`), so the RUN's `ref` is that branch; several tickets are worked as one by writing and committing one spec for them, then PLAN and RUN of that one feature; a proposal whose file is missing is refused (the MCP wording says \"a call whose file is missing is refused\", because an MCP call runs at once).\n\n**Scope** — In: inject DispatchPreCheckService in FleetWriteTools, pass it to the tool, import RepoFilesModule into AssistantModule, change preview and both descriptions, and maintain existing callers/test fixtures. Out: originThreadId plumbing belongs to US-003; outcomes/delivery/wakes belong to US-004–US-007; no requeue pre-check or post-approval re-check; no koda_start_flow description or input-schema change.\n\n**Interface** — Baseline: `dispatchJobTool(fleetJobs, knowledge)`. Target: `dispatchJobTool(fleetJobs, knowledge, preCheck: DispatchPreCheckService)`; `preview` runs the pre-check. `AssistantModule` imports `RepoFilesModule`, never `RepoConfigModule`.\n\n**Implementation and verification** — Update dispatch-job-tool.spec.ts and dispatch-job-tool.pr.spec.ts constructors with a fake check returning { kind: 'ok' }; the pr-parse spec gets a third service cast because parse never reaches preview. Preserve REVIEW/FIX and exact old ok-preview expectations. Spy on the app's DispatchPreCheckService.check to return ok before RUN/PLAN proposals/calls in assistant-dispatch-job-tool.integration.spec.ts, permissions-assistant-tools.integration.spec.ts, permissions-mcp-tools.integration.spec.ts, mcp-route.integration.spec.ts and test/integration/audit/audit-fleet-assistant-actions.integration.spec.ts; preserve their existing assertions, including the exact four-line preview. Add runtime FleetWriteTools registration seam and AssistantModule GlobalStubsModule compile checks in existing unit suites. Preserve input schema and keep the MCP pipeline sentences before its run-at-once sentence with MCP_PROJECT_SENTENCE still last. Verify missing preview inputs stop the existing executor before the approval gate and unchecked inputs can still produce an approval proposal.",
+      "acceptanceCriteria": [
+        "[unit] dispatchJobTool(...).preview for a RUN of feature f at ref feat/f whose pre-check answers missing rejects with a ToolInputError whose refusalText is `invalid_input: prd_missing: .nax/features/f/prd.json at feat/f`.",
+        "[unit] dispatchJobTool(...).preview for a PLAN with planFrom docs/spec.md and ref main whose pre-check answers missing rejects with a ToolInputError whose refusalText is `invalid_input: spec_missing: docs/spec.md at main`.",
+        "[unit] dispatchJobTool(...).preview whose pre-check answers unchecked resolves to the usual preview text with the added last line `pre-check: not run (repository host unavailable)`.",
+        "[unit] dispatchJobTool(...).preview whose pre-check answers ok resolves to exactly the text it returned before this feature for the same input.",
+        "[unit] KODA_DISPATCH_JOB.description contains .nax/features/<feature>/prd.json and planFrom, and the WORKSPACE form from kodaToolDescriptorsFor('WORKSPACE') is at most 2000 characters.",
+        "[unit] FleetWriteTools.onModuleInit, constructed directly with a fake registry, a KnowledgeIndexService whose resolveProjectRepo answers a repository with id r1, and a spied DispatchPreCheckService, registers a koda_dispatch_job tool whose preview for a RUN calls check once with repoId: 'r1'.",
+        "[unit] MCP_DESCRIPTIONS.koda_dispatch_job contains .nax/features/<feature>/prd.json and the phrase a call whose file is missing is refused.",
+        "[unit] AssistantModule compiled with GlobalStubsModule resolves FleetWriteTools.",
+        "With the test database, an `AssistantToolExecutor` proposal of `koda_dispatch_job` for a RUN whose `DispatchPreCheckService.check` (spied) answers `missing` answers an `invalid_input` refusal starting `invalid_input: prd_missing:` and leaves no new `ApprovalRequest` row for the project.",
+        "With the test database, an `AssistantToolExecutor` proposal of `koda_dispatch_job` for a RUN under an approval-required policy whose `DispatchPreCheckService.check` (spied) answers `unchecked` creates a pending approval request whose stored preview's last line is `pre-check: not run (repository host unavailable)`."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "assistant",
+        "mcp",
+        "dispatch"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Adds one injected dependency, a preview validation branch and descriptor text through existing tool/DI paths; permission and approval policy algorithms are unchanged.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/assistant/tools/dispatch-job-tool.ts",
+        "apps/api/src/fleet/assistant/tools/fleet-write-tools.ts",
+        "apps/api/src/fleet/assistant/koda-tool-descriptors.ts",
+        "apps/api/src/fleet/assistant/mcp/mcp-tool-catalog.ts",
+        "apps/api/src/fleet/assistant/assistant-tool.types.ts"
+      ],
+      "suggestedCriteria": [
+        "dispatchJobTool(...).execute does not call DispatchPreCheckService.check after approval.",
+        "MCP_DESCRIPTIONS.koda_dispatch_job still ends with MCP_PROJECT_SENTENCE after pipeline guidance is added.",
+        "When assertDispatchable rejects an input, preview does not call DispatchPreCheckService.check."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/assistant/tools/dispatch-job-tool.ts",
+          "reason": "`dispatchJobTool` takes `preCheck: DispatchPreCheckService` as its third argument and `preview` runs it."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/fleet-write-tools.ts",
+          "reason": "`FleetWriteTools` injects `DispatchPreCheckService` and passes it as `dispatchJobTool`'s third argument."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/assistant.module.ts",
+          "reason": "imports `RepoFilesModule` so `DispatchPreCheckService` resolves."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/koda-tool-descriptors.ts",
+          "reason": "`KODA_DISPATCH_JOB.description` gains the pipeline sentences; the input schema is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/mcp/mcp-tool-catalog.ts",
+          "reason": "`MCP_DESCRIPTIONS.koda_dispatch_job` gains the pipeline sentences (MCP wording) before its run-at-once sentence and still ends with `MCP_PROJECT_SENTENCE`."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/dispatch-job-tool.spec.ts",
+          "reason": "Every `dispatchJobTool(...)` construction passes a third argument, a fake pre-check whose `check` answers `{ kind: 'ok' }`, so the existing preview and execute expectations keep their exact text."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/dispatch-job-tool.pr.spec.ts",
+          "reason": "Its `setup()` passes the same third argument, a fake pre-check answering `{ kind: 'ok' }`; the REVIEW and FIX expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/dispatch-job-tool.pr-parse.spec.ts",
+          "reason": "The module-level `dispatchJobTool({} as FleetJobsService, {} as KnowledgeIndexService)` gains a third `{} as DispatchPreCheckService` argument; parse tests never reach preview."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/assistant-dispatch-job-tool.integration.spec.ts",
+          "reason": "Before its RUN and PLAN proposals, `check` of the app's `DispatchPreCheckService` instance is spied to answer `{ kind: 'ok' }` (the fixtures' repository has no reachable forge), so the exact 4-line preview expectation is unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/permissions-assistant-tools.integration.spec.ts",
+          "reason": "Same spy on the app's `DispatchPreCheckService.check` answering `{ kind: 'ok' }` before any RUN or PLAN dispatch proposal, so no test reaches the forge; its assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/permissions-mcp-tools.integration.spec.ts",
+          "reason": "Same spy on the app's `DispatchPreCheckService.check` answering `{ kind: 'ok' }` before any RUN or PLAN dispatch call; its assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/mcp-route.integration.spec.ts",
+          "reason": "Same spy on the app's `DispatchPreCheckService.check` answering `{ kind: 'ok' }` before any RUN or PLAN dispatch call; its assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-fleet-assistant-actions.integration.spec.ts",
+          "reason": "Same spy on the app's `DispatchPreCheckService.check` answering `{ kind: 'ok' }` before any RUN or PLAN dispatch proposal; its audit assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "09f4df511d746f00660939c1e488b5ad4aa7b133"
+    },
+    {
+      "id": "US-003",
+      "title": "Persist job origin threads and define the shared outcome contract",
+      "description": "**Goal** — Add additive outcome storage and trace dispatched/requeued jobs back to their originating thread without binding them to it.\n\n**Motivation** — A job started from a thread is deliberately not bound to it (2b2-R1, `dispatch-job-tool.ts`), so no path links a job's end back to the thread.\n\n**Approach** — `FleetJob` gains `originThreadId String?` (no foreign key, like `requestedById`): the thread whose turn or buttons started the job. It never binds the job to the thread (no idle-thread lock, unlike `opts.threadId`). `FleetJobsService.dispatch` takes `opts.originThreadId` and stores it; `FleetJobsService.requeue` takes an optional `opts.originThreadId` and, when given, overwrites the job's value in the requeue transition (`FleetJobPatch`'s `Mutable` gains `'originThreadId'`). A requeue without it (the job page, a budget override) keeps the job's existing origin thread, which therefore hears about the new attempt too. The dispatch and requeue tools pass `ctx.threadId` when it is non-null; `ThreadsService.plan` and `ThreadsService.run` pass their `threadId`.\n\nA new outbox event type `fleet_thread_outcome` (constant `FLEET_THREAD_OUTCOME` in `apps/api/src/fleet/common/thread-outcome-events.ts`, a file with no Nest imports) carries `{ eventId, threadId, projectId, note, wake, requester: { type: 'USER' | 'AGENT', id } }`. The note text is built at enqueue time by pure functions in the same file, so the subscriber only stores it. Producers record it inside the transaction that makes the change.\n\nA new table `ThreadOutcome` (`id`, `threadId` FK to `ChatThread` on delete cascade, `eventId` unique, `content` text, `wake` boolean, `noteMessageId`, `deliveredAt`, `deliveredMessageId`, `createdAt`, index `[threadId, deliveredAt]`) mirrors the delivery columns of `AssistantActionRequest`.\n\nJob: `Job <id> (<command> <feature> in <owner>/<name>) ended <STATE>[: <stateReason>]. Cost $<costSpentUsd>.[ PR: <resultPrUrl>]` — the cost is this attempt's `costSpentUsd`; the reason is cut to 300 characters with `…`; `<owner>/<name>` falls back to the repo id when the repo row is gone.\n\nThe flow note builders live in a US-006 file, `apps/api/src/fleet/flows/flow-thread-notes.ts`; the job note builder and the payload contract live in US-003's `thread-outcome-events.ts`.\n\n**Scope** — In: schema.prisma plus migration 20270119090000_thread_outcomes for FleetJob.originThreadId, ChatMessage.origin, ThreadOutcome and ChatThread backrelation; optional nullable domain origin fields and mutable patch; dispatch/requeue/Plan/Run plumbing and related existing expectations; pure event constant, payload/parser, jobThreadNote and THREAD_WAKE_TEXT. Out: job/flow event production belongs to US-004/US-006; subscriber/delivery/API DTO belongs to US-005; wake insertion belongs to US-007; web labeling belongs to US-008. Do not add an origin-thread FK or idle-thread lock, erase origins on a no-options requeue, pre-check requeues or create workspace-specific behavior.\n\n**Interface** — `FleetJobsService.requeue(actorId, projectId, jobId, opts?: { originThreadId?: string })` sets `originThreadId` in the requeue transition's `extra` when given. `FleetJobRecord` / `NewFleetJob` gain optional `originThreadId?: string | null`; dispatch opts gain `originThreadId?: string`. `requeueJobTool` calls `fleetJobs.requeue(ctx.actor.id, ctx.projectId, input.jobId, { originThreadId: ctx.threadId })` when non-null, and with no options otherwise. `THREAD_WAKE_TEXT`: `Koda: work you started has an update. Read the updates above, tell the person what happened and suggest the next step. Do not propose a new job, requeue or flow unless the person asks for it.`\n\n**Verification** — Use common pure helper/parser unit tests and a PostgreSQL origin integration suite; regenerate Prisma after changing schema. Preserve the dispatch spec's null-thread option keys ['ticketActor']; add a t1 context expecting sorted keys ['originThreadId', 'ticketActor']. Update non-null requeue calls to four arguments but keep null-thread calls at three, and add originThreadId beside existing threadId/auditKey in ThreadsService plan/run expectations. Parser accepts valid objects unchanged and rejects missing identifiers/note, unsupported requester types and nonboolean wake. Keep old rows compatible through nullable columns/optional domain fields; delivery columns are initially null and no historical backfill is required.",
+      "acceptanceCriteria": [
+        "[unit] jobThreadNote for a FAILED RUN job j1 of feature f in acme/app with stateReason checkout: no prd.json at ref and costSpentUsd 0 returns Job j1 (RUN f in acme/app) ended FAILED: checkout: no prd.json at ref. Cost $0.",
+        "[unit] jobThreadNote for a COMPLETED job with resultPrUrl https://github.com/acme/app/pull/7 and no stateReason returns a text ending `. PR: https://github.com/acme/app/pull/7`.",
+        "[unit] jobThreadNote cuts a stateReason longer than 300 characters to its first 300 followed by ….",
+        "[unit] parseThreadOutcomePayload returns the payload unchanged for a valid object.",
+        "[unit] parseThreadOutcomePayload returns null for an object missing eventId, and for one missing note.",
+        "[unit] parseThreadOutcomePayload returns null for an object whose requester.type is SYSTEM, and for one whose wake is the string 'true'.",
+        "[unit] dispatchJobTool(...).execute with ctx.threadId t1 calls FleetJobsService.dispatch with options whose sorted keys are ['originThreadId', 'ticketActor'] and whose originThreadId is t1.",
+        "[unit] requeueJobTool(...).execute with ctx.threadId t1 calls FleetJobsService.requeue with a fourth argument { originThreadId: 't1' }.",
+        "[unit] ThreadsService.plan calls FleetJobsService.dispatch with options containing originThreadId equal to the thread id, and ThreadsService.run does the same.",
+        "[integration] With the test database, FleetJobsService.dispatch with opts.originThreadId t1 creates a job row whose originThreadId is t1 and whose threadId is null.",
+        "[integration] With the test database, FleetJobsService.requeue of a FAILED job with { originThreadId: 't2' } leaves the row's originThreadId as t2, and a later requeue from FAILED without options keeps it (the fixture must return to an eligible terminal state before that second requeue).",
+        "[unit] dispatchJobTool(...).execute with ctx.threadId null calls FleetJobsService.dispatch with options whose keys remain ['ticketActor'], preserving the existing ticketActor value and omitting originThreadId and threadId.",
+        "[unit] requeueJobTool(...).execute with ctx.threadId null calls FleetJobsService.requeue(ctx.actor.id, ctx.projectId, input.jobId) with exactly three arguments, preserving the existing no-options call."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "threads",
+        "prisma",
+        "outbox"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Additive schema migration, shared pure contract and provenance across dispatch/requeue/tool/button paths; no new authority or session policy is introduced.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/assistant/requests/request-outcome-note.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-events.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270119090000_thread_outcomes/migration.sql",
+        "apps/api/src/fleet/common/thread-outcome-events.ts",
+        "apps/api/src/fleet/common/thread-outcome-events.spec.ts",
+        "apps/api/test/integration/fleet/thread-job-origin.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "jobThreadNote uses the repo id when the repository row is missing.",
+        "jobThreadNote reports costSpentUsd without adding costCarriedUsd from previous attempts.",
+        "When a job with originThreadId is dispatched while its originating thread has an active job, originThreadId alone does not cause a threads.busy refusal.",
+        "When a ChatThread is deleted, its ThreadOutcome rows are deleted while jobs referring to it only through originThreadId remain."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`FleetJob` gains `originThreadId String?`; `ChatMessage` gains `origin String?`; new model `ThreadOutcome` with a back-relation list on `ChatThread`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+          "reason": "`FleetJobRecord` and `NewFleetJob` gain optional `originThreadId?: string | null`, and the `Mutable` union behind `FleetJobPatch` gains `'originThreadId'` so the requeue transition may set it."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+          "reason": "`dispatch` opts gain `originThreadId`; `requeue` gains optional `opts` and sets `originThreadId` in the transition's `extra` when given."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/dispatch-job-tool.ts",
+          "reason": "`execute` passes `originThreadId: ctx.threadId` when non-null."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/requeue-job-tool.ts",
+          "reason": "`execute` passes `{ originThreadId: ctx.threadId }` when non-null."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/dispatch-job-tool.spec.ts",
+          "reason": "The `execute` expectation that pins `Object.keys(opts)` to `['ticketActor']` (around line 352) uses a context whose `threadId` is null and keeps that key set; a new case with `threadId` `t1` expects the sorted key set `['originThreadId', 'ticketActor']`."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/requeue-job-tool.spec.ts",
+          "reason": "The `requeue` call expectations made with a non-null `threadId` in the tool context expect a fourth argument `{ originThreadId: <that id> }`; with `threadId: null` the call keeps three arguments."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`plan` and `run` pass `originThreadId: threadId` in the dispatch options."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.spec.ts",
+          "reason": "The `plan` and `run` dispatch-option expectations add `originThreadId: <thread id>` beside the existing `threadId` and `auditKey`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "1b2d91eb0208a7be93975d35349ad0fc3016a427"
+    },
+    {
+      "id": "US-004",
+      "title": "Enqueue standalone job outcomes for originating threads",
+      "description": "**Goal** — Record a durable thread outcome event when a standalone job with an origin thread terminates.\n\n**Motivation** — The thread never heard: the only note a thread receives is the approval outcome (\"Action ... was approved and done: dispatched ... QUEUED\", `request-outcome-note.ts`).\n\n**Approach** — `FleetJobOutcomeRecorder.onTerminal(job)` records one event when `job.originThreadId` is a non-empty string (absent and null record nothing), `job.flowId` is null (a flow step job is reported by its flow) and the job is not a THREAD job, before the existing agent-requester early return (an agent-requested job still reports to its thread). Event id `<jobId>:<leaseEpoch>:thread`. `wake` is true for `FAILED`, `CRASHED`, `ESCALATED` and `CANCELLED`, false for `COMPLETED`. Requester is the job's `requestedByType` / `requestedById`.\n\nA new outbox event type `fleet_thread_outcome` (constant `FLEET_THREAD_OUTCOME` in `apps/api/src/fleet/common/thread-outcome-events.ts`, a file with no Nest imports) carries `{ eventId, threadId, projectId, note, wake, requester: { type: 'USER' | 'AGENT', id } }`. The note text is built at enqueue time by pure functions in the same file, so the subscriber only stores it. Producers record it inside the transaction that makes the change.\n\nJob: `Job <id> (<command> <feature> in <owner>/<name>) ended <STATE>[: <stateReason>]. Cost $<costSpentUsd>.[ PR: <resultPrUrl>]` — the cost is this attempt's `costSpentUsd`; the reason is cut to 300 characters with `…`; `<owner>/<name>` falls back to the repo id when the repo row is gone.\n\n**Scope** — In: extend onTerminal with the common payload/jobThreadNote, projectId metadata and matching payload/metadata eventId; maintain existing notification/FIX-follow-up paths and old no-origin fixtures. Out: contract/provenance belongs to US-003, note subscriber/delivery to US-005, flow events to US-006 and actual wakes to US-007. Do not add a second note from FleetJobOutcomeRecorder.onIngestCorrection or report flow step/THREAD jobs as standalone jobs.\n\n**Interface** — `FleetJobOutcomeRecorder.onTerminal(job)` records `FLEET_THREAD_OUTCOME`; payloads must pass `parseThreadOutcomePayload` and metadata eventId must equal payload eventId. Existing onTerminal callers already execute inside the mutating transaction; do not introduce a new transaction or post-commit enqueue.\n\n**Verification** — Extend job-outcome.recorder.spec.ts with real common note/parser helpers and fake repository/outbox. Preserve existing USER notifications, missing-requester-type USER default, FIX follow-up events and ingest correction assertions; new events should not alter exact old no-origin fixture call counts. Treat old optional flowId as no-flow while excluding a populated flowId.",
+      "acceptanceCriteria": [
+        "[unit] FleetJobOutcomeRecorder.onTerminal for a FAILED RUN job with originThreadId t1, flowId null and requestedByType AGENT records one outbox event of type FLEET_THREAD_OUTCOME with metadata eventId <jobId>:<leaseEpoch>:thread.",
+        "[unit] That recorded payload passes parseThreadOutcomePayload, has threadId: 't1', wake: true and requester: { type: 'AGENT', id: <requestedById> }, its eventId equals the metadata eventId, and its note equals jobThreadNote for that job and repository.",
+        "[unit] FleetJobOutcomeRecorder.onTerminal records FLEET_THREAD_OUTCOME with wake: true for a CRASHED job and for a CANCELLED job.",
+        "[unit] FleetJobOutcomeRecorder.onTerminal records FLEET_THREAD_OUTCOME with wake: true for an ESCALATED job and with wake: false for a COMPLETED job.",
+        "[unit] FleetJobOutcomeRecorder.onTerminal records no FLEET_THREAD_OUTCOME for a job whose originThreadId is absent, and for one whose originThreadId is null.",
+        "[unit] FleetJobOutcomeRecorder.onTerminal records no FLEET_THREAD_OUTCOME for a job with originThreadId whose flowId is set, and for a THREAD job.",
+        "[unit] For a USER-requested FAILED job with an origin thread, onTerminal still records the existing FLEET_JOB_OUTCOME event as well."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "jobs",
+        "outbox"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Only one existing recorder gains an additive enqueue branch using the upstream helper; its co-located fake-outbox tests can pin exclusions and unchanged notifications in one TDD session.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/job-outcome.recorder.ts",
+        "apps/api/src/fleet/jobs/job-outcome.recorder.spec.ts",
+        "apps/api/src/fleet/common/thread-outcome-events.ts"
+      ],
+      "suggestedCriteria": [
+        "FleetJobOutcomeRecorder.onTerminal records no FLEET_THREAD_OUTCOME when originThreadId is an empty string.",
+        "FleetJobOutcomeRecorder.onIngestCorrection records no FLEET_THREAD_OUTCOME even when the job has an origin thread.",
+        "When a terminal job's repository has been deleted, the recorded thread note names the job's repoId."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/job-outcome.recorder.ts",
+          "reason": "`onTerminal` records `FLEET_THREAD_OUTCOME` for a job with an origin thread, before the agent-requester return."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "39bb4a0912039b9d34312df1302d6cdb7d83b247"
+    },
+    {
+      "id": "US-005",
+      "title": "Store outcome notes and deliver them once to thread turns",
+      "description": "**Goal** — Convert thread outcome events into durable transcript notes and deliver their text once alongside existing action outcomes.\n\n**Motivation** — The thread never heard: the only note a thread receives is the approval outcome (\"Action ... was approved and done: dispatched ... QUEUED\", `request-outcome-note.ts`).\n\n**Approach** — `ThreadOutcomeSubscriber` (assistant module, `@SystemWriter('system.thread.ingest')`, registered on the `FanOutPublisher` like `AssistantActionOutcomeSubscriber`) handles the event in one transaction: lock the thread row (skip if gone), skip if a `ThreadOutcome` row with that `eventId` exists (redelivery), insert the `role: 'system'` note message, insert the `ThreadOutcome` ledger row, and, when the event wakes and the thread may be woken, insert the wake message. After commit it publishes the thread bus `message` events (note, then wake message) and one `thread` event, and, when a wake message was inserted, emits `THREAD_WAITING_CHECK` for the thread.\n\nStory boundary for that shared design: US-005 implements note, ledger, locking, deduplication and committed note/thread publication. US-007 extends these same new files with the conditional wake insertion, second message event and THREAD_WAITING_CHECK; do not dispatch or insert wakes in this story.\n\nA new table `ThreadOutcome` (`id`, `threadId` FK to `ChatThread` on delete cascade, `eventId` unique, `content` text, `wake` boolean, `noteMessageId`, `deliveredAt`, `deliveredMessageId`, `createdAt`, index `[threadId, deliveredAt]`) mirrors the delivery columns of `AssistantActionRequest`. The repository's `deliverOutcomeNotes` reads the thread's undelivered action links as today (oldest first, `take: MAX_DELIVERED_NOTES`), then its undelivered `ThreadOutcome` rows (oldest first, `take: MAX_DELIVERED_NOTES` minus the action links read), and passes the action notes followed by the outcome notes to `deliveryText`. Of the `delivered` count it answers, the first ones are action links and the rest outcome rows; each table marks its own delivered rows with `deliveredAt` and `deliveredMessageId`. `PrismaFleetJobRepository.initialMessageText` rebuilds the text the same way from the rows whose `deliveredMessageId` is the message: action links first, then outcome rows, each oldest first, so the rebuilt text equals the delivered text.\n\n`ChatMessageDto` (API and web) gains `origin: string | null`. API responsibilities here: `ChatMessageRecord` gains optional `origin?: string | null` (`mapMessage` already spreads the row); `ChatMessageDto` gains nullable `origin`, documented with enum `['wake']`. Web changes belong to US-008.\n\n**Scope** — In: create ThreadOutcomeSubscriber, interface/token and Prisma implementation extending AbstractPrismaRepository; provide them internally in AssistantModule; store complete system notes and ledger atomically; validate payloads, ignore deleted threads/redelivery, publish after commit; combine delivery and assignment reconstruction; API DTO and generated OpenAPI/CLI contract. Out: the database schema and pure outcome-event contract are US-003, producers are US-004/US-006, wakes are US-007, web rendering is US-008. The API DTO, OpenAPI export and CLI regeneration remain in scope here. Preserve the English delivery header and shared WORKSPACE repository path without adding a workspace-specific behavior.\n\n**Interface** — `ThreadOutcomeRepository` and `THREAD_OUTCOME_REPOSITORY`; `parseThreadOutcomePayload`; `PrismaChatThreadRepository.deliverOutcomeNotes`; `PrismaFleetJobRepository.initialMessageText`; `deliveryText(notes, userText, maxBytes)`, `DELIVERY_HEADER`, `MAX_DELIVERED_NOTES`. Use `allocateThreadSeq(client, threadId)` while holding the thread row lock.\n\n**Failure handling** — Outcome event delivered twice: The second delivery writes nothing: the `ThreadOutcome.eventId` row already exists. Outcome event for a thread that was deleted: Nothing is written. Malformed outcome payload: Logged as `fleet_thread_outcome: malformed payload skipped`, nothing written. Preserve the FanOutPublisher's system context and propagate DB errors for retry.\n\n**Verification and contract generation** — Mirror assistant-action-outcome.integration.spec.ts through FanOutPublisher.publish with host PostgreSQL, including note/ledger idempotency, deleted thread, next-turn delivery, messages listing and the mixed 15-action/10-outcome limit case. Extend source-adjacent delivery/assignment specs; every Prisma double already stubbing assistantActionRequest for a send also gains threadOutcome.findMany returning [] and updateMany returning { count: 0 }, and find-thread-assign doubles gain empty threadOutcome.findMany. Regenerate root openapi.json and apps/cli/src/generated/ via `bun run generate` from the repo root, never hand-edit generated files. Keep the binding workdir apps/api even though generation writes those downstream outputs. Preserve UTF-8 byte-fit semantics and mark only the returned delivered prefix, not all selected rows.",
+      "acceptanceCriteria": [
+        "[integration] With the test database, publishing a valid fleet_thread_outcome record with wake: false through FanOutPublisher.publish writes one ChatMessage with role: 'system', status: 'complete' and the payload's note as content to the thread, and one ThreadOutcome row with that eventId and noteMessageId equal to that message's id.",
+        "[integration] With the test database, publishing the same record a second time writes no further ChatMessage and no further ThreadOutcome row.",
+        "[unit] ThreadOutcomeSubscriber's handler given a payload that parseThreadOutcomePayload rejects writes nothing and logs fleet_thread_outcome: malformed payload skipped.",
+        "[integration] With the test database, publishing a valid record whose threadId names no thread writes no ChatMessage and no ThreadOutcome row.",
+        "[integration] With the test database, after one ThreadOutcome note is written to thread T, a message sent through ThreadsService.sendMessage creates a THREAD job whose assign text (findThreadAssign's initialMessage.text) starts with Updates on actions you proposed: and contains the note, the row's deliveredMessageId is the sent message's id, and a second send's assign text carries no note.",
+        "[integration] With the test database, GET /projects/:slug/threads/:id/messages returns origin: null for a message without an origin and origin: 'wake' for a message whose origin column is wake.",
+        "[integration] With the test database, a thread holding 15 undelivered action links and 10 undelivered ThreadOutcome rows, on one send, has 20 notes delivered (the 15 action notes first, then the 5 oldest outcome notes), leaves the 5 newest outcome rows undelivered, and the THREAD job's assign text equals the delivered text.",
+        "Given no undelivered ThreadOutcome rows, when a thread with existing deliverable action links sends a message, its delivered text and reconstructed initialMessage.text equal deliveryText of those action notes and the user text in the existing oldest-first action order, preserving the delivery header and byte/count limits."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "assistant",
+        "threads",
+        "outbox",
+        "delivery"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Reuses the existing subscriber, repository locks and deliveryText pattern, but must keep two-table delivery bookkeeping and assignment reconstruction identical across transactional retries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/assistant/requests/assistant-action-outcome.subscriber.ts",
+        "apps/api/src/fleet/assistant/requests/prisma-assistant-action-request.repository.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/test/integration/fleet/assistant-action-outcome.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.ts",
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.spec.ts",
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.domain.ts",
+        "apps/api/src/fleet/assistant/outcomes/prisma-thread-outcome.repository.ts",
+        "apps/api/test/integration/fleet/thread-job-outcome.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When the same thread outcome event is published concurrently twice, exactly one note and one ledger row commit.",
+        "When the next note would exceed the input UTF-8 byte cap, that note and all later selected notes remain undelivered.",
+        "When the subscriber publishes the note's message and thread bus events, readers can already observe the committed note and ledger row.",
+        "When ledger insertion fails with a database error, no system note commits and FanOutPublisher reports failure for retry."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/assistant/assistant.module.ts",
+          "reason": "provides `ThreadOutcomeSubscriber`, `PrismaThreadOutcomeRepository` and `THREAD_OUTCOME_REPOSITORY` (module-internal)."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`deliverOutcomeNotes` reads and marks `ThreadOutcome` rows after the action links, as the Design states."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "`initialMessageText` rebuilds `ThreadOutcome` notes delivered on the message after the action notes."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "Every in-memory Prisma double that already stubs `assistantActionRequest` for a send also stubs `threadOutcome` with `findMany` answering `[]` and `updateMany` answering `{ count: 0 }`, so existing delivery expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.find-thread-assign.spec.ts",
+          "reason": "The `PrismaFleetJobRepository` client double gains `threadOutcome: { findMany }` answering `[]` by default, so existing initial-message expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`ChatMessageRecord` gains optional `origin?: string | null` (`mapMessage` already spreads the row)."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "`ChatMessageDto` gains nullable `origin`, documented with enum `['wake']`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the `ChatMessageDto.origin` property."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e3ca85ba3ba6c935c526bdcf147c56c6dd52e9d3"
+    },
+    {
+      "id": "US-006",
+      "title": "Report flow progress and terminal outcomes to originating threads",
+      "description": "**Goal** — Enqueue thread outcome notes atomically with flow activity/state changes using the shared contract.\n\n**Motivation** — Flows started from a REPO thread record `FleetFlow.threadId`, but their progress reaches only notifications and the flow page.\n\n**Approach** — `FleetFlowAdvanceService` records one event per flow activity it writes (`flow.started`, `flow.step`, `flow.feature_ready`, `flow.waiting_merge`, `flow.completed`, `flow.stopped`) and in the `wait_answer` branch, when the flow's `threadId` is non-null. `wake` is true for waiting-answer, stopped and completed. Requester is the flow's `createdByType` / `createdById`. Event ids: `<flowId>:started`, `<flowId>:step:<jobId>`, `<flowId>:ready:<featureId>`, `<flowId>:waiting_merge:<n>` where `<n>` is the number of features in `READY` state in the view the site acts on (in `writeDecision`, the `updated` view that already counts the feature just made READY), `<flowId>:questions:<jobId>`, `<flowId>:stopped`, `<flowId>:completed`.\n\nFlow started: `Flow <flowId> (<feature>) started.` — `<feature>` is the flow's first feature by `position`.\nFlow step: `Flow <flowId> (<feature>): step <STEP> started, job <jobId>.` — `<feature>` is the name of the feature whose `id` is the step's `featureId` in `flow.features`.\nFlow feature ready: `Flow <flowId>: feature <feature> is ready[ (PR #<n>)].`\nFlow waiting merge: `Flow <flowId> is waiting for its pull requests to be merged.`\nFlow questions: `Flow <flowId> (<feature>) is waiting for an answer at <STEP>: <count> question(s). Answer them on the flow page.`\nFlow stopped: `Flow <flowId> (<feature>) stopped: <stopReason>[ — <detail>]` — detail cut to 300 characters.\nFlow completed: `Flow <flowId> (<feature>) completed.[ PR #<n>.]` — a flow completes at two sites with one event id `<flowId>:completed`: in `writeDecision` (the last feature turned READY; `<feature>` and `<n>` are that feature's name and `prNumber`) and in `decide()` when no feature is active and `nextFlowFeature` answers `complete` (`<feature>` is the flow's first feature by `position`, and the PR clause is omitted).\n\nThe flow note builders live in a US-006 file, `apps/api/src/fleet/flows/flow-thread-notes.ts`; the job note builder and the payload contract live in US-003's `thread-outcome-events.ts`.\n\n**Scope** — In: pure note builders/specs and transactional outbox additions in record, recordStep, wait_answer/writeDecision and decide completion/merge-wait sites; retain all existing activity/audit/notification records. Out: job events are US-004, subscriber/delivery is US-005, wake insertion is US-007. Do not report flow steps again as standalone job outcomes; do not add human_stop or approval_rejected thread notes, flow-start tools, or notes for unrelated flow.calls/rulings/branch activities.\n\n**Interface** — `FleetFlowRecord.threadId: string | null`, `createdByType`, `createdById`; `FLEET_THREAD_OUTCOME` carries `{ eventId, threadId, projectId, note, wake, requester: { type: 'USER' | 'AGENT', id } }`; all payloads must pass `parseThreadOutcomePayload`. `flowStoppedNote` caps detail at the first 300 characters followed by `…`.\n\n**Implementation and verification** — Keep producer records inside the mutating transaction, with metadata.projectId and metadata.eventId equal to payload eventId. Carry the step's featureId into the note-building context so later features name themselves; use the completed feature for writeDecision's completion, not a stale first-feature default. Preserve old exact call lists for threadId:null flow fixtures and extend non-null fixture counts/lists for new events. Add pure builder tests plus advance service unit cases for both completion sites, waiting_merge READY counts and null-thread existing FLEET_FLOW_STOPPED/FLEET_FLOW_QUESTIONS events. Extend existing test/integration/fleet/fleet-flow-failure-stop.integration.spec.ts to prove stopFailedFlow commits STOPPED and one thread event together with PostgreSQL.",
+      "acceptanceCriteria": [
+        "[unit] Writing the stop decision with reason step_failed and detail PLAN failed for a flow with threadId t1, created by USER u1, records one FLEET_THREAD_OUTCOME event whose payload passes parseThreadOutcomePayload, with wake: true, requester: { type: 'USER', id: 'u1' }, metadata eventId <flowId>:stopped and note `Flow <flowId> (<feature>) stopped: step_failed — PLAN failed`.",
+        "[unit] flowStoppedNote cuts a detail longer than 300 characters to its first 300 followed by ….",
+        "[unit] Writing the wait_answer decision with two questions at PRD_REVIEW for a flow with a thread records FLEET_THREAD_OUTCOME with wake: true, eventId <flowId>:questions:<jobId> and note Flow <flowId> (<feature>) is waiting for an answer at PRD_REVIEW: 2 question(s). Answer them on the flow page.",
+        "[unit] Completing the flow's last feature in writeDecision, for a flow with a thread whose feature has prNumber 7, records FLEET_THREAD_OUTCOME with wake: true, eventId <flowId>:completed and a note ending completed. PR #7.",
+        "[unit] FleetFlowAdvanceService.advance for a flow with a thread, no active feature and every feature READY records FLEET_THREAD_OUTCOME with wake: true, eventId <flowId>:completed and note Flow <flowId> (<first feature>) completed.",
+        "[unit] Recording step PLAN with job j9 for a flow with a thread records FLEET_THREAD_OUTCOME with wake: false, eventId <flowId>:step:j9 and note Flow <flowId> (<feature>): step PLAN started, job j9.",
+        "[unit] Recording flow.started for a flow with a thread records FLEET_THREAD_OUTCOME with wake: false and eventId <flowId>:started.",
+        "[unit] Recording flow.feature_ready and flow.waiting_merge for a flow with a thread records events with wake: false and eventIds <flowId>:ready:<featureId> and <flowId>:waiting_merge:<n>.",
+        "[unit] The stop and wait_answer decisions for a flow whose threadId is null record no FLEET_THREAD_OUTCOME event and still record FLEET_FLOW_STOPPED and FLEET_FLOW_QUESTIONS.",
+        "[integration] With the test database, FleetFlowAdvanceService.stopFailedFlow(flowId, 'boom', now) for a RUNNING flow with a thread leaves one outbox row of type fleet_thread_outcome for that flow, committed together with the flow's STOPPED state."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "flows",
+        "outbox",
+        "threads"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Several transactional state-machine sites and feature-specific event identities must remain consistent while preserving current notifications; creator access checks are reused unchanged.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/flows/fleet-flow-advance.service.ts",
+        "apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts",
+        "apps/api/src/fleet/common/thread-outcome-events.ts",
+        "apps/api/src/fleet/flows/domain/fleet-flow.domain.ts",
+        "apps/api/test/integration/fleet/fleet-flow-failure-stop.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/flows/flow-thread-notes.ts",
+        "apps/api/src/fleet/flows/flow-thread-notes.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a later feature starts a step, the thread note names that feature rather than the flow's first feature.",
+        "When writeDecision marks a feature READY and enters WAITING_MERGE, the waiting_merge eventId counts that newly READY feature.",
+        "When a flow transaction rolls back, its fleet_thread_outcome row does not persist."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-advance.service.ts",
+          "reason": "`record`, the `wait_answer` branch of `writeDecision` and the `decide()` completion site record `FLEET_THREAD_OUTCOME` for a flow whose `threadId` is non-null."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts",
+          "reason": "Expectations that count or list every `outbox.record` call for a flow fixture with a non-null `threadId` include the new `FLEET_THREAD_OUTCOME` calls; fixtures with `threadId: null` keep their exact call lists."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e36d0e2e7194d5500adb75b44779f1ce3fee3c7d"
+    },
+    {
+      "id": "US-007",
+      "title": "Wake the agent for failed work, flow questions and completion",
+      "description": "**Goal** — Extend durable outcome ingestion with bounded, requester-authored waiting messages that reuse the normal turn-start path.\n\n**Motivation** — The owner had to ask before the agent looked the job up.\n\n**Approach** — A wake message is a `ChatMessage` with `role: 'user'`, `status: 'waiting'`, `origin: 'wake'` (new nullable column), `authorUserId` / `authorType` set to the event's requester, `clientMessageId` `wake-<ledgerId>`, and the fixed content `THREAD_WAKE_TEXT`:\n`Koda: work you started has an update. Read the updates above, tell the person what happened and suggest the next step. Do not propose a new job, requeue or flow unless the person asks for it.`\nThe existing waiting path (`ThreadWaitingListener` -> `ThreadsService.startWaitingTurn`, and the `ThreadWaitingSweeper` for a lost event) starts the turn as that author, applying the send checks (cost cap, budget, runner, session ownership). A refused start errors the wake message with the refusal key, as for any waiting message; the note itself stays. A thread whose session has closed is woken like a send: the start opens a new session. The subscriber inserts no wake message when the thread's `status` is not `ACTIVE` (that is, `ARCHIVED`), when the thread already holds a `waiting` message with `origin: 'wake'`, or when the thread already holds `THREAD_QUEUED_INPUT_LIMIT` queued messages (`waiting` or `steering`); the note and ledger row are still written.\n\n`ThreadOutcomeSubscriber` (assistant module, `@SystemWriter('system.thread.ingest')`, registered on the `FanOutPublisher` like `AssistantActionOutcomeSubscriber`) handles the event in one transaction: lock the thread row (skip if gone), skip if a `ThreadOutcome` row with that `eventId` exists (redelivery), insert the `role: 'system'` note message, insert the `ThreadOutcome` ledger row, and, when the event wakes and the thread may be woken, insert the wake message. After commit it publishes the thread bus `message` events (note, then wake message) and one `thread` event, and, when a wake message was inserted, emits `THREAD_WAITING_CHECK` for the thread.\n\n**Scope** — In: extend US-005's subscriber/domain/repository and its fake repository/unit tests with wake eligibility queries and insertWakeMessage; enqueue the requester-authored message under the same lock/transaction, and emit THREAD_WAITING_CHECK only after commit and message publication; add DB wake integration tests. Out: event wake classification is owned by US-004/US-006, delivery/DTO by US-005 and author label by US-008. Do not dispatch directly from the subscriber, alter waiting-path refusals/starts, bypass requester session ownership, grant extra permissions, wake completed standalone jobs or routine flow progress, or localise fixed note/wake text.\n\n**Interface** — `THREAD_WAITING_CHECK` / `ThreadWaitingCheckEvent` (`apps/api/src/fleet/threads/thread-waiting-check.event.ts`), `THREAD_QUEUED_INPUT_LIMIT = 5` (`apps/api/src/fleet/threads/thread-send-rules.ts`), and `ThreadOutcomeRepository` / `THREAD_OUTCOME_REPOSITORY` from US-005. Extend that repository with wake queries and `insertWakeMessage`; use `allocateThreadSeq(client, threadId)` for both inserted messages under the thread lock. The payload's `requester: { type: 'USER' | 'AGENT', id }` determines both authorUserId and authorType, even when the requester is an agent.\n\n**Failure handling** — Thread archived when a wake-worthy event arrives: Note and ledger row written, no wake message. A wake message is already waiting, or the queued input is full: Note and ledger row written, no new wake message. Wake turn refused (cap spent, budget paused, runner offline, another principal's live session): The wake message is errored with the refusal key by the existing waiting path; the note stays and is delivered with the next turn. A duplicate event creates no additional wake or waiting check.\n\n**Verification** — Drive the registered FanOutPublisher handler, not a separate replacement path. Unit fakes must exercise ACTIVE/ARCHIVED, pending wake, full queue, wake:false, requester identity, duplicate event and committed publication order. DB integration covers a normal start using the event requester with assign text containing both outcome note and THREAD_WAKE_TEXT, plus refusal retaining the complete system note without a THREAD job. Cover the enumerated budget/runner/other-principal refusal cases through the unchanged waiting path. Keep edits in the files US-005 created, aside from the new integration spec; no existing waiting-path implementation changes are required. Pin the existing refusal keys: `fleet.budgetPaused`, `threads.runnerOffline` and `threads.sessionOtherPrincipal` (prisma-chat-thread.repository.ts:1517-1518,1708). A started job's `requestedById` is `payload.requester.id`, not the requester object; verify a later permitted turn receives the retained note after a refusal.",
+      "acceptanceCriteria": [
+        "[unit] The subscriber handling a wake: true payload for an ACTIVE thread with no queued input inserts one wake message with role: 'user', status: 'waiting', origin: 'wake', content THREAD_WAKE_TEXT and clientMessageId wake-<ledgerId>.",
+        "[unit] That wake message's authorUserId and authorType are the payload's requester.id and requester.type.",
+        "[unit] After that transaction commits, the subscriber emits THREAD_WAITING_CHECK once with { threadId }, after publishing the note's and the wake message's message bus events.",
+        "[unit] A wake: false payload inserts no wake message and emits no THREAD_WAITING_CHECK.",
+        "[unit] A wake: true payload for a thread whose status is ARCHIVED writes the note and ledger row and inserts no wake message.",
+        "[unit] A wake: true payload for a thread that already holds a waiting message with origin: 'wake' writes the note and ledger row and inserts no second wake message.",
+        "[unit] A wake: true payload for a thread holding THREAD_QUEUED_INPUT_LIMIT queued messages writes the note and ledger row and inserts no wake message.",
+        "[unit] A redelivered wake: true payload (its eventId already in the ledger) inserts no wake message and emits no THREAD_WAITING_CHECK.",
+        "[integration] With the test database, publishing a wake: true fleet_thread_outcome record for an ACTIVE thread with no live job, then running ThreadsService.startWaitingTurn(threadId), creates a THREAD job whose requestedById equals payload.requester.id and whose assign text contains the note and THREAD_WAKE_TEXT.",
+        "[integration] With the test database, publishing a wake: true record for a thread whose cost cap is already spent, then running ThreadsService.startWaitingTurn(threadId), leaves the wake message errored with a non-null errorReason and the system note complete, and creates no THREAD job.",
+        "When startWaitingTurn refuses a wake because its budget is paused, the wake message becomes errored with errorReason 'fleet.budgetPaused'; the complete system note remains undelivered until a later permitted turn, whose agent input contains that note.",
+        "When startWaitingTurn refuses a wake because its runner is offline, the wake message becomes errored with errorReason 'threads.runnerOffline'; the complete system note remains undelivered until a later permitted turn, whose agent input contains that note.",
+        "When startWaitingTurn refuses a wake because another principal owns the RUNNING SESSION job, the wake message becomes errored with errorReason 'threads.sessionOtherPrincipal'; the complete system note remains undelivered until a later permitted turn, whose agent input contains that note."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "threads",
+        "wake",
+        "sessions",
+        "security"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds a locked wake-admission branch to an existing subscriber and reuses waiting-turn startup; requester identity and live-session ownership still require strict security-isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.ts",
+        "apps/api/src/fleet/assistant/outcomes/prisma-thread-outcome.repository.ts",
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.spec.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/thread-send-rules.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-outcome-wake.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a wake-worthy outcome reaches an ACTIVE thread whose previous session has closed and ordinary send checks permit starting, the waiting path opens a new session for the wake turn.",
+        "When two different wake-worthy events are ingested concurrently for the same idle ACTIVE thread, both notes commit but only one waiting wake message exists.",
+        "When a refused wake is followed by a permitted user send, the pending system outcome note is delivered with that successful turn."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c77774f1254fb35e655b6a2127cc9c5216c48250"
+    },
+    {
+      "id": "US-008",
+      "title": "Label automatic wake messages and widen ordered-list marker space",
+      "description": "**Goal** — Identify automatic wake prompts as Koda and stop long numbered-list markers from being clipped in rendered markdown.\n\n**Motivation** — In feature 1's live check (2026-12-17), a 120-item numbered reply showed its markers clipped on the left: the transcript scroller clips overflow, and `.markdown-body ol` has `pl-5` (20px), narrower than a marker such as `120.`.\n\n**Approach** — `ChatMessageDto` (API and web) gains `origin: string | null`. `ThreadMessage.vue` shows the author of a user message whose `origin` is `wake` as `fleet.threads.message.wake` (\"Koda (automatic)\") instead of \"You\". In `globals.css`, `.markdown-body ol` keeps `list-decimal` and its left padding becomes `2.5em` (`ps-[2.5em]`), wide enough for a four-character marker such as `120.` at any font size.\n\n**Scope** — In: optional nullable web ChatMessageDto.origin, user-message author branch, en/zh wake label strings, ol-only global markdown padding change, existing component test updates and the specified real-browser check. Out: API DTO/contract generation is US-005, wake insertion/turn-start logic is US-007; no new networking or business rules; unordered list (ul) padding and every other .markdown-body rule are unchanged. Keep fixed English outcome/wake content unchanged and preserve interpolated rendering for user/system text.\n\n**Interface** — Web `ChatMessageDto` gains optional `origin?: string | null`. `fleet.threads.message.wake`: en `Koda (automatic)`, zh `Koda（自动）`. `.markdown-body ol` becomes `list-decimal ps-[2.5em]` instead of `list-decimal pl-5`. The web reads `origin` from `GET :id/messages`; US-005's messages-listing assertion pins that contract.\n\n**Verification** — Extend tests/components/thread-message.spec.ts using the existing mount harness for wake vs ordinary user labels and assert both locale values. Create `apps/web/tests/e2e/markdown-ordered-list.e2e.spec.ts` — Playwright (the web acceptance runner has no layout engine, so the CSS change is checked here): a ticket comment whose body is a numbered markdown list from `1. item` to `120. item` is created through `createComment`; on the ticket page the `.markdown-body ol` of that comment has a computed `padding-inline-start` of at least 2.5 times its computed `font-size`. Use the existing createProject/createTicket/createComment fixtures, scoped to that comment's list, and waitForHydration rather than networkidle. The browser CSS requirement from the spec's Creates section is an acceptance criterion here, not optional hardening. Preserve the You label for omitted or unrecognized origins; only a user message with `origin === 'wake'` is automatic.",
+      "acceptanceCriteria": [
+        "[unit] ThreadMessage mounted with a user message whose origin is wake renders thread-message-author with the text of fleet.threads.message.wake (Koda (automatic)).",
+        "[unit] ThreadMessage mounted with a user message whose origin is null renders thread-message-author with the text of fleet.threads.message.you.",
+        "[unit] The zh locale's fleet.threads.message.wake is Koda（自动） and the en locale's is Koda (automatic).",
+        "[e2e] When a ticket comment created through createComment contains a numbered markdown list from `1. item` through `120. item`, its .markdown-body ol on the ticket page has computed padding-inline-start at least 2.5 times its computed font-size.",
+        "[unit] ThreadMessage mounted with a user message that omits origin renders thread-message-author with the text of fleet.threads.message.you, preserving historical message and fixture behavior.",
+        "[unit] ThreadMessage mounted with a user message whose origin is 'external' renders thread-message-author with the text of fleet.threads.message.you rather than the text of fleet.threads.message.wake."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "threads",
+        "i18n",
+        "markdown",
+        "css"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Small additive Vue/type/localization and CSS changes follow existing patterns; Jest verifies labels and Playwright supplies the required layout engine.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadMessage.vue",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/tests/components/thread-message.spec.ts",
+        "apps/web/tests/e2e/fixtures/api-client.ts",
+        "apps/web/components/CommentThread.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/e2e/markdown-ordered-list.e2e.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "`ChatMessageDto` gains optional `origin?: string | null`."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadMessage.vue",
+          "reason": "the author label of a user message with `origin === 'wake'` is `fleet.threads.message.wake`."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `fleet.threads.message.wake` (\"Koda (automatic)\")."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds `fleet.threads.message.wake` (\"Koda（自动）\")."
+        },
+        {
+          "path": "apps/web/assets/css/globals.css",
+          "reason": "`.markdown-body ol` becomes `list-decimal ps-[2.5em]` instead of `list-decimal pl-5`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "b25d96d85f85aa44fe558608bb8fac53212c3210"
+    }
+  ],
+  "analysis": "This is an enhancement to the existing fleet assistant, jobs, flows and threads subsystems, not a greenfield implementation. Codebase-memory MCP was unavailable, so discovery used direct reads and text search. The supplied stack detector incorrectly labels the web package Next.js: the authoritative .nax/mono/apps/web/context.md:15 and the Vue component apps/web/components/fleet/threads/ThreadMessage.vue:1 establish Nuxt 4/Vue, with hand-written API types, Jest component tests and Playwright layout tests. API guidance is .nax/mono/apps/api/context.md:22: NestJS/Fastify, Prisma 7/PostgreSQL, Vitest, Nathapp transaction/repository/outbox patterns and oxlint. Implementation agents must consult .nax/rules/nathapp-packages.md and the Nathapp package docs when available before writing NestJS code; do not replace platform patterns with generic persistence or event infrastructure. No implementation or test execution was performed during PRD drafting.\n\nProduct outcome: a thread learns the committed-spec -> PLAN -> committed-PRD -> RUN pipeline before dispatch, receives durable English system notes about work it originated, and hands each note to the model once on its next turn. Option-C wake messages initiate a normal billed turn only for unsuccessful standalone jobs and flows waiting for answers, stopped or completed; routine progress remains passive. The small accompanying CSS change prevents three-digit ordered-list markers from being clipped. The detailed feature spec overrides older umbrella-design wording: docs/superpowers/specs/2026-12-17-thread-grow-in-place-design.md:114 recommends a future koda_start_flow tool, but this feature must instead describe one committed bundle spec followed by PLAN and RUN; that tool remains deferred. Likewise do not report flow step jobs twice or wake on every successful job or step.\n\nUS-001 integration: apps/api/src/fleet/repo-config/repo-config.module.ts:24 defines selectRepoFilesReader, requiring BOTH testHooksEnabled and testFakeNaxFiles, and :35-45 currently owns the reader providers/factory alongside route controllers and ConfigJobsService. Move only the reader construction into a controller-free RepoFilesModule importing GitBrokerModule and FleetJobsModule; export the reader token, fake reader and pre-check service, and re-export selectRepoFilesReader from its old import location. apps/api/src/fleet/fleet.module.spec.ts:10 and :50 depend on that old export and pin the two-flag production safety gate. ConfigJobsService injects the reader token and job repository at apps/api/src/fleet/repo-config/config-jobs.service.ts:36-39; its readFile at :67 imposes route-specific allowlist/commit restrictions, so the pre-check should call FleetRepoFilesReader.read directly, not reuse readFile. The reader interface is apps/api/src/fleet/repo-config/fleet-repo-files.reader.ts:18-23; decodeNaxFile at :36-45 throws NaxFileUnreadableException for size, UTF-8 or NUL, which proves presence and must count as ok. forgeCall at :51-61 translates forge/token failures; fileNotFound at :62 is NotFoundAppException. The GitHub reader already reads arbitrary paths/ref through getFile and existing installation-token machinery at apps/api/src/fleet/repo-config/github-fleet-repo-files.reader.ts:14-16 and :40-44. Reuse the existing GitLab reader/router as well; do not introduce HTTP clients, new tokens or runner round trips. Catch lookup failures as well as reader failures and log only the error class. Unit DI tests use GlobalStubsModule, as apps/api/src/fleet/fleet.module.spec.ts:28-30 demonstrates, with no database.\n\nUS-002 integration and regression surface: dispatchJobTool currently takes two dependencies at apps/api/src/fleet/assistant/tools/dispatch-job-tool.ts:57. preview resolves the project repo, calls assertDispatchable, then constructs a masked deterministic preview at :102-119; inject the pre-check immediately after normalization and preserve every old line/order for ok. execute at :129-146 resolves again and dispatches as the actor with ticketActor; it must not re-check after approval. ToolInputError.refusalText truncates detail to 200 characters at apps/api/src/fleet/assistant/assistant-tool.types.ts:66-80; put recovery guidance in descriptors, not refusal detail. Crucially apps/api/src/fleet/assistant/assistant-tool.executor.ts:256-283 already previews before policy/gate/proposal, and catches ToolInputError before an action exists, including for MCP calls. Thus the new validation belongs in preview and needs no executor policy redesign. FleetWriteTools constructs/registers tools at apps/api/src/fleet/assistant/tools/fleet-write-tools.ts:17-28; AssistantModule imports dependencies at apps/api/src/fleet/assistant/assistant.module.ts:42-62. Import RepoFilesModule there, not RepoConfigModule, to avoid pulling config controllers and their dependency graph into assistant wiring. AssistantModule already has a unit compile harness at apps/api/src/fleet/assistant/assistant.module.spec.ts:30-40. Descriptor sources are apps/api/src/fleet/assistant/koda-tool-descriptors.ts:606-615 and apps/api/src/fleet/assistant/mcp/mcp-tool-catalog.ts:67-73; preserve the unchanged input schema, approval-vs-immediate wording, MCP_PROJECT_SENTENCE suffix and WORKSPACE 2000-character bound. Update every dispatch tool construction in dispatch-job-tool.spec.ts, dispatch-job-tool.pr.spec.ts and dispatch-job-tool.pr-parse.spec.ts. Existing integration fixtures must stub DispatchPreCheckService.check to ok in assistant-dispatch-job-tool.integration.spec.ts, permissions-assistant-tools.integration.spec.ts, permissions-mcp-tools.integration.spec.ts, mcp-route.integration.spec.ts and test/integration/audit/audit-fleet-assistant-actions.integration.spec.ts; they have no reachable forge and their old exact preview/audit assertions must remain unchanged.\n\nUS-003 data path: FleetJobsService.dispatch at apps/api/src/fleet/jobs/fleet-jobs.service.ts:90 validates repo/project and normalized input; :133-138 locks the thread ONLY when opts.threadId is present. originThreadId is separate provenance, not a binding, lock trigger or permission bypass. Preserve all existing project, budget, placement, audit and ticket-actor logic. The generic insert at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:236-249 spreads non-JSON fields, so a new scalar originThreadId should persist through the normal NewFleetJob path without a parallel repository API. FleetJobRecord/NewFleetJob/Mutable are at apps/api/src/fleet/jobs/domain/fleet-job.domain.ts:266, :274 and :315; make the field optional in both domain records for old fixtures, nullable in storage, and mutable for requeue. Requeue at apps/api/src/fleet/jobs/fleet-jobs.service.ts:456-498 already locks the job and changes state through transitions.apply, resets per-attempt fields and carries historical cost; add origin only when supplied, preserving it otherwise. The requeue tool currently calls with three arguments at apps/api/src/fleet/assistant/tools/requeue-job-tool.ts:74; null-thread callers must continue to do so. ThreadsService Plan/Run dispatch options are apps/api/src/fleet/threads/threads.service.ts:273 and :297; retain existing threadId binding and auditKey there while adding originThreadId.\n\nMigration: create apps/api/prisma/migrations/20270119090000_thread_outcomes/migration.sql together with schema.prisma changes. Existing ChatThread and ChatMessage models begin at apps/api/prisma/schema.prisma:1663 and :1730, with message sequence/client-id uniqueness at :1765-1766. Add nullable FleetJob.originThreadId WITHOUT an FK and nullable ChatMessage.origin, and a ThreadOutcome ledger with eventId uniqueness, text content, wake flag, noteMessageId, nullable deliveredAt/deliveredMessageId, createdAt and cascading thread FK/backrelation plus [threadId, deliveredAt] index. Existing AssistantActionRequest delivery columns/indexes at apps/api/prisma/schema.prisma:2242-2260 are the reference. This is an additive migration: old jobs/messages remain null, no historical-job provenance backfill or retroactive notes are required, and deleting a thread removes its ledger without deleting jobs through originThreadId. Apply schema before deploying consumers/producers, regenerate Prisma with bun run db:generate, and retain ordinary PostgreSQL migration discipline. The pure thread-outcome-events.ts contract must have no Nest imports, validate required non-empty string fields/requester USER|AGENT/boolean wake, preserve accepted payloads, and share exact English note/wake strings across producers and subscriber. Mirror payload/parser patterns at apps/api/src/notifications/fleet/fleet-notification-events.ts:24-35 and :74-88.\n\nUS-004 producer: FleetJobOutcomeRecorder.onTerminal at apps/api/src/fleet/jobs/job-outcome.recorder.ts:29-43 already emits FIX follow-ups and returns early for agent-requested or THREAD jobs at :40. Add the thread event before that return, only for a non-empty origin, no flowId and non-THREAD command; leave FIX follow-ups and existing USER-requested FLEET_JOB_OUTCOME behavior intact. Existing onIngestCorrection at :46-53 must not gain thread notes. Use the attempt's costSpentUsd rather than costSpentUsd + costCarriedUsd, repo owner/name with repo-id fallback, and leaseEpoch in event id. Unit doubles and regression expectations are in apps/api/src/fleet/jobs/job-outcome.recorder.spec.ts:5-25 and :45-78; many historical fixtures omit requestedByType or flowId, so preserve the established USER/default and no-flow semantics without changing old event payloads.\n\nUS-005 subscriber/delivery: apps/api/src/fleet/assistant/requests/assistant-action-outcome.subscriber.ts:12-56 is the exact SystemWriter/onModuleInit/FanOutPublisher/transaction/after-commit-bus pattern. apps/api/src/fleet/assistant/requests/prisma-assistant-action-request.repository.ts:9-18 demonstrates AbstractPrismaRepository with the existing transaction manager and generated Prisma client, and :25-40 demonstrates lockThread and allocateThreadSeq before a complete system message. allocateThreadSeq at apps/api/src/fleet/threads/domain/chat-thread.domain.ts:48-53 requires the thread lock. New subscriber must lock then check ledger then insert note/ledger atomically; missing thread and duplicate delivery are successful no-ops. Database errors must propagate for outbox retry, unlike malformed events which log the exact warning and skip. FanOutPublisher runs handlers under the existing outbox system context and retries every handler at apps/api/src/outbox/fan-out-publisher.ts:22-33 and :70-92; do not rebind writes to event requesters or bypass audit context. Wire subscriber and repository/token internally in AssistantModule, with no producer import of AssistantModule. The existing PostgreSQL fan-out harness at apps/api/test/integration/fleet/assistant-action-outcome.integration.spec.ts:1-35 and :45-92 covers commit visibility, deletion and redelivery and is the model for the new integration suite.\n\nDelivery is the highest compatibility risk: apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1405-1430 currently reads only deliverable action links in createdAt/requestId order and marks just notes actually fitting deliveryText. apps/api/src/fleet/assistant/actions/outcome-delivery.ts:2-32 pins the unchanged header, limit of 20 and UTF-8 byte cap. Add oldest undelivered ThreadOutcome rows ONLY after reserving the action-link count, then split the returned delivered prefix back across the two tables. Do not globally sort notes by creation time, mark notes that did not fit, or consume notes on refused/deduplicated sends. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:581-595 reconstructs initialMessage.text for assignment; it must read both tables by deliveredMessageId in precisely the same action-first ordering, including batching. Update in-memory Prisma doubles in prisma-chat-thread.repository.spec.ts and prisma-fleet-job.repository.find-thread-assign.spec.ts with default empty threadOutcome methods. API DTO is apps/api/src/fleet/threads/dto/thread.dto.ts:225-249; add origin nullable with enum documentation ['wake'], and optional origin in ChatMessageRecord. mapMessage spreads persisted scalar fields (located at prisma-chat-thread.repository.ts:1721). Regenerate root openapi.json and apps/cli/src/generated/ using bun run generate from root; never hand-edit generated outputs. Binding structure requires US-005 workdir apps/api despite these generated root/CLI side effects. Web types remain manually maintained by US-008.\n\nUS-006 flow producer: apps/api/src/fleet/flows/fleet-flow-advance.service.ts:91-106 stops failed flows within txManager.run. recordStep at :589-607 emits started/step activity but does not currently carry featureId in its payload: preserve the actual step feature when building notes rather than always naming the first feature. decide at :643-651 has its own completion/wait-merge path when there is no active feature. writeDecision at :963-1027 has stop, wait_answer and feature-ready completion paths; record at :1030-1043 writes activity/audit. Only the six listed activities plus wait_answer receive thread notes; existing flow.calls, flow.prd_edits, flow.rulings and flow.branch activity remain unchanged. Build notes before enqueue within these transactions, preserve FLEET_FLOW_STOPPED/FLEET_FLOW_QUESTIONS, pass every payload through the common parser in tests, and do not let flow jobs independently send job-thread notes. In writeDecision the updated feature array at :1016 must drive waiting_merge READY count, or the stable event id will lag by one and suppress/misidentify updates. Two completion sites share <flowId>:completed but deliberately use different feature/PR context. Flow harness at apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts:42-54 defaults threadId to null, so null-thread existing outbox call counts stay unchanged; thread fixtures need new calls. Extend existing fleet-flow-failure-stop.integration.spec.ts for atomic STOPPED + outbox verification rather than create an unnecessary extra story or integration file.\n\nUS-007 wake safety: do not dispatch from the subscriber. Add a normal waiting user message under the same thread lock and ledger transaction, using the event requester as stored author, fixed THREAD_WAKE_TEXT and wake-<ledgerId> id. Skip wake insertion (not note/ledger) if not ACTIVE, a wake is already waiting, or waiting+steering queue count reaches 5. apps/api/src/fleet/threads/thread-send-rules.ts:25 defines that shared limit. Emit note/wake message bus events, one thread event and then THREAD_WAITING_CHECK only after commit. apps/api/src/fleet/threads/thread-waiting.listener.ts:25-35 re-enters ThreadsService under the existing system writer and reads author identity from the queued message; the sweeper remains the lost-event backstop. Existing startWaitingTurn transaction/locks/refusal processing at apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1132-1187 errors refused messages without dispatching; waitingBatchOf and waitingBatchRefusal at :1225-1261 enforce batching, sender identity and live-session ownership. Reuse those checks unchanged for cap, budget, runner and other-principal live sessions; do not grant the system subscriber principal's authority to the wake turn. This is security-sensitive session/principal work and requires strict three-session-tdd. Wake refusal must leave notes undelivered until a later successful turn. Session closure alone is not a wake prohibition; ordinary send behavior opens a new session. Concurrency risks include double fan-out, wake coalescing, queued-input saturation, thread deletion and post-commit publication ordering; serialize writes with the thread lock and ledger uniqueness.\n\nUS-008 web: the system-note path already interpolates note content at apps/web/components/fleet/threads/ThreadMessage.vue:113-116, while user author labels at :120 currently always say You. Change only user + origin === 'wake' to the localized automatic label; keep assistant/system labels, input controls, interpolation and sanitization unchanged. apps/web/lib/thread-types.ts:1-7 explicitly mirrors API DTOs by hand; add optional nullable origin for old message fixtures. Existing mount helper at apps/web/tests/components/thread-message.spec.ts:13-37 uses a custom renderer, so it cannot verify computed CSS. apps/web/assets/css/globals.css:151-156 currently applies pl-5 to both list kinds; change only ol to list-decimal ps-[2.5em]. Shared CSS affects comments, thread markdown and previews; leave ul and sanitization untouched. The requested browser check must create a 120-item ordered-list comment using apps/web/tests/e2e/fixtures/api-client.ts:215-227 and assert padding-inline-start >= font-size * 2.5 on that comment's ol. Use real Playwright and waitForHydration, never networkidle (live streams stay open). No navigation/token/layout redesign is intended.\n\nTesting/rollout: keep the binding eight stories and dependency DAG. US-001 introduces DI/service; US-002 uses it; US-003 installs additive schema/provenance/contract; US-004, US-005 and US-006 can then implement producers and durable delivery; US-007 adds wake behavior on top of US-005; US-008 consumes its DTO. Each story writes behavior tests as part of implementation, not as a separate testing story. Unit/DI tests stay source-adjacent and database-free with Vitest/vi and GlobalStubsModule. DB tests use the shared canRunDbTests gate, createTestPrismaClient/bootHttpApp, host PostgreSQL and named testScoped outside the sandbox; do not unset NAX_SANDBOXED, start PGlite, disable locking or report skipped tests as passed. Test infrastructure failures must be reported. Use existing API integration suites for dispatch permissions/MCP/audit regression, new origin/outcome/wake suites as listed, Jest for labels/locales and Playwright for layout. Acceptance files under app .nax/features are generated artifacts and must not be edited or copied into ordinary test directories. Preserve approval semantics, project scoping, budget fencing, runner checks, job state-machine transitions, exact old previews when pre-check is ok, and existing notifications throughout.\n\nRefine-pass audit against .nax/features/thread-pipeline-awareness/spec.md:437-527: all 67 numbered spec criteria remain in their original stories and original ordinal positions; no regression qualifiers were removed. Enumeration: US-001 [1 RUN read/ref, 2 missing RUN, 3 PLAN defaultBranch, 4 unreadable-present ok, 5 ForgeError unchecked, 6 RepoUnreachable unchecked, 7 missing repo without read, 8 REVIEW without read, 9 reader-module DI, 10 old config consumers DI, 11 selector re-export/fake/router]; US-002 [1 exact RUN refusal, 2 exact PLAN refusal, 3 unchecked last line, 4 exact old ok preview, 5 descriptor and WORKSPACE length, 6 registration-to-pre-check seam, 7 MCP wording, 8 assistant DI]; US-003 [1 failed job note, 2 PR suffix/no reason, 3 reason cap, 4 unchanged valid payload, 5 missing fields rejected, 6 invalid requester/wake rejected, 7 dispatch option keys, 8 requeue fourth option, 9 Plan/Run origin, 10 persisted non-binding origin, 11 overwrite/retain on requeue]; US-004 [1 AGENT terminal enqueue, 2 payload/parser/id/note contract, 3 crashed/cancelled wake, 4 escalated/completed classification, 5 absent/null origin exclusion, 6 flow/THREAD exclusion, 7 existing USER notification retained]; US-005 [1 note/ledger, 2 duplicate no-op, 3 malformed warning/no write, 4 missing thread no-op, 5 next-turn delivery/marker/no repeat, 6 origin listing, 7 15-action plus 5-oldest-outcome ordering/remaining rows/exact assign text]; US-006 [1 stopped payload/note, 2 detail cap, 3 questions, 4 last-feature completion PR, 5 no-active completion, 6 PLAN step, 7 started, 8 ready/merge wait, 9 null-thread exclusion plus existing notifications, 10 atomic stopped/outbox]; US-007 [1 wake fields, 2 requester author, 3 committed publication order, 4 passive no wake, 5 archived notes only, 6 waiting-wake coalescing, 7 full queue notes only, 8 redelivery no wake, 9 requester identity and assign text, 10 spent-cap refusal]; US-008 [1 automatic author, 2 null-origin You, 3 exact locales]. All 13 feature-level exclusions remain verbatim, and the eight binding ids/workdirs/dependency lists are unchanged.\n\nAudit corrections: delimit exact refusal literals; clarify that a second requeue must again start from FAILED; compare requestedById with payload.requester.id rather than the requester object; pin existing refusal keys from prisma-chat-thread.repository.ts:1517-1518,1708; restore US-002's spec-recommended assistant-tool.types.ts context. Add regression criteria for null-thread tool calls and action-only delivery. Promote the spec's explicit Playwright layout requirement from optional hardening to US-008 acceptance, and pin historical/unknown origin fallback. Each story now has a negative-path acceptance criterion. US-001/002 use medium/tdd-simple because they reuse readers, DI and pre-approval validation without changing token or authorization policy. US-004 is a single-recorder additive change. US-005 uses complex/three-session-tdd-lite because the repository/subscriber patterns already exist. US-007 is complex rather than novel architecture but retains strict three-session-tdd for requester/session safety. These changes refine the draft only; no implementation or validation commands were run.",
+  "outOfScope": [
+    "Starting a flow from a thread with an assistant tool (`koda_start_flow`) and letting PROJECT threads edit or open worktrees: features 3 and 4 of the design.",
+    "A pre-check for `koda_requeue_job`: a requeue re-runs a job whose inputs were already accepted once.",
+    "Re-checking the file in `execute` after approval: the runner's checkout check (`checkout: no prd.json at ref`) stays the backstop.",
+    "Validating the PRD's content (JSON shape, `branchName`) in the pre-check: only presence is checked.",
+    "A second note when an ingest correction later marks a finished job escalated or fills its PR link (`FleetJobOutcomeRecorder.onIngestCorrection`).",
+    "Thread notes for a flow a person stopped from the flow page (`human_stop`) or whose approval was rejected (`approval_rejected`): the person acted there.",
+    "Thread notes for jobs dispatched from the dispatch page, schedules, PR commands or auto-review: they have no origin thread.",
+    "Delivery of outcome notes to WORKSPACE-thread turns is covered by the shared repository code; no workspace-specific behaviour is added.",
+    "The delivery header text `Updates on actions you proposed:` is unchanged.",
+    "Wake turns for a COMPLETED dispatched job, a started or passed flow step, a ready feature or a merge wait: those are plain notes (owner's option C).",
+    "Changing how the waiting path refuses or starts a turn: the wake message uses it as it is.",
+    "`THREAD_WAKE_TEXT` and the outcome notes are English agent-facing text stored in the transcript, like `requestOutcomeNote`; only the wake message's author label is localised.",
+    "Unordered list (`ul`) padding and every other `.markdown-body` rule are unchanged."
+  ],
+  "routingProfile": "native-codex-ds"
+}

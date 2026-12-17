@@ -10,7 +10,7 @@ const repo: KnowledgeRepoRef = { id: 'r1', projectId: 'p1', provider: 'github', 
 function setup(provider = 'github') {
   const dispatch = vi.fn(async () => ({ job: { id: 'j1', state: 'QUEUED' } }));
   const resolveProjectRepo = vi.fn(async () => ({ ...repo, provider } as KnowledgeRepoRef));
-  return { dispatch, tool: dispatchJobTool({ dispatch } as unknown as FleetJobsService, { resolveProjectRepo } as unknown as KnowledgeIndexService) };
+  return { dispatch, tool: dispatchJobTool({ dispatch } as unknown as FleetJobsService, { resolveProjectRepo } as unknown as KnowledgeIndexService, { check: vi.fn(async () => ({ kind: 'ok' as const })) } as unknown as import('../../repo-config/dispatch-pre-check.service').DispatchPreCheckService) };
 }
 async function refused(tool: ReturnType<typeof setup>['tool'], input: DispatchJobInput, reason: string) {
   try { await tool.preview?.(ctx, input); } catch (error) { expect(error).toBeInstanceOf(ToolInputError); expect((error as ToolInputError).reason).toBe(reason); return; }

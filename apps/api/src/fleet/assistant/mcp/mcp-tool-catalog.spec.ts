@@ -109,6 +109,13 @@ describe('US-006 AC-5: MCP_DESCRIPTIONS names koda_get_action and the ten write 
   });
 });
 
+describe('US-002 AC-7: MCP dispatch pipeline guidance', () => {
+  it('names the RUN PRD path and states that a missing file is refused', () => {
+    expect(MCP_DESCRIPTIONS.koda_dispatch_job).toContain('.nax/features/<feature>/prd.json');
+    expect(MCP_DESCRIPTIONS.koda_dispatch_job).toContain('a call whose file is missing is refused');
+  });
+});
+
 describe('memory-notes US-001 AC-9: MCP describes note types', () => {
   it('names every supported note type in backticks', () => {
     const description = byName('koda_add_memory')?.description ?? '';

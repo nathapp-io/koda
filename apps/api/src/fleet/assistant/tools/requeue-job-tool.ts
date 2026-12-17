@@ -69,11 +69,15 @@ export function requeueJobTool(fleetJobs: FleetJobsService, knowledge: Knowledge
      * 2b2-D6: what an approve runs, as the requester. The service re-reads the job under its row lock and refuses a
      * state that moved since the proposal, an already-active feature, a paused budget or a config edit that cannot
      * repeat; whatever it refuses becomes the action's text through `fleetWriteRefusal`, and anything the helper
-     * cannot name is rethrown, so `not_found` still answers `not_found`.
+     * cannot name is rethrown, so `not_found` still answers `not_found`. A requeue the calling thread asked for
+     * names that thread as the job's origin thread (US-003), so it hears about the new attempt; an MCP call, which
+     * has no thread, passes no options and the job keeps the origin thread it already has.
      */
     async execute(ctx: ToolContext, input: RequeueJobInput): Promise<string> {
       try {
-        const result = await fleetJobs.requeue(ctx.actor.id, ctx.projectId, input.jobId);
+        const result = ctx.threadId === null
+          ? await fleetJobs.requeue(ctx.actor.id, ctx.projectId, input.jobId)
+          : await fleetJobs.requeue(ctx.actor.id, ctx.projectId, input.jobId, { originThreadId: ctx.threadId });
         const { id, state } = result.job;
         return `requeued ${id}: ${state} ${jobPath(ctx.projectSlug, id)}`;
       } catch (error) {

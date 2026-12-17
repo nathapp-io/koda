@@ -69,8 +69,12 @@ export const MCP_DESCRIPTIONS: Readonly<Record<string, string>> = {
     '`PLAN` to plan only. `REVIEW` reviews an open pull request; `FIX` reviews then fixes an open pull request. ' +
     'For `REVIEW` and `FIX`, provide `prNumber` instead of `feature`. `maxCostUsd` is the cost cap in USD, ' +
     'at least 0.0001, at most 10000 and at most 4 ' +
-    'decimal places. The call runs at once as the calling agent, so the job is started by this call and the ' +
-    `answer ends with the action id that names it. ${MCP_PROJECT_SENTENCE}`,
+    'decimal places. PLAN needs its spec committed at `ref` and named by `planFrom`. RUN needs ' +
+    '`.nax/features/<feature>/prd.json` committed at `ref`; a completed PLAN commits it to its branch (usually ' +
+    '`feat/<feature>`), so use that branch as the RUN ref. Work several tickets as one by writing and committing ' +
+    'one spec for them, then PLAN and RUN that one feature. When the file is missing, a call whose file is missing is refused. The call runs ' +
+    'at once as the calling agent, so the job is started by this call and the answer ends with the action id that names it. ' +
+    `${MCP_PROJECT_SENTENCE}`,
 
   koda_requeue_job:
     'Requeue one fleet job of this project, so it runs again: a job that failed, crashed or was cancelled. The ' +

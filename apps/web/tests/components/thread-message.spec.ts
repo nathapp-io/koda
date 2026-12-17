@@ -142,6 +142,27 @@ describe('US-003 ThreadMessage overflow and interpolation', () => {
   })
 })
 
+describe('US-008 wake message author', () => {
+  test('AC-1: wake user messages use the automatic Koda author label', () => {
+    const app = mountMessage(message({ role: 'user', origin: 'wake' }), () => enI18n())
+    expect(app.textOf(app.one('[data-testid="thread-message-author"]'))).toBe('Koda (automatic)')
+    app.unmount()
+  })
+
+  test.each([null, undefined, 'external'] as const)('AC-2/5/6: origin %s keeps the You author label', (origin) => {
+    const app = mountMessage(message({ role: 'user', origin }), () => enI18n())
+    expect(app.textOf(app.one('[data-testid="thread-message-author"]'))).toBe('You')
+    app.unmount()
+  })
+
+  test('AC-3: both locale bundles contain the exact wake label', () => {
+    const en = require('../../i18n/locales/en.json') as { fleet: { threads: { message: { wake: string } } } }
+    const zh = require('../../i18n/locales/zh.json') as { fleet: { threads: { message: { wake: string } } } }
+    expect(en.fleet.threads.message.wake).toBe('Koda (automatic)')
+    expect(zh.fleet.threads.message.wake).toBe('Koda（自动）')
+  })
+})
+
 describe('R3-25: message author, time and alignment', () => {
   test('a user message is labelled You, carries its time and sits right-aligned in a tinted bubble', () => {
     const app = mountMessage(message({ role: 'user', content: 'hello there', createdAt: '2026-11-30T09:15:00.000Z' }))

@@ -264,6 +264,12 @@ export interface FleetJobRecord {
    */
   flowFeatureId?: string | null;
   threadId: string | null;
+  /**
+   * thread-pipeline-awareness US-003: the thread whose turn or buttons started the job. No foreign key and no
+   * binding — the job is never tied to the thread (unlike `threadId`, which a THREAD job serves and which locks the
+   * thread idle), so the thread only hears how the job ended. Null when it came from somewhere with no thread.
+   */
+  originThreadId?: string | null;
   eventSeq: number;
   ackedRunnerSeq: number;
   attributedAt: Date | null;
@@ -289,6 +295,8 @@ export interface NewFleetJob {
   /** US-002: stored as 'USER' when absent; `FleetJobsService.dispatch` and `ConfigJobsService` set it from the action context. */
   requestedByType?: 'USER' | 'AGENT';
   threadId?: string | null;
+  /** thread-pipeline-awareness US-003: the thread whose turn or buttons started the job (never binds it). */
+  originThreadId?: string | null;
   scheduleId?: string | null;
   agentInput?: AgentJobInput | null;
   /** US-003: a handoff RUN job's record, written with the job and sent with the ASSIGN. */
@@ -306,7 +314,7 @@ type Mutable =
   | 'currentPhase' | 'costSpentUsd' | 'costCarriedUsd' | 'firstStartedAt' | 'cancelReason' | 'lastHeartbeatAt'
   | 'finishResult' | 'escalationReason' | 'exitCode' | 'workflow'
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'
-  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult';
+  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId';
 
 /** Columns a transition, snapshot or requeue may change. `bumpEpoch` adds one to leaseEpoch (plan D4). */
 export type FleetJobPatch = Partial<Pick<FleetJobRecord, Mutable>> & { bumpEpoch?: boolean };

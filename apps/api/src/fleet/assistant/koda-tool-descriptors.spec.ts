@@ -115,6 +115,15 @@ describe('US-001 AC-7, AC-8: the project argument and its sentence', () => {
   });
 });
 
+describe('US-002 AC-5: dispatch pipeline guidance', () => {
+  it('names the PLAN spec and RUN PRD and keeps the WORKSPACE description under 2000 chars', () => {
+    expect(KODA_DISPATCH_JOB.description).toContain('.nax/features/<feature>/prd.json');
+    expect(KODA_DISPATCH_JOB.description).toContain('planFrom');
+    const workspace = kodaToolDescriptorsFor('WORKSPACE').find((descriptor) => descriptor.name === 'koda_dispatch_job');
+    expect(workspace?.description.length).toBeLessThanOrEqual(2000);
+  });
+});
+
 describe('US-001 AC-9: koda_my_projects takes no input', () => {
   it('AC-9: has an empty properties object and refuses additional properties', () => {
     const schema = KODA_MY_PROJECTS.inputSchema as Schema;

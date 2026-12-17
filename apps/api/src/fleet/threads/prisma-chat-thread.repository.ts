@@ -1395,9 +1395,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
-   * 2aw-D3: the outcome hand-off. This thread's undelivered terminal actions are read in age order, at most
-   * `MAX_DELIVERED_NOTES` of them; their notes (`outcomeNote`) are folded into the byte-bounded delivery text
-   * (`deliveryText`) and the first `delivered` of them are marked on this message in one update. A note is therefore
+   * 2aw-D3: the outcome hand-off, which thread-pipeline-awareness US-005 widens to the outcome ledger. This thread's
+   * undelivered terminal actions are read in age order, at most `MAX_DELIVERED_NOTES` of them, then its undelivered
+   * `ThreadOutcome` rows for whatever the action links left of that cap (US-005); the action notes (`outcomeNote`)
+   * followed by the outcome rows' own text are folded into the byte-bounded delivery text (`deliveryText`), and each
+   * table marks the prefix of its own rows that was delivered, on this message, in one update. A note is therefore
    * handed over exactly once: a new-turn job rebuilds the same text from `deliveredMessageId` (2aw-D4), and a send
    * that never reaches this point — a duplicate `clientMessageId`, a refusal — delivers nothing. Answers the text the
    * runner path carries: `userText` itself when no note fits or none is undelivered.
@@ -1409,17 +1411,36 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       take: MAX_DELIVERED_NOTES,
       select: { requestId: true, tool: true, request: { select: { status: true, result: true } } },
     });
-    const notes = links.map((link) => requestOutcomeNote({
+    const actionNotes = links.map((link) => requestOutcomeNote({
       requestId: link.requestId,
       tool: link.tool,
       status: link.request.status as (typeof DELIVERABLE_STATUSES)[number],
       result: link.request.result,
     }));
+    // A full cap of action links leaves no room for a ledger row, so the outcome read is skipped: an empty `take`
+    // says the same thing without asking the database.
+    const outcomes = links.length >= MAX_DELIVERED_NOTES ? [] : await this.prisma.client.threadOutcome.findMany({
+      where: { threadId, deliveredAt: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_DELIVERED_NOTES - links.length,
+      select: { id: true, content: true },
+    });
+    const notes = [...actionNotes, ...outcomes.map((outcome) => outcome.content)];
     const { text, delivered } = deliveryText(notes, userText, THREAD_LIMITS.messageMaxBytes);
-    if (delivered > 0) {
+    // The delivered count is a prefix of the concatenated list: the action links first, then the ledger rows.
+    const deliveredLinks = Math.min(delivered, links.length);
+    const deliveredOutcomes = delivered - deliveredLinks;
+    const at = new Date();
+    if (deliveredLinks > 0) {
       await this.prisma.client.assistantActionRequest.updateMany({
-        where: { requestId: { in: links.slice(0, delivered).map((link) => link.requestId) }, deliveredAt: null },
-        data: { deliveredAt: new Date(), deliveredMessageId: messageId },
+        where: { requestId: { in: links.slice(0, deliveredLinks).map((link) => link.requestId) }, deliveredAt: null },
+        data: { deliveredAt: at, deliveredMessageId: messageId },
+      });
+    }
+    if (deliveredOutcomes > 0) {
+      await this.prisma.client.threadOutcome.updateMany({
+        where: { id: { in: outcomes.slice(0, deliveredOutcomes).map((outcome) => outcome.id) }, deliveredAt: null },
+        data: { deliveredAt: at, deliveredMessageId: messageId },
       });
     }
     return text;

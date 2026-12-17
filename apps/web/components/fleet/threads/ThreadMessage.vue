@@ -66,6 +66,9 @@ const dates = useLocalDates(i18n)
 
 /** R3-25: a user message sits right in a primary tint; an assistant message keeps the card tint on the left. */
 const isUser = computed(() => props.message.role === 'user')
+const authorKey = computed(() => isUser.value && props.message.origin === 'wake'
+  ? 'fleet.threads.message.wake'
+  : isUser.value ? 'fleet.threads.message.you' : 'fleet.threads.message.assistant')
 const bubbleClass = computed(() => (isUser.value ? 'ml-auto w-fit border-primary/30 bg-primary/10' : 'border-border bg-card'))
 const selectedImage = ref<string | null>(null)
 /** The i18n key of this message's queued/steered/discarded state, or null for a settled message. */
@@ -113,7 +116,7 @@ const problems = computed(() => calls.value.filter(call => call.decision === 'de
   </div>
   <div v-else class="min-w-0 max-w-full rounded-md border p-3 text-sm" :class="bubbleClass" data-testid="thread-message">
     <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <span class="font-medium text-foreground" data-testid="thread-message-author">{{ isUser ? t('fleet.threads.message.you') : t('fleet.threads.message.assistant') }}</span>
+      <span class="font-medium text-foreground" data-testid="thread-message-author">{{ t(authorKey) }}</span>
       <time :datetime="props.message.createdAt">{{ dates.dateTime(props.message.createdAt) }}</time>
     </div>
     <div

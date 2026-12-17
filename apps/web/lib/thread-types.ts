@@ -362,6 +362,8 @@ export interface ChatMessageDto {
   jobId: string | null
   turnId: string | null
   role: string
+  /** Origin marker for automatic thread wake prompts; absent on historical payloads. */
+  origin?: string | null
   authorUserId: string | null
   clientMessageId: string | null
   content: string

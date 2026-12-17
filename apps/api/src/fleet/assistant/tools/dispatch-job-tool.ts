@@ -8,6 +8,7 @@ import type { DispatchFleetJobDto } from '../../jobs/dto/dispatch-fleet-job.dto'
 import type { FleetJobsService } from '../../jobs/fleet-jobs.service';
 import type { KnowledgeRepoRef } from '../../knowledge/knowledge-index.domain';
 import type { KnowledgeIndexService } from '../../knowledge/knowledge-index.service';
+import type { DispatchPreCheckService } from '../../repo-config/dispatch-pre-check.service';
 import { TICKET_REF } from './ticket-tools';
 import { fleetWriteRefusal } from './fleet-write-refusal';
 import { asRecord, jobPath } from './tool-input';
@@ -54,7 +55,11 @@ export interface DispatchJobInput {
  * bounds the input, `preview` refuses a request that cannot run and words what the user approves, and `execute` — what an
  * approve runs — dispatches it through `FleetJobsService` as the requester.
  */
-export function dispatchJobTool(fleetJobs: FleetJobsService, knowledge: KnowledgeIndexService): AssistantTool<DispatchJobInput> {
+export function dispatchJobTool(
+  fleetJobs: FleetJobsService,
+  knowledge: KnowledgeIndexService,
+  preCheck: DispatchPreCheckService,
+): AssistantTool<DispatchJobInput> {
   return {
     descriptor: KODA_DISPATCH_JOB,
     key: 'fleet.job.dispatch',
@@ -98,6 +103,17 @@ export function dispatchJobTool(fleetJobs: FleetJobsService, knowledge: Knowledg
     async preview(ctx: ToolContext, input: DispatchJobInput): Promise<string> {
       const repo = await resolveRepo(knowledge, ctx, input);
       assertDispatchable(input, repo);
+      const preCheckResult = await preCheck.check({
+        repoId: repo.id,
+        command: input.command,
+        ...(input.feature === undefined ? {} : { feature: input.feature }),
+        ...(input.ref === undefined ? {} : { ref: input.ref }),
+        ...(input.planFrom === undefined ? {} : { planFrom: input.planFrom }),
+      });
+      if (preCheckResult.kind === 'missing') {
+        const reason = input.command === 'RUN' ? 'prd_missing' : 'spec_missing';
+        throw new ToolInputError(reason, `${preCheckResult.path} at ${preCheckResult.ref}`);
+      }
       const lines = [
         `Dispatch ${input.command} in ${ctx.projectSlug}:`,
         `repo: ${repo.owner}/${repo.name} @ ${input.ref ?? repo.defaultBranch}`,
@@ -108,20 +124,24 @@ export function dispatchJobTool(fleetJobs: FleetJobsService, knowledge: Knowledg
       if (input.profiles !== undefined) lines.push(`profiles: ${input.profiles.join(', ')}`);
       if (input.bashMode !== undefined) lines.push(`bash: ${input.bashMode}`);
       if (input.ticketRefs !== undefined) lines.push(`tickets: ${input.ticketRefs.join(', ')}`);
+      if (preCheckResult.kind === 'unchecked') lines.push('pre-check: not run (repository host unavailable)');
       return maskSecrets(lines.join('\n'));
     },
     /**
      * 2b2-D6: what an approve runs. The repository is resolved again — one deleted or moved between the proposal and
      * the approval is `not_found` before the service is called — and the dispatch runs as the requester with the
      * action project's role, so a RUN the tool proposed moves its tickets as the same user. No `threadId` is passed
-     * (2b2-R1): the job is never bound to this thread. A refusal the service throws becomes the action's text
-     * through `fleetWriteRefusal`; anything it cannot name is rethrown, so `not_found` still answers `not_found`.
+     * (2b2-R1): the job is never bound to this thread. It does carry `originThreadId` when the call came from a
+     * thread (US-003), so the thread hears how the job ended without being locked or bound; an MCP call, which has
+     * no thread, records none. A refusal the service throws becomes the action's text through `fleetWriteRefusal`;
+     * anything it cannot name is rethrown, so `not_found` still answers `not_found`.
      */
     async execute(ctx: ToolContext, input: DispatchJobInput): Promise<string> {
       const repo = await resolveRepo(knowledge, ctx, input);
       try {
         const result = await fleetJobs.dispatch(ctx.actor.id, ctx.projectId, toDto(input, repo.id), {
           ticketActor: { principal: ctx.actor, projectSlug: ctx.projectSlug },
+          ...(ctx.threadId === null ? {} : { originThreadId: ctx.threadId }),
         });
         const { id, state } = result.job;
         return `dispatched ${id}: ${state} ${jobPath(ctx.projectSlug, id)}`;

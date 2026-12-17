@@ -1,8 +1,10 @@
 import { FleetJobOutcomeRecorder } from './job-outcome.recorder';
 import type { FleetJobRecord } from './domain/fleet-job.domain';
+import { FLEET_THREAD_OUTCOME, jobThreadNote, parseThreadOutcomePayload } from '../common/thread-outcome-events';
 
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'j1', projectId: 'p1', repoId: 'r1', feature: 'add', leaseEpoch: 2, state: 'FAILED', requestedById: 'u1', resultPrUrl: null,
+  command: 'RUN', stateReason: null, costSpentUsd: '0.0000',
   ...over,
 } as FleetJobRecord);
 
@@ -23,6 +25,55 @@ describe('FleetJobOutcomeRecorder (S4a §2.4, D513)', () => {
       type: 'fleet_job_outcome',
       payload: { jobId: 'j1', leaseEpoch: 2, projectId: 'p1', requestedById: 'u1', outcome, repo: 'acme/app', feature: 'add', resultPrUrl: pr },
       metadata: { projectId: 'p1', eventId: 'j1:2' },
+    });
+  });
+
+  describe('thread outcomes', () => {
+    const threadEvent = () => outbox.record.mock.calls.find(([event]) => event.type === FLEET_THREAD_OUTCOME)?.[0];
+
+    it('records a parsed outcome and exact note for an agent-requested origin job', async () => {
+      const failed = job({
+        originThreadId: 't1', flowId: null, requestedByType: 'AGENT', requestedById: 'a1',
+        command: 'RUN', state: 'FAILED', stateReason: 'checkout failed', costSpentUsd: '1.2500',
+      });
+      await recorder.onTerminal(failed);
+      const event = threadEvent();
+      expect(event).toBeDefined();
+      expect(event?.metadata).toEqual({ projectId: 'p1', eventId: 'j1:2:thread' });
+      const payload = parseThreadOutcomePayload(event?.payload);
+      expect(payload).toEqual({
+        eventId: 'j1:2:thread', threadId: 't1', projectId: 'p1', wake: true,
+        requester: { type: 'AGENT', id: 'a1' },
+        note: jobThreadNote(failed, { owner: 'acme', name: 'app' }),
+      });
+    });
+
+    it.each(['CRASHED', 'CANCELLED'] as const)('wakes for %s', async (state) => {
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, state }));
+      expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(true);
+    });
+
+    it.each([['ESCALATED', true], ['COMPLETED', false]] as const)('uses wake=%s for %s', async (state, wake) => {
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, state }));
+      expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(wake);
+    });
+
+    it('ignores missing and null origin threads', async () => {
+      await recorder.onTerminal(job());
+      await recorder.onTerminal(job({ originThreadId: null }));
+      expect(outbox.record).not.toHaveBeenCalledWith(expect.objectContaining({ type: FLEET_THREAD_OUTCOME }));
+    });
+
+    it('ignores flow jobs and THREAD jobs', async () => {
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: 'flow1' }));
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, command: 'THREAD' }));
+      expect(outbox.record).not.toHaveBeenCalledWith(expect.objectContaining({ type: FLEET_THREAD_OUTCOME }));
+    });
+
+    it('keeps the existing user notification alongside a thread outcome', async () => {
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, requestedByType: 'USER' }));
+      expect(outbox.record).toHaveBeenCalledWith(expect.objectContaining({ type: 'fleet_job_outcome' }));
+      expect(outbox.record).toHaveBeenCalledWith(expect.objectContaining({ type: FLEET_THREAD_OUTCOME }));
     });
   });
 

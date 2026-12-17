@@ -7,6 +7,7 @@ import { KnowledgeIndexService } from '../../knowledge/knowledge-index.service';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { KODA_DISPATCH_JOB } from '../koda-tool-descriptors';
 import { dispatchJobTool, type DispatchJobInput } from './dispatch-job-tool';
+import type { DispatchPreCheckService } from '../../repo-config/dispatch-pre-check.service';
 
 /**
  * Fleet S5b 2b2 US-003: `koda_dispatch_job`'s parser, its masked preview and the dispatch it runs on approval. The
@@ -18,11 +19,14 @@ const ctx = {
   projectId: 'p-web',
   projectSlug: 'web',
   actor: { id: 'dev-1', actorType: 'user', email: 'dev@koda.test' },
-  threadId: 'thread-1',
+  threadId: 't1',
   jobId: 'job-thread',
   now: new Date('2026-10-23T09:00:00.000Z'),
   data: (text: string) => text,
 } as unknown as ToolContext;
+
+/** An MCP call: it runs in the project but from no thread, so there is no origin thread to record. */
+const mcpCtx = { ...ctx, threadId: null, jobId: null } as unknown as ToolContext;
 
 /** The project's one repository, as `KnowledgeIndexService.resolveProjectRepo` would answer it (2b2-D5). */
 const REPO: KnowledgeRepoRef = {
@@ -60,11 +64,13 @@ function harness(options: HarnessOptions = {}) {
     if (options.fails !== undefined) throw options.fails;
     return options.answer ?? RESULT;
   });
+  const check = vi.fn(async () => ({ kind: 'ok' as const }));
   const tool = dispatchJobTool(
     { dispatch } as unknown as FleetJobsService,
     { resolveProjectRepo } as unknown as KnowledgeIndexService,
+    { check } as unknown as DispatchPreCheckService,
   );
-  return { dispatch, resolveProjectRepo, tool };
+  return { dispatch, resolveProjectRepo, check, tool };
 }
 
 /** The `reason` a parser refuses with; fails loudly when it accepts or throws something else. */
@@ -205,6 +211,28 @@ describe('koda_dispatch_job parse (US-003)', () => {
 });
 
 describe('koda_dispatch_job preview (US-003)', () => {
+  it('AC-1: refuses a RUN when its PRD is missing at the requested ref', async () => {
+    const { tool, check } = harness();
+    check.mockResolvedValue({ kind: 'missing', path: '.nax/features/f/prd.json', ref: 'feat/f' });
+    const failure = await failureOf(() => previewOf(tool, tool.parse({ ...VALID, feature: 'f', ref: 'feat/f' })));
+    expect(failure).toBeInstanceOf(ToolInputError);
+    expect((failure as ToolInputError).refusalText).toBe('invalid_input: prd_missing: .nax/features/f/prd.json at feat/f');
+  });
+
+  it('AC-2: refuses a PLAN when its named spec is missing at the requested ref', async () => {
+    const { tool, check } = harness();
+    check.mockResolvedValue({ kind: 'missing', path: 'docs/spec.md', ref: 'main' });
+    const failure = await failureOf(() => previewOf(tool, tool.parse({ ...VALID, command: 'PLAN', planFrom: 'docs/spec.md', ref: 'main' })));
+    expect(failure).toBeInstanceOf(ToolInputError);
+    expect((failure as ToolInputError).refusalText).toBe('invalid_input: spec_missing: docs/spec.md at main');
+  });
+
+  it('AC-3: continues with an explicit warning when pre-check is unavailable', async () => {
+    const { tool, check } = harness();
+    check.mockResolvedValue({ kind: 'unchecked' });
+    const preview = await previewOf(tool, tool.parse(VALID));
+    expect(preview.split('\n').at(-1)).toBe('pre-check: not run (repository host unavailable)');
+  });
   it('AC-2: a PLAN answers the masked six-line proposal, the default branch standing in for the ref', async () => {
     const { tool } = harness();
 
@@ -289,6 +317,7 @@ describe('koda_dispatch_job preview (US-003)', () => {
     const tool = dispatchJobTool(
       { dispatch: vi.fn() } as unknown as FleetJobsService,
       { resolveProjectRepo } as unknown as KnowledgeIndexService,
+      { check: vi.fn(async () => ({ kind: 'ok' as const })) } as unknown as DispatchPreCheckService,
     );
 
     const failure = await failureOf(() => previewOf(tool, tool.parse(VALID)));
@@ -343,14 +372,26 @@ describe('koda_dispatch_job execute (US-003)', () => {
     expect(dispatch.mock.calls[0]?.[1]).toBe(ctx.projectId);
   });
 
-  it('AC-9: hands the service the ticket actor and no thread, so the job is never bound to this thread', async () => {
+  it('AC-7 (thread-pipeline-awareness): records the calling thread as the origin thread, and still hands the service the ticket actor', async () => {
     const { dispatch, tool } = harness();
 
     await tool.execute(ctx, tool.parse(VALID));
 
+    const opts = dispatch.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(Object.keys(opts).sort()).toEqual(['originThreadId', 'ticketActor']);
+    expect(opts).toEqual({ originThreadId: 't1', ticketActor: { principal: ctx.actor, projectSlug: 'web' } });
+  });
+
+  it('AC-12 (thread-pipeline-awareness): with no thread it hands the service the ticket actor alone, and never a thread (2b2-R1)', async () => {
+    const { dispatch, tool } = harness();
+
+    await tool.execute(mcpCtx, tool.parse(VALID));
+
     const opts = dispatch.mock.calls[0]?.[3];
-    expect(opts).toEqual({ ticketActor: { principal: ctx.actor, projectSlug: 'web' } });
+    expect(opts).toEqual({ ticketActor: { principal: mcpCtx.actor, projectSlug: 'web' } });
     expect(Object.keys(opts as object)).toEqual(['ticketActor']);
+    expect(opts).not.toHaveProperty('originThreadId');
+    expect(opts).not.toHaveProperty('threadId');
   });
 
   it('AC-10: answers the job it dispatched and the path a human can open', async () => {

@@ -25,6 +25,7 @@ import { bootHttpApp, data } from '../../helpers/http-app';
 import { FleetHttpWorld, enrollRunner, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { seedThreadJobFor, ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
+import { DispatchPreCheckService } from '../../../src/fleet/repo-config/dispatch-pre-check.service';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -100,6 +101,7 @@ describeIntegration('fleet assistant dispatch job tool (PG, US-003)', () => {
   });
 
   it('AC-13 + AC-14: the call proposes, and dev\'s approval dispatches a RUN job as dev', async () => {
+    vi.spyOn(app.get(DispatchPreCheckService), 'check').mockResolvedValue({ kind: 'ok' });
     const { content, isError } = resultOf(await callTool('ac13', {
       repo: 'acme/app', command: 'RUN', feature: FEATURE, maxCostUsd: 0.5,
     }).expect(200));
@@ -131,6 +133,34 @@ describeIntegration('fleet assistant dispatch job tool (PG, US-003)', () => {
       .toMatch(new RegExp(`^dispatched ${job?.id as string}: [A-Z]+ /web/fleet/jobs/${job?.id as string}$`));
   });
 
+  it('AC-9: a missing PRD refuses before an approval request is created', async () => {
+    const check = vi.spyOn(app.get(DispatchPreCheckService), 'check').mockResolvedValue({
+      kind: 'missing', path: '.nax/features/dispatch-tool-missing/prd.json', ref: 'trunk',
+    });
+    const before = await prisma.approvalRequest.count({ where: { projectId: world.projectId } });
+    const { content, isError } = resultOf(await callTool('ac-missing-prd', {
+      repo: 'acme/app', command: 'RUN', feature: 'dispatch-tool-missing', maxCostUsd: 0.5,
+    }).expect(200));
+    expect(isError).toBe(true);
+    expect(content).toMatch(/^invalid_input: prd_missing:/);
+    expect(await prisma.approvalRequest.count({ where: { projectId: world.projectId } })).toBe(before);
+    expect(check).toHaveBeenCalled();
+    check.mockRestore();
+  });
+
+  it('AC-10: unchecked pre-check allows an approval proposal with warning in its preview', async () => {
+    const check = vi.spyOn(app.get(DispatchPreCheckService), 'check').mockResolvedValue({ kind: 'unchecked' });
+    const { content, isError } = resultOf(await callTool('ac-unchecked', {
+      repo: 'acme/app', command: 'RUN', feature: 'dispatch-tool-unchecked', maxCostUsd: 0.5,
+    }).expect(200));
+    expect({ isError, pending: content.startsWith('pending ') }).toEqual({ isError: false, pending: true });
+    const action = await actionOf('ac-unchecked');
+    expect(action.request.status).toBe('pending');
+    expect(action.preview.split('\n').at(-1)).toBe('pre-check: not run (repository host unavailable)');
+    expect(check).toHaveBeenCalled();
+    check.mockRestore();
+  });
+
   it('AC-15: the foreign project\'s repository answers not_found and stores no action', async () => {
     const { content, isError } = resultOf(await callTool('ac15', {
       repo: 'acme/ops', command: 'RUN', feature: FEATURE, maxCostUsd: 0.5,
@@ -148,6 +178,7 @@ describeIntegration('fleet assistant dispatch job tool (PG, US-003)', () => {
    * `acme/app` and writes nothing into the foreign project `ops`.
    */
   it('a PLAN with a plan path dispatches on the project\'s own repository and never on the foreign one', async () => {
+    vi.spyOn(app.get(DispatchPreCheckService), 'check').mockResolvedValue({ kind: 'ok' });
     const { content } = resultOf(await callTool('ac-extra', {
       repo: 'acme/app', command: 'PLAN', feature: 'dispatch-tool-us003-second', maxCostUsd: 1.25, planFrom: 'docs/spec.md',
     }).expect(200));
