@@ -15,7 +15,7 @@ const page = (over: Partial<FleetJobLogEntriesDto> = {}): FleetJobLogEntriesDto 
   nextCursor: 0, scannedFrom: 0, scannedTo: 40, atEnd: true, size: 40, complete: false, truncated: false, ...over,
 })
 const list = (over: Partial<FleetJobLogListDto> = {}): FleetJobLogListDto => ({
-  attempts: [{ leaseEpoch: 1, legacySampled: false, streams: [{ stream: 'run', sizeBytes: 40, complete: false, truncated: false, source: 'stream', expired: false, updatedAt: 'x' }] }],
+  attempts: [{ leaseEpoch: 1, legacySampled: false, streams: ['run', 'stdout'].map(stream => ({ stream: stream as 'run' | 'stdout', sizeBytes: 40, complete: false, truncated: false, source: 'stream' as const, expired: false, updatedAt: 'x' })) }],
   ...over,
 })
 const logEvent = (over: Partial<LiveFleetLogEvent> = {}): LiveFleetLogEvent => ({
@@ -330,6 +330,71 @@ describe('Job logs page (spec §4.1)', () => {
     await p.settle()
     p.clickControl('fleet-log-download')
     await p.replace({ query: { stream: 'stdout', epoch: '1' } })
+    await p.settle()
+    probe.reject(new ApiError(401, 'refused'))
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('AC-4: level-filter-only route change drops late probe refusal', async () => {
+    installDocument()
+    const probe = deferred<FleetJobLogListDto>()
+    const p = mountPage({ lists: [list(), probe.promise] })
+    await p.settle()
+    p.clickControl('fleet-log-download')
+    await p.replace({ query: { level: 'error' } })
+    await p.settle()
+    probe.reject(new ApiError(401, 'refused'))
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('AC-5: successful download on the new stream opens its href and clears old error', async () => {
+    const anchors = installDocument()
+    const p = mountPage()
+    await p.settle()
+    p.armListReject(new ApiError(401, 'refused'))
+    p.clickControl('fleet-log-download')
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(1)
+    await p.replace({ query: { stream: 'stdout', epoch: '1' } })
+    await p.settle()
+    p.clickControl('fleet-log-download')
+    await p.settle()
+    expect(anchors).toHaveLength(1)
+    expect(anchors[0].href).toBe('/api/dl/stdout/1')
+    expect(anchors[0].clicks).toBe(1)
+    expect(p.byId('fleet-log-download-error')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('AC-10: search-only route change drops late probe refusal', async () => {
+    installDocument()
+    const probe = deferred<FleetJobLogListDto>()
+    const p = mountPage({ lists: [list(), probe.promise] })
+    await p.settle()
+    p.clickControl('fleet-log-download')
+    await p.replace({ query: { q: 'needle' } })
+    await p.settle()
+    probe.reject(new ApiError(401, 'refused'))
+    await p.settle()
+    expect(p.byId('fleet-log-download-error')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('AC-11: attempt-only route change drops late probe refusal', async () => {
+    installDocument()
+    const attemptList = list({ attempts: [
+      { leaseEpoch: 2, legacySampled: false, streams: [{ stream: 'run', sizeBytes: 40, complete: false, truncated: false, source: 'stream', expired: false, updatedAt: 'x' }] },
+      { leaseEpoch: 1, legacySampled: false, streams: [{ stream: 'run', sizeBytes: 40, complete: false, truncated: false, source: 'stream', expired: false, updatedAt: 'x' }] },
+    ] })
+    const probe = deferred<FleetJobLogListDto>()
+    const p = mountPage({ list: attemptList, lists: [attemptList, probe.promise] })
+    await p.settle()
+    p.clickControl('fleet-log-download')
+    await p.replace({ query: { epoch: '1' } })
     await p.settle()
     probe.reject(new ApiError(401, 'refused'))
     await p.settle()
