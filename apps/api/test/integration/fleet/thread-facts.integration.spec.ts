@@ -35,10 +35,21 @@ describeIntegration('fleet thread facts (PG, US-001)', () => {
   /** A blank thread: created by dev on the web project's repo, maxCostUsd 5, costUsd 0, no runner, no job. */
   const newThread = async (over: Record<string, unknown> = {}): Promise<string> => {
     const feature = `web-facts-${++seq}`;
+    const specPath = `.nax/features/${feature}/spec.md`;
+    // thread-grow-in-place US-016: checkout state lives on the worktree row now that the ChatThread columns are gone.
+    const { writtenPaths, publishedSha, specPublished, lastWrite, ...threadOver } = over;
+    const publishes = writtenPaths !== undefined || publishedSha !== undefined || specPublished !== undefined || lastWrite !== undefined;
     const thread = await prisma.chatThread.create({ data: {
       projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature, title: 'Thread facts',
       createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-      specPath: `.nax/features/${feature}/spec.md`, maxCostUsd: '5', costUsd: '0', ...over,
+      specPath, maxCostUsd: '5', costUsd: '0', ...threadOver,
+      ...(publishes ? { worktrees: { create: {
+        repoId: world.repoId, feature, baseRef: 'trunk', specPath,
+        ...(writtenPaths === undefined ? {} : { writtenPaths: writtenPaths as string[] }),
+        ...(publishedSha === undefined ? {} : { publishedSha: publishedSha as string | null }),
+        ...(specPublished === undefined ? {} : { specPublished: specPublished as boolean }),
+        ...(lastWrite === undefined ? {} : { lastWrite: lastWrite as object }),
+      } } } : {}),
     } });
     return thread.id;
   };
@@ -158,7 +169,9 @@ describeIntegration('fleet thread facts (PG, US-001)', () => {
     const lastWrite = { kind: 'published', jobId: 'j1', at: '2026-10-15T00:00:00.000Z', sha, paths: ['docs/a.md'], ignored: [] };
     const id = await newThread({ writtenPaths: ['docs/a.md'], publishedSha: sha, specPublished: true, lastWrite });
     const res = await getThread(id)(world.tokens.dev).expect(200);
-    expect(data<Record<string, unknown>>(res)).toMatchObject({ writtenPaths: ['docs/a.md'], publishedSha: sha, specPublished: true, lastWrite });
+    // thread-grow-in-place US-016: the checkout fields live on the worktree row and its DTO, not on the thread row.
+    expect(data<{ worktrees: Array<Record<string, unknown>> }>(res).worktrees)
+      .toEqual([expect.objectContaining({ writtenPaths: ['docs/a.md'], publishedSha: sha, specPublished: true, lastWrite })]);
   });
 
   it('US-001 AC14: project runner summaries carry a protocol-4 runner threadBackends', async () => {

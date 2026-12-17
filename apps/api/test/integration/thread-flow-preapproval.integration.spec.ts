@@ -57,16 +57,22 @@ describeDb('thread flow pre-approval', () => {
       projectId, repoId, title: 'flow thread', createdById: 'creator', backend: {}, skills: [],
       baseRef: 'main', feature, specPath, ...threadOverrides,
     };
-    const publishes = specPublished !== undefined || publishedSha !== undefined;
+    const worktreeRepo = (threadOverrides.repoId as string | null | undefined) ?? repoId;
+    const worktreeFeature = (threadOverrides.feature as string | null | undefined) ?? feature;
+    const worktreeBaseRef = (threadOverrides.baseRef as string | null | undefined) ?? 'main';
+    const worktreeSpecPath = (threadOverrides.specPath as string | null | undefined) ?? specPath;
+    // thread-grow-in-place US-002/US-016: every REPO thread carries its single worktree row; a PROJECT thread carries none.
+    const hasWorktree = ((threadOverrides.kind as string | undefined) ?? 'REPO') === 'REPO'
+      && worktreeRepo !== null && worktreeFeature !== null && worktreeBaseRef !== null && worktreeSpecPath !== null;
     return prisma.chatThread.create({ data: {
       ...data,
-      ...(publishes ? { worktrees: { create: {
-        repoId: (threadOverrides.repoId as string | null) ?? repoId,
-        feature: (threadOverrides.feature as string | null) ?? feature,
-        baseRef: (threadOverrides.baseRef as string | null) ?? 'main',
-        specPath: (threadOverrides.specPath as string | null) ?? specPath,
+      ...(hasWorktree ? { worktrees: { create: {
+        repoId: worktreeRepo as string,
+        feature: worktreeFeature as string,
+        baseRef: worktreeBaseRef as string,
+        specPath: worktreeSpecPath as string,
         specPublished: specPublished === true,
-        publishedSha: (publishedSha as string | null) ?? null,
+        publishedSha: (publishedSha as string | null | undefined) ?? null,
       } } } : {}),
     } });
   }

@@ -313,7 +313,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
-        class="shrink-0"
+        class="sticky bottom-0 z-10 shrink-0"
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
         :show-stop="canStop && turnRunning"

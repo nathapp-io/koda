@@ -50,6 +50,9 @@ describeDb('thread modes migration over the preceding schema', () => {
     // And for `ticketId`, which only the ticket-spec-step chat_thread_ticket migration adds: the client selects every
     // ChatThread scalar, so the reads below need it too.
     await applyMigration(db, '20270114090000_chat_thread_ticket');
+    // And for `FleetThreadTurn.repoId`, which only the thread-grow-in-place thread_worktrees migration adds: the
+    // generated client selects it on every turn read.
+    await applyMigration(db, '20270120090000_thread_worktrees');
     expect(await db.chatThread.findUniqueOrThrow({ where: { id: 'old-thread' } })).toMatchObject({ mode: 'read', pendingApprovals: null });
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ mode: 'read' });
     const backfill = migrationStatements(MIGRATION).find((s) => s.startsWith('UPDATE "Role"'));

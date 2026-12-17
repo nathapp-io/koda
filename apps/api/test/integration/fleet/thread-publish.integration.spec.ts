@@ -45,7 +45,7 @@ describeDb('US-003 thread publish', () => {
   // thread-grow-in-place US-016: every checkout field lives on the thread's worktree row, so `over` keys that name
   // one seed that row instead of the (now column-less) thread row.
   const makeThread = (over: Record<string, unknown> = {}) => {
-    const { writtenPaths, prRequestedById, prRequestedByType, specPublished, publishedSha, ...threadOver } = over;
+    const { writtenPaths, prRequestedById, prRequestedByType, specPublished, publishedSha, prUrl, prNumber, ...threadOver } = over;
     const feature = `publish-${Math.random().toString(36).slice(2)}`;
     const specPath = '.nax/features/publish/spec.md';
     return db.chatThread.create({ data: {
@@ -59,6 +59,8 @@ describeDb('US-003 thread publish', () => {
         ...(prRequestedByType === undefined ? {} : { prRequestedByType: prRequestedByType as string }),
         ...(specPublished === undefined ? {} : { specPublished: specPublished as boolean }),
         ...(publishedSha === undefined ? {} : { publishedSha: publishedSha as string | null }),
+        ...(prUrl === undefined ? {} : { prUrl: prUrl as string }),
+        ...(prNumber === undefined ? {} : { prNumber: prNumber as number }),
       } },
     } });
   };
