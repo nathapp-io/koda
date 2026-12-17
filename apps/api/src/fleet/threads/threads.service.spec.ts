@@ -300,7 +300,7 @@ describe('ThreadsService.plan (US-006)', () => {
 
   it('refuses before dispatch when the worktree spec is unpublished', async () => {
     const dispatch = vi.fn();
-    const threads = { get: vi.fn().mockResolvedValue({ ...record, specPublished: true, worktrees: [{ ...record.worktrees[0]!, specPublished: false }] }) } as unknown as ChatThreadRepository;
+    const threads = { get: vi.fn().mockResolvedValue({ ...record, specPublished: true, worktrees: record.worktrees.map(worktree => ({ ...worktree, specPublished: false })) }) } as unknown as ChatThreadRepository;
     const service = new ThreadsService(
       threads,
       {} as unknown as IFleetRepoRepository,

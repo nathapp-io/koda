@@ -153,10 +153,12 @@ export class ThreadsService {
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord> {
     const thread = await this.threads.lockForFlow(projectId, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    if (thread.kind !== 'REPO' || thread.worktrees.length === 0) throw new ConflictAppException({}, 'threads.notRepoThread');
+    if (thread.kind !== 'REPO') throw new ConflictAppException({}, 'threads.notRepoThread');
+    const worktree = thread.worktrees[0];
+    if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
-    if (!thread.worktrees[0]!.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
+    if (!worktree.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
     return thread;
   }
