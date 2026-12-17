@@ -72,6 +72,7 @@
     "automation": "自动化"
   },
   "common": {
+    "editor": { "write": "编写", "preview": "预览" },
     "dateRange": { "reversed": "开始日期必须早于或等于结束日期" },
     "logout": "退出",
     "cancel": "取消",
@@ -310,6 +311,7 @@
     "approvalPolicies": "审批策略"
   },
   "palette": {
+    "inputLabel": "搜索页面、项目和工单",
     "searchProject": "在此项目中搜索“{query}”",
     "trigger": "搜索或跳转…",
     "title": "命令面板",
@@ -564,6 +566,7 @@
     "newProject": "新建项目",
     "noProjects": "暂无项目",
     "noProjectsHint": "创建您的第一个项目以开始",
+    "noProjectsReadOnlyHint": "暂无项目。请联系管理员将你加入项目。",
     "form": {
       "title": "创建项目",
       "name": "名称",
@@ -771,6 +774,7 @@
       }
     },
     "members": {
+      "addEmailLabel": "通过邮箱添加已有用户",
       "title": "成员",
       "subtitle": "可以查看和参与此项目的人员。",
       "addEmail": "已有用户的邮箱",
@@ -809,6 +813,7 @@
       }
     },
     "invites": {
+      "emailLabel": "通过邮箱邀请",
       "title": "邀请",
       "subtitle": "通过邮箱邀请他人；邮件不可用时也可分享一次性链接。",
       "emailPlaceholder": "new{'@'}example.com",
@@ -3916,6 +3921,7 @@
       "forbidden": "你没有此项目的访问权限。",
       "updated": "更新于",
       "staleSince": "刷新失败，显示的是 {time} 的数据。",
+      "activeListHint": "列于“活动任务”",
       "severity": {
         "error": "错误",
         "warning": "警告"
@@ -3928,7 +3934,7 @@
       },
       "sections": {
         "attention": "需要关注",
-        "active": "活动任务",
+        "active": "活动任务（排队中与运行中）",
         "runners": "执行机",
         "recent": "最近 24 小时内完成",
         "attentionHelpGlobal": "所有项目中需要关注的任务和执行机，错误优先。",

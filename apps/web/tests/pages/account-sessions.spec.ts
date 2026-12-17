@@ -1,6 +1,7 @@
 import { uiStubs } from '../helpers/fleet-harness'
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { mountSfc, loadSfc, webFile } from '../helpers/mount-sfc'
+import { reactive } from 'vue'
 
 interface Session {
   id: string
@@ -23,6 +24,8 @@ const error = jest.fn<(message: string) => void>()
 const t = jest.fn((key: string, _params?: Record<string, unknown>) => key)
 const dateTime = jest.fn((iso: string | null | undefined) => `date:${iso ?? ''}`)
 const accountSessionsStub = { template: '<div data-testid="account-sessions-stub" />' }
+const accountRoute = reactive({ query: {} as Record<string, unknown> })
+const accountReplace = jest.fn(async ({ query }: { query: Record<string, unknown> }) => { accountRoute.query = query })
 const mountSessions = () => mountSfc(webFile('components', 'AccountSessions.vue'), {
   globals: { useApi: () => ({ $api: { get, delete: del, post } }), useI18n: () => ({ t }), useLocalDates: () => ({ dateTime }), useAppToast: () => ({ success, error }), useConfirm: () => ({ confirm }) },
   alias: { '~/lib/local-dates': { useLocalDates: () => ({ dateTime }) } },
@@ -254,7 +257,7 @@ function mountAccountPage(): ReturnType<typeof mountSfc> {
     '~/lib/local-dates': { useLocalDates: () => ({ dateTime }) },
   })
   return mountSfc(webFile('pages', 'settings', 'account.vue'), {
-    globals: { ...childGlobals, useHead: () => undefined, useAuth: () => ({ user: { value: null } }) },
+    globals: { ...childGlobals, useRoute: () => accountRoute, useRouter: () => ({ replace: accountReplace }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }) },
     components: {
       ...uiStubs,
       Button: { template: '<button><slot /></button>' },
@@ -303,7 +306,7 @@ test('B1 reloads the session list after a successful password change and keeps o
 
 test('sessions have their own persistent panel alongside the profile and password tabs', () => {
   const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
-    globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
+    globals: { useRoute: () => accountRoute, useRouter: () => ({ replace: accountReplace }), useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
     components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: accountSessionsStub },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })

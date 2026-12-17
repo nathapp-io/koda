@@ -13,10 +13,12 @@
     <template v-else>
       <EmptyState
         v-if="!home || home.projects.length === 0"
-        :message="t('projects.noProjectsHint')"
+        :message="t(canCreateProject ? 'projects.noProjectsHint' : 'projects.noProjectsReadOnlyHint')"
         :icon="FolderPlus"
       >
-        <Button v-if="canCreateProject" class="mt-4" @click="goToProjectWizard">{{ t('projects.newProject') }}</Button>
+        <template #action>
+          <Button v-if="canCreateProject" class="mt-4" @click="goToProjectWizard">{{ t('projects.newProject') }}</Button>
+        </template>
       </EmptyState>
 
       <template v-else>

@@ -7,6 +7,8 @@ import { isCurrentPasswordWrong, usePasswordActions } from '~/composables/usePas
 import { passwordRuleChecks } from '~/lib/password-rules'
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const toast = useAppToast()
 const { changePassword } = usePasswordActions()
 const { $api } = useApi()
@@ -18,6 +20,16 @@ const accountTabs = [
   { value: 'two-factor', label: 'auth.account.twoFactorTab' },
   { value: 'sessions', label: 'auth.account.sessions.title' },
 ] as const
+const accountSection = computed(() => {
+  const section = route.query.section
+  return typeof section === 'string' && accountTabs.some(tab => tab.value === section) ? section : 'profile'
+})
+function selectAccountSection(section: string): void {
+  const query = { ...route.query }
+  if (section === 'profile') delete query.section
+  else query.section = section
+  void router.replace({ query })
+}
 
 const profileSchema = toTypedSchema(z.object({
   name: z.string().trim().min(1, t('auth.account.nameRequired')).max(100, t('auth.account.nameTooLong')),
@@ -85,7 +97,7 @@ const onSubmit = handleSubmit(async values => {
 <template>
   <section class="max-w-3xl space-y-8">
     <h1 class="text-2xl font-semibold">{{ t('auth.account.pageTitle') }}</h1>
-    <Tabs default-value="profile" class="space-y-6">
+    <Tabs :model-value="accountSection" class="space-y-6" @update:model-value="selectAccountSection">
       <TabsList :aria-label="t('auth.account.pageTitle')" class="flex h-auto w-full sm:w-fit">
         <TabsTrigger
           v-for="tab in accountTabs"

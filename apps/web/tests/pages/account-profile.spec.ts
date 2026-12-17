@@ -1,6 +1,6 @@
 import { uiStubs } from '../helpers/fleet-harness'
 import { jest, test, expect, beforeEach } from '@jest/globals'
-import { nextTick, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import en from '../../i18n/locales/en.json'
 import zh from '../../i18n/locales/zh.json'
@@ -9,9 +9,13 @@ const user = ref<{ id: string; email: string; name?: string } | null>(null)
 const patch = jest.fn<(...args: [string, { name: string }]) => Promise<{ name: string }>>()
 const success = jest.fn()
 const error = jest.fn()
+const route = reactive({ query: {} as Record<string, unknown> })
+const replace = jest.fn(async ({ query }: { query: Record<string, unknown> }) => { route.query = query })
 let translate: (key: string) => string
 const page = () => mountSfc(webFile('pages', 'settings', 'account.vue'), {
   globals: {
+    useRoute: () => route,
+    useRouter: () => ({ replace }),
     useI18n: () => ({ t: translate }),
     useAppToast: () => ({ success, error }),
     useHead: () => undefined,

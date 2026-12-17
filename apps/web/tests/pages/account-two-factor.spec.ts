@@ -1,6 +1,7 @@
 import { uiStubs } from '../helpers/fleet-harness'
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import { reactive } from 'vue'
 
 interface Status { enabled: boolean; available: boolean; recoveryCodesRemaining: number }
 interface Setup { secret: string; otpauthUrl: string; qrCodeDataUrl: string }
@@ -12,8 +13,10 @@ const confirm = jest.fn<(options: { title: string; destructive?: boolean }) => P
 const t = jest.fn((key: string, _params?: Record<string, unknown>) => key)
 const toastError = (err: unknown): string => err instanceof Error ? err.message : 'unknown error'
 const setupResponse: Setup = { secret: 'SECRET123', otpauthUrl: 'otpauth://totp/Koda', qrCodeDataUrl: 'data:image/png;base64,qr' }
+const accountRoute = reactive({ query: {} as Record<string, unknown> })
+const replace = jest.fn(async ({ query }: { query: Record<string, unknown> }) => { accountRoute.query = query })
 const codes = Array.from({ length: 10 }, (_, index) => `CODE-${index}`)
-const globals = () => ({ useApi: () => ({ $api: { get, post } }), useI18n: () => ({ t }), useAppToast: () => ({ error, success }), useRouter: () => ({}), useConfirm: () => ({ confirm }) })
+const globals = () => ({ useRoute: () => accountRoute, useApi: () => ({ $api: { get, post } }), useI18n: () => ({ t }), useAppToast: () => ({ error, success }), useRouter: () => ({ replace }), useConfirm: () => ({ confirm }) })
 const components = () => ({
   Button: { template: '<button><slot /></button>' },
   Input: { template: '<input />' },
@@ -235,7 +238,7 @@ test('US-014 AC-10 gates setup and action buttons on the enabled status', async 
 })
 test('2FA has a dedicated persistent tab panel', () => {
   const page = mountSfc(webFile('pages', 'settings', 'account.vue'), {
-    globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
+    globals: { useRoute: () => accountRoute, useRouter: () => ({ replace }), useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
     components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })

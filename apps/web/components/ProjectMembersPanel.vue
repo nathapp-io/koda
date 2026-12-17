@@ -298,13 +298,17 @@ onMounted(async () => {
     </div>
 
     <form v-if="canAddMember" data-testid="member-add-form" class="flex flex-wrap gap-2" @submit.prevent="onAddMember">
-      <Input
-        v-model="newEmail"
-        data-testid="member-add-email"
-        type="email"
-        class="max-w-xs"
-        :placeholder="t('projects.members.addEmail')"
-      />
+      <div class="flex flex-col gap-1">
+        <label for="member-add-email" class="text-sm font-medium">{{ t('projects.members.addEmailLabel') }}</label>
+        <Input
+          id="member-add-email"
+          v-model="newEmail"
+          data-testid="member-add-email"
+          type="email"
+          class="max-w-xs"
+          :placeholder="t('projects.members.addEmail')"
+        />
+      </div>
       <select
         data-testid="member-add-role"
         :aria-label="t('projects.members.roleLabel')"

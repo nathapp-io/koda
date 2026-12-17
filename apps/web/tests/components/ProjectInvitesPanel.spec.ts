@@ -141,6 +141,24 @@ async function submitCreate(p: ReturnType<typeof mountPanel>, email: string, rol
 }
 
 describe('ProjectInvitesPanel (US-007)', () => {
+  test('US-001 AC-4/5: visible invite label remains associated after filling email', async () => {
+    const p = mountPanel()
+    await settle()
+    const input = field(p.app, 'invite-email')
+    const label = p.app.find('label').find(item => item.props.for === 'invite-email')
+    expect(label).toBeDefined()
+    expect(p.app.textOf(label as FakeNode)).toBe(copyOf('projects.invites.emailLabel'))
+    fill(input, 'someone@example.com')
+    await nextTick()
+    const currentInput = p.app.one('[id="invite-email"]')
+    const currentLabel = p.app.find('label').find(item => item.props.for === 'invite-email')
+    expect(currentInput).toBeDefined()
+    expect(currentLabel).toBeDefined()
+    expect(currentLabel?.props.for).toBe(currentInput?.props.id)
+    expect(p.app.textOf(currentLabel as FakeNode)).toBe(copyOf('projects.invites.emailLabel'))
+    p.app.unmount()
+  })
+
   beforeEach(() => {
     setWindow()
     // RED guard: the component must exist before behaviour can be exercised.

@@ -90,6 +90,7 @@ const rawSearchQuery = computed(() => {
 const searchTruncated = computed(() => isSearchTruncated(typedSearch.value) || isSearchTruncated(rawSearchQuery.value))
 /** K17: a refused session probe's message, shown beside the Download control. */
 const downloadError = ref<string | null>(null)
+let downloadAttempt = 0
 
 /**
  * K17: the anchor's `href` and `download` stay, so copy-link and middle-click still work, but the left click renews the
@@ -101,6 +102,8 @@ async function onDownload(event: MouseEvent): Promise<void> {
   const href = downloadHref.value
   if (!href) return
   downloadError.value = null
+  downloadAttempt += 1
+  const attempt = downloadAttempt
   try {
     await startLogDownload(href, {
       probe: () => logsApi.list(),
@@ -113,7 +116,7 @@ async function onDownload(event: MouseEvent): Promise<void> {
     })
   }
   catch (err) {
-    downloadError.value = extractApiError(err)
+    if (downloadAttempt === attempt) downloadError.value = extractApiError(err)
   }
 }
 
@@ -237,7 +240,11 @@ onMounted(() => {
   canonicaliseQuery()
   void load()
 })
-watch(() => route.fullPath, () => { if (job.value) startViewer() })
+watch(() => route.fullPath, () => {
+  downloadAttempt += 1
+  downloadError.value = null
+  if (job.value) startViewer()
+})
 
 /** Live (spec §4.1): never flips `pending`; a failure waits for the next event. */
 const jobReload = createDebouncer(() => { void jobsApi.get(jobId).then((j) => { job.value = j }).catch(() => undefined) }, 300)

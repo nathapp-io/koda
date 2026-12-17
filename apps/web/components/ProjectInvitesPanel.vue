@@ -134,15 +134,18 @@ async function onCancel(invite: InviteDto): Promise<void> {
     </div>
 
     <form v-if="canCreate" data-testid="invite-create-form" class="flex flex-wrap gap-2" @submit.prevent="onCreate">
-      <Input
-        id="email"
-        name="email"
-        v-model="email"
-        data-testid="invite-email"
-        type="email"
-        class="max-w-xs"
-        :placeholder="t('projects.invites.emailPlaceholder')"
-      />
+      <div class="flex flex-col gap-1">
+        <label for="invite-email" class="text-sm font-medium">{{ t('projects.invites.emailLabel') }}</label>
+        <Input
+          id="invite-email"
+          name="email"
+          v-model="email"
+          data-testid="invite-email"
+          type="email"
+          class="max-w-xs"
+          :placeholder="t('projects.invites.emailPlaceholder')"
+        />
+      </div>
       <!-- A native select cannot use v-model here (its directive needs a real DOM
            element); the explicit value/change pair is the same protocol. The
            update:model-value listener keeps the control drivable in mount tests. -->

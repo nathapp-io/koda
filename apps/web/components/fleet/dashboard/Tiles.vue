@@ -21,6 +21,11 @@ const { t } = useI18n()
           :class="{ 'text-status-review': tile.tone === 'warn', 'text-status-rejected': tile.tone === 'bad' }"
           :data-testid="`fleet-dashboard-tile-${tile.id}-value`"
         >{{ tile.value }}</span>
+        <span
+          v-if="tile.hint"
+          class="mt-1 block text-xs text-muted-foreground"
+          :data-testid="`fleet-dashboard-tile-${tile.id}-hint`"
+        >{{ t(tile.hint) }}</span>
       </a>
     </li>
   </ul>
