@@ -94,7 +94,7 @@ export function validateCreateThread(value: CreateThreadInput, defaultBranch: st
     if (present(value.ticketRef)) fail('ticketRef');
   }
   if (typeof value.title !== 'string' || value.title.length < 1 || value.title.length > 200 || [...value.title].some((character) => { const code = character.charCodeAt(0); return code < 32 || code === 127; })) fail('title');
-  const max = value.maxCostUsd ?? 5;
+  const max = value.maxCostUsd ?? 10;
   if (!isMaxCostUsd(max)) fail('maxCostUsd');
   const backend = value.backend as unknown;
   if (!backend || typeof backend !== 'object' || Array.isArray(backend)) fail('backend');

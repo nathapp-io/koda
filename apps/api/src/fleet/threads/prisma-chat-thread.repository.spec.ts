@@ -60,6 +60,21 @@ function commandRepo(opts: { action: 'SESSION' | 'PUBLISH' | 'DISCARD'; pendingQ
  * `thread-steer-send.integration.spec.ts`; the counting mode is what US-005's mode change and publish consume, so its
  * seam is pinned here until they pass it.
  */
+describe('mapMessage turn timing fields (US-001)', () => {
+  const repository = new PrismaChatThreadRepository(
+    { client: {} } as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService,
+  );
+  const mapMessage = (message: object) => (repository as unknown as { mapMessage: (value: object) => unknown }).mapMessage(message);
+
+  it('AC-8: preserves populated and null timing dates on mapped messages', () => {
+    const firstTextAt = new Date('2026-12-17T10:00:03.200Z');
+    const turnEndedAt = new Date('2026-12-17T10:00:41.000Z');
+    expect(mapMessage({ ...row, firstTextAt, turnEndedAt })).toMatchObject({ firstTextAt, turnEndedAt });
+    expect(mapMessage({ ...row, firstTextAt: null, turnEndedAt: null })).toMatchObject({ firstTextAt: null, turnEndedAt: null });
+  });
+});
+
 describe('PrismaChatThreadRepository send refusal and queued input (thread-steer US-002)', () => {
   /** A repository whose Prisma fake answers `sendRefusalFor` alone: which status lists hold a message, and the job. */
   function refusalRepo(opts: { open?: boolean; queued?: boolean; job?: { id: string; state: string; leaseEpoch: number } | null } = {}) {

@@ -14,6 +14,8 @@ type Msg = {
   batchLeadId?: string | null;
   toolSummary?: unknown;
   pendingQuestion?: unknown;
+  firstTextAt?: Date | null;
+  turnEndedAt?: Date | null;
 };
 
 /** The filters the fold issues on `ChatMessage`, as the fake reads them. */
@@ -107,7 +109,7 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
       create: vi.fn(async ({ data }: { data: Partial<Msg> & { threadId: string } }) => {
         const row: Msg = {
           id: `m${messages.length + 1}`, jobId: null, turnId: null, role: 'user', content: '', status: 'pending',
-          errorReason: null, streamRound: null, streamRoundStart: null, seq: 0, ...data,
+          errorReason: null, streamRound: null, streamRoundStart: null, firstTextAt: null, turnEndedAt: null, seq: 0, ...data,
         };
         messages.push(row);
         return row;
@@ -248,6 +250,71 @@ describe('thread publish events (US-012)', () => {
     const emit = vi.spyOn(emitter, 'emitAsync');
     await expect(repoWith(client, undefined, emitter).fold(batch([published]))).rejects.toThrow('rollback');
     expect(emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('PrismaThreadIngestRepository turn timings (US-001)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('AC-1: initializes timing fields to null on turn_start', async () => {
+    const { client, messages } = fakeClient();
+    await repoWith(client).fold(batch([start()]));
+    expect(client.chatMessage.create.mock.calls[0]?.[0].data).toMatchObject({ firstTextAt: null, turnEndedAt: null });
+    expect(messages[0]).toMatchObject({ firstTextAt: null, turnEndedAt: null });
+  });
+
+  it('AC-2: stamps the first non-empty text delta at API fold time', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T10:00:03.200Z'));
+    const { client, messages } = fakeClient();
+    await repoWith(client).fold(batch([start(), delta('Hi')]));
+    expect(messages[0]?.firstTextAt).toEqual(new Date('2026-12-17T10:00:03.200Z'));
+  });
+
+  it('AC-3: later text deltas do not update firstTextAt', async () => {
+    vi.useFakeTimers();
+    const { client, messages } = fakeClient();
+    const repo = repoWith(client);
+    vi.setSystemTime(new Date('2026-12-17T10:00:03.200Z'));
+    await repo.fold(batch([start(), delta('Hi')]));
+    client.chatMessage.update.mockClear();
+    vi.setSystemTime(new Date('2026-12-17T10:00:04.000Z'));
+    await repo.fold(batch([delta(' again')]));
+    expect(client.chatMessage.update.mock.calls[0]?.[0].data).not.toHaveProperty('firstTextAt');
+    expect(messages[0]?.firstTextAt).toEqual(new Date('2026-12-17T10:00:03.200Z'));
+  });
+
+  it('AC-4: empty text does not stamp firstTextAt', async () => {
+    const { client, messages } = fakeClient();
+    await repoWith(client).fold(batch([start(), delta('')]));
+    expect(messages[0]?.firstTextAt).toBeNull();
+  });
+
+  it('AC-5: stamps completed turn_end at API fold time', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T10:00:41.000Z'));
+    const { client, messages } = fakeClient();
+    await repoWith(client).fold(batch([start(), end()]));
+    expect(messages[0]?.turnEndedAt).toEqual(new Date('2026-12-17T10:00:41.000Z'));
+  });
+
+  it.each(['errored', 'cancelled'] as const)('AC-6: stamps %s turn_end', async (status) => {
+    vi.useFakeTimers();
+    const now = new Date('2026-12-17T10:00:41.000Z');
+    vi.setSystemTime(now);
+    const { client, messages } = fakeClient();
+    await repoWith(client).fold(batch([start(), end({ status, output: '' })]));
+    expect(messages[0]?.turnEndedAt).toEqual(now);
+  });
+
+  it('AC-7: repeated turn_end preserves the first turnEndedAt and omits it from update data', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T10:00:42.000Z'));
+    const existing = new Date('2026-12-17T10:00:41.000Z');
+    const { client, messages } = fakeClient({ messages: [{ id: 'm1', threadId: 'T', seq: 1, jobId: 'J', turnId: 't1', role: 'assistant', content: '', status: 'streaming', errorReason: null, streamRound: null, streamRoundStart: null, turnEndedAt: existing }] });
+    await repoWith(client).fold(batch([end()]));
+    expect(client.chatMessage.update.mock.calls[0]?.[0].data).not.toHaveProperty('turnEndedAt');
+    expect(messages[0]?.turnEndedAt).toEqual(existing);
   });
 });
 

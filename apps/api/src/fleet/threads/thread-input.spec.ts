@@ -28,7 +28,7 @@ describe('validateCreateThread — PROJECT threads (fleet S5b US-003)', () => {
   it('AC-1: a PROJECT thread with a title and a native backend validates as kind PROJECT', () => {
     const normalized = validateCreateThread(raw({ kind: 'PROJECT' }), 'trunk');
     expect(normalized.kind).toBe('PROJECT');
-    expect(normalized).toEqual({ kind: 'PROJECT', title: 'Brainstorm', maxCostUsd: '5', backend: { kind: 'native', model: 'm1' } });
+    expect(normalized).toEqual({ kind: 'PROJECT', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'native', model: 'm1' } });
   });
 
   it('AC-2: a PROJECT thread with a feature is refused with reason projectFields', () => {
@@ -54,7 +54,7 @@ describe('validateCreateThread — PROJECT threads (fleet S5b US-003)', () => {
   it('AC-8: an absent kind with a repoId, a valid feature and a native backend validates as kind REPO', () => {
     const normalized = validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth' }), 'trunk');
     expect(normalized.kind).toBe('REPO');
-    expect(normalized).toEqual({ kind: 'REPO', mode: 'read', repoId: 'r1', feature: 'add-auth', baseRef: 'trunk', title: 'Brainstorm', maxCostUsd: '5', backend: { kind: 'native', model: 'm1' }, ticketRef: null });
+    expect(normalized).toEqual({ kind: 'REPO', mode: 'read', repoId: 'r1', feature: 'add-auth', baseRef: 'trunk', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'native', model: 'm1' }, ticketRef: null });
   });
 });
 
@@ -62,7 +62,7 @@ describe('validateCreateThread — ACP backends on every kind (thread-agents-mod
   it('AC-8: a PROJECT thread with an ACP codex backend validates as kind PROJECT', () => {
     const normalized = validateCreateThread(raw({ kind: 'PROJECT', backend: { kind: 'acp', agent: 'codex' } }), 'trunk');
     expect(normalized.kind).toBe('PROJECT');
-    expect(normalized).toEqual({ kind: 'PROJECT', title: 'Brainstorm', maxCostUsd: '5', backend: { kind: 'acp', agent: 'codex' } });
+    expect(normalized).toEqual({ kind: 'PROJECT', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'acp', agent: 'codex' } });
   });
 
   it('AC-9: a REPO thread accepts acp cursor with a bracketed ACP model id', () => {
@@ -97,6 +97,18 @@ describe('validateCreateThread — ACP backends on every kind (thread-agents-mod
       .toMatchObject({ backend: { kind: 'acp', agent: 'cursor', effort: 'x-high_2' } });
     expect(reasonOf(() => validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth', backend: { kind: 'native', effort: 'x-high_2' } }), 'main'))).toBe('backend');
     expect(reasonOf(() => validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth', backend: { kind: 'acp', agent: 'cursor', effort: 'HIGH' } }), 'main'))).toBe('backend');
+  });
+});
+
+describe('thread cost cap defaults (US-001)', () => {
+  it('AC-11: PROJECT threads default to ten dollars', () => {
+    expect(validateCreateThread(raw({ kind: 'PROJECT' }), 'main').maxCostUsd).toBe('10');
+  });
+  it('AC-12: REPO threads default to ten dollars', () => {
+    expect(validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth' }), 'main').maxCostUsd).toBe('10');
+  });
+  it('AC-14: preserves an explicit five-dollar cap', () => {
+    expect(validateCreateThread(raw({ kind: 'PROJECT', maxCostUsd: 5 }), 'main').maxCostUsd).toBe('5');
   });
 });
 

@@ -520,7 +520,7 @@ describe('ThreadsService.create (US-003)', () => {
     expect(findById).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledWith({
       kind: 'PROJECT', projectId: 'p1', repoId: null, baseRef: null, feature: null, title: 'Brainstorm',
-      createdById: 'u1', backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5', ticketId: null,
+      createdById: 'u1', backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '10', ticketId: null,
     });
   });
 

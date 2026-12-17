@@ -563,7 +563,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       const existing = await db.chatMessage.findFirst({ where: { threadId, turnId: line.turnId, role: 'assistant' }, select: { id: true } });
       if (existing) return 1;
       const seq = await this.allocateSeq(threadId);
-      await db.chatMessage.create({ data: { threadId, seq, role: 'assistant', status: 'streaming', content: '', jobId: batch.jobId, turnId: line.turnId } });
+      await db.chatMessage.create({ data: { threadId, seq, role: 'assistant', status: 'streaming', content: '', jobId: batch.jobId, turnId: line.turnId, firstTextAt: null, turnEndedAt: null } });
       return 0;
     }
     const message = await db.chatMessage.findFirst({ where: { threadId, turnId: line.turnId, role: 'assistant' } });
@@ -573,6 +573,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       await db.chatMessage.update({ where: { id: message.id }, data: {
         content: message.content + line.text,
         ...(roundChanged ? { streamRound: line.round, streamRoundStart: message.content.length } : {}),
+        ...(line.text !== '' && message.firstTextAt == null ? { firstTextAt: new Date() } : {}),
       } });
       return 0;
     }
@@ -591,6 +592,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(streaming ? { status: line.status === 'completed' ? 'complete' : line.status } : {}),
       ...(streaming && rejectedModel ? { content: '', errorReason: 'model_not_found' } :
         streaming && line.status === 'errored' ? { errorReason: (line.error?.message ?? line.error?.code ?? null)?.slice(0, ERROR_REASON_MAX) ?? null } : {}),
+      ...(message.turnEndedAt == null ? { turnEndedAt: new Date() } : {}),
     } });
     await db.chatThread.update({ where: { id: threadId }, data: { pendingQuestion: Prisma.DbNull, lastActivityAt: new Date() } });
     return 0;

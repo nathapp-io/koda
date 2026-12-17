@@ -31279,6 +31279,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "firstTextAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "turnEndedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
           "images": {
             "description": "The message's images in send order; empty when it carries none",
             "type": "array",
@@ -31304,6 +31314,8 @@
           "costSource",
           "inputExpansion",
           "createdAt",
+          "firstTextAt",
+          "turnEndedAt",
           "images"
         ]
       },

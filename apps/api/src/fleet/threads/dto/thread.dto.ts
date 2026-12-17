@@ -244,6 +244,8 @@ export class ChatMessageDto {
     } } },
   } }) inputExpansion: ChatMessageInputExpansion | null;
   @ApiProperty() createdAt: Date;
+  @ApiProperty({ nullable: true, type: Date, format: 'date-time' }) firstTextAt: Date | null;
+  @ApiProperty({ nullable: true, type: Date, format: 'date-time' }) turnEndedAt: Date | null;
   @ApiProperty({ type: [ChatMessageImageDto], description: 'The message\'s images in send order; empty when it carries none' }) images: ChatMessageImageDto[];
 }
 
