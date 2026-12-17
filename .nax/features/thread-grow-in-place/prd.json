@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T13:28:04.210Z",
+  "updatedAt": "2026-12-17T13:41:55.288Z",
   "userStories": [
     {
       "id": "US-001",
@@ -182,14 +182,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Multiple state writers must stay atomic and compatible; session stale folding and PR requester attribution trigger the session/access-control security override."
+        "reasoning": "Multiple state writers must stay atomic and compatible; session stale folding and PR requester attribution trigger the session/access-control security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-write-fold.ts",
@@ -239,7 +242,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "75b8cce0b51ec8a67f85fdd4a799629f1c95695f"
     },
     {
       "id": "US-004",
