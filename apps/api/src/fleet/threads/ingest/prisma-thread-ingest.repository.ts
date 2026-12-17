@@ -1,3 +1,4 @@
+import { mapThreadWorktree, THREAD_WITH_WORKTREES } from '../domain/thread-worktree.domain';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { THREAD_SPEC_PUBLISHED, type ThreadSpecPublishedEvent } from './thread-spec-published.event';
@@ -713,9 +714,17 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         ...notice,
       };
       await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
-      // thread-grow-in-place US-003: the start marks the thread's only worktree stale when the line says so, and
-      // clears it when the line carries no `stale` (a start on the current branch tip).
-      await db.threadWorktree.updateMany({ where: { threadId }, data: { stale: line.stale === true } });
+      // A start replaces the complete stale set. Legacy stale can only address a sole checkout.
+      if (line.staleRepoIds !== undefined) {
+        await db.threadWorktree.updateMany({ where: { threadId, repoId: { in: line.staleRepoIds } }, data: { stale: true } });
+        await db.threadWorktree.updateMany({ where: { threadId, repoId: { notIn: line.staleRepoIds } }, data: { stale: false } });
+      } else if (line.stale === true) {
+        const worktrees = await db.threadWorktree.findMany({ where: { threadId }, select: { id: true }, take: 2 });
+        if (worktrees.length === 1) await db.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data: { stale: true } });
+        else this.logger.warn('thread ingest: stale without worktree');
+      } else {
+        await db.threadWorktree.updateMany({ where: { threadId }, data: { stale: false } });
+      }
       return { errored: [], ended: false };
     }
     // A close or failure keeps resumed and contextReset only when the stored session belongs to this job; otherwise
@@ -896,10 +905,16 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
    */
   private async foldWriteLine(batch: ThreadIngestBatch, threadId: string, line: WriteLine): Promise<ThreadSpecPublishedEvent | null> {
     const db = this.prisma.client;
-    const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: { writtenPaths: true, session: true, publishedSha: true, prNumber: true } });
+    const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: { kind: true, session: true, ...THREAD_WITH_WORKTREES } });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
-    const previousSha = thread.publishedSha;
-    const previousPrNumber = thread.prNumber;
+    const worktrees = (thread.worktrees ?? []).map(mapThreadWorktree);
+    const worktree = line.repoId !== undefined ? worktrees.find((row) => row.repoId === line.repoId) : worktrees.length === 1 ? worktrees[0] : undefined;
+    if (!worktree) {
+      this.logger.warn('thread ingest: write line has no worktree');
+      return null;
+    }
+    const previousSha = worktree.publishedSha;
+    const previousPrNumber = worktree.prNumber;
     // US-011 (PUBLISH-ENH-2): whether this turn asked for a draft PR is the turn's own input, read only for the one
     // line that can report a PR. A turn row that is gone asks for nothing.
     const turn = line.type === 'published'
@@ -907,7 +922,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       : null;
     const patch: WriteFoldPatch = writeLinePatch(
       {
-        writtenPaths: thread.writtenPaths,
+        writtenPaths: worktree.writtenPaths,
         session: (thread.session as unknown as StoredSession | null) ?? null,
         openPr: turn?.openPr === true,
       },
@@ -917,13 +932,13 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // A patch with no keys (a duplicate path, or a path past the cap) has nothing to write, and Prisma rejects an
     // update with empty data. The caller still marks the thread changed, so the live event is emitted.
     const data = this.writePatchData(patch);
-    if (Object.keys(data).length > 0) await db.chatThread.update({ where: { id: threadId }, data });
-    // thread-grow-in-place US-003: the same write state mirrors onto the thread's only worktree row, the patch
-    // without its thread-only `session` key; a `discarded` line clears the worktree's stale.
+    if (thread.kind === 'REPO' && Object.keys(data).length > 0) await db.chatThread.update({ where: { id: threadId }, data });
+    // The addressed checkout owns write state. Keep the legacy REPO mirror until US-016;
+    // a PROJECT publication must never overwrite another checkout's state.
     const worktreeData = this.worktreePatchData(patch, line.type === 'discarded' ? false : undefined);
-    if (Object.keys(worktreeData).length > 0) await db.threadWorktree.updateMany({ where: { threadId }, data: worktreeData });
+    if (Object.keys(worktreeData).length > 0) await db.threadWorktree.updateMany({ where: { id: worktree.id }, data: worktreeData });
     return line.type === 'published' ? {
-      threadId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
+      threadId, repoId: worktree.repoId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
       ...(line.pr !== undefined ? { pr: line.pr } : {}),
     } : null;
   }

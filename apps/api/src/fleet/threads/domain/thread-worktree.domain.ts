@@ -1,5 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client';
-import type { ThreadWriteResult } from './chat-thread.domain';
+import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
 
 /**
  * thread-grow-in-place US-002: one checkout of a thread — `feat/<feature>` of one repository of the thread's project.
@@ -12,6 +12,8 @@ import type { ThreadWriteResult } from './chat-thread.domain';
  * repository (the FK is required, so no stored row can lose it).
  */
 export interface ThreadWorktreeRecord {
+  /** Present on thread detail, scoped to this repository. */
+  handoff?: ChatThreadHandoff;
   id: string;
   threadId: string;
   repoId: string;

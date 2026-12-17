@@ -19,6 +19,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { ThreadsService } from './threads.service';
 import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
+import { DiscardThreadDto } from './dto/discard-thread.dto';
 import { PublishThreadDto } from './dto/publish-thread.dto';
 import { DispatchResultDto } from '../jobs/dto/fleet-job.dto';
 
@@ -325,10 +326,10 @@ export class ThreadsController {
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.publish nor created the thread' })
   @ApiResponse({ status: 409, description: 'threads.sessionOtherPrincipal when another principal started the live session' })
   @ApprovalGated()
-  async publish(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: PublishThreadDto) {
+  async publish(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: PublishThreadDto = {}) {
     const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['publish']>>>({
       key: 'thread.publish', variant: THREAD_ROUTE_VARIANTS.publish, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.openPr === true ? { openPr: true } : {}) },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.repoId !== undefined ? { repoId: body.repoId } : {}), ...(body?.openPr === true ? { openPr: true } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);
@@ -339,13 +340,14 @@ export class ThreadsController {
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
   @Requires('thread.discard')
   @ApiOperation({ summary: 'Discard the thread worktree changes (thread.discard: the creator, or the any-row key)' })
+  @ApiBody({ type: DiscardThreadDto, required: false })
   @ApiResponse({ status: 200, schema: { type: 'object', properties: { jobId: { type: 'string' } } } })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.discard nor created the thread' })
   @ApprovalGated()
-  async discard(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+  async discard(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: DiscardThreadDto = {}) {
     const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['discard']>>>({
       key: 'thread.discard', variant: THREAD_ROUTE_VARIANTS.discard, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.repoId !== undefined ? { repoId: body.repoId } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

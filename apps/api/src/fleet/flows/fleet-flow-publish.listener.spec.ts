@@ -72,7 +72,7 @@ describe('FleetFlowsService shared reapproval', () => {
     const s = setup('APPROVED');
     const reask = vi.spyOn(s.service, 'reaskLocked');
     const previous = s.row();
-    await s.service.respec({ threadId: 'T', sha: NEW, previousSha: OLD, paths: [PATH] });
+    await s.service.respec({ threadId: 'T', repoId: 'R', previousPrNumber: null, sha: NEW, previousSha: OLD, paths: [PATH] });
     expect(reask).toHaveBeenCalledWith(previous, NEW, expect.any(Date));
     expect(s.row()).toMatchObject({ state: 'PENDING', specSha: NEW });
     expect(s.audit.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: 'system.flow.respec' }));
@@ -82,7 +82,7 @@ describe('FleetFlowsService shared reapproval', () => {
   it('US-015 AC-15: an unrelated publication carries approval forward without a new ask', async () => {
     const s = setup('APPROVED');
     s.row().features[0].specPath = './docs//spec.md';
-    await s.service.respec({ threadId: 'T', sha: NEW, previousSha: OLD, paths: ['./docs/other.md'] });
+    await s.service.respec({ threadId: 'T', repoId: 'R', previousPrNumber: null, sha: NEW, previousSha: OLD, paths: ['./docs/other.md'] });
     expect(s.flows.updateSha).toHaveBeenCalledWith('F', NEW);
     expect(s.row()).toMatchObject({ state: 'APPROVED', specSha: NEW, approvalRequestId: 'old' });
     expect(s.asks.open).not.toHaveBeenCalled();
@@ -96,7 +96,7 @@ describe('FleetFlowPublishListener / respec', () => {
   // Deliberately import at call time so the pre-implementation failure names the missing listener.
   const deliver = async (s: ReturnType<typeof setup>, paths = [PATH], sha = NEW, previousSha: string | null = OLD) => {
     const { FleetFlowPublishListener } = await import('./fleet-flow-publish.listener');
-    return new FleetFlowPublishListener(s.service).onThreadSpecPublished({ threadId: 'T', sha, paths, previousSha });
+    return new FleetFlowPublishListener(s.service).onThreadSpecPublished({ threadId: 'T', repoId: 'R', previousPrNumber: null, sha, paths, previousSha });
   };
 
   it('AC-3/10/11: touched APPROVED flow re-asks under the system writer with audit and activity', async () => {

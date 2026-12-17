@@ -7,7 +7,7 @@ const project: ThreadScope = { kind: 'project', projectId: 'P' };
 const workspace: ThreadScope = { kind: 'workspace', userId: 'U' };
 
 function fixture() {
-  const thread = { id: 'T', kind: 'REPO', projectId: 'P', createdById: 'U', repoId: 'R', baseRef: 'main', feature: 'f', specPath: 'spec.md' };
+  const thread = { id: 'T', kind: 'REPO', projectId: 'P', createdById: 'U', repoId: 'R', baseRef: 'main', feature: 'f', specPath: 'spec.md', worktrees: [{ repoId: 'R', feature: 'f', baseRef: 'main', specPath: 'spec.md' }] };
   const client = {
     chatThread: { findFirst: vi.fn().mockResolvedValueOnce(thread).mockResolvedValue(null), update: vi.fn() },
     fleetJob: { findFirst: vi.fn().mockResolvedValue(null) },

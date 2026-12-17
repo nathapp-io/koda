@@ -1284,7 +1284,7 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
     const rejected = action({ id: 'A1', status: 'REJECTED', result: null });
     const { repo, store, jobCreate } = deliveryRepo({ actions: [rejected], live: false, thread: { runnerId: null, specPath: null } });
 
-    await expect(send(repo, 'hi')).rejects.toMatchObject({ prefix: 'threads.notRepoThread' });
+    await expect(send(repo, 'hi')).rejects.toThrow('REPO thread is missing creation fields');
 
     expect(store.updateMany).toHaveBeenCalledTimes(1);
     expect(jobCreate).not.toHaveBeenCalled();
@@ -1443,10 +1443,10 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
   function build(thread: object | null, repo: object | null = null, txManagerArg?: { run: ReturnType<typeof vi.fn> }) {
     const chatThread = {
       findUnique: vi.fn(async () => thread),
-      update: vi.fn(async () => ({})),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     };
     const fleetRepo = { findUnique: vi.fn(async () => repo) };
-    const threadWorktree = { updateMany: vi.fn(async () => ({ count: 1 })) };
+    const threadWorktree = { findMany: vi.fn(async () => [{ id: 'W', threadId: 'T', repoId: 'R' }]), updateMany: vi.fn(async () => ({ count: 1 })) };
     const txManager = txManagerArg ?? { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
     const prisma = { client: { chatThread, fleetRepo, threadWorktree } };
     const repository = new PrismaChatThreadRepository(
@@ -1488,16 +1488,16 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
   it('records a dispatched job id and clears the previous error', async () => {
     const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
     await repository.recordPrReview('T', { jobId: 'J1' });
-    expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'T' }, data: { prReviewJobId: 'J1', prReviewError: null },
+    expect(chatThread.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'T', kind: 'REPO' }, data: { prReviewJobId: 'J1', prReviewError: null },
     });
   });
 
   it('records a skip reason without touching the job link', async () => {
     const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
     await repository.recordPrReview('T', { error: 'dispatch_refused' });
-    expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'T' }, data: { prReviewError: 'dispatch_refused' },
+    expect(chatThread.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'T', kind: 'REPO' }, data: { prReviewError: 'dispatch_refused' },
     });
   });
 
@@ -1510,7 +1510,7 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
       }),
     };
     const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' }, null, txManager);
-    chatThread.update.mockImplementation(async () => { order.push('thread'); return {}; });
+    chatThread.updateMany.mockImplementation(async () => { order.push('thread'); return { count: 1 }; });
     threadWorktree.updateMany.mockImplementation(async () => { order.push('worktree'); return { count: 1 }; });
 
     await repository.recordPrReview('T', { jobId: 'J1' });

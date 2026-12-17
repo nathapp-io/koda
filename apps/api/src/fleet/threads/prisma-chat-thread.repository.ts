@@ -33,7 +33,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -452,10 +452,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(row, job);
   }
 
-  async handoff(threadId: string) {
+  async handoff(threadId: string, repoId: string) {
     const [plan, run] = await Promise.all([
-      this.prisma.client.fleetJob.findFirst({ where: { threadId, command: 'PLAN' }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, stateReason: true } }),
-      this.prisma.client.fleetJob.findFirst({ where: { threadId, command: 'RUN' }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, stateReason: true } }),
+      this.prisma.client.fleetJob.findFirst({ where: { threadId, repoId, command: 'PLAN' }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, stateReason: true } }),
+      this.prisma.client.fleetJob.findFirst({ where: { threadId, repoId, command: 'RUN' }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, stateReason: true } }),
     ]);
     return {
       plan: plan ? { jobId: plan.id, state: plan.state, stateReason: plan.stateReason } : null,
@@ -828,22 +828,22 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     });
   }
 
-  async publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {
+  async publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false, repoId?: string): Promise<{ jobId: string | null }> {
     let notifyRunnerId: string | null = null;
     let placeJobId: string | null = null;
     const result = await this.txManager.run(async () => {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
-      // 1a-R3: Publish is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
-      const repoFields = repoThreadFields(before);
-      const worktree = before.worktrees?.[0];
+      // Resolve once before ownership for uniform target errors, then again under the thread lock.
+      resolveThreadWorktree((before.worktrees ?? []).map(mapThreadWorktree), repoId);
       // Permissions P1 US-002: the any-row `thread.publish` holder publishes another creator's thread as itself.
       if (!canOperate && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.activeThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-      const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
+      const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
+      const worktree = resolveThreadWorktree((thread.worktrees ?? []).map(mapThreadWorktree), repoId);
       const active = await this.activeThreadJob(threadId);
       if ((current?.id ?? null) !== (active?.id ?? null)) throw new ConflictAppException({}, 'threads.busy');
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
@@ -855,7 +855,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!runner || !isRunnerOnline(runner.lastSeenAt, new Date(), this.config.runnerOfflineSec)) throw new ConflictAppException({}, 'threads.runnerOffline');
       const capabilities = runner.capabilities as { threadWrite?: unknown; threadPublishPr?: unknown };
       if (runner.protocolVersion < THREAD_MIN_PROTOCOL_VERSION || capabilities.threadWrite !== true || (openPr && capabilities.threadPublishPr !== true)) throw new ConflictAppException({}, 'threads.runnerOutdated');
-      const pausedPolicy = this.budgets.snapshot(new Date()).then((snapshot) => snapshot.match(jobGateKeys({ projectId: thread.projectId, repoId: repoFields.repoId, pinnedRunnerId: thread.runnerId })));
+      const pausedPolicy = this.budgets.snapshot(new Date()).then((snapshot) => snapshot.match(jobGateKeys({ projectId: thread.projectId, repoId: worktree.repoId, pinnedRunnerId: thread.runnerId })));
       const paused = await pausedPolicy;
       if (paused) throw new BudgetPausedException(paused);
       const prBody = openPr ? await this.threadPrBody(thread, userId) : null;
@@ -871,8 +871,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         if (active.state !== 'RUNNING' || !active.runnerId) throw new ConflictAppException({}, 'threads.busy');
         // Permissions P1 US-002: publishing into a live turn steers it, so only the turn's requester may do it.
         this.assertOwnLiveSession(active, userId);
-        if (openPr) await this.markPrRequested(thread.id, userId);
-        await this.jobs.createCommand({ runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch, payload: openPr ? { openPr: true, prBody } : {} });
+        if (openPr) await this.markPrRequested(thread.id, userId, worktree.repoId);
+        await this.jobs.createCommand({ runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch, payload: { ...(thread.kind === 'PROJECT' ? { repoId: worktree.repoId } : {}), ...(openPr ? { openPr: true, prBody } : {}) } });
         await this.audit.record({ key: threadAuditKey('publish', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `publish into session ${active.id}` });
         notifyRunnerId = active.runnerId;
         return { jobId: null };
@@ -881,16 +881,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // thread-agents-modes (branch fix B1): `writtenPaths` counts write_doc only, and an `ask`/`full` turn edits the
       // worktree through native Write/Edit/Bash or the ACP agent's own tools, so those modes publish the runner's own
       // diff and the API has nothing to count in advance. `read` keeps the guard: there is nothing else to publish.
-      if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
       if (thread.mode === 'read' && worktree.writtenPaths.length === 0) throw new ConflictAppException({}, 'threads.nothingToPublish');
       // branch fix B3: with no active job, queued input is still in flight — the waiting start owns the next turn, and a
       // PUBLISH job created now would run ahead of it. `nothingToPublish` keeps its precedence: it is the stronger
       // answer, and a thread with no changes has nothing for a queued follow-up to overtake.
       if (inFlight) throw new ConflictAppException({}, 'threads.turnRunning');
-      if (openPr) await this.markPrRequested(thread.id, userId);
-      const job = await this.createThreadJob(thread, 'PUBLISH', undefined, undefined, { id: userId, type: actorTypeFor(userId) }, openPr && prBody !== null ? { openPr: true, prBody } : undefined);
+      if (openPr) await this.markPrRequested(thread.id, userId, worktree.repoId);
+      const job = await this.createThreadJob(thread, 'PUBLISH', undefined, undefined, { id: userId, type: actorTypeFor(userId) }, openPr && prBody !== null ? { openPr: true, prBody } : undefined, worktree);
       await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
-      await this.activity.record({ actorType: 'USER', actorId: userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id, projectId: thread.projectId, responsibleUserId: userId, payload: { repoId: repoFields.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: repoFields.baseRef } });
+      await this.activity.record({ actorType: 'USER', actorId: userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id, projectId: thread.projectId, responsibleUserId: userId, payload: { repoId: worktree.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: worktree.baseRef } });
       await this.audit.record({ key: threadAuditKey('publish', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `publish job ${job.id}` });
       placeJobId = job.id;
       return { jobId: job.id };
@@ -904,10 +903,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * thread-grow-in-place US-003: records who asked for the draft PR on the thread and mirrors it onto the thread's
    * only worktree row. Caller holds the thread row lock.
    */
-  private async markPrRequested(threadId: string, userId: string): Promise<void> {
+  private async markPrRequested(threadId: string, userId: string, repoId: string): Promise<void> {
     const data = { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) };
-    await this.prisma.client.chatThread.update({ where: { id: threadId }, data });
-    await this.prisma.client.threadWorktree.updateMany({ where: { threadId }, data });
+    await this.prisma.client.chatThread.updateMany({ where: { id: threadId, kind: 'REPO' }, data });
+    await this.prisma.client.threadWorktree.updateMany({ where: { threadId, repoId }, data });
   }
 
   /**
@@ -916,14 +915,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * failing; the caller refuses that dispatch (US-006). The cap keeps the 4-decimal shape a `FleetRepoRecord`
    * carries, so the caller's `Number(...)` reads the same value the auto-review pass would use.
    */
-  async prContext(threadId: string): Promise<ThreadPrContext | null> {
+  async prContext(threadId: string, targetRepoId?: string): Promise<ThreadPrContext | null> {
     const thread = await this.prisma.client.chatThread.findUnique({
       where: { id: threadId },
       select: { projectId: true, repoId: true, worktrees: { select: { repoId: true, prRequestedById: true, prRequestedByType: true } } },
     });
     if (!thread) return null;
-    const worktree = thread.worktrees?.[0];
-    const repoId = worktree?.repoId ?? thread.repoId;
+    const worktrees = thread.worktrees ?? [];
+    const worktree = targetRepoId !== undefined ? worktrees.find((row) => row.repoId === targetRepoId) : worktrees.length === 1 ? worktrees[0] : undefined;
+    const repoId = worktree?.repoId ?? null;
     const repo = repoId === null ? null : await this.prisma.client.fleetRepo.findUnique({
       where: { id: repoId },
       select: { autoReviewProfiles: true, autoReviewMaxCostUsd: true },
@@ -948,13 +948,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * failed second write never leaves the two representations disagreeing. Still no row lock: the rows it touches
    * are this thread's own bookkeeping and nothing else reads them inside a transaction.
    */
-  async recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void> {
+  async recordPrReview(threadId: string, update: ThreadPrReviewUpdate, repoId?: string): Promise<void> {
     const data = 'jobId' in update
       ? { prReviewJobId: update.jobId, prReviewError: null }
       : { prReviewError: update.error };
     await this.txManager.run(async () => {
-      await this.prisma.client.chatThread.update({ where: { id: threadId }, data });
-      await this.prisma.client.threadWorktree.updateMany({ where: { threadId }, data });
+      const worktree = resolveThreadWorktree(await this.listWorktrees(threadId), repoId);
+      await this.prisma.client.chatThread.updateMany({ where: { id: threadId, kind: 'REPO' }, data });
+      await this.prisma.client.threadWorktree.updateMany({ where: { threadId, repoId: worktree.repoId }, data });
     });
   }
 
@@ -962,19 +963,19 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * Discard clears a stale session's unpublished changes (fleet S5a §4). Same locks and creator gate as Publish; it
    * refuses any active job of the thread, a live session included, so the DISCARD job runs alone in the worktree.
    */
-  async discard(projectId: string, threadId: string, userId: string, canOperate = false): Promise<{ jobId: string }> {
+  async discard(projectId: string, threadId: string, userId: string, canOperate = false, repoId?: string): Promise<{ jobId: string }> {
     let placeJobId: string | null = null;
     const result = await this.txManager.run(async () => {
-      const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
+      const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
-      // 1a-R3: Discard is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
-      const repoFields = repoThreadFields(before);
+      resolveThreadWorktree((before.worktrees ?? []).map(mapThreadWorktree), repoId);
       if (!canOperate && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.activeThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-      const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
+      const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
+      const worktree = resolveThreadWorktree((thread.worktrees ?? []).map(mapThreadWorktree), repoId);
       const active = await this.activeThreadJob(threadId);
       if ((current?.id ?? null) !== (active?.id ?? null)) throw new ConflictAppException({}, 'threads.busy');
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
@@ -985,12 +986,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!runner || !isRunnerOnline(runner.lastSeenAt, new Date(), this.config.runnerOfflineSec)) throw new ConflictAppException({}, 'threads.runnerOffline');
       const capabilities = runner.capabilities as { threadWrite?: unknown };
       if (runner.protocolVersion < THREAD_MIN_PROTOCOL_VERSION || capabilities.threadWrite !== true) throw new ConflictAppException({}, 'threads.runnerOutdated');
-      const paused = (await this.budgets.snapshot(new Date())).match(jobGateKeys({ projectId: thread.projectId, repoId: repoFields.repoId, pinnedRunnerId: thread.runnerId }));
+      const paused = (await this.budgets.snapshot(new Date())).match(jobGateKeys({ projectId: thread.projectId, repoId: worktree.repoId, pinnedRunnerId: thread.runnerId }));
       if (paused) throw new BudgetPausedException(paused);
       if (active) throw new ConflictAppException({}, 'threads.busy');
-      const job = await this.createThreadJob(thread, 'DISCARD', undefined, undefined, { id: userId, type: actorTypeFor(userId) });
+      const job = await this.createThreadJob(thread, 'DISCARD', undefined, undefined, { id: userId, type: actorTypeFor(userId) }, undefined, worktree);
       await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
-      await this.activity.record({ actorType: 'USER', actorId: userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id, projectId: thread.projectId, responsibleUserId: userId, payload: { repoId: repoFields.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: repoFields.baseRef } });
+      await this.activity.record({ actorType: 'USER', actorId: userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id, projectId: thread.projectId, responsibleUserId: userId, payload: { repoId: worktree.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: worktree.baseRef } });
       await this.audit.record({ key: threadAuditKey('discard', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `discard job ${job.id}` });
       placeJobId = job.id;
       return { jobId: job.id };
@@ -1703,10 +1704,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return messages;
   }
 
-  private async createThreadJob(thread: Prisma.ChatThreadGetPayload<object>, action: ThreadAction, message: ChatMessageRecord | undefined, repoContext: string | undefined, requester: { id: string; type: ActorType }, publishPr?: { openPr: true; prBody: string }) {
+  private async createThreadJob(thread: Prisma.ChatThreadGetPayload<object>, action: ThreadAction, message: ChatMessageRecord | undefined, repoContext: string | undefined, requester: { id: string; type: ActorType }, publishPr?: { openPr: true; prBody: string }, worktree?: ThreadWorktreeRecord) {
     const skills = thread.skills as unknown as ThreadSkillSource[];
     const backend = thread.backend as unknown as ThreadBackend;
-    const target = await this.jobTargetFor(thread, repoContext);
+    const target = await this.jobTargetFor(worktree ? { ...thread, kind: 'REPO', repoId: worktree.repoId, baseRef: worktree.baseRef, feature: worktree.feature, specPath: worktree.specPath } : thread, repoContext);
     const previousSession = action === 'SESSION' ? await this.prisma.client.fleetThreadTurn.findFirst({ where: { threadId: thread.id, action: 'SESSION' }, select: { jobId: true } }) : null;
     const fresh = action === 'SESSION' && previousSession !== null && thread.runnerId === null;
     const instructions = fresh
@@ -1726,7 +1727,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       throw error;
     }
     await this.prisma.client.fleetThreadTurn.create({ data: {
-      jobId: job.id, threadId: thread.id, action, initialMessageId: message?.id ?? null, instructions,
+      jobId: job.id, threadId: thread.id, action, ...(worktree ? { repoId: worktree.repoId } : {}), initialMessageId: message?.id ?? null, instructions,
       backend: backend as Prisma.InputJsonValue, skills: skills as unknown as Prisma.InputJsonValue,
       mode: thread.mode,
       resume: action === 'SESSION' && previousSession !== null && !fresh,
@@ -1750,7 +1751,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!project) throw new NotFoundAppException({}, 'projects');
       return { repoId: anchor.id, ref: anchor.defaultBranch, instructions: buildProjectThreadInstructions({ project: project.slug, skills, brief: this.briefBlock(project.brief, repoContext) }) };
     }
-    const { repoId, baseRef, feature, specPath } = repoThreadFields(thread);
+    const { repoId, baseRef, feature, specPath } = thread;
+    if (repoId === null || baseRef === null || feature === null || specPath === null) throw new Error('REPO thread is missing creation fields');
     const repo = await this.prisma.client.fleetRepo.findUnique({ where: { id: repoId }, select: { owner: true, name: true } });
     if (!repo) throw new NotFoundAppException({}, 'fleet.repos');
     return { repoId, ref: baseRef, instructions: buildThreadInstructions({ repo: `${repo.owner}/${repo.name}`, baseRef, feature, specPath, skills, mode: (thread.mode ?? 'read') as ThreadMode, brief: await this.readBriefBlock(thread.projectId, repoContext) }) };

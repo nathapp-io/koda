@@ -16110,6 +16110,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardThreadDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -29368,6 +29378,21 @@
       "ThreadWorktreeDto": {
         "type": "object",
         "properties": {
+          "handoff": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": true
+              },
+              "run": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": true
+              }
+            }
+          },
           "id": {
             "type": "string",
             "description": "The worktree id"
@@ -32710,6 +32735,12 @@
       "PlanThreadDto": {
         "type": "object",
         "properties": {
+          "repoId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Repository of the thread worktree"
+          },
           "profiles": {
             "maxItems": 8,
             "type": "array",
@@ -32729,6 +32760,12 @@
       "RunThreadDto": {
         "type": "object",
         "properties": {
+          "repoId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Repository of the thread worktree"
+          },
           "profiles": {
             "maxItems": 8,
             "type": "array",
@@ -32761,9 +32798,26 @@
       "PublishThreadDto": {
         "type": "object",
         "properties": {
+          "repoId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Repository of the thread worktree"
+          },
           "openPr": {
             "type": "boolean",
             "description": "Open a draft pull request for the published changes"
+          }
+        }
+      },
+      "DiscardThreadDto": {
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Repository of the thread worktree"
           }
         }
       },

@@ -59,7 +59,7 @@ integration('thread publication -> flow respec', () => {
   const publishEvent = async (paths = [PATH], sha = NEW, continuity = true) => {
     await db.chatThread.update({ where: { id: threadId }, data: { publishedSha: NEW } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: NEW } });
-    await emitter.emitAsync(EVENT, { threadId, sha, paths, ...(continuity ? { previousSha: OLD } : {}) });
+    await emitter.emitAsync(EVENT, { threadId, repoId, sha, paths, ...(continuity ? { previousSha: OLD } : {}) });
   };
   const requests = () => db.approvalRequest.findMany({ where: { permissionKey: 'fleet.flow.start', status: 'pending' } });
 
@@ -103,7 +103,7 @@ integration('thread publication -> flow respec', () => {
       received.push({ event, inTransaction: tx.isInTransaction(), sha: (await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha });
     });
     await fold([published()]);
-    expect(received).toEqual([{ event: { threadId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null }, inTransaction: false, sha: NEW }]);
+    expect(received).toEqual([{ event: { threadId, repoId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null }, inTransaction: false, sha: NEW }]);
   });
   it('AC-2: write_doc only emits nothing', async () => {
     const received = vi.fn(); listen(received);
@@ -114,7 +114,7 @@ integration('thread publication -> flow respec', () => {
     const flow = await create(true);
     const threadSha = (await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha;
     await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: NEW } });
-    await emitter.emitAsync(EVENT, { threadId, sha: NEW, paths: ['docs/unrelated.md'], previousSha: OLD, previousPrNumber: null });
+    await emitter.emitAsync(EVENT, { threadId, repoId, sha: NEW, paths: ['docs/unrelated.md'], previousSha: OLD, previousPrNumber: null });
     expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ specSha: NEW, state: 'APPROVED' });
     expect((await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha).toBe(threadSha);
   });
@@ -142,8 +142,8 @@ integration('thread publication -> flow respec', () => {
     listen((event) => { events.push(event); });
     await fold([published(), { type: 'published', sha: finalSha, paths: ['docs/other.md'], ignored: [], specPresent: true }]);
     expect(events).toEqual([
-      { threadId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null },
-      { threadId, sha: finalSha, paths: ['docs/other.md'], previousSha: NEW, previousPrNumber: null },
+      { threadId, repoId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null },
+      { threadId, repoId, sha: finalSha, paths: ['docs/other.md'], previousSha: NEW, previousPrNumber: null },
     ]);
     const current = await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } });
     expect(current).toMatchObject({

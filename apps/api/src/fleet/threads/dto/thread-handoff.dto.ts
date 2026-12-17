@@ -1,8 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, MinLength } from 'class-validator';
 import type { BashMode } from '../../common/protocol';
 
 export class PlanThreadDto {
+  @ApiPropertyOptional({ description: 'Repository of the thread worktree', minLength: 1, maxLength: 64 })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: 'common.validation.isString' })
+  @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
+  @MaxLength(64, { message: 'common.validation.maxLength|{"max":64}' })
+  repoId?: string;
+
   @ApiPropertyOptional({ type: [String], maxItems: 8 })
   @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(64, { each: true })
   profiles?: string[];
@@ -13,6 +20,13 @@ export class PlanThreadDto {
 }
 
 export class RunThreadDto {
+  @ApiPropertyOptional({ description: 'Repository of the thread worktree', minLength: 1, maxLength: 64 })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: 'common.validation.isString' })
+  @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
+  @MaxLength(64, { message: 'common.validation.maxLength|{"max":64}' })
+  repoId?: string;
+
   @ApiPropertyOptional({ type: [String], maxItems: 8 })
   @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(64, { each: true })
   profiles?: string[];

@@ -12,7 +12,7 @@ import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SkillsService } from '../../skills/skills.service';
 import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domain/fleet-repo.domain';
-import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type FlowThreadRecord, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
+import { CHAT_THREAD_REPOSITORY, resolveThreadWorktree, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type FlowThreadRecord, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateThread, type CreateThreadInput } from './thread-input';
 import { validateImageIds } from './images/attach-images';
 import { assertThreadServed } from './thread-backend-served';
@@ -118,13 +118,14 @@ export class ThreadsService {
     const result = await this.threads.get(scope, id);
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
     const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr] = await Promise.all([
-      this.threads.sendRefusalOf(projectId, result), this.threads.handoff(result.id), this.threads.pendingActions(scope, result.id),
+      this.threads.sendRefusalOf(projectId, result), result.worktrees.length === 1 ? this.threads.handoff(result.id, result.worktrees[0].repoId) : Promise.resolve({ plan: null, run: null }), this.threads.pendingActions(scope, result.id),
       result.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(result.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
       this.threads.publishPrSupported(result), this.threads.movable(result), this.openTicketPr(result),
     ]);
-    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn: await withSlotHolders(this.threads, scope, queuedTurn), publishPrSupported, movable, ticketOpenPr };
+    const worktrees = await Promise.all(result.worktrees.map(async (row) => ({ ...row, handoff: result.worktrees.length === 1 ? handoff : await this.threads.handoff(result.id, row.repoId) })));
+    return { ...result, worktrees, sendRefusal, handoff, pendingActions, queuedTurn: await withSlotHolders(this.threads, scope, queuedTurn), publishPrSupported, movable, ticketOpenPr };
   }
 
   /**
@@ -156,8 +157,7 @@ export class ThreadsService {
     const thread = await this.threads.lockForFlow(projectId, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     if (thread.kind !== 'REPO') throw new ConflictAppException({}, 'threads.notRepoThread');
-    const worktree = thread.worktrees.find((row) => row.repoId === thread.repoId);
-    if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
+    const worktree = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
     if (!worktree.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
@@ -258,9 +258,7 @@ export class ThreadsService {
   async plan(projectId: string, threadId: string, userId: string, input: PlanThreadDto, canOperate = false, ticketActor?: TicketActor): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    // 1a-R3: Plan is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
-    const worktree = thread.worktrees[0];
-    if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
+    const worktree = resolveThreadWorktree(thread.worktrees, input.repoId);
     const { repoId, feature, specPath } = worktree;
     // Permissions P1 US-002: ownership comes from the keys — an any-row `thread.plan` holder plans another creator's
     // thread, and its own dispatch is the job's requester. A `.own` holder keeps the creator compare.
@@ -285,13 +283,12 @@ export class ThreadsService {
   async run(projectId: string, threadId: string, userId: string, input: RunThreadDto, canOperate = false, ticketActor?: TicketActor): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    // 1a-R3: Run is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
-    const { repoId, feature } = repoThreadFields(thread);
+    const { repoId, feature } = resolveThreadWorktree(thread.worktrees, input.repoId);
     // Permissions P1 US-002: as Plan — the any-row `thread.run` holder runs another creator's thread as itself.
     if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
-    const { plan } = await this.threads.handoff(thread.id);
+    const { plan } = await this.threads.handoff(thread.id, repoId);
     if (plan?.state !== 'COMPLETED') throw new ConflictAppException({}, 'threads.notPlanned');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
     const ticket = thread.ticket;
@@ -305,8 +302,8 @@ export class ThreadsService {
     }, { threadId, originThreadId: threadId, auditKey: 'thread.run', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
-  publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {
-    return this.threads.publish(projectId, threadId, userId, canOperate, openPr);
+  publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false, repoId?: string): Promise<{ jobId: string | null }> {
+    return this.threads.publish(projectId, threadId, userId, canOperate, openPr, repoId);
   }
 
   /**
@@ -314,8 +311,8 @@ export class ThreadsService {
    * with the auto-review settings a review runs with, and the principal that asked for the PR. Null when the
    * thread is gone. The listener asks this after the publish commits, never inside the ingest transaction.
    */
-  prContext(threadId: string): Promise<ThreadPrContext | null> {
-    return this.threads.prContext(threadId);
+  prContext(threadId: string, repoId?: string): Promise<ThreadPrContext | null> {
+    return this.threads.prContext(threadId, repoId);
   }
 
   /**
@@ -323,12 +320,12 @@ export class ThreadsService {
    * reason. It is bookkeeping beside a job that already exists or was already refused, so it counts no write of
    * its own: the dispatch it follows records `system.thread-pr-review.dispatch`.
    */
-  recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void> {
-    return bookkeeping('fleet.thread-pr-bookkeeping', () => this.threads.recordPrReview(threadId, update));
+  recordPrReview(threadId: string, update: ThreadPrReviewUpdate, repoId?: string): Promise<void> {
+    return bookkeeping('fleet.thread-pr-bookkeeping', () => this.threads.recordPrReview(threadId, update, repoId));
   }
 
-  discard(projectId: string, threadId: string, userId: string, canOperate = false): Promise<{ jobId: string }> {
-    return this.threads.discard(projectId, threadId, userId, canOperate);
+  discard(projectId: string, threadId: string, userId: string, canOperate = false, repoId?: string): Promise<{ jobId: string }> {
+    return this.threads.discard(projectId, threadId, userId, canOperate, repoId);
   }
 
   /**

@@ -1,45 +1,32 @@
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
-import { repoThreadFields } from './chat-thread.domain';
+import { resolveThreadWorktree } from './chat-thread.domain';
+import type { ThreadWorktreeRecord } from './thread-worktree.domain';
 
-/**
- * US-002 AC-3, AC-8, AC-9, AC-10 — the REPO-only guard: a REPO thread (or a row with no/unknown kind, which
- * older fixtures and rows produce) yields its four repo fields; a PROJECT or WORKSPACE thread, or any null
- * field, is a 409.
- */
-describe('repoThreadFields (US-002)', () => {
-  const fields = { repoId: 'r1', baseRef: 'trunk', feature: 'auth', specPath: '.nax/features/auth/spec.md' };
+const a: ThreadWorktreeRecord = {
+  id: 'w1', threadId: 't1', repoId: 'r1', repo: 'acme/one', feature: 'f', baseRef: 'main',
+  specPath: '.nax/features/f/spec.md', writtenPaths: [], publishedSha: null, specPublished: false,
+  lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null,
+  prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null,
+  createdAt: new Date(), updatedAt: new Date(),
+};
 
-  it('AC-3: a thread object with no kind property and all four fields set returns those four values', () => {
-    expect(repoThreadFields({ ...fields })).toEqual(fields);
+describe('resolveThreadWorktree', () => {
+  it('AC-1: no worktrees throws threads.noWorktree conflict', () => {
+    expect(() => resolveThreadWorktree([])).toThrow(ConflictAppException);
+    expect(() => resolveThreadWorktree([])).toThrow(expect.objectContaining({ prefix: 'threads.noWorktree' }));
   });
-
-  it('AC-8: a REPO thread with all four fields set returns those four values', () => {
-    expect(repoThreadFields({ kind: 'REPO', ...fields })).toEqual(fields);
+  it('AC-2: unknown repository throws threads.noWorktree with repoId args', () => {
+    expect(() => resolveThreadWorktree([a], 'other')).toThrow(ConflictAppException);
+    expect(() => resolveThreadWorktree([a], 'other')).toThrow(expect.objectContaining({ prefix: 'threads.noWorktree', args: { repoId: 'other' } }));
   });
-
-  it('treats an unknown kind like an absent one, so a future kind cannot crash a REPO row', () => {
-    expect(repoThreadFields({ kind: 'FUTURE' as never, ...fields })).toEqual(fields);
+  it('returns the sole worktree or the explicitly addressed worktree', () => {
+    const b = { ...a, id: 'w2', repoId: 'r2' };
+    expect(resolveThreadWorktree([a])).toBe(a);
+    expect(resolveThreadWorktree([a, b], 'r2')).toBe(b);
   });
-
-  it('US-001 AC-10: a WORKSPACE thread throws ConflictAppException with the threads.notRepoThread key', () => {
-    expect(() => repoThreadFields({ kind: 'WORKSPACE', repoId: 'r1', baseRef: 'main', feature: 'f', specPath: 's' }))
-      .toThrow(ConflictAppException);
-    expect(() => repoThreadFields({ kind: 'WORKSPACE', ...fields }))
-      .toThrow(expect.objectContaining({ code: 409, httpStatus: 409, prefix: 'threads.notRepoThread' }));
-  });
-
-  it('AC-9: a PROJECT thread throws ConflictAppException with the threads.notRepoThread key', () => {
-    expect(() => repoThreadFields({ kind: 'PROJECT', ...fields }))
-      .toThrow(expect.objectContaining({ code: 409, httpStatus: 409, prefix: 'threads.notRepoThread' }));
-  });
-
-  it('AC-10: a REPO thread whose feature is null throws ConflictAppException with the threads.notRepoThread key', () => {
-    expect(() => repoThreadFields({ kind: 'REPO', ...fields, feature: null }))
-      .toThrow(expect.objectContaining({ code: 409, httpStatus: 409, prefix: 'threads.notRepoThread' }));
-  });
-
-  it.each(['repoId', 'baseRef', 'feature', 'specPath'] as const)('a REPO thread whose %s is null is refused', (field) => {
-    expect(() => repoThreadFields({ kind: 'REPO', ...fields, [field]: null }))
-      .toThrow(expect.objectContaining({ prefix: 'threads.notRepoThread' }));
+  it('requires a repository for an ambiguous target', () => {
+    expect(() => resolveThreadWorktree([a, { ...a, repoId: 'r2' }])).toThrow(ValidationAppException);
+    expect(() => resolveThreadWorktree([a, { ...a, repoId: 'r2' }])).toThrow(expect.objectContaining({ prefix: 'threads.worktreeRequired', args: { reason: 'repoId' } }));
   });
 });

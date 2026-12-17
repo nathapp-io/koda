@@ -153,7 +153,7 @@ export class WorkspaceThreadsService {
     const scope = { kind: 'workspace', userId } as const;
     const thread = await this.requireOwnedThread(userId, id);
     const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable] = await Promise.all([
-      this.threads.sendRefusalOf(thread.projectId, thread), this.threads.handoff(thread.id), this.threads.pendingActions(scope, thread.id),
+      this.threads.sendRefusalOf(thread.projectId, thread), Promise.resolve({ plan: null, run: null }), this.threads.pendingActions(scope, thread.id),
       thread.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(thread.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),

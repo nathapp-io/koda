@@ -126,7 +126,7 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
       }),
     },
     chatThread: {
-      findUnique: vi.fn(async () => thread),
+      findUnique: vi.fn(async () => ({ ...thread, worktrees: [{ ...thread, id: 'W', threadId: 'T', repoId: 'R' }] })),
       update: vi.fn(async ({ data }: { data: Partial<typeof thread> }) => {
         // Prisma rejects an update with no fields ("at least one field is required"), aborting the fold transaction.
         if (Object.keys(data).length === 0) throw new Error('chatThread.update: empty data');
@@ -135,7 +135,7 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
     },
     threadIngestCursor: { upsert: vi.fn(async () => cursor) },
     // thread-grow-in-place US-003: every write-path and session_started fold mirrors onto the thread's only worktree.
-    threadWorktree: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    threadWorktree: { findMany: vi.fn(async () => [{ id: 'W' }]), updateMany: vi.fn(async () => ({ count: 1 })) },
     // 1b-D4: the runner's stored capabilities decide the tools notice; a job with no runner never reads this.
     runner: { findUnique: vi.fn(async () => opts.runner ?? null) },
     $executeRaw: vi.fn(async () => 0),
@@ -174,7 +174,7 @@ describe('thread publish events (US-012)', () => {
     const received: unknown[] = [];
     emitter.on('thread.spec.published', (event) => { expect(committed).toBe(true); received.push(event); });
     await repoWith(client, undefined, emitter, () => { committed = true; }).fold(batch([published]));
-    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null, previousPrNumber: null }]);
+    expect(received).toEqual([{ threadId: 'T', repoId: 'R', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null, previousPrNumber: null }]);
   });
 
   it('US-002 AC-6: publication event carries PR metadata and a null previous PR number', async () => {
@@ -186,7 +186,7 @@ describe('thread publish events (US-012)', () => {
       pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true } };
     await repoWith(client, undefined, emitter).fold(batch([line]));
     expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
-    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null,
+    expect(received).toEqual([{ threadId: 'T', repoId: 'R', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null,
       previousPrNumber: null, pr: line.pr }]);
   });
 
@@ -196,7 +196,7 @@ describe('thread publish events (US-012)', () => {
     const received: unknown[] = [];
     emitter.on('thread.spec.published', (event) => received.push(event));
     await repoWith(client, undefined, emitter).fold(batch([published]));
-    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null, previousPrNumber: 7 }]);
+    expect(received).toEqual([{ threadId: 'T', repoId: 'R', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null, previousPrNumber: 7 }]);
   });
 
   it('US-002 AC-5: PR error preserves the existing PR URL and number', async () => {

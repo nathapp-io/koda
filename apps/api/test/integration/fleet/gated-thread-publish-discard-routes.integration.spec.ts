@@ -39,6 +39,7 @@ describeIntegration('gated project thread publish and discard routes', () => {
       title: `Gated thread ${n}`, createdById: agent.id, createdByType: 'AGENT', runnerId: runner.id,
       backend: { kind: 'native', model: 'm1' }, skills: [], specPath: '.nax/features/thread/spec.md',
       writtenPaths: ['README.md'],
+      worktrees: { create: { repoId: world.repoId, feature: `gated-thread-${n}`, baseRef: 'main', specPath: '.nax/features/thread/spec.md', writtenPaths: ['README.md'] } },
     } });
   };
 

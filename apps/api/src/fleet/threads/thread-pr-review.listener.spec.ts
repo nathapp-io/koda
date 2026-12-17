@@ -32,7 +32,7 @@ const CONTEXT: ThreadPrContext = {
 
 function event(over: Partial<ThreadSpecPublishedEvent> = {}): ThreadSpecPublishedEvent {
   return {
-    threadId: 't1', sha: 'a'.repeat(40), paths: ['docs/spec.md'], previousSha: null,
+    threadId: 't1', repoId: 'r1', sha: 'a'.repeat(40), paths: ['docs/spec.md'], previousSha: null,
     pr: { url: URL, number: 7, created: true }, previousPrNumber: null,
     ...over,
   };
@@ -94,13 +94,13 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
   it('records the created job id from DispatchResultDto.job.id on the thread', async () => {
     const { listener, threads } = build();
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' }, 'r1');
   });
 
   it('dispatches only after the publisher is rechecked against the thread project', async () => {
     const { listener, threads, access, jobs } = build();
     await listener.onThreadSpecPublished(event());
-    expect(threads.prContext).toHaveBeenCalledExactlyOnceWith('t1');
+    expect(threads.prContext).toHaveBeenCalledExactlyOnceWith('t1', 'r1');
     expect(access.mayDispatchOnBehalf).toHaveBeenCalledExactlyOnceWith({ id: 'publisher', type: 'USER' }, 'p1');
     expect(threads.prContext.mock.invocationCallOrder[0]).toBeLessThan(access.mayDispatchOnBehalf.mock.invocationCallOrder[0]);
     expect(access.mayDispatchOnBehalf.mock.invocationCallOrder[0]).toBeLessThan(jobs.dispatch.mock.invocationCallOrder[0]);
@@ -130,7 +130,7 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
     expect(jobs.dispatch).not.toHaveBeenCalled();
     expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', {
       error: context && (context as ThreadPrContext).repoId === null ? 'dispatch_refused' : 'not_allowed',
-    });
+    }, 'r1');
   });
 
   it('does not dispatch without a recorded PR requester', async () => {
@@ -138,25 +138,25 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
     await listener.onThreadSpecPublished(event());
     expect(access.mayDispatchOnBehalf).not.toHaveBeenCalled();
     expect(jobs.dispatch).not.toHaveBeenCalled();
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' }, 'r1');
   });
 
   it('never throws and records a stable failure when dispatch or context lookup fails', async () => {
     const refused = build({ dispatch: async () => { throw new Error('conflict'); } });
     await expect(refused.listener.onThreadSpecPublished(event())).resolves.toBeUndefined();
-    expect(refused.threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_failed' });
+    expect(refused.threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_failed' }, 'r1');
 
     const broken = build();
     broken.threads.prContext.mockRejectedValue(new Error('db down'));
     await expect(broken.listener.onThreadSpecPublished(event())).resolves.toBeUndefined();
     expect(broken.jobs.dispatch).not.toHaveBeenCalled();
-    expect(broken.threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_failed' });
+    expect(broken.threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_failed' }, 'r1');
   });
 
   it('AC-1: records not_allowed when the publisher cannot dispatch on its behalf', async () => {
     const { listener, threads } = build({ allowed: false });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' }, 'r1');
   });
 
   it('AC-2: does not dispatch when the publisher cannot dispatch on its behalf', async () => {
@@ -168,13 +168,13 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
   it('AC-3: records not_allowed when the PR context has no requester', async () => {
     const { listener, threads } = build({ context: { ...CONTEXT, requestedBy: null } });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' }, 'r1');
   });
 
   it('AC-4: records dispatch_refused and does not dispatch when the repo is gone', async () => {
     const { listener, threads, jobs } = build({ context: { ...CONTEXT, repoId: null } });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' }, 'r1');
     expect(jobs.dispatch).not.toHaveBeenCalled();
   });
 
@@ -187,13 +187,13 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
   ])('%s: records %s as %s', async (_ac, _case, error, expected) => {
     const { listener, threads } = build({ dispatch: async () => { throw error; } });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: expected });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: expected }, 'r1');
   });
 
   it('AC-10: records dispatch_failed for an arbitrary error', async () => {
     const { listener, threads } = build({ dispatch: async () => { throw new Error('secret-text'); } });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_failed' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_failed' }, 'r1');
   });
 
   it('AC-11: warns with the exception class and never logs secret error text', async () => {
@@ -213,18 +213,18 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
   it('AC-13: records not_allowed when stored publisher access is unknown', async () => {
     const { listener, threads } = build({ allowed: false });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' }, 'r1');
   });
 
   it('AC-14: records not_allowed when stored publisher is disabled', async () => {
     const { listener, threads } = build({ allowed: false });
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'not_allowed' }, 'r1');
   });
 
   it('AC-15: successful dispatch records its job id and clears the review error', async () => {
     const { listener, threads } = build();
     await listener.onThreadSpecPublished(event());
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' }, 'r1');
   });
 });

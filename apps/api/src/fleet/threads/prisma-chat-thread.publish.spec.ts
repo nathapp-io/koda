@@ -35,7 +35,7 @@ function publishRepo(opts: Opts = {}) {
     createdById: 'U', runnerId: 'RN', status: 'ACTIVE', mode: 'read', maxCostUsd: new Prisma.Decimal('5'),
     costUsd: new Prisma.Decimal('0'), specPath: '.nax/features/f/spec.md', skills: [],
     backend: { kind: 'native', model: 'm1' }, writtenPaths: [],
-    worktrees: [{ repoId: 'R', writtenPaths: opts.thread?.writtenPaths ?? [], specPublished: true }],
+    worktrees: [{ repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md', writtenPaths: opts.thread?.writtenPaths ?? [], specPublished: true }],
     ...opts.thread,
   };
   const runner = opts.runner === undefined
@@ -46,7 +46,7 @@ function publishRepo(opts: Opts = {}) {
   const commands: Array<Record<string, unknown>> = [];
   const prisma = {
     client: {
-      chatThread: { findFirst: vi.fn(async () => (opts.thread === null ? null : thread)), update: vi.fn(async () => ({})) },
+      chatThread: { findFirst: vi.fn(async () => (opts.thread === null ? null : thread)), update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })) },
       threadWorktree: { updateMany: vi.fn(async () => ({ count: 1 })) },
       project: { findUnique: vi.fn(async () => ({ slug: 'web' })) },
       user: { findUnique: vi.fn(async () => ({ name: 'Publisher' })) },
@@ -88,14 +88,14 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     const { repo, jobs, prisma } = publishRepo({ thread: { mode: 'read', writtenPaths: ['docs/a.md'] }, runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } } });
     await expect(repo.publish('P', 'T', 'U', false, true)).rejects.toMatchObject({ prefix: 'threads.openPrNotAllowed' });
     expect(jobs.createJob).not.toHaveBeenCalled();
-    expect(prisma.client.chatThread.update).not.toHaveBeenCalled();
+    expect(prisma.client.chatThread.updateMany).not.toHaveBeenCalled();
   });
 
   it('US-003 AC-4: refuses openPr when runner capability is missing before creating work', async () => {
     const { repo, jobs, prisma } = publishRepo({ thread: { mode: 'full', writtenPaths: [] } });
     await expect(repo.publish('P', 'T', 'U', false, true)).rejects.toMatchObject({ prefix: 'threads.runnerOutdated' });
     expect(jobs.createJob).not.toHaveBeenCalled();
-    expect(prisma.client.chatThread.update).not.toHaveBeenCalled();
+    expect(prisma.client.chatThread.updateMany).not.toHaveBeenCalled();
   });
 
   it('US-003 AC-5/6: stores publisher only when openPr is accepted', async () => {
@@ -104,10 +104,10 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
       runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } },
     });
     await repo.publish('P', 'T', 'U', false, true);
-    expect(client.chatThread.update).toHaveBeenCalledExactlyOnceWith({ where: { id: 'T' }, data: { prRequestedById: 'U', prRequestedByType: 'USER' } });
-    client.chatThread.update.mockClear();
+    expect(client.chatThread.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { id: 'T', kind: 'REPO' }, data: { prRequestedById: 'U', prRequestedByType: 'USER' } });
+    client.chatThread.updateMany.mockClear();
     await repo.publish('P', 'T', 'U', false, false);
-    expect(client.chatThread.update).not.toHaveBeenCalled();
+    expect(client.chatThread.updateMany).not.toHaveBeenCalled();
   });
 
   it('US-004 AC-1: publish guard reads worktree writtenPaths, not the thread mirror', async () => {
@@ -230,7 +230,7 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
 
     expect(jobs.createJob).not.toHaveBeenCalled();
     expect(commands).toHaveLength(0);
-    expect(prisma.client.chatThread.update).not.toHaveBeenCalled();
+    expect(prisma.client.chatThread.updateMany).not.toHaveBeenCalled();
   });
 
   it('B3: a steering message blocks publish the same way with no active job', async () => {

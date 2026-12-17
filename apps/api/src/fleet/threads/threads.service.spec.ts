@@ -708,7 +708,7 @@ describe('ThreadsService.discard (US-004)', () => {
 
     await expect(service.discard('p1', 't1', 'u1')).resolves.toEqual({ jobId: 'job-d1' });
     // US-002: the creator compare is the repository's, and `canOperate` rides last (absent = false).
-    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', false);
+    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', false, undefined);
   });
 
   it('US-002: forwards the any-row key holder\'s canOperate so the repository skips the creator compare', async () => {
@@ -717,7 +717,7 @@ describe('ThreadsService.discard (US-004)', () => {
 
     await service.discard('p1', 't1', 'u1', true);
 
-    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', true);
+    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', true, undefined);
   });
 });
 
@@ -851,7 +851,7 @@ describe('ThreadsService canOperate (US-002)', () => {
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_STOP_TURN', {}, true);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_CLOSE', {}, true);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_ANSWER', { requestId: 'q1', text: 'yes' }, true);
-    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', true, false);
+    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', true, false, undefined);
     expect(threads.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1', userId: 'u1', canOperate: true }));
   });
 
@@ -872,7 +872,7 @@ describe('ThreadsService canOperate (US-002)', () => {
 
     expect(threads.updateCap).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', '3', false);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_STOP_TURN', {}, false);
-    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', false, false);
+    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', false, false, undefined);
     expect(threads.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ canOperate: false }));
   });
 
@@ -1091,7 +1091,7 @@ describe('ThreadsService.prContext / recordPrReview (thread-publish-pr US-005)',
     const { service, threads } = build(context);
     await expect(service.prContext('t1')).resolves.toEqual(context);
     await expect(service.prContext('t1')).resolves.toMatchObject({ repoId: null });
-    expect(threads.prContext).toHaveBeenCalledWith('t1');
+    expect(threads.prContext).toHaveBeenCalledWith('t1', undefined);
   });
 
   it('answers null for a thread that no longer exists', async () => {
@@ -1102,12 +1102,12 @@ describe('ThreadsService.prContext / recordPrReview (thread-publish-pr US-005)',
   it('records a dispatched job id on the thread', async () => {
     const { service, threads } = build();
     await service.recordPrReview('t1', { jobId: 'J1' });
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' }, undefined);
   });
 
   it('records a refused dispatch as the thread error', async () => {
     const { service, threads } = build();
     await service.recordPrReview('t1', { error: 'dispatch_refused' });
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' }, undefined);
   });
 });

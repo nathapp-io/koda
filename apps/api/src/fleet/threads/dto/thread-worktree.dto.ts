@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import type { ThreadWriteResult } from '../domain/chat-thread.domain';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { ChatThreadHandoff, ThreadWriteResult } from '../domain/chat-thread.domain';
 
 /**
  * thread-grow-in-place US-002: one worktree of a thread, as every thread read answers it. A REPO thread carries
@@ -12,6 +12,7 @@ import type { ThreadWriteResult } from '../domain/chat-thread.domain';
  * the checkout stale (`stale`), and the PR and review state. Per-worktree handoff is added by US-006.
  */
 export class ThreadWorktreeDto {
+  @ApiPropertyOptional({ type: 'object', properties: { plan: { type: 'object', nullable: true, additionalProperties: true }, run: { type: 'object', nullable: true, additionalProperties: true } } }) handoff?: ChatThreadHandoff;
   @ApiProperty({ description: 'The worktree id' }) id: string;
   @ApiProperty({ description: 'The thread this worktree belongs to' }) threadId: string;
   @ApiProperty({ description: 'The repository of the worktree' }) repoId: string;

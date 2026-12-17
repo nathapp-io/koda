@@ -143,6 +143,7 @@ export interface SessionStartedThreadLine {
   mode?: ThreadMode;
   /** Present only when the runner marks the session's worktree stale (fleet S5a §4). */
   stale?: true;
+  staleRepoIds?: string[];
 }
 
 export interface SessionClosedThreadLine {
@@ -243,6 +244,7 @@ export type SessionThreadLine = SessionStartedThreadLine | SessionClosedThreadLi
 
 /** Write-path lines (fleet S5a §4): the runner's own writes to the thread's worktree and its Publish or Discard results. */
 export interface WriteDocThreadLine {
+  repoId?: string;
   type: 'write_doc';
   at?: string;
   path: string;
@@ -250,6 +252,7 @@ export interface WriteDocThreadLine {
 }
 
 export interface PublishedThreadLine {
+  repoId?: string;
   type: 'published';
   at?: string;
   sha: string;
@@ -260,18 +263,21 @@ export interface PublishedThreadLine {
 }
 
 export interface PublishFailedThreadLine {
+  repoId?: string;
   type: 'publish_failed';
   at?: string;
   reason: string;
 }
 
 export interface DiscardedThreadLine {
+  repoId?: string;
   type: 'discarded';
   at?: string;
   tipSha: string;
 }
 
 export interface DiscardFailedThreadLine {
+  repoId?: string;
   type: 'discard_failed';
   at?: string;
   reason: string;
@@ -361,8 +367,9 @@ function parsePublishedPr(value: unknown): ThreadPublishedPr | undefined {
 }
 
 /** Keeps the runner's `at` only when it parses as a date; the fold stamps its own time otherwise. */
-function withRunnerAt<T extends SessionThreadLine | WriteThreadLine>(line: T, at: unknown): T {
-  return isIsoDate(at) ? { ...line, at } : line;
+function withRunnerAt<T extends SessionThreadLine | WriteThreadLine>(line: T, at: unknown, repoId?: unknown): T {
+  const addressed = typeof repoId === 'string' ? { ...line, repoId } : line;
+  return isIsoDate(at) ? { ...addressed, at } : addressed;
 }
 
 /**
@@ -695,6 +702,7 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
   const value = parsed as Record<string, unknown>;
   if (typeof value.type !== 'string') return { bad: true };
   if (IGNORED_TYPES.has(value.type)) return { ignored: true };
+  if (['write_doc', 'published', 'publish_failed', 'discarded', 'discard_failed'].includes(value.type) && value.repoId !== undefined && !isNonEmptyString(value.repoId, 64)) return { bad: true };
   switch (value.type) {
     case 'input_consumed': {
       if (typeof value.messageId !== 'string' || value.messageId.length < 1 || value.messageId.length > 64) return { bad: true };
@@ -764,6 +772,10 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
     case 'session_started': {
       if (typeof value.resumed !== 'boolean' || (value.stale !== undefined && value.stale !== true)) return { bad: true };
       const line: SessionStartedThreadLine = { type: 'session_started', resumed: value.resumed };
+      if (value.staleRepoIds !== undefined) {
+        if (!Array.isArray(value.staleRepoIds) || !value.staleRepoIds.every((id) => isNonEmptyString(id, 64))) return { bad: true };
+        line.staleRepoIds = value.staleRepoIds;
+      }
       if (value.stale === true) line.stale = true;
       if (THREAD_MODES.includes(value.mode as ThreadMode)) line.mode = value.mode as ThreadMode;
       return withRunnerAt(line, value.at);
@@ -774,7 +786,7 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return isNonEmptyString(value.reason, 64) ? withRunnerAt({ type: 'session_failed', reason: value.reason }, value.at) : { bad: true };
     case 'write_doc':
       return isNonEmptyString(value.path, PATH_MAX) && isIntegerAtLeastZero(value.bytes)
-        ? withRunnerAt({ type: 'write_doc', path: value.path, bytes: value.bytes }, value.at)
+        ? withRunnerAt({ type: 'write_doc', path: value.path, bytes: value.bytes }, value.at, value.repoId)
         : { bad: true };
     case 'published': {
       if (!isCommitSha(value.sha) || !isPathList(value.paths) || !isPathList(value.ignored) || typeof value.specPresent !== 'boolean') return { bad: true };
@@ -783,14 +795,14 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
         const pr = parsePublishedPr(value.pr);
         if (pr) line.pr = pr;
       }
-      return withRunnerAt(line, value.at);
+      return withRunnerAt(line, value.at, value.repoId);
     }
     case 'publish_failed':
-      return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'publish_failed', reason: value.reason }, value.at) : { bad: true };
+      return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'publish_failed', reason: value.reason }, value.at, value.repoId) : { bad: true };
     case 'discarded':
-      return isCommitSha(value.tipSha) ? withRunnerAt({ type: 'discarded', tipSha: value.tipSha }, value.at) : { bad: true };
+      return isCommitSha(value.tipSha) ? withRunnerAt({ type: 'discarded', tipSha: value.tipSha }, value.at, value.repoId) : { bad: true };
     case 'discard_failed':
-      return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'discard_failed', reason: value.reason }, value.at) : { bad: true };
+      return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'discard_failed', reason: value.reason }, value.at, value.repoId) : { bad: true };
     case 'todo_list':
       return parseTodoList(value) ?? { bad: true };
     case 'mcp_status':

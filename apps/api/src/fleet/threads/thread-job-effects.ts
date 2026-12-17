@@ -238,9 +238,15 @@ export class ThreadJobEffects {
     if (!job?.threadId) return;
     const lastWrite: ThreadWriteResult = { kind: 'publish_failed', jobId: command.jobId, at: new Date().toISOString(), reason: detail.slice(0, 64) };
     const data = { lastWrite: lastWrite as unknown as Prisma.InputJsonValue };
-    await this.prisma.client.chatThread.update({ where: { id: job.threadId }, data });
-    // thread-grow-in-place US-003: the thread's only worktree row carries the same outcome.
-    await this.prisma.client.threadWorktree.updateMany({ where: { threadId: job.threadId }, data });
+    // Like ingest, take job -> thread locks before resolving the checkout.
+    await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${job.threadId} FOR UPDATE`;
+    const repoId = (command.payload as { repoId?: unknown } | null)?.repoId;
+    const worktrees = await this.prisma.client.threadWorktree.findMany({
+      where: { threadId: job.threadId, ...(typeof repoId === 'string' ? { repoId } : {}) }, select: { id: true }, take: 2,
+    });
+    if (worktrees.length !== 1) return;
+    await this.prisma.client.chatThread.updateMany({ where: { id: job.threadId, kind: 'REPO' }, data });
+    await this.prisma.client.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data });
   }
 
   /**

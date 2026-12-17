@@ -21,7 +21,7 @@ interface Opts {
 
 function discardRepo(opts: Opts = {}) {
   const thread = {
-    id: 'T', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'Discard test', createdById: 'U',
+    id: 'T', kind: 'REPO', worktrees: [{ id: 'W', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md' }], projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'Discard test', createdById: 'U',
     runnerId: 'RN', status: 'ACTIVE', maxCostUsd: new Prisma.Decimal('5'), costUsd: new Prisma.Decimal('0'),
     specPath: '.nax/features/f/spec.md', skills: [], backend: { kind: 'native', model: 'm1' }, writtenPaths: [],
     ...opts.thread,

@@ -42,11 +42,15 @@ describeDb('US-003 thread publish', () => {
 
   afterAll(async () => { if (app) await app.close(); });
 
-  const makeThread = (over: Record<string, unknown> = {}) => db.chatThread.create({ data: {
-    projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature: `publish-${Math.random().toString(36).slice(2)}`,
-    title: 'Publish test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-    specPath: '.nax/features/publish/spec.md', ...over,
-  } });
+  const makeThread = (over: Record<string, unknown> = {}) => {
+    const feature = `publish-${Math.random().toString(36).slice(2)}`;
+    return db.chatThread.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature,
+      title: 'Publish test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
+      specPath: '.nax/features/publish/spec.md', ...over,
+      worktrees: { create: { repoId: world.repoId, feature, baseRef: 'trunk', specPath: '.nax/features/publish/spec.md', writtenPaths: (over.writtenPaths ?? []) as string[] } },
+    } });
+  };
   const publish = (id: string, token = world.tokens.dev, body?: unknown) => {
     const req = request(httpServer).post(`/api/projects/web/threads/${id}/publish`).set('Authorization', `Bearer ${token}`);
     return body === undefined ? req : req.send(body);
