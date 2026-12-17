@@ -77,6 +77,7 @@ Principles:
 | 28 | [Project knowledge search](./PROJECT-SEARCH.md) | Implemented on `feat/project-knowledge-search` |
 | 29 | [Consolidated navigation](./NAVIGATION.md) | Implemented on `feat/consolidated-navigation` |
 | 30 | UX P2 narrow-screen fixes | Implemented locally — web-ux-p2-fixes US-008 constrains assignee text, wraps settled comments, keeps board scroll hints sticky, stacks timeline rows and sizes the log pane to remaining viewport height |
+| 31 | Full-width thread page with one scroll area | **Implemented** — thread-responsive-layout US-003: the layout's `fillHeight` page meta gives both thread detail pages the viewport height, so the page is a full-width flex column whose transcript is the only scroll area, the transcript scrollbar and the document `color-scheme` follow dark mode, and both new-thread forms start at a $10 cap |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -172,6 +173,8 @@ Update these in Slice 3 (or sooner if you touch the area):
 
 | Date | Decision | Why |
 |:-----|:---------|:----|
+| 2026-12-31 | The thread detail pages opt into the viewport height with `definePageMeta({ fillHeight: true })`; the layout adds `h-dvh` to its main column and `flex flex-1 flex-col min-h-0` to `<main>` only for that flag, the page root is a full-width flex column that scrolls itself, and the transcript is its one flexible item (`flex-1` with a `min-h-64` floor) while every fixed panel keeps its natural height (`shrink-0`) | A `calc()` budget in the page would break whenever the sticky header or the breadcrumb bar changes, so the shell owns the height. The transcript becomes the only scroll area; only panels taller than the viewport make the page root scroll, and the window never scrolls on a thread page (thread-responsive-layout US-003) |
+| 2026-12-31 | The document gets `color-scheme: light` on `:root` and `dark` on `.dark` in `globals.css`, and the `thread-timeline` viewport adds `[scrollbar-width:thin]`, `[scrollbar-color:hsl(var(--border))_transparent]` and `dark:[color-scheme:dark]` | Every native scroller and control follows the theme, so the transcript's thin scrollbar is not a white bar in dark mode (thread-responsive-layout US-003) |
 | 2026-12-30 | Narrow-screen P2 fixes wrap settled approval comments and assignee names, keep board scroll hints sticky, stack fleet timeline metadata and size log scrolling to remaining viewport height | Preserve all text and existing behavior while keeping long content usable on narrow screens (web-ux-p2-fixes US-008) |
 | 2026-12-23 | Legacy fleet credentials and provider-key URLs redirect to `/admin/fleet/model-access`; navigation exposes one permission-gated Model access destination | Keep old bookmarks working while giving users one discoverable home for access, stored keys and profiles (US-006) |
 | 2026-12-04 | Fleet Repos gains an instance review-timing card above the registry, with approval-pending feedback and webhook readiness notes; per-repo timing remains in the repo dialog | US-007 owns the shared default and settings routes, while the later repo-dialog story owns per-repo overrides; mounting still makes no implicit forge checks |

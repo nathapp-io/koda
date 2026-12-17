@@ -1,6 +1,11 @@
 import { describe, test, expect } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
+import * as Vue from 'vue'
+import { ref } from 'vue'
+import { mountSfc } from '../helpers/mount-sfc'
+import type { FakeNode, Mounted } from '../helpers/mount-sfc'
+import { globalPermissionsStub } from '../helpers/permission-nav'
 
 const webDir = join(__dirname, '../..')
 const layoutPath = join(webDir, 'layouts', 'default.vue')
@@ -190,5 +195,82 @@ describe('US-002: layouts/default.vue has no console.log statements', () => {
   test('source does not contain console.log', () => {
     const source = readFileSync(layoutPath, 'utf-8')
     expect(source).not.toContain('console.log')
+  })
+})
+
+// ──────────────────────────────────────────────────────────────────────────────
+// US-003 — the opt-in `fillHeight` page meta hands the viewport height to the page
+// ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Mounts the real layout with the Nuxt auto-imports it reads, so the class lists on the main-area
+ * column and `<main id="main">` are the ones it really renders for a page's `route.meta`.
+ *
+ * The layout's own `onMounted` reads `window.matchMedia` (the lg drawer query) and attaches a
+ * keydown listener; the node test environment has no `window`, so a minimal one stands in for it.
+ */
+function mountLayout(meta: Record<string, unknown>) {
+  const previousWindow = globalThis.window
+  globalThis.window = {
+    matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  } as never
+  try {
+    const app = mountSfc(layoutPath, {
+      // `v-show` is Vue's runtime-dom directive and reads `el.style`, which the fake renderer's
+      // elements do not carry; a no-op directive keeps the sidebar's `v-show` mountable here.
+      alias: { vue: { ...Vue, vShow: { beforeMount: () => undefined, mounted: () => undefined, updated: () => undefined, unmounted: () => undefined } } },
+      globals: {
+        useI18n: () => ({ t: (key: string) => key, te: () => false }),
+        useAuth: () => ({ user: ref({ id: 'u1', email: 'owner@k.t' }), logout: async () => undefined }),
+        useRoute: () => ({ path: '/', params: {}, meta }),
+        useGlobalPermissions: () => globalPermissionsStub([]),
+      },
+    })
+    return { app, restore: () => { globalThis.window = previousWindow } }
+  } catch (error) {
+    globalThis.window = previousWindow
+    throw error
+  }
+}
+
+const classesOf = (node: FakeNode | undefined): string[] =>
+  node === undefined ? [] : String(node.props.class ?? '').split(/\s+/).filter(Boolean)
+
+/** `<main id="main">` and the main-area column that holds it (header, breadcrumbs and `<main>`). */
+function mainNodes(app: Mounted): { main: FakeNode; column: FakeNode } {
+  const main = app.find('main').find(node => node.props.id === 'main')
+  if (main === undefined) throw new Error('the layout rendered no main#main')
+  if (main.parent === null) throw new Error('main#main has no parent column')
+  return { main, column: main.parent }
+}
+
+describe('US-003 AC-10: fillHeight gives the page the viewport height', () => {
+  test('the main-area column is h-dvh and main#main is a min-h-0 flex column', () => {
+    const { app, restore } = mountLayout({ fillHeight: true })
+    try {
+      const { main, column } = mainNodes(app)
+      expect(classesOf(column)).toContain('h-dvh')
+      expect(classesOf(main)).toEqual(expect.arrayContaining(['flex', 'flex-1', 'flex-col', 'min-h-0']))
+    } finally {
+      app.unmount()
+      restore()
+    }
+  })
+})
+
+describe('US-003 AC-11: a page without fillHeight renders the layout as before', () => {
+  test('the main-area column has no h-dvh and main#main no flex-1 or min-h-0', () => {
+    const { app, restore } = mountLayout({})
+    try {
+      const { main, column } = mainNodes(app)
+      expect(classesOf(column)).not.toContain('h-dvh')
+      expect(classesOf(main)).not.toContain('flex-1')
+      expect(classesOf(main)).not.toContain('min-h-0')
+    } finally {
+      app.unmount()
+      restore()
+    }
   })
 })

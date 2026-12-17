@@ -1,6 +1,8 @@
 import { describe, test, expect, jest } from '@jest/globals'
 import * as Vue from 'vue'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, enI18n, toastRecorder } from '../helpers/fleet-harness'
@@ -825,5 +827,89 @@ describe('US-002 ThreadTimeline activity', () => {
     const complete = mountTimeline(threadDetail(), [message({ role: 'user', status: 'complete' })])
     expect(complete.one('[data-testid="thread-activity"]')).toBeUndefined()
     complete.unmount()
+  })
+})
+
+/**
+ * US-003: the transcript owns the thread page's only scroll area. The timeline's first root is the flexible item
+ * (`flex-1` with a `min-h-64` floor) that the page's flex column hands the remaining height to, and its
+ * `thread-timeline` viewport fills that item and carries the themed scrollbar. The follow/Latest logic is untouched,
+ * so AC-5 and AC-6 repeat its two contract points against the re-sized viewport.
+ */
+describe('US-003 the transcript fills the page and scrolls alone', () => {
+  const classesOf = (node: FakeNode): string[] => String(node.props.class ?? '').split(/\s+/).filter(Boolean)
+  const found = (node: FakeNode | undefined, what: string): FakeNode => {
+    if (node === undefined) throw new Error(`missing ${what}`)
+    return node
+  }
+  /** The timeline's own root nodes: its fragment's top-level elements, `#text` and `#comment` excluded. */
+  const rootElements = (app: Mounted): FakeNode[] =>
+    app.root.children.filter(child => child.tag !== '#text' && child.tag !== '#comment')
+  /** The committed en copy for a key, read straight out of the locale file (never a `t` stub). */
+  const localeValue = (key: string): string => {
+    const locale = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf-8')) as Record<string, unknown>
+    return key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale) as string
+  }
+  /** A fake viewport with the layout boxes jsdom never computes, plus the `focus()` Latest calls. */
+  const scrollable = (node: FakeNode): FakeNode & { scrollTop: number; scrollHeight: number; clientHeight: number } => {
+    Object.assign(node, { scrollTop: 0, clientHeight: 500, scrollHeight: 2000, focus: jest.fn() })
+    return node as FakeNode & { scrollTop: number; scrollHeight: number; clientHeight: number }
+  }
+
+  test('AC-3: the first root is the flexible item and its thread-timeline viewport fills it', () => {
+    const app = mountTimeline(threadDetail(), [message({ content: 'hello' })])
+
+    const firstRoot = rootElements(app)[0]
+    expect(classesOf(found(firstRoot, 'the timeline first root'))).toEqual(
+      expect.arrayContaining(['flex-1', 'min-h-64']),
+    )
+
+    const viewport = found(app.one('[data-testid="thread-timeline"]'), 'the thread-timeline viewport')
+    const viewportClasses = classesOf(viewport)
+    expect(viewportClasses).toEqual(expect.arrayContaining(['h-full', 'overflow-y-auto']))
+    expect(viewportClasses.filter(name => name.startsWith('max-h-'))).toEqual([])
+    // The viewport still lives inside that first root, so the flex budget reaches it.
+    expect(rootElements(app)[0]?.children).toContain(viewport)
+    app.unmount()
+  })
+
+  test('AC-4: the viewport carries the themed thin scrollbar and the dark color-scheme opt-in', () => {
+    const app = mountTimeline(threadDetail(), [message({ content: 'hello' })])
+
+    const viewportClasses = classesOf(found(app.one('[data-testid="thread-timeline"]'), 'the thread-timeline viewport'))
+    expect(viewportClasses).toEqual(expect.arrayContaining([
+      '[scrollbar-width:thin]',
+      '[scrollbar-color:hsl(var(--border))_transparent]',
+      'dark:[color-scheme:dark]',
+    ]))
+    app.unmount()
+  })
+
+  test('AC-5: the resize keeps the viewport tabbable and labelled from the en locale', () => {
+    const app = mountTimeline(threadDetail(), [message({ content: 'hello' })], { english: true })
+
+    const viewport = found(app.one('[data-testid="thread-timeline"]'), 'the thread-timeline viewport')
+    expect(viewport.props.tabindex).toBe('0')
+    expect(viewport.props['aria-label']).toBe(localeValue('fleet.threads.timeline.transcriptLabel'))
+    app.unmount()
+  })
+
+  test('AC-6: a scrolled-away viewport offers Latest, and Latest jumps to the bottom', async () => {
+    const app = mountTimeline(threadDetail(), [message({ content: 'hello' })])
+
+    const viewport = scrollable(found(app.one('[data-testid="thread-timeline"]'), 'the thread-timeline viewport'))
+    // A 2000 px transcript in a 500 px viewport, scrolled to the top: 1500 px away from the bottom.
+    expect(app.one('[data-testid="thread-latest"]')).toBeUndefined()
+
+    ;(viewport.props.onScroll as () => void)()
+    await Vue.nextTick()
+
+    const latest = found(app.one('[data-testid="thread-latest"]'), 'the thread-latest control')
+    ;(latest.props.onClick as () => void)()
+    await Vue.nextTick()
+
+    expect(viewport.scrollTop).toBe(viewport.scrollHeight)
+    expect(app.one('[data-testid="thread-latest"]')).toBeUndefined()
+    app.unmount()
   })
 })

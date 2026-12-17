@@ -6,6 +6,13 @@ const { t } = useI18n()
 const auth = useAuth()
 const route = useRoute()
 const viewedApproval = computed(() => /\/approvals\/?$/.test(route.path) && typeof route.query?.id === 'string' ? route.query.id : null)
+/**
+ * US-003: a page that owns its own scroll area asks for the whole viewport height with
+ * `definePageMeta({ fillHeight: true })`. The shell owns the height — a sticky header, an optional
+ * breadcrumb bar and the padding above it are the layout's to measure, so the page cannot compute a
+ * `calc()` of its own. Without the flag every class stays exactly as it was.
+ */
+const fillHeight = computed(() => route.meta?.fillHeight === true)
 const sidebarOpen = ref(true)
 const paletteOpen = ref(false)
 const mobile = ref(false)
@@ -586,7 +593,7 @@ const backTo = computed(() => {
     </aside>
 
     <!-- Main area -->
-    <div :inert="drawerActive" class="flex min-w-0 flex-1 flex-col" :class="sidebarOpen ? 'lg:ml-56' : ''">
+    <div :inert="drawerActive" class="flex min-w-0 flex-1 flex-col" :class="[sidebarOpen ? 'lg:ml-56' : '', fillHeight ? 'h-dvh' : '']">
       <!-- Header -->
       <header class="sticky top-0 z-30 flex h-14 min-w-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur sm:px-6">
         <div class="flex min-w-0 items-center gap-2">
@@ -642,7 +649,7 @@ const backTo = computed(() => {
       </div>
 
       <!-- Page content -->
-      <main id="main" tabindex="-1" class="px-4 py-4 sm:px-6">
+      <main id="main" tabindex="-1" class="px-4 py-4 sm:px-6" :class="fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''">
         <slot />
       </main>
     </div>

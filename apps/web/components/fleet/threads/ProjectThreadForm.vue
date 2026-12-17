@@ -93,7 +93,7 @@ function proposeTitle(message: string) {
 const { handleSubmit, isSubmitting, values, setFieldValue } = useForm({
   validationSchema: withThreadSuggestions(toTypedSchema(buildThreadCreateSchema(t)), proposeTitle, title => suggestedFeature(title, suffix.value)),
   initialValues: {
-    kind: route.query?.ticket || route.query?.kind === 'REPO' ? 'REPO' : 'PROJECT', repoId: '', baseRef: '', feature: '', title: '', maxCostUsd: 5,
+    kind: route.query?.ticket || route.query?.kind === 'REPO' ? 'REPO' : 'PROJECT', repoId: '', baseRef: '', feature: '', title: '', maxCostUsd: 10,
     agent: 'native', mode: 'read', model: '', effort: '', firstMessage: '', ...draft.initial,
   },
   keepValuesOnUnmount: true,

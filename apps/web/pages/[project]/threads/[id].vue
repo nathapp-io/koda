@@ -24,8 +24,13 @@ import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~
  * limited to the modes the caller holds the key for — own-row grants included, and another
  * creator's thread needs the any-row `thread.cap.update` authority (`allowedThreadModes`) — and the
  * cards decide through the same controller, so both land on the project-scoped routes.
+ *
+ * thread-responsive-layout US-003: the page is full-width (`fillHeight`) and owns the only scroll area. The root is a
+ * flex column that takes the height the layout hands it and scrolls itself; the transcript's first root is the one
+ * flexible item (`flex-1` with a `min-h-64` floor) and every fixed panel around it keeps its natural height
+ * (`shrink-0`), so the transcript scrolls on its own until those panels exceed the viewport.
  */
-definePageMeta({ layout: 'default' })
+definePageMeta({ layout: 'default', fillHeight: true })
 
 const route = useRoute()
 const { t } = useI18n()
@@ -197,11 +202,11 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
 </script>
 
 <template>
-  <div class="mx-auto min-w-0 max-w-5xl space-y-4">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col space-y-4 overflow-y-auto" data-testid="thread-page">
     <template v-if="controller.thread.value">
-      <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" />
-      <FleetThreadsThreadPrStatus :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-error-detail="controller.thread.value.lastWrite?.kind === 'published' ? controller.thread.value.lastWrite.pr?.detail : null" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
-      <div class="flex flex-wrap items-center gap-2">
+      <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" />
+      <FleetThreadsThreadPrStatus class="shrink-0" :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-error-detail="controller.thread.value.lastWrite?.kind === 'published' ? controller.thread.value.lastWrite.pr?.detail : null" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
         <FleetThreadsThreadControls
           :is-creator="isCreator"
           :can-manage="canManage"
@@ -222,6 +227,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         >{{ t('fleet.threads.controls.move') }}</Button>
       </div>
       <FleetThreadsThreadStaleBanner
+        class="shrink-0"
         :thread="controller.thread.value"
         :messages="controller.messages.value"
         :is-creator="isCreator"
@@ -229,17 +235,21 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadModeControl
         v-if="showModeControl"
+        class="shrink-0"
         :thread="controller.thread.value"
         :allowed="allowedModes"
         :change-mode="onChangeMode"
       />
       <FleetThreadsThreadKodaToolsNotice
+        class="shrink-0"
         :thread="controller.thread.value"
       />
       <FleetThreadsThreadProjectCodeNotice
+        class="shrink-0"
         :thread="controller.thread.value"
       />
       <FleetThreadsThreadActionBar
+        class="shrink-0"
         :thread="controller.thread.value"
         :messages="controller.messages.value"
         :is-creator="isCreator"
@@ -247,7 +257,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @plan="onPlan"
         @run="onRun"
       />
-      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" :project="slug" :busy="freeingSlot"
+      <FleetThreadsThreadQueuedNotice class="shrink-0" :thread="controller.thread.value" :project="slug" :busy="freeingSlot"
         :can-stop="canStopQueuedHolder" @start-now="startNow" />
       <!-- R3-2: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
@@ -270,6 +280,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadReview
         v-if="pendingApprovals.length || controller.thread.value.pendingActions?.length"
+        class="shrink-0"
         :key="controller.thread.value.id + ':' + (controller.thread.value.activeJob?.id ?? '')"
         :actions="controller.thread.value.pendingActions ?? []"
         :approvals="pendingApprovals"
@@ -277,8 +288,9 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :can-answer="canAnswer"
         :decide="onDecideApproval"
       />
-      <FleetThreadsThreadTodoPanel :todos="controller.thread.value.todos" />
+      <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
+        class="shrink-0"
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
         :show-stop="canStop && turnRunning"
@@ -293,9 +305,9 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :mcp-catalog="controller.thread.value.backend.kind === 'native' ? controller.thread.value.session?.mcpCatalog : undefined"
         @stop="onStop"
       />
-      <FleetThreadsThreadFlowsPanel :slug="slug" :thread-id="threadId" />
-      <FleetThreadsThreadStartFlow :slug="slug" :thread="controller.thread.value" />
-      <FleetThreadsThreadPreApprovalCard :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
+      <FleetThreadsThreadFlowsPanel class="shrink-0" :slug="slug" :thread-id="threadId" />
+      <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
+      <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     <p v-else-if="controller.unavailable.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}

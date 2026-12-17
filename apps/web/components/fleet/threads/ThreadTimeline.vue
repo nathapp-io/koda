@@ -97,8 +97,8 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
 </script>
 
 <template>
-  <div class="relative min-w-0">
-    <div ref="viewport" class="max-h-[58dvh] overflow-y-auto p-1" tabindex="0" :aria-label="t('fleet.threads.timeline.transcriptLabel')" data-testid="thread-timeline" @scroll="trackPosition">
+  <div class="relative min-w-0 flex-1 min-h-64">
+    <div ref="viewport" class="h-full overflow-y-auto p-1 [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent] dark:[color-scheme:dark]" tabindex="0" :aria-label="t('fleet.threads.timeline.transcriptLabel')" data-testid="thread-timeline" @scroll="trackPosition">
       <div ref="transcript" class="space-y-3">
         <FleetThreadsThreadQuestionCard
           v-if="!separateReview && props.thread.pendingQuestion"

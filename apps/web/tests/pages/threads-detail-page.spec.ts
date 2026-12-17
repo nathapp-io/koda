@@ -1231,3 +1231,55 @@ describe('web-ux-p1-fixes US-003: pages/[project]/threads/[id].vue — a held pe
     m.app.unmount()
   })
 })
+
+/**
+ * thread-responsive-layout US-003: the thread page is a full-width flex column that fills the height the
+ * layout hands it (`fillHeight`), so the transcript is the only scroll area. Its root therefore carries no
+ * centring and no max width, and the panels below the transcript keep their order inside it.
+ */
+describe('US-003 the project thread page fills its column', () => {
+  const classesOf = (node: FakeNode | undefined): string[] =>
+    node === undefined ? [] : String(node.props.class ?? '').split(/\s+/).filter(Boolean)
+  const pageRoot = (app: { one: (selector: string) => FakeNode | undefined }): FakeNode => {
+    const root = app.one('[data-testid="thread-page"]')
+    if (root === undefined) throw new Error('the page rendered no thread-page root')
+    return root
+  }
+  /** Every `data-testid` from `ids` the tree holds, in document order. */
+  const idsInOrder = (app: { root: FakeNode }, ids: readonly string[]): string[] => {
+    const seen: string[] = []
+    const walk = (node: FakeNode): void => {
+      const id = node.props['data-testid']
+      if (typeof id === 'string' && ids.includes(id)) seen.push(id)
+      node.children.forEach(walk)
+    }
+    walk(app.root)
+    return seen
+  }
+
+  test('AC-1: the root is a full-width flex column that scrolls and is never capped or centred', async () => {
+    const m = mountPage()
+    try {
+      await m.settle()
+      const classes = classesOf(pageRoot(m.app))
+      expect(classes).toEqual(expect.arrayContaining(['flex', 'flex-1', 'flex-col', 'min-h-0', 'overflow-y-auto']))
+      expect(classes.filter(name => name.startsWith('max-w-'))).toEqual([])
+      expect(classes).not.toContain('mx-auto')
+    } finally {
+      m.app.unmount()
+    }
+  })
+
+  test('AC-7: the composer follows the transcript in document order, both inside the page root', async () => {
+    const m = mountPage()
+    try {
+      await m.settle()
+      const root = pageRoot(m.app)
+      expect(idsInOrder(m.app, ['thread-timeline', 'thread-composer'])).toEqual(['thread-timeline', 'thread-composer'])
+      expect(m.app.find('[data-testid="thread-timeline"]', root)).toHaveLength(1)
+      expect(m.app.find('[data-testid="thread-composer"]', root)).toHaveLength(1)
+    } finally {
+      m.app.unmount()
+    }
+  })
+})

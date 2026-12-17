@@ -1213,3 +1213,24 @@ describe('US-007 thread-steer: pages/threads/[id].vue — composer hint context 
     m.app.unmount()
   })
 })
+
+/**
+ * thread-responsive-layout US-003: the workspace thread page fills the height its layout hands it (`fillHeight`)
+ * exactly as the project page does — a full-width, uncapped flex column whose transcript is the only scroller.
+ */
+describe('US-003 the workspace thread page fills its column', () => {
+  test('AC-2: the root is a full-width flex column that scrolls and is never capped or centred', async () => {
+    const m = mountPage()
+    try {
+      await m.settle()
+      const root = byTestId(m.app, 'thread-page')
+      if (root === undefined) throw new Error('the page rendered no thread-page root')
+      const classes = String(root.props.class ?? '').split(/\s+/).filter(Boolean)
+      expect(classes).toEqual(expect.arrayContaining(['flex', 'flex-1', 'flex-col', 'min-h-0', 'overflow-y-auto']))
+      expect(classes.filter(name => name.startsWith('max-w-'))).toEqual([])
+      expect(classes).not.toContain('mx-auto')
+    } finally {
+      m.app.unmount()
+    }
+  })
+})

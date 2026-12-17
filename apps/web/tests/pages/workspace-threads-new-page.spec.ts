@@ -62,8 +62,8 @@ const Input = defineComponent({
   name: 'TestInput',
   props: { modelValue: [String, Number] },
   emits: ['update:modelValue'],
-  setup(_props, { attrs, emit }) {
-    return () => h('input', { ...attrs, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
+  setup(props, { attrs, emit }) {
+    return () => h('input', { ...attrs, value: props.modelValue, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
   },
 })
 
@@ -418,7 +418,8 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     typeInto(m.app, 'title', 't')
     await submit(m.app)
 
-    expect(m.post).toHaveBeenCalledWith('/threads', { title: 't', homeProject: 'web', maxCostUsd: 5, backend: { kind: 'native' } })
+    // thread-responsive-layout US-003: the untouched cap is 10.
+    expect(m.post).toHaveBeenCalledWith('/threads', { title: 't', homeProject: 'web', maxCostUsd: 10, backend: { kind: 'native' } })
     expect(m.nav).toHaveBeenCalledWith('/threads/th9')
     m.app.unmount()
   })
@@ -434,7 +435,8 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
 
     expect(m.post).toHaveBeenCalledWith('/threads', {
       title: 't',
-      maxCostUsd: 5,
+      // thread-responsive-layout US-003: the untouched cap is 10.
+      maxCostUsd: 10,
       backend: { kind: 'native' },
       homeProject: 'web',
     })
@@ -804,4 +806,21 @@ test('a rejected personal creation recomputes the title from the next message', 
     expect(post).toHaveBeenLastCalledWith('/threads', expect.objectContaining({ title: text }))
   }
   m.app.unmount()
+})
+
+/**
+ * thread-responsive-layout US-003: both new-thread forms start at a $10 cap. The mount injects no thread-start
+ * draft, so `draft.initial` is undefined — the untouched form a person opens.
+ */
+describe('US-003 the workspace new-thread form starts at a $10 cap', () => {
+  test('AC-9: WorkspaceThreadForm mounted with no draft shows the cost cap input with value 10', async () => {
+    const m = mountPage({ runners: [runner({ id: 'rn1', threadBackends: native(['m1']) })] })
+    try {
+      await m.settle()
+      const cap = must(inputIn(m.app, 'maxCostUsd'), 'cap input')
+      expect(Number(cap.props.value)).toBe(10)
+    } finally {
+      m.app.unmount()
+    }
+  })
 })

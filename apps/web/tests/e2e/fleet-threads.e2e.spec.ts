@@ -367,7 +367,8 @@ test('unified composer separates personal drafts and creates a project discussio
   const creation = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/projects/' + SLUG + '/threads'));
   await page.getByTestId('thread-create-form').locator('button[type="submit"]').click();
   const body = (await creation).postDataJSON();
-  expect(body).toEqual({ kind: 'PROJECT', title, maxCostUsd: 5, backend: { kind: 'native' } });
+  // thread-responsive-layout US-003: the untouched cap on a new-thread form is 10.
+  expect(body).toEqual({ kind: 'PROJECT', title, maxCostUsd: 10, backend: { kind: 'native' } });
   await page.waitForURL(new RegExp('/' + SLUG + '/threads/[^/]+$'));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('aside a[href="/threads"]').first().click();
