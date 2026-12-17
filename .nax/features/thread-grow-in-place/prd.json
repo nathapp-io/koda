@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T14:07:45.198Z",
+  "updatedAt": "2026-12-17T14:30:13.163Z",
   "userStories": [
     {
       "id": "US-001",
@@ -506,14 +506,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "expert",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-cutting action/session targeting, backwards-compatible live payloads, per-repo ingest and authorized PR review require architectural and security isolation."
+        "reasoning": "Cross-cutting action/session targeting, backwards-compatible live payloads, per-repo ingest and authorized PR review require architectural and security isolation.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/dto/thread-worktree.dto.ts",
@@ -658,7 +661,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4669571bb540633951652ddec9d3a7c03c9dde1f"
     },
     {
       "id": "US-007",
