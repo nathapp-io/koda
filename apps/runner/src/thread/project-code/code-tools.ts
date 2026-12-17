@@ -18,6 +18,8 @@ export interface ProjectCodePin {
 export interface ProjectCodeToolContext {
   readonly pins: readonly ProjectCodePin[];
   readonly unavailable: readonly { readonly repo: string; readonly reason: string }[];
+  /** US-011: project worktrees this session could not prepare, each reported by `list_repos` with its reason. */
+  readonly worktreeUnavailable?: readonly { readonly repo: string; readonly reason: string }[];
   readonly git: Git;
   readonly searchTimeoutMs: number;
   readonly nowMs: () => number;
@@ -42,6 +44,9 @@ async function listRepos(ctx: ProjectCodeToolContext): Promise<ThreadToolResult>
   const lines = [
     ...ctx.pins.map((pin) => `${pin.repo} @ ${pin.sha.slice(0, 7)}`),
     ...ctx.unavailable.map((entry) => `${entry.repo} unavailable (${entry.reason})`),
+    // US-011: a project repository whose worktree could not be prepared is named with what went wrong, so the agent
+    // does not offer to write into a checkout that is not there.
+    ...(ctx.worktreeUnavailable ?? []).map((entry) => `${entry.repo}: worktree unavailable: ${entry.reason}`),
   ];
   return { content: lines.length > 0 ? lines.join('\n') : 'no repositories' };
 }

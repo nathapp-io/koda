@@ -7,7 +7,7 @@ import type { Git } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { ThreadJobRun } from '../../src/thread/thread-job-run';
-import { threadScratchDir } from '../../src/thread/thread-paths';
+import { threadProjectDir, threadScratchDir } from '../../src/thread/thread-paths';
 import { assignFor } from '../helpers/assign';
 import { manualClock } from '../helpers/manual-clock';
 import { waitFor } from '../helpers/wait';
@@ -83,9 +83,10 @@ afterEach(async () => {
 });
 
 describe('ThreadJobRun PROJECT session (US-006)', () => {
-  test('US-006 AC-8: the session opens on the scratch directory', async () => {
+  test('US-011 AC-3: a PROJECT session opens on the thread project directory, not the scratch one', async () => {
     const ctx = await running('PROJECT');
-    expect(ctx.state.open?.['worktree']).toBe(threadScratchDir(homeDir, threadId));
+    expect(ctx.state.open?.['worktree']).toBe(threadProjectDir(homeDir, threadId));
+    expect((await stat(threadProjectDir(homeDir, threadId))).isDirectory()).toBe(true);
     await ctx.finish();
   });
 

@@ -363,7 +363,7 @@ async function startOwnedDaemon(
     }
     try {
       await pruneThreads({
-        git, homeDir: home.dir, archivedThreadIds, now,
+        git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
         activeThreadIds: [...worktrees.activeIds(), ...journal.activeJobs()
           .filter((job) => job.command === 'THREAD')
           .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : []))],

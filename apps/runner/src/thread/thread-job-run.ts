@@ -32,7 +32,8 @@ import { ThreadEventWriter } from './thread-event-writer';
 import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
 import type { Catalog, Pricing } from '@nathapp/nax-ai';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
-import { threadScratchDir, threadWorktreeDir } from './thread-paths';
+import { prepareProjectWorktrees, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
+import { threadProjectDir, threadScratchDir, threadWorktreeDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
 import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
@@ -623,9 +624,11 @@ export class ThreadJobRun {
   }
 
   /**
-   * A PROJECT or WORKSPACE thread runs in its own scratch directory, never a checkout, and has no live publish.
-   * Optional read-only repository mirrors are pinned before opening the session — a WORKSPACE ASSIGN carries no
-   * `projectRepos`, so it gets none.
+   * A PROJECT or WORKSPACE thread never checks out the job's own repository and has no live publish. A WORKSPACE
+   * session opens on its scratch directory and has no worktree. A PROJECT session (US-011) opens on
+   * `threads/<id>/project`, where it prepares one worktree per repository the ASSIGN carries, and optional
+   * read-only repository mirrors are pinned before the session opens — a WORKSPACE ASSIGN carries no `projectRepos`,
+   * so it gets none.
    */
   private async runProject(row: JobRow, thread: ThreadAssign): Promise<void> {
     const skills = await this.setUpSkills(thread);
@@ -634,10 +637,20 @@ export class ThreadJobRun {
       this.endBeforeRunning('FAILED', skills.reason);
       return;
     }
-    const codeTools = await this.projectCodeTools(row, thread);
+    // US-011: a PROJECT session's worktrees, each prepared over its own repository's clone. Their unavailability is
+    // reported through `list_repos` rather than failing the session.
+    const worktrees = thread.kind === 'PROJECT'
+      ? await this.projectWorktrees(row, thread)
+      : { worktrees: [], unavailable: [] };
     if (this.stopped()) return;
     const scratch = threadScratchDir(this.deps.host.homeDir, thread.threadId);
     await mkdir(scratch, { recursive: true, mode: 0o700 });
+    // US-011: `threads/<id>/project` is the PROJECT session's working directory; `scratch` stays the directory the
+    // web and MCP inputs read, and the only directory a WORKSPACE session opens on.
+    const sessionDir = thread.kind === 'PROJECT' ? threadProjectDir(this.deps.host.homeDir, thread.threadId) : scratch;
+    await mkdir(sessionDir, { recursive: true, mode: 0o700 });
+    const codeTools = await this.projectCodeTools(row, thread, worktrees.unavailable);
+    if (this.stopped()) return;
     // US-011: a PROJECT or WORKSPACE session gets the same provider keys a REPO one does — the key is the model's, and
     // neither kind has a checkout to serve it from.
     const providerKeys = await this.providerKeysFor(row);
@@ -650,12 +663,12 @@ export class ThreadJobRun {
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
-      worktree: scratch,
+      worktree: sessionDir,
       worktreeLease: this.worktreeLease,
       transcriptSignal: this.transcriptLifetime.signal,
       tools: [
         ...buildProjectThreadTools({
-          worktree: scratch,
+          worktree: sessionDir,
           skillsRoot: this.skillsRoot(),
           skills: thread.skills,
           git: this.deps.host.git,
@@ -713,17 +726,53 @@ export class ThreadJobRun {
     await this.waitForEnd();
   }
 
+  /**
+   * US-011: prepare every worktree the PROJECT session's ASSIGN carries. A worktree that cannot be prepared is
+   * returned rather than thrown: the session still opens, and `list_repos` names what failed.
+   */
+  private async projectWorktrees(row: JobRow, thread: ThreadAssign): Promise<PreparedProjectWorktrees> {
+    const worktrees = thread.worktrees;
+    if (worktrees === undefined || worktrees.length === 0) return { worktrees: [], unavailable: [] };
+    const provider = this.deps.host.repoCredentials;
+    if (provider === undefined) {
+      // No repository credentials at all: nothing can be cloned, so the session opens without a checkout and the
+      // operator hears why. This runner never prepares a worktree.
+      this.deps.log.warn('project worktrees need repository credentials', { jobId: this.jobId, threadId: thread.threadId });
+      return { worktrees: [], unavailable: [] };
+    }
+    return prepareProjectWorktrees({
+      git: this.deps.host.git,
+      mutex: this.deps.mutex,
+      credentials: provider,
+      row,
+      homeDir: this.deps.host.homeDir,
+      workspaceRoot: this.deps.host.workspaceRoot,
+      threadId: thread.threadId,
+      identity: row.assign.gitIdentity,
+      worktrees,
+      allowLocalCloneUrls: this.deps.host.allowLocalCloneUrls === true,
+      isCancelled: () => this.cancelRequested() || this.halted,
+      log: this.deps.log,
+    });
+  }
+
   /** Want every token before waiting; bound only the mirror fetches, not credential acquisition. */
-  private async projectCodeTools(row: JobRow, thread: ThreadAssign): Promise<EmbedderTool[]> {
+  private async projectCodeTools(
+    row: JobRow, thread: ThreadAssign,
+    worktreeUnavailable: readonly ProjectWorktreeFailure[] = [],
+  ): Promise<EmbedderTool[]> {
     const { host, tuning } = this.deps;
     const provider = host.repoCredentials;
     const repos = thread.projectRepos;
-    if (repos === undefined || provider === undefined) return [];
+    // US-011: a session with worktrees but no `projectRepos` still needs `list_repos`, which is where an unavailable
+    // worktree is reported; with neither, the session keeps the skill tools alone.
+    if (provider === undefined || (repos === undefined && worktreeUnavailable.length === 0)) return [];
+    const list = repos ?? [];
     const pins: ProjectCodePin[] = [];
     const unavailable: Array<{ repo: string; reason: string }> = [];
     const isCancelled = () => this.cancelRequested() || this.halted;
     try {
-      const acquired = await Promise.all(repos.map(async (repo) => {
+      const acquired = await Promise.all(list.map(async (repo) => {
         try {
           return await provider.acquireRepo(row, { repoId: repo.repoId, cloneUrl: repo.cloneUrl }, { wait: true, isCancelled });
         } catch {
@@ -732,12 +781,12 @@ export class ThreadJobRun {
           return { ok: false as const, reason: 'git token: acquisition failed' };
         }
       }));
-      const results: Array<ProjectCodePin | { repo: string; reason: string } | undefined> = new Array(repos.length);
+      const results: Array<ProjectCodePin | { repo: string; reason: string } | undefined> = new Array(list.length);
       let next = 0;
       const worker = async () => {
         while (!isCancelled()) {
           const index = next++;
-          const repo = repos[index];
+          const repo = list[index];
           const token = acquired[index];
           if (repo === undefined || token === undefined) return;
           const name = `${repo.owner}/${repo.name}`;
@@ -761,7 +810,7 @@ export class ThreadJobRun {
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(PROJECT_CODE_FETCH_CONCURRENCY, repos.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(PROJECT_CODE_FETCH_CONCURRENCY, list.length) }, worker));
       for (const result of results) {
         if (result === undefined) continue;
         if ('sha' in result) pins.push(result);
@@ -769,13 +818,16 @@ export class ThreadJobRun {
       }
     } finally {
       // A refused/cancelled acquisition can still own a wanted token and socket, so release every attempt.
-      await Promise.all(repos.map(async (repo) => {
+      await Promise.all(list.map(async (repo) => {
         try { await provider.releaseRepo(row, repo.repoId); }
         catch { this.deps.log.warn('project code credential release failed', { jobId: this.jobId, repoId: repo.repoId }); }
       }));
     }
     unavailable.push(...(thread.projectReposUnavailable ?? []).map((repo) => ({ repo: `${repo.owner}/${repo.name}`, reason: repo.reason })));
-    return buildProjectCodeTools({ pins, unavailable, git: host.git, searchTimeoutMs: tuning.threadSearchTimeoutMs, nowMs: () => this.deps.now().getTime() });
+    return buildProjectCodeTools({
+      pins, unavailable, worktreeUnavailable, git: host.git,
+      searchTimeoutMs: tuning.threadSearchTimeoutMs, nowMs: () => this.deps.now().getTime(),
+    });
   }
 
   /** Every start step begins here: a halt ends the run silently, a cancel request ends it CANCELLED. */
