@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T15:44:35.125Z",
+  "updatedAt": "2026-12-17T16:20:05.187Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1048,14 +1048,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Existing git preparation and prune routines extend to multiple checkouts across parser/session/path modules; session isolation, per-repo credentials and hostile metadata containment mandate strict security TDD."
+        "reasoning": "Existing git preparation and prune routines extend to multiple checkouts across parser/session/path modules; session isolation, per-repo credentials and hostile metadata containment mandate strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -1122,7 +1125,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "efe7df031996b224d84bb2f2c098b1b956fdb993"
     },
     {
       "id": "US-012",
