@@ -14,6 +14,14 @@ import { PrismaThreadIngestRepository } from '../../../src/fleet/threads/ingest/
 import { isIgnoredLine, parseThreadLine, type ThreadLine } from '../../../src/fleet/threads/ingest/thread-line';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
+type TimedMessage = { firstTextAt: string | null; turnEndedAt: string | null };
+function assertIsoTimings(message: TimedMessage | undefined): asserts message is { firstTextAt: string; turnEndedAt: string } {
+  if (!message || typeof message.firstTextAt !== 'string' || typeof message.turnEndedAt !== 'string') {
+    throw new Error('Expected both turn timing values to be present');
+  }
+  expect(new Date(message.firstTextAt).toISOString()).toBe(message.firstTextAt);
+  expect(new Date(message.turnEndedAt).toISOString()).toBe(message.turnEndedAt);
+}
 
 describeIntegration('thread turn timing message listings (PG, US-001)', () => {
   let app: NathApplication;
@@ -82,9 +90,8 @@ describeIntegration('thread turn timing message listings (PG, US-001)', () => {
       { role: 'assistant', firstTextAt: null, turnEndedAt: null },
     ]);
     const timed = response.items[1];
-    expect(new Date(timed!.firstTextAt!).toISOString()).toBe(timed!.firstTextAt);
-    expect(new Date(timed!.turnEndedAt!).toISOString()).toBe(timed!.turnEndedAt);
-    expect(Date.parse(timed!.firstTextAt!)).toBeLessThanOrEqual(Date.parse(timed!.turnEndedAt!));
+    assertIsoTimings(timed);
+    expect(Date.parse(timed.firstTextAt)).toBeLessThanOrEqual(Date.parse(timed.turnEndedAt));
   });
 
   it('AC-10: workspace listing returns ISO timing values', async () => {
@@ -99,9 +106,6 @@ describeIntegration('thread turn timing message listings (PG, US-001)', () => {
       await request(server).get(`/api/threads/${thread.threadId}/messages`).set(auth()).expect(200),
     );
     const assistant = response.items.find(({ role }) => role === 'assistant');
-    expect(assistant).toBeDefined();
-    expect(assistant).toMatchObject({ firstTextAt: expect.any(String), turnEndedAt: expect.any(String) });
-    expect(new Date(assistant!.firstTextAt!).toISOString()).toBe(assistant!.firstTextAt);
-    expect(new Date(assistant!.turnEndedAt!).toISOString()).toBe(assistant!.turnEndedAt);
+    assertIsoTimings(assistant);
   });
 });
