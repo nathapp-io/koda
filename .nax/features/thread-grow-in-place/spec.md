@@ -1,4 +1,3 @@
-<!-- spec-writing: completed-through-phase-5 -->
 # SPEC: Thread grows in place (0..n worktrees)
 
 ## Summary
@@ -23,7 +22,7 @@ this one only keeps the daily prune working for the new layout.
 ## Motivation
 
 On 2026-12-16 the owner asked a PROJECT thread to bundle tickets into one nax run. The agent knew the steps but could
-not take them: a PROJECT thread is read-only (`thread-input.ts:79`, `threads.service.ts:186`), has no checkout, and
+not take them: a PROJECT thread is read-only (`thread-input.ts:79`, `threads.service.ts:188`), has no checkout, and
 cannot write a spec; it told the owner to create the spec file on GitHub by hand. A REPO thread can write, but only in
 the one repository and feature fixed at creation, so a conversation that starts at the project level has to be
 abandoned and restarted in a new thread once the repository is known. The design's goal G1 is one thread from first
@@ -51,7 +50,8 @@ being written and are dropped by the terminal migration `20270121090000_drop_thr
 
 Every thread read that maps to a `ChatThreadRecord` loads its worktrees in the same query through one shared Prisma
 include constant, `THREAD_WITH_WORKTREES` (`{ worktrees: { include: { repo: { select: { owner, name } } }, orderBy:
-[{ createdAt: 'asc' }, { id: 'asc' }] } }`), so `mapThread` stays synchronous and the thread list is not N+1;
+[{ createdAt: 'asc' }, { id: 'asc' }] } }`), so `mapThread` stays synchronous and the thread list is not N+1 (`mapThread` maps `row.worktrees ?? []`, so a row read
+without the include maps to no worktrees);
 `ChatThreadRecord` gains `worktrees: ThreadWorktreeRecord[]`. The repository interface gains `listWorktrees(threadId)`,
 `lockRepo(repoId)` (`SELECT ... FOR UPDATE` on `FleetRepo`), `findActiveWorktreeHolder(repoId, feature, exceptThreadId)`
 and `insertWorktree(input)`; services never query Prisma directly.
@@ -62,16 +62,20 @@ columns keep being written for REPO threads): the ingest fold, `ThreadJobEffects
 (`thread-job-effects.ts:240`, which records a rejected live publish as `lastWrite`), `prRequestedById`/
 `prRequestedByType` in `publish`, and `recordPrReview`. US-004 moves the thread-action readers to the worktree row:
 the publish guard, `plan` and `ThreadsService.lockForFlow` (`specPublished`) and `prContext`. US-005 moves the flow
-readers of `publishedSha` (`FleetFlowsService` start and `respec`, the `FleetFlowAdvanceService` head choice through
-`lockParent`). US-006 adds addressing by `repoId`. US-016 stops the thread-column writes and drops the columns.
+readers of `publishedSha` without changing what they read: `ThreadsService.lockForFlowTransition(projectId, threadId,
+repoId)` and `lockForFlow(projectId, threadId)` answer a `FlowThreadRecord` (`ChatThreadRecord` plus `publishedSha:
+string | null`) whose `publishedSha` is the worktree's on that repository (for `lockForFlow`, the REPO thread's own),
+and `FleetFlowsService` start and `respec` and `FleetFlowAdvanceService.lockParent` pass the flow's `repoId`. US-006 adds addressing by `repoId`. US-016 stops the thread-column writes and drops the columns.
 
-A REPO thread's create inserts its `ThreadWorktree` row in the same transaction as the thread. A PROJECT thread
+A REPO thread's create inserts its `ThreadWorktree` row in the same transaction as the thread, as a nested
+`worktrees: { create }` so the create response already carries it, after `lockRepo` and the holder check below. A PROJECT thread
 starts with none; a row is added by `koda_open_worktree` (US-009). WORKSPACE threads never have one.
 
 **Feature uniqueness.** A feature branch belongs to one active thread per repository. Opening a worktree and creating
 a REPO thread both lock the `FleetRepo` row (`lockRepo`) and refuse with `threads.featureTaken` (the
 existing 409, `{ feature }`) when another thread whose `status` is `ACTIVE` already has a `ThreadWorktree` with the same
-`repoId` and `feature`. The existing partial unique index still backs the REPO-to-REPO case.
+`repoId` and `feature`; the check (`findActiveWorktreeHolder`) runs inside the repository's transaction after
+`lockRepo`, never in the service before it. The existing partial unique index still backs the REPO-to-REPO case.
 
 **Addressing a worktree (US-006).** `repoThreadFields` (`chat-thread.domain.ts:31`) is replaced by
 `resolveThreadWorktree(worktrees: ThreadWorktreeRecord[], repoId?: string): ThreadWorktreeRecord`: with a `repoId` it
@@ -80,13 +84,16 @@ the only row, throws `ValidationAppException({ reason: 'repoId' }, 'threads.work
 more, and `ConflictAppException({}, 'threads.noWorktree')` when there are none. Plan, Run, Publish and Discard take an
 optional `repoId` in their bodies (`PlanThreadDto`, `RunThreadDto`, `PublishThreadDto`, new `DiscardThreadDto`) and
 resolve their worktree this way, for PROJECT and REPO threads alike. Every other caller of `repoThreadFields` moves too:
-`jobTargetFor`'s REPO branch, `FleetFlowsService.lockThreadEntry` (`fleet-flows.service.ts:322`) and
+`jobTargetFor`'s REPO branch (to the thread's creation columns, which every REPO thread has), `FleetFlowsService.lockThreadEntry` (`fleet-flows.service.ts:322`) and
 `ThreadsService.lockForFlow` (`threads.service.ts:156`), which keeps refusing a PROJECT or WORKSPACE thread with
 `threads.notRepoThread` by an explicit kind check because flows stay REPO-only in this feature (a PROJECT thread with a worktree may now plan,
 run, publish and discard; with none it answers `threads.noWorktree`). The PUBLISH and DISCARD jobs are created on the
 worktree's repository (`repoId` = the worktree's, `ref` = its `baseRef`), and `FleetThreadTurn` gains `repoId String?`,
-set on PUBLISH and DISCARD turns to that repository. A live publish (`THREAD_PUBLISH` into a running session) carries
-the repository in its payload: `{ repoId }` or `{ repoId, openPr: true, prBody }`.
+set on PUBLISH and DISCARD turns to that repository. A live publish (`THREAD_PUBLISH` into a running session) of a PROJECT thread carries
+the repository in its payload: `{ repoId }` or `{ repoId, openPr: true, prBody }`; a REPO thread's payload stays `{}`
+or `{ openPr: true, prBody }`, because an older runner's `readPublishRequest` rejects any other key.
+`ChatThreadRepository.handoff(threadId, repoId)` reads the latest PLAN and RUN job of that repository only, `run`
+requires a completed PLAN on the same repository, and `ThreadWorktreeDto` carries its own `handoff`.
 
 **Ingest.** The runner's write lines (`write_doc`, `published`, `publish_failed`, `discarded`, `discard_failed`) gain
 an optional `repoId`. The fold writes the worktree row of `(threadId, repoId)`; a line without `repoId` (every line of
@@ -110,7 +117,8 @@ thread); feature 4 widens it.
 **Assign, placement, credentials.** The protocol gains `ThreadWorktreeAssign { repoId; owner; name; defaultBranch;
 cloneUrl; feature; baseRef }`, `ThreadAssign.worktrees?: ThreadWorktreeAssign[]` and `ThreadAssign.targetRepoId?:
 string`, and the runner capability `threadWorktrees?: true`. Placement attaches `worktrees` (every row of the thread,
-oldest first) to a PROJECT SESSION, and `targetRepoId` (the turn's `repoId`) to every PUBLISH and DISCARD, only on a
+oldest first; `findThreadAssign` answers the rows' repository data and the attach step builds each `cloneUrl` with
+`cloneUrlFor` and its VCS config) to a PROJECT SESSION, and `targetRepoId` (the turn's `repoId`) to every PUBLISH and DISCARD, only on a
 runner advertising `threadWorktrees`. `threadCapabilityMisfit` answers the new misfit `thread_worktrees` (rank 2 in `THREAD_MISFIT_ORDER`, shared with `thread_modes`, which
 is checked first; it is added to every `MisfitReason` list: `dashboard.types.ts:126`, the `fleet-job.dto.ts:170`
 `@ApiProperty` enum, and the web `fleet` misfit strings in `en.json`/`zh.json`) when a runner
@@ -118,7 +126,8 @@ without `threadWorktrees` is offered a PROJECT SESSION whose mode is not `read` 
 PROJECT PUBLISH or DISCARD. `PlacementThread` gains optional `worktreeCount?: number` (absent means 0):
 `findThreadAssign` returns `worktrees` for every PROJECT SESSION, `placementThreadOf` sets the count from it, and the
 attach step removes `worktrees` again for a runner without `threadWorktrees`; `threadServeMisfit` counts the thread's
-rows. Git credentials (`SyncService.grantTokens`): a token request naming a `repoId` for a THREAD
+rows on the `modesOnly` path (create and mode change); the send path keeps judging without a count, and placement's
+misfit is the backstop there. Git credentials (`SyncService.grantTokens`): a token request naming a `repoId` for a THREAD
 job is granted write-capable (the same mint as the job's own repository) when the job's thread has a `ThreadWorktree`
 on that repository, whatever its kind and action; otherwise the existing PROJECT SESSION read-only rule applies
 unchanged. A PROJECT thread's PUBLISH and DISCARD jobs get their own repository's default token (today every PROJECT
@@ -126,7 +135,9 @@ thread job is refused `repo_not_assigned`; the refusal now applies to PROJECT SE
 session instructions (`buildProjectThreadInstructions`) list each open worktree as `owner/name on feat/<feature> at
 worktrees/<owner>/<name>` and say that `koda_open_worktree` opens one.
 
-**PROJECT modes.** `validateCreateThread` accepts `ask` and `full` for PROJECT (WORKSPACE stays read-only), and the
+**PROJECT modes.** `ThreadsController.create` (`threads.controller.ts:55-61`) runs
+`assertModeAllowed`, the approval `alsoKeys` and `assertThreadServed` with the PROJECT mode as it does for REPO.
+`validateCreateThread` accepts `ask` and `full` for PROJECT (WORKSPACE stays read-only), and the
 normalised PROJECT shape now carries `mode`; `ThreadsService.create` runs `assertModeAllowed` for PROJECT too;
 `changeMode` accepts any mode for PROJECT; `assertModeServed` no longer returns early for PROJECT, and PROJECT create
 judges `normalized.mode` instead of a hard-coded `read`. The `modesOnly` path of `threadServeMisfit` also judges
@@ -168,7 +179,9 @@ entry whose `repoDir` is not under the workspace root or whose `dir` is not unde
 
 `koda_open_worktree` is a runner-local tool (built beside `buildProjectThreadTools`, offered only to PROJECT sessions
 on this runner): it calls the route above through the new `ServerClient.openThreadWorktree(args: { jobId, leaseEpoch, repo,
-feature, baseRef? }): Promise<ThreadOpenWorktreeResponse>` (`apps/runner/src/sync/http.ts`), and on `ok` acquires the credential, prepares the worktree, records it in
+feature, baseRef? }): Promise<ThreadOpenWorktreeResponse>` (`apps/runner/src/sync/http.ts`), and on `ok` drops any token the session cached for that repository (`TokenCache.drop(jobId, leaseEpoch,
+repoId)` through a new `RepoCredentialProvider.dropRepo(job, repoId)`, because a token minted before the worktree
+existed is read-only) and acquires the credential, prepares the worktree, records it in
 `thread.json` and replaces the session's worktree set with a new set that includes it (never mutated in place), and answers `Opened owner/name on feat/<feature> at
 worktrees/<owner>/<name>.`; on a refusal or a failed preparation it answers an error result naming the reason (the row
 stays; the next session start prepares it again). In a PROJECT session the code tools (`list_files`, `search_repo`,
@@ -272,6 +285,7 @@ Changed symbols. The baseline only locates the code; the target is what to build
 - A limit on the number of worktrees per thread beyond one per repository of the project.
 - US-009 only: rate limiting of the open route; it is a runner route fenced by the lease like the koda tool route, which has none either.
 - US-007 only: narrowing the write-capable token a session gets for its worktree repositories (owner ruling: the same posture as a REPO session's token for its repository).
+- US-007 only: counting worktrees in the send path's serve check (`serveNeedOf`, `waitingServeNeed`); placement's `thread_worktrees` misfit still refuses an incapable runner for that turn.
 
 
 ## Stories
@@ -319,8 +333,9 @@ columns; the tests that seed the thread columns for those paths seed the worktre
 
 Depends on US-004. Workdir: `apps/api`.
 
-`FleetFlowsService` start and `respec` and the `FleetFlowAdvanceService` head choice read `publishedSha` from the
-thread's worktree on the flow's repository; the flow tests that seed the thread column seed the worktree row.
+`ThreadsService.lockForFlowTransition` (gaining `repoId`) and `lockForFlow` answer a `FlowThreadRecord` whose
+`publishedSha` comes from the worktree on the flow's repository; `FleetFlowsService` and `FleetFlowAdvanceService` pass
+the flow's `repoId`. The flow tests that seed the thread column seed the worktree row.
 
 ### US-006: Address a worktree by repository
 
@@ -435,9 +450,10 @@ regenerated.
 **US-005**
 - `apps/api/src/fleet/flows/fleet-flows.service.ts` — `lockThreadEntry` (310-332) and `respec` (178-190)
 - `apps/api/src/fleet/flows/fleet-flow-advance.service.ts` — `lockParent` (852) and the head choice (647, 788)
-- `apps/api/src/fleet/flows/fleet-flow-publish.listener.ts` — `onThreadSpecPublished`
+- `apps/api/src/fleet/threads/threads.service.ts` — `lockForFlowTransition` (149), `lockForFlow` (153)
 
 **US-006**
+- `apps/api/src/fleet/threads/dto/thread-worktree.dto.ts` — created by US-002; `ThreadWorktreeDto` gains `handoff` here
 - `apps/api/src/fleet/threads/thread-route.commands.ts` — the plan, run, publish and discard route commands
 - `apps/api/src/fleet/threads/dto/thread-handoff.dto.ts` — `PlanThreadDto`, `RunThreadDto`
 - `apps/api/src/fleet/threads/dto/publish-thread.dto.ts` — `PublishThreadDto`
@@ -569,11 +585,10 @@ regenerated.
 
 **US-002**
 - `apps/api/prisma/schema.prisma` — new model `ThreadWorktree` with back-relation lists on `ChatThread` and `FleetRepo`; `FleetThreadTurn` gains `repoId String?` (same migration).
-- `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — every thread read that feeds `mapThread` uses `THREAD_WITH_WORKTREES`; `mapThread` maps `worktrees`; REPO `create` locks the repository and inserts the worktree row; implements `listWorktrees`, `lockRepo`, `findActiveWorktreeHolder`, `insertWorktree`.
-- `apps/api/src/fleet/threads/threads.service.ts` — REPO `create` refuses `threads.featureTaken` when an ACTIVE thread already holds a worktree with the same repository and feature.
+- `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — every thread read that feeds `mapThread` uses `THREAD_WITH_WORKTREES`; `mapThread` maps `row.worktrees ?? []`; REPO `create` locks the repository, refuses `threads.featureTaken` on a worktree holder and nests the worktree create; implements `listWorktrees`, `lockRepo`, `findActiveWorktreeHolder`, `insertWorktree`.
 - `apps/api/src/fleet/threads/domain/chat-thread.domain.ts` — `ChatThreadRecord` gains `worktrees`; `ChatThreadRepository` gains the four worktree methods.
 - `apps/api/src/fleet/threads/dto/thread.dto.ts` — `ThreadDto` gains `worktrees: ThreadWorktreeDto[]`.
-- `apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts` — Prisma doubles answering a `chatThread` row also give it `worktrees: []` (the include), and expected thread records gain `worktrees: []`; other expectations are unchanged.
+- `apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts` — expected thread records gain `worktrees: []`; the REPO `create` cases (558, 561) that expect `chatThread.create` with exactly `{ data, include: ticketInclude }` expect the include merged with `THREAD_WITH_WORKTREES` and, for REPO, `data.worktrees.create`, with a double that also answers the `lockRepo` query and `threadWorktree.findFirst` (`null`); other expectations are unchanged.
 - `apps/api/src/fleet/threads/thread-estimate-map.spec.ts` — its thread fixture gains `worktrees: []`; expectations are unchanged.
 - `openapi.json` — regenerated by `bun run generate` for `ThreadDto.worktrees` and `ThreadWorktreeDto`.
 - `apps/cli/src/generated/` — regenerated by `bun run generate`; never hand-edited.
@@ -587,6 +602,7 @@ regenerated.
 - `apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts` — its Prisma double gains `threadWorktree.updateMany`; expectations are unchanged.
 - `apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts` — Prisma doubles used by `recordPrReview` and `publish` gain `threadWorktree.updateMany`; expectations are unchanged.
 
+- `apps/api/test/helpers/thread-fixtures.ts` — `seedThreadJobFor` also inserts the REPO thread's `ThreadWorktree` row (repository, feature, `baseRef` and `specPath` of the seeded thread), so every spec seeding through it has the row the later stories read.
 **US-004**
 - `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — the `publish` guard reads the worktree's `writtenPaths`; `prContext` reads the worktree's PR requester.
 - `apps/api/src/fleet/threads/threads.service.ts` — `plan` and `lockForFlow` read `specPublished` from the worktree.
@@ -603,19 +619,17 @@ regenerated.
 - `apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts` — the thread rows seeding `writtenPaths` (around 85) carry them on `worktrees[0]`; expectations are unchanged.
 - `apps/api/test/integration/fleet/thread-pr-follow-ups.integration.spec.ts` — seeds of `prRequestedById`/`prRequestedByType` on the thread row also set them on its worktree row; assertions are unchanged.
 
+- `apps/api/src/fleet/threads/threads.service.spec.ts` — the plan fixtures seeding `specPublished: true` (272, 292, 320, 501, 880, 897) carry it on `worktrees[0]` instead; expectations are unchanged.
+- `apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts` — the `prContext` cases (1433, 1444) feed `prRequestedById`/`prRequestedByType` on the row's worktree (`threadWorktree.findFirst` double) instead of the thread row; expectations are unchanged.
+- `apps/api/test/integration/fleet/thread-pr-review.integration.spec.ts` — the `chatThread.update` seeds of `prRequestedById` (96, 146) also set them on the thread's worktree row; assertions are unchanged.
+- `apps/api/test/integration/fleet/thread-pr-review-skip.integration.spec.ts` — the `prRequestedById` seed (59) also sets it on the worktree row; assertions are unchanged.
 **US-005**
-- `apps/api/src/fleet/flows/fleet-flows.service.ts` — `lockThreadEntry` and `respec` read `publishedSha` from the thread's worktree on the flow's repository.
-- `apps/api/src/fleet/flows/fleet-flow-advance.service.ts` — the head choice reads `publishedSha` from the locked parent's worktree on the flow's `repoId`.
-- `apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-advance-active-feature.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-advance-answers.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-advance-calls.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-advance-prd-edits.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-advance-rulings.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-advance-set-calls.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-feature-start.spec.ts` — the `threads.lockForFlowTransition` double answering `{ publishedSha: null }` answers `{ worktrees: [] }` instead; expectations are unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-merge-watch.spec.ts` — doubles of `threads.lockForFlowTransition` that answer `{ publishedSha: X }` answer `{ worktrees: [{ repoId: <the flow's repoId>, publishedSha: X }] }` instead; every expectation is unchanged.
-- `apps/api/src/fleet/flows/fleet-flow-publish.listener.spec.ts` — the thread double answers `worktrees: [{ repoId: <the flow's repoId>, publishedSha: NEW }]` instead of `publishedSha: NEW`; expectations are unchanged.
+- `apps/api/src/fleet/threads/threads.service.ts` — `lockForFlowTransition(projectId, threadId, repoId)` and `lockForFlow` answer a `FlowThreadRecord` with `publishedSha` from the worktree.
+- `apps/api/src/fleet/threads/domain/chat-thread.domain.ts` — adds `FlowThreadRecord`.
+- `apps/api/src/fleet/flows/fleet-flows.service.ts` — `respec` passes the flow's `repoId` to `lockForFlowTransition`.
+- `apps/api/src/fleet/flows/fleet-flow-advance.service.ts` — `lockParent` passes the flow's `repoId` to `lockForFlowTransition`.
+- `apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts` — the expectation `lockForFlowTransition` toHaveBeenCalledWith `('p1', 'thread-1')` (300) gains the flow's `repoId` as a third argument; other expectations are unchanged.
+- `apps/api/src/fleet/flows/fleet-flow-read-stop.spec.ts` — the expectation `lockForFlowTransition` toHaveBeenCalledWith `('project', 'thread')` (117) gains the flow's `repoId` as a third argument.
 - `apps/api/test/integration/fleet-flow-create.integration.spec.ts` — the thread `publishedSha` seed moves to the worktree row.
 - `apps/api/test/integration/fleet-flow-respec.integration.spec.ts` — the `publishedSha` seeds (60, 102, 143) move to the worktree row.
 - `apps/api/test/integration/fleet/fleet-flow-advance.integration.spec.ts` — the `publishedSha` seed moves to the worktree row.
@@ -628,8 +642,8 @@ regenerated.
 **US-006**
 - `apps/api/src/fleet/threads/domain/chat-thread.domain.ts` — `repoThreadFields` is replaced by `resolveThreadWorktree(worktrees, repoId?)`.
 - `apps/api/src/fleet/threads/domain/chat-thread.domain.spec.ts` — the `repoThreadFields` cases (each null field, PROJECT and WORKSPACE answering `threads.notRepoThread`) are replaced by `resolveThreadWorktree` cases.
-- `apps/api/src/fleet/threads/threads.service.ts` — `plan` and `run` resolve the worktree from `input.repoId`; `publish` and `discard` pass `repoId` through; `lockForFlow` refuses non-REPO threads with `threads.notRepoThread` by a kind check.
-- `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — `publish` and `discard` take `repoId`, resolve the worktree, create the job on its repository with `FleetThreadTurn.repoId`, and put `repoId` in the `THREAD_PUBLISH` payload; `jobTargetFor`'s REPO branch uses the thread's worktree.
+- `apps/api/src/fleet/threads/threads.service.ts` — `plan` and `run` resolve the worktree from `input.repoId` and `run` requires a completed PLAN on that repository; `publish` and `discard` pass `repoId` through; `lockForFlow` refuses non-REPO threads with `threads.notRepoThread` by a kind check.
+- `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — `publish` and `discard` take `repoId`, resolve the worktree, create the job on its repository with `FleetThreadTurn.repoId`, and put `repoId` in a PROJECT thread's `THREAD_PUBLISH` payload; `handoff` filters by repository; `mapThread` gives each worktree its `handoff`.
 - `apps/api/src/fleet/flows/fleet-flows.service.ts` — `lockThreadEntry` takes repository and feature from the REPO thread's worktree; `respec` ignores an event whose `repoId` is not the flow's.
 - `apps/api/src/fleet/threads/thread-job-effects.ts` — `onPublishAck` addresses the worktree named by the command payload's `repoId`, else the only one.
 - `apps/api/src/fleet/threads/ingest/thread-line.ts` — the five write-line parsers accept an optional string `repoId`; `session_started` accepts `staleRepoIds` when it is a string list.
@@ -652,14 +666,16 @@ regenerated.
 - `apps/api/test/integration/fleet/thread-pr-review-skip.integration.spec.ts` — published event fixtures carry `repoId`.
 - `apps/api/test/integration/fleet-flow-respec.integration.spec.ts` — published event fixtures carry the flow's `repoId`.
 - `apps/api/src/fleet/flows/fleet-flow-publish.listener.spec.ts` — published events carry the flow's `repoId`.
-- `apps/api/test/integration/fleet/assistant-action-send-delivery.integration.spec.ts` — its comment naming `repoThreadFields` (around 78) names `resolveThreadWorktree`; assertions are unchanged.
 - `openapi.json` — regenerated by `bun run generate` for the four request bodies.
 - `apps/cli/src/generated/` — regenerated by `bun run generate`; never hand-edited.
 
+- `apps/api/src/fleet/threads/domain/chat-thread.domain.ts` — `ChatThreadRepository.handoff(threadId, repoId)`.
+- `apps/api/test/integration/fleet/thread-discard.integration.spec.ts` — the REPO thread seeded with `chatThread.create` (44-50) also gets its `ThreadWorktree` row before the discard request; assertions are unchanged.
+- `apps/api/test/integration/fleet/thread-scope.integration.spec.ts` — REPO threads seeded with `chatThread.create` that reach plan, run, publish or discard also get their `ThreadWorktree` row; assertions are unchanged.
 **US-007**
-- `apps/api/src/fleet/jobs/placement-rules.ts` — `ThreadCapabilityMisfit` gains `thread_worktrees` (rank 2 in `THREAD_MISFIT_ORDER`); `PlacementThread` gains optional `worktreeCount`; `placementThreadOf` sets it; `threadCapabilityMisfit` checks it after the mode rule.
+- `apps/api/src/fleet/jobs/placement-rules.ts` — `MisfitReason` (line 13) and `ThreadCapabilityMisfit` (197) gain `thread_worktrees` (rank 2 in `THREAD_MISFIT_ORDER`); `PlacementThread` gains optional `worktreeCount`; `placementThreadOf` sets it; `threadCapabilityMisfit` checks it after the mode rule.
 - `apps/api/src/fleet/jobs/placement.service.ts` — attaches `worktrees` and `targetRepoId` only on a `threadWorktrees` runner.
-- `apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts` — `findThreadAssign` answers `targetRepoId` from the turn and `worktrees` for a PROJECT SESSION; `findThreadTokenScope` also answers the thread id.
+- `apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts` — `findThreadAssign` answers `targetRepoId` from the turn and the worktree rows' repository data for a PROJECT SESSION (placement builds `cloneUrl`); `findThreadTokenScope` also answers the thread id.
 - `apps/api/src/fleet/jobs/prisma-fleet-job.repository.find-thread-assign.spec.ts` — the client double answers `threadWorktree.findMany` (`[]` by default); existing assign expectations are unchanged.
 - `apps/api/src/fleet/common/capabilities-core.ts` — parses `threadWorktrees` strictly as `true`.
 - `apps/api/src/fleet/sync/sync.service.ts` — the worktree grant and the narrowed PROJECT refusal.
@@ -683,8 +699,9 @@ regenerated.
 - `apps/api/src/fleet/threads/domain/chat-thread.domain.ts` — `ThreadServeNeed` carries the PROJECT kind and worktree count the check needs.
 - `apps/api/src/i18n/en/threads.json` — adds `worktreesUnavailable` (409).
 - `apps/api/src/i18n/zh/threads.json` — adds `worktreesUnavailable`.
-- `apps/api/test/integration/fleet/thread-modes.integration.spec.ts` — AC-12 (a PROJECT create with `mode: 'ask'` answers 400) and F2 (PROJECT ask/full answer 400 for an agent without modes) expect 201 for a principal holding the key and the existing 403 for one without it; REPO and WORKSPACE cases are unchanged.
+- `apps/api/test/integration/fleet/thread-modes.integration.spec.ts` — the `it.each(['PROJECT','WORKSPACE'])` cases at 114 and 121 split: the PROJECT half expects 201 for a principal holding the key and 403 for one without it; the WORKSPACE half keeps expecting 400; REPO cases are unchanged.
 
+- `apps/api/src/fleet/threads/threads.controller.ts` — `create` runs `assertModeAllowed`, the `alsoKeys` and `assertThreadServed` with a PROJECT thread's mode as for REPO; the `changeMode` `@ApiResponse` text no longer says ask and full require a REPO thread.
 **US-009**
 - `apps/api/src/fleet/threads/threads.module.ts` — registers `RunnerThreadWorktreeController` and `RunnerThreadWorktreeService`.
 - `openapi.json` — regenerated by `bun run generate` for the new runner route.
@@ -715,6 +732,7 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 - `apps/runner/src/thread/project-code/code-tools.ts` — reads a repository with a worktree from the worktree.
 - `apps/runner/src/thread/tools/write-doc.ts` — accepts an optional `repo` argument and resolves it against the worktree set.
 
+- `apps/runner/src/credentials/broker.ts` — `RepoCredentialProvider` gains `dropRepo(job, repoId)`, which calls `TokenCache.drop(jobId, leaseEpoch, repoId)`.
 **US-013**
 - `apps/runner/src/thread/thread-live-publish.ts` — `command` reads the payload's `repoId` and publishes that worktree.
 - `apps/runner/src/thread/thread-job-run.ts` — the `THREAD_PUBLISH` handler no longer rejects PROJECT with `not_repo_thread`; PUBLISH and DISCARD jobs address `targetRepoId`; write lines of PROJECT worktrees carry `repoId`; `session_started` carries `staleRepoIds`.
@@ -738,6 +756,9 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 - `apps/web/i18n/locales/en.json` — adds `fleet.threads.worktrees.*` strings.
 - `apps/web/i18n/locales/zh.json` — adds the same `fleet.threads.worktrees.*` keys.
 
+- `apps/web/lib/thread-handoff.ts` — `showActionBar` answers true for a PROJECT thread (the strip only renders rows for its worktrees).
+- `apps/web/tests/lib/thread-handoff.spec.ts` — the case pinning `showActionBar` false for PROJECT (204-214) expects true for a creator; `handoffActionState` reads `worktree.handoff`.
+- `apps/web/tests/pages/threads-detail-actions-page.spec.ts` — the stubbed action bar is found inside the strip and its `publish` emit is asserted as `publish('<repo id>', true)` instead of `publish(true)` (310-317).
 **US-015**
 - `apps/web/pages/[project]/threads/[id].vue` — `showModeControl` is true for PROJECT as for REPO.
 - `apps/web/tests/pages/threads-detail-page.spec.ts` — AC-5 (around 784, a PROJECT thread renders no `ThreadModeControl`) expects the control when the viewer holds a mode key.
@@ -753,11 +774,20 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 - `apps/web/pages/[project]/tickets/[ref].vue` — the "published" label reads the worktree.
 - `apps/web/lib/thread-timeline.ts` — one `write` entry per worktree `lastWrite`.
 - `apps/web/lib/thread-move.ts` — `leavesChangesOnOldRunner` is true for a PROJECT thread with a worktree in `ask` or `full`.
-- `apps/web/tests/pages/thread-move-actions.spec.ts` — AC-7 (a PROJECT `read` thread with no worktree shows no unpublished-changes warning) is unchanged; fixtures elsewhere gain `worktrees`.
 - `apps/web/lib/thread-types.ts` — drops `writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` from `ThreadDto` and `stale` from the session type.
 - `apps/web/i18n/locales/en.json` — adds the `thread_worktrees` misfit string beside the other misfit reasons.
 - `apps/web/i18n/locales/zh.json` — adds the `thread_worktrees` misfit string.
 
+- `apps/web/tests/i18n/fleet-locale-parity.spec.ts` — the `ENUMS['fleet.misfit']` list (23) gains `thread_worktrees`.
+- `apps/web/tests/lib/thread-timeline.spec.ts` — fixtures seeding `thread.lastWrite` (127-259) seed `worktrees[0].lastWrite`; expected entries are unchanged.
+- `apps/web/tests/components/thread-timeline.spec.ts` — the `lastWrite` fixture (566) moves to `worktrees[0]`; expectations are unchanged.
+- `apps/web/tests/components/thread-start-flow.spec.ts` — fixtures seeding `specPublished`/`publishedSha` (13, 56) seed `worktrees[0]`; expectations are unchanged.
+- `apps/web/tests/lib/fleet-flow-start-defaults.spec.ts` — the `specPublished` fixture (10) moves to `worktrees[0]`.
+- `apps/web/tests/composables/use-ticket-next-step.spec.ts` — the `specPublished` fixture (37) moves to `worktrees[0]`.
+- `apps/web/tests/pages/ticket-next-step-page.spec.ts` — the `specPublished` fixture (115) moves to `worktrees[0]`.
+- `apps/web/tests/components/thread-start-flow-dialog.spec.ts` — thread fixtures seeding `specPublished`/`publishedSha` seed `worktrees[0]`; expectations are unchanged.
+- `apps/web/tests/components/thread-start-flow-dialog-submit.spec.ts` — thread fixtures seeding `specPublished`/`publishedSha` seed `worktrees[0]`; expectations are unchanged.
+- `apps/web/tests/components/thread-start-flow-submit.spec.ts` — thread fixtures seeding `specPublished`/`publishedSha` seed `worktrees[0]`; expectations are unchanged.
 **US-016**
 - `apps/api/prisma/schema.prisma` — drops the eleven `ChatThread` columns.
 - `apps/api/src/fleet/threads/domain/chat-thread.domain.ts` — the fields leave `ChatThreadRecord`; `stale` leaves `ThreadSession`.
@@ -808,7 +838,7 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 1. [integration] Running the backfill of migration `20270120090000_thread_worktrees` over a REPO thread with `repoId` `r1`, `feature` `f`, `baseRef` `main`, `writtenPaths` `['a.md']`, `publishedSha` `s1`, `specPublished` true, `prNumber` 7 and `session` `{ "stale": true }` inserts one `ThreadWorktree` with id `tw` followed by the thread id, those values, and `stale` true.
 2. [integration] The same backfill inserts no `ThreadWorktree` for a PROJECT thread.
 3. [integration] The same backfill inserts no `ThreadWorktree` for a REPO thread whose `feature` is null.
-4. [integration] `POST /api/projects/:slug/threads` creating a REPO thread on repository `acme/app` with feature `f`, followed by `GET /api/projects/:slug/threads/:id`, answers `worktrees` with one entry whose `repo` is `acme/app`, `feature` is `f`, `writtenPaths` is `[]`, `specPublished` is false and `stale` is false.
+4. [integration] `POST /api/projects/:slug/threads` creating a REPO thread on repository `acme/app` with feature `f` answers, in its own response body, `worktrees` with one entry whose `repo` is `acme/app`, `feature` is `f`, `writtenPaths` is `[]`, `specPublished` is false and `stale` is false.
 5. [integration] `POST /api/projects/:slug/threads` creating a PROJECT thread, followed by `GET` of it, answers `worktrees: []`.
 6. [integration] `GET /api/projects/:slug/threads` for a project with three REPO threads answers each thread with its one `worktrees` entry.
 7. [integration] Creating a REPO thread with feature `f` on repository `r1` while an ACTIVE PROJECT thread holds a `ThreadWorktree` on `r1` with feature `f` answers 409 `threads.featureTaken` with `{ feature: 'f' }` and creates no thread.
@@ -844,19 +874,20 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 1. [integration] `POST /api/projects/:slug/threads/:id/flows` on a REPO thread whose worktree has `publishedSha` `s1` while the thread row has `s0` creates a flow with `specSha` `s1`.
 2. [integration] The same route on a REPO thread whose worktree has `publishedSha` null while the thread row has `s0` answers 409 `threads.notPublished`.
 3. [integration] A `ThreadSpecPublishedEvent` whose `sha` equals the thread worktree's new `publishedSha` (different from the flow's `specSha`) makes `respec` record that `specSha` on the flow, while the thread row still holds the old sha.
-4. [unit] `FleetFlowAdvanceService` choosing the head for a flow with a non-null `threadId` uses the `publishedSha` of the worktree on the flow's `repoId` in the record `threads.lockForFlowTransition` answers.
+4. [unit] `FleetFlowAdvanceService` choosing the head for a flow with a non-null `threadId` calls `threads.lockForFlowTransition` with the flow's `projectId`, `threadId` and `repoId`, and uses the `publishedSha` it answers.
+5. [integration] `ThreadsService.lockForFlowTransition(projectId, threadId, r2)` for a thread whose `r2` worktree has `publishedSha` `s2` answers `publishedSha` `s2`.
 
 ### US-006
 
-1. [unit] `resolveThreadWorktree([a])` returns `a`.
-2. [unit] `resolveThreadWorktree([a, b])` throws a `ValidationAppException` with prefix `threads.worktreeRequired` and args `{ reason: 'repoId' }`.
-3. [unit] `resolveThreadWorktree([])` throws a `ConflictAppException` with prefix `threads.noWorktree`.
-4. [unit] `resolveThreadWorktree([a], 'other')` throws a `ConflictAppException` with prefix `threads.noWorktree` and args `{ repoId: 'other' }`.
-5. [integration] `POST /api/projects/:slug/threads/:id/publish` with `{ repoId: r1 }` on a `read`-mode PROJECT thread with no active job, whose runner is online with `threadWrite` and `threadWorktrees` and whose `r1` worktree has one written path, creates a THREAD job with `repoId` `r1` and `ref` equal to that worktree's `baseRef`, and a `FleetThreadTurn` with action `PUBLISH` and `repoId` `r1`.
-6. [integration] `POST .../publish` with no `repoId` on a thread with worktrees on `r1` and `r2` answers 400 `threads.worktreeRequired` and creates no job.
-7. [integration] `POST .../discard` with `{ repoId: r2 }` on a thread with no active job creates a THREAD job with `repoId` `r2` and a `FleetThreadTurn` with action `DISCARD` and `repoId` `r2`.
-8. [integration] `POST .../plan` with `{ repoId: r1 }` on a PROJECT thread whose `r1` worktree has feature `f`, `specPath` `.nax/features/f/spec.md` and `specPublished` true dispatches a PLAN job on `r1` with `ref` `feat/f` and `planFrom` `.nax/features/f/spec.md`.
-9. [integration] `POST .../publish` with `{ repoId: r1 }` while the thread's SESSION is RUNNING creates a `THREAD_PUBLISH` command whose payload is `{ repoId: r1 }`.
+1. [unit] `resolveThreadWorktree([])` throws a `ConflictAppException` with prefix `threads.noWorktree`.
+2. [unit] `resolveThreadWorktree([a], 'other')` throws a `ConflictAppException` with prefix `threads.noWorktree` and args `{ repoId: 'other' }`.
+3. [integration] `POST /api/projects/:slug/threads/:id/publish` with `{ repoId: r1 }` on a `read`-mode PROJECT thread with no active job, whose runner is online with `threadWrite` and `threadWorktrees` and whose `r1` worktree has one written path, creates a THREAD job with `repoId` `r1` and `ref` equal to that worktree's `baseRef`, and a `FleetThreadTurn` with action `PUBLISH` and `repoId` `r1`.
+4. [integration] `POST .../publish` with no `repoId` on a thread with worktrees on `r1` and `r2` answers 400 `threads.worktreeRequired` and creates no job.
+5. [integration] `POST .../discard` with `{ repoId: r2 }` on a thread with no active job creates a THREAD job with `repoId` `r2` and a `FleetThreadTurn` with action `DISCARD` and `repoId` `r2`.
+6. [integration] `POST .../plan` with `{ repoId: r1 }` on a PROJECT thread whose `r1` worktree has feature `f`, `specPath` `.nax/features/f/spec.md` and `specPublished` true dispatches a PLAN job on `r1` with `ref` `feat/f` and `planFrom` `.nax/features/f/spec.md`.
+7. [integration] `POST .../publish` on a REPO thread whose SESSION is RUNNING creates a `THREAD_PUBLISH` command whose payload is `{}`, with no `repoId` key.
+8. [integration] `POST .../run` with `{ repoId: r2 }` on a thread whose only COMPLETED PLAN job is on `r1` answers the refusal `run` gives today for a thread with no completed plan.
+9. [integration] `POST .../publish` with `{ repoId: r1 }` on a PROJECT thread whose SESSION is RUNNING creates a `THREAD_PUBLISH` command whose payload is `{ repoId: r1 }`.
 10. [integration] Ingesting a `published` line with `repoId` `r1` for a thread with worktrees on `r1` and `r2` sets the `r1` worktree's `publishedSha` and leaves the `r2` worktree unchanged.
 11. [integration] Ingesting a `write_doc` line with no `repoId`, or with a `repoId` naming no worktree, for a thread with two worktrees changes neither worktree and logs `thread ingest: write line has no worktree`.
 12. [integration] Ingesting `session_started` with `staleRepoIds` `[r2]` sets the `r2` worktree's `stale` to true and the `r1` worktree's `stale` to false.
@@ -893,7 +924,7 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 8. [integration] `PATCH /api/projects/:slug/threads/:id/mode` with `{ mode: 'ask' }` on a PROJECT thread whose runner advertises `threadModes` and `threadWorktrees` answers 200 and the thread's `mode` is `ask`.
 9. [integration] The same `PATCH` on a PROJECT thread whose runner lacks `threadWorktrees` answers 409 `threads.worktreesUnavailable` and the mode stays `read`.
 10. [unit] `assertThreadServed` given a judgement of `thread_worktrees` throws `ConflictAppException` with prefix `threads.worktreesUnavailable`.
-11. [integration] `PATCH .../mode` with `{ mode: 'ask' }` on a WORKSPACE thread still answers 400 `threads.input`.
+11. [unit] `ThreadsService.changeMode` with mode `ask` for a WORKSPACE thread still throws `threads.input` with `{ reason: 'mode' }`.
 
 ### US-009
 
@@ -955,6 +986,7 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 11. [unit] `write_doc` with a `repo` that has no worktree answers an error result containing `no worktree for acme/other`.
 12. [unit] `write_doc` with a path `isAllowedThreadDocPath` refuses for the worktree's feature answers the same refusal as before this feature.
 13. [unit] `buildProjectThreadTools` given a context with a worktree set returns tool names including `koda_open_worktree` and `write_doc`; given none it returns `['load_skill', 'read_skill_file']`.
+14. [unit] After a successful open of `acme/app`, `koda_open_worktree` calls `dropRepo` for that repository's `repoId` before `acquireRepo`, so a read-only token cached earlier in the session is not reused.
 
 ### US-013
 
@@ -984,7 +1016,8 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 10. [unit] The publish dialog opened from a row whose worktree has a `prUrl` shows that PR link.
 11. [unit] The thread page renders no worktree row for a PROJECT thread with `worktrees: []`.
 12. [unit] The thread page renders one worktree row for a REPO thread with one worktree.
-13. [unit] Every `fleet.threads.worktrees.*` key in `en.json` also exists in `zh.json`.
+13. [unit] The thread page shows Publish in the row of a PROJECT thread's worktree for its creator.
+14. [unit] Every `fleet.threads.worktrees.*` key in `en.json` also exists in `zh.json`.
 
 ### US-015
 
