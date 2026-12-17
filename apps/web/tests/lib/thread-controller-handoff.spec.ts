@@ -58,23 +58,25 @@ function makeHarness(over: { get?: jest.Mock; post?: jest.Mock } = {}): Harness 
 }
 
 describe('US-002 thread-controller handoff actions', () => {
-  test('US-011 AC-11: publish() posts an empty body to the publish route', async () => {
+  // thread-grow-in-place US-014: an action addresses the worktree by its repository (the FleetRepo id), so every body
+  // carries the `repoId` the row posted. A publish without the PR switch sends the repository alone.
+  test('US-011 AC-11: publish(repoId) posts that repository and nothing else to the publish route', async () => {
     const h = makeHarness()
 
-    await h.ctl.publish()
+    await h.ctl.publish('r1')
 
-    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/publish', {})
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/publish', { repoId: 'r1' })
   })
 
-  test('US-011 AC-10: publish(true) posts openPr to the publish route', async () => {
+  test('US-011 AC-10: publish(repoId, true) posts openPr with that repository', async () => {
     const h = makeHarness()
 
-    await h.ctl.publish(true)
+    await h.ctl.publish('r1', true)
 
-    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/publish', { openPr: true })
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/publish', { repoId: 'r1', openPr: true })
   })
 
-  test('US-002 AC-2: publish() resolves ok and reloads the thread into the controller ref', async () => {
+  test('US-002 AC-2: publish(repoId) resolves ok and reloads the thread into the controller ref', async () => {
     const reloaded = thread({ specPublished: true, publishedSha: 'abc123' })
     const get = jest.fn(async (path: string) => {
       if (path === THREAD_PATH) return reloaded
@@ -82,42 +84,56 @@ describe('US-002 thread-controller handoff actions', () => {
     })
     const h = makeHarness({ get, post: jest.fn(async () => ({ jobId: 'j1' })) })
 
-    const result = await h.ctl.publish()
+    const result = await h.ctl.publish('r1')
 
     expect(result).toEqual({ ok: true })
     expect(h.ctl.thread.value).toEqual(reloaded)
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
   })
 
-  test('US-002 AC-3: discard() posts an empty body to the discard route', async () => {
+  test('US-002 AC-3: discard(repoId) posts that repository to the discard route', async () => {
     const h = makeHarness()
 
-    await h.ctl.discard()
+    await h.ctl.discard('r1')
 
-    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/discard', {})
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/discard', { repoId: 'r1' })
   })
 
-  test('US-002 AC-4: plan() posts its body to the plan route', async () => {
+  test('US-002 AC-4: plan(repoId, body) posts its body with that repository to the plan route', async () => {
     const h = makeHarness()
 
-    await h.ctl.plan({ maxCostUsd: 5 })
+    await h.ctl.plan('r1', { maxCostUsd: 5 })
 
-    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/plan', { maxCostUsd: 5 })
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/plan', { maxCostUsd: 5, repoId: 'r1' })
   })
 
-  test('US-002 AC-5: run() posts its body to the run route', async () => {
+  test('US-002 AC-5: run(repoId, body) posts its body with that repository to the run route', async () => {
     const h = makeHarness()
 
-    await h.ctl.run({ maxCostUsd: 2, bashMode: 'gated' })
+    await h.ctl.run('r1', { maxCostUsd: 2, bashMode: 'gated' })
 
-    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/run', { maxCostUsd: 2, bashMode: 'gated' })
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/run', { maxCostUsd: 2, bashMode: 'gated', repoId: 'r1' })
+  })
+
+  test('US-014: the four action bodies address the requested worktree, not the thread', async () => {
+    const h = makeHarness()
+
+    await h.ctl.publish('r2')
+    await h.ctl.discard('r2')
+    await h.ctl.plan('r2', { maxCostUsd: 5 })
+    await h.ctl.run('r2', { maxCostUsd: 5 })
+
+    expect(h.post).toHaveBeenNthCalledWith(1, '/projects/web/threads/th1/publish', { repoId: 'r2' })
+    expect(h.post).toHaveBeenNthCalledWith(2, '/projects/web/threads/th1/discard', { repoId: 'r2' })
+    expect(h.post).toHaveBeenNthCalledWith(3, '/projects/web/threads/th1/plan', { maxCostUsd: 5, repoId: 'r2' })
+    expect(h.post).toHaveBeenNthCalledWith(4, '/projects/web/threads/th1/run', { maxCostUsd: 5, repoId: 'r2' })
   })
 
   test('US-002 AC-6: plan() whose post rejects with a 409 resolves ok false with that same error instance', async () => {
     const conflict = new ApiError(409, 'fleet.runnerOffline')
     const h = makeHarness({ post: jest.fn(async () => { throw conflict }) })
 
-    const result = await h.ctl.plan({ maxCostUsd: 5 })
+    const result = await h.ctl.plan('r1', { maxCostUsd: 5 })
 
     expect(result.ok).toBe(false)
     expect(result.error).toBe(conflict)

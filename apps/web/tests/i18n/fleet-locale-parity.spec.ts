@@ -265,6 +265,19 @@ describe('Fleet locale parity (en and zh)', () => {
     }
   })
 
+  // thread-grow-in-place US-014: the thread page's worktree strip renders its own copy through
+  // `fleet.threads.worktrees.*`. The generic parity case covers the whole fleet tree; this pin names the subtree so a
+  // missing Chinese string is reported as the worktree strip's, and it fails when the subtree disappears from both.
+  test('US-014 AC-14: every fleet.threads.worktrees.* key in en.json also exists in zh.json', () => {
+    const enKeys = leafPaths(at(en, 'fleet.threads.worktrees'))
+    expect(enKeys.length).toBeGreaterThan(0)
+    for (const key of enKeys) {
+      expect(String(at(en, `fleet.threads.worktrees.${key}`) ?? '').trim()).not.toBe('')
+      expect(String(at(zh, `fleet.threads.worktrees.${key}`) ?? '').trim()).not.toBe('')
+    }
+    expect(leafPaths(at(zh, 'fleet.threads.worktrees')).sort()).toEqual([...enKeys].sort())
+  })
+
   // thread-agents-modes US-012: the thread page's mode control renders `fleet.threads.mode.<mode>` and the approval
   // card names its two decisions, all through dynamic or two-letter keys a source scan cannot pin. The mode labels must
   // cover exactly the three `ThreadMode` values, and the approval keys the card and its badge render. B3 adds the two

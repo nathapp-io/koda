@@ -208,6 +208,42 @@ export interface ThreadHandoff {
   run: ThreadHandoffJob | null
 }
 
+/**
+ * thread-grow-in-place US-002/US-014: one worktree of a thread (mirrors the API's `ThreadWorktreeDto`). A REPO thread
+ * carries exactly one (its creation repository); a PROJECT thread carries none until its agent opens one; a WORKSPACE
+ * thread never carries one.
+ *
+ * Everything the thread row still says about its checkout is answered here instead: the repository (`repoId`, and
+ * `repo` as `owner/name`), the branch (`feat/<feature>` from `baseRef`), the published spec (`specPath`,
+ * `specPublished`), the files write_doc touched (`writtenPaths`), the last Publish or Discard (`lastWrite`), whether
+ * the runner reported the checkout stale (`stale`), the PR and review state, and the worktree's own handoff jobs — a
+ * PLAN or RUN on one repository says nothing about another.
+ */
+export interface ThreadWorktreeDto {
+  /** The ThreadWorktree row id. Actions address a worktree by `repoId`, never by this id. */
+  id: string
+  threadId: string
+  /** The FleetRepo id of the worktree's repository: the `repoId` every thread action posts. */
+  repoId: string
+  /** The repository as `owner/name`; null only for a row read without its repository. */
+  repo: string | null
+  feature: string
+  baseRef: string
+  specPath: string
+  writtenPaths: string[]
+  publishedSha: string | null
+  specPublished: boolean
+  lastWrite: ThreadWriteResult | null
+  /** The runner reported this checkout stale; shown as that row's stale banner. */
+  stale: boolean
+  prUrl: string | null
+  prNumber: number | null
+  prError: string | null
+  prReviewJobId: string | null
+  prReviewError: string | null
+  handoff: ThreadHandoff
+}
+
 export interface ThreadPreApproval {
   userId: string
   at: string
@@ -219,6 +255,13 @@ export interface ThreadDto {
   /** US-005: linked ticket summary; optional for older workspace payloads. */
   ticket?: { id: string; ref: string; title: string; status: string } | null
   kind: ChatThreadKind
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees, oldest first — one for a REPO thread, none to many for a
+   * PROJECT thread, never any for a WORKSPACE thread. The API always sends it; optional here so a payload written
+   * before the feature still type-checks, and an absent list reads as no worktree (so nothing is offered that the API
+   * would refuse).
+   */
+  worktrees?: ThreadWorktreeDto[]
   /**
    * The execution profile the thread's turns run with (thread-agents-modes US-004). The API always sends it; optional
    * here so a payload written before the feature still type-checks, and a thread with no mode reads as `read`.

@@ -2,11 +2,15 @@
  * Fleet S5a thread handoff (C2/C3): pure action availability for Publish, Plan, Run and Discard.
  * No Vue imports; the API stays the authority, so these checks only decide what the page offers.
  * Each action is an ordered pipeline: the first failing check gives the reason.
+ *
+ * thread-grow-in-place US-014: the per-checkout state the actions read — the written paths, the published spec, the
+ * worktree's own PLAN and RUN handoff and its stale flag — lives on the worktree row, so the strip offers one set of
+ * actions per row. What stays thread-level comes from the thread: its mode, its active job and its session.
  */
 
 import { isTerminalJobState } from '~/lib/fleet-jobs'
 import { hasQueuedInput, isTurnRunning, sessionLabel } from '~/lib/thread-view'
-import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
+import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 export type HandoffAction = 'publish' | 'plan' | 'run' | 'discard'
 
@@ -25,13 +29,15 @@ export interface HandoffActionState {
 }
 
 export function showActionBar(thread: ThreadDetailDto, isCreator: boolean): boolean {
-  // S5b 1a-R3: a PROJECT thread has no Publish, Discard, Plan or Run; the API answers 409.
-  if (thread.kind === 'PROJECT') return false
+  // thread-grow-in-place US-014: a PROJECT thread with a worktree runs Publish, Discard, Plan and Run exactly as a
+  // REPO thread does, so the bar is no longer limited by kind — the strip renders a row only for a thread's worktrees,
+  // and the API still refuses a thread with none (`threads.noWorktree`).
   return isCreator && thread.archivedAt === null && thread.sendRefusal !== 'disabled'
 }
 
-export function showStaleBanner(thread: ThreadDetailDto): boolean {
-  return thread.session?.stale === true
+/** thread-grow-in-place US-014: stale is per worktree, so one row shows the banner while another does not. */
+export function showStaleBanner(worktree: ThreadWorktreeDto): boolean {
+  return worktree.stale === true
 }
 
 export function showKodaToolsNotice(thread: ThreadDetailDto): boolean {
@@ -48,9 +54,9 @@ const COMPLETED = 'COMPLETED'
 const blocked = (reason: HandoffBlock): HandoffActionState => ({ enabled: false, reason })
 const allowed: HandoffActionState = { enabled: true, reason: null }
 
-/** True while the PLAN or the RUN of the thread has a job that is not terminal. */
-export function isHandoffBusy(thread: ThreadDetailDto): boolean {
-  const { plan, run } = thread.handoff
+/** True while the PLAN or the RUN of this worktree has a job that is not terminal. */
+export function isHandoffBusy(worktree: ThreadWorktreeDto): boolean {
+  const { plan, run } = worktree.handoff
   return [plan, run].some(job => job !== null && !isTerminalJobState(job.state))
 }
 
@@ -64,6 +70,7 @@ export function isHandoffBusy(thread: ThreadDetailDto): boolean {
  */
 export function handoffActionState(
   thread: ThreadDetailDto,
+  worktree: ThreadWorktreeDto,
   messages: readonly ChatMessageDto[],
   action: HandoffAction,
 ): HandoffActionState {
@@ -73,28 +80,28 @@ export function handoffActionState(
       // thread-agents-modes (branch fix B1): `writtenPaths` counts write_doc only. An `ask`/`full` turn edits the
       // worktree through the agent's own tools, so its publish carries the runner's own diff and there is nothing for
       // the page to count — only `read` needs a written path first. The API applies the same rule.
-      if ((thread.mode ?? 'read') === 'read' && thread.writtenPaths.length === 0) return blocked('nothingToPublish')
-      if (isHandoffBusy(thread)) return blocked('handoffBusy')
+      if ((thread.mode ?? 'read') === 'read' && worktree.writtenPaths.length === 0) return blocked('nothingToPublish')
+      if (isHandoffBusy(worktree)) return blocked('handoffBusy')
       const label = sessionLabel(thread)
       if (turnOpen || label === 'starting' || label === 'closing') return blocked('turnRunning')
       return allowed
     }
     case 'plan': {
-      if (!thread.specPublished) return blocked('notPublished')
-      if (isHandoffBusy(thread)) return blocked('handoffBusy')
+      if (!worktree.specPublished) return blocked('notPublished')
+      if (isHandoffBusy(worktree)) return blocked('handoffBusy')
       if (thread.activeJob !== null) return blocked('sessionActive')
       return allowed
     }
     case 'run': {
-      const plan = thread.handoff.plan
+      const plan = worktree.handoff.plan
       if (plan === null) return blocked('notPlanned')
-      if (isHandoffBusy(thread)) return blocked('handoffBusy')
+      if (isHandoffBusy(worktree)) return blocked('handoffBusy')
       if (plan.state !== COMPLETED) return blocked('planNotCompleted')
       if (thread.activeJob !== null) return blocked('sessionActive')
       return allowed
     }
     case 'discard': {
-      if (isHandoffBusy(thread)) return blocked('handoffBusy')
+      if (isHandoffBusy(worktree)) return blocked('handoffBusy')
       if (thread.activeJob !== null) return blocked('sessionActive')
       return allowed
     }

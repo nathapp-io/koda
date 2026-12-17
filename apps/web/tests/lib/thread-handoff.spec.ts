@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
-import { handoffActionState, isHandoffBusy, showActionBar } from '~/lib/thread-handoff'
-import type { ChatMessageDto, ThreadDetailDto, ThreadHandoffJob } from '~/lib/thread-types'
+import { handoffActionState, isHandoffBusy, showActionBar, showStaleBanner } from '~/lib/thread-handoff'
+import type { ChatMessageDto, ThreadDetailDto, ThreadHandoff, ThreadHandoffJob, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const message = (overrides: Record<string, unknown> = {}): ChatMessageDto => ({
   id: 'm1',
@@ -59,153 +59,215 @@ const thread = (overrides: Record<string, unknown> = {}): ThreadDetailDto => ({
   ...overrides,
 })
 
+/**
+ * thread-grow-in-place US-014: everything a handoff action reads per checkout (written paths, the published spec, the
+ * PLAN and RUN handoff, stale) lives on the worktree row, so the fixture carries it there and the thread fixture keeps
+ * only what stays thread-level (mode, active job, session, messages).
+ */
+const worktree = (overrides: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 't1',
+  repoId: 'r1',
+  repo: 'acme/app',
+  feature: 'f1',
+  baseRef: 'main',
+  specPath: '.nax/features/f1/spec.md',
+  writtenPaths: [],
+  publishedSha: null,
+  specPublished: false,
+  lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
+  handoff: { plan: null, run: null },
+  ...overrides,
+})
+
+const handoffOf = (handoff: ThreadHandoff): Partial<ThreadWorktreeDto> => ({ handoff })
+
 describe('US-001 thread handoff action rules', () => {
-  test('US-001 AC1: isHandoffBusy returns true for a thread whose handoff.run has state RUNNING', () => {
-    const t = thread({ handoff: { plan: job('COMPLETED'), run: job('RUNNING') } })
+  test('US-001 AC1: isHandoffBusy returns true for a worktree whose handoff.run has state RUNNING', () => {
+    const w = worktree(handoffOf({ plan: job('COMPLETED'), run: job('RUNNING') }))
 
-    expect(isHandoffBusy(t)).toBe(true)
+    expect(isHandoffBusy(w)).toBe(true)
   })
 
-  test('US-001 AC2: isHandoffBusy returns false for a thread whose handoff.plan has state COMPLETED and whose handoff.run is null', () => {
-    const t = thread({ handoff: { plan: job('COMPLETED'), run: null } })
+  test('US-001 AC2: isHandoffBusy returns false for a worktree whose handoff.plan has state COMPLETED and whose handoff.run is null', () => {
+    const w = worktree(handoffOf({ plan: job('COMPLETED'), run: null }))
 
-    expect(isHandoffBusy(t)).toBe(false)
+    expect(isHandoffBusy(w)).toBe(false)
   })
 
-  test('US-001 AC3: handoffActionState(thread, [], publish) returns nothingToPublish when writtenPaths is []', () => {
-    const t = thread({ writtenPaths: [] })
+  test('US-001 AC3: handoffActionState(thread, worktree, [], publish) returns nothingToPublish when the worktree has no written path', () => {
+    const t = thread()
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
+    expect(handoffActionState(t, worktree({ writtenPaths: [] }), [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
   })
 
   // Branch fix B1: `writtenPaths` counts write_doc only, and an ask/full turn edits the worktree through the agent's
   // own tools — so those modes publish the runner's own diff and the page must not block them on an empty list.
   test('B1: publish is enabled for an ask-mode thread with no written path', () => {
-    const t = thread({ mode: 'ask', writtenPaths: [] })
+    const t = thread({ mode: 'ask' })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: true, reason: null })
+    expect(handoffActionState(t, worktree({ writtenPaths: [] }), [], 'publish')).toEqual({ enabled: true, reason: null })
   })
 
   test('B1: publish is enabled for a full-mode thread with no written path', () => {
-    const t = thread({ mode: 'full', writtenPaths: [] })
+    const t = thread({ mode: 'full' })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: true, reason: null })
+    expect(handoffActionState(t, worktree({ writtenPaths: [] }), [], 'publish')).toEqual({ enabled: true, reason: null })
   })
 
   test('B1: a read-mode thread without a written path is still blocked as nothing to publish', () => {
-    const t = thread({ mode: 'read', writtenPaths: [] })
+    const t = thread({ mode: 'read' })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
+    expect(handoffActionState(t, worktree({ writtenPaths: [] }), [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
   })
 
   test('B1: an ask-mode thread with no written path still refuses while a turn runs', () => {
-    const t = thread({ mode: 'ask', writtenPaths: [], activeJob: { id: 'j1', state: 'UPLOADING' } })
+    const t = thread({ mode: 'ask', activeJob: { id: 'j1', state: 'UPLOADING' } })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+    expect(handoffActionState(t, worktree({ writtenPaths: [] }), [], 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
   })
 
-  test('US-001 AC4: handoffActionState(thread, [], publish) returns handoffBusy when a path is written and handoff.plan is QUEUED', () => {
-    const t = thread({
+  test('US-001 AC4: handoffActionState(thread, worktree, [], publish) returns handoffBusy when a path is written and handoff.plan is QUEUED', () => {
+    const t = thread()
+    const w = worktree({
       writtenPaths: ['.nax/features/f/spec.md'],
       handoff: { plan: job('QUEUED'), run: null },
     })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: false, reason: 'handoffBusy' })
+    expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: false, reason: 'handoffBusy' })
   })
 
-  test('US-001 AC5: handoffActionState(thread, messages, publish) returns turnRunning when a message is streaming', () => {
-    const t = thread({ writtenPaths: ['.nax/features/f/spec.md'] })
+  test('US-001 AC5: handoffActionState(thread, worktree, messages, publish) returns turnRunning when a message is streaming', () => {
+    const t = thread()
+    const w = worktree({ writtenPaths: ['.nax/features/f/spec.md'] })
     const messages = [message({ id: 'm1', seq: 1, status: 'streaming' })]
 
-    expect(handoffActionState(t, messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+    expect(handoffActionState(t, w, messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
   })
 
-  test('US-001 AC6: handoffActionState(thread, [], publish) returns turnRunning when the active job is UPLOADING', () => {
-    const t = thread({
-      writtenPaths: ['.nax/features/f/spec.md'],
-      activeJob: { id: 'j1', state: 'UPLOADING' },
-    })
+  test('US-001 AC6: handoffActionState(thread, worktree, [], publish) returns turnRunning when the active job is UPLOADING', () => {
+    const t = thread({ activeJob: { id: 'j1', state: 'UPLOADING' } })
+    const w = worktree({ writtenPaths: ['.nax/features/f/spec.md'] })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+    expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
   })
 
-  test('US-001 AC7: handoffActionState(thread, [], publish) is enabled when the active job is RUNNING with no turn running', () => {
-    const t = thread({
-      writtenPaths: ['.nax/features/f/spec.md'],
-      activeJob: { id: 'j1', state: 'RUNNING' },
-    })
+  test('US-001 AC7: handoffActionState(thread, worktree, [], publish) is enabled when the active job is RUNNING with no turn running', () => {
+    const t = thread({ activeJob: { id: 'j1', state: 'RUNNING' } })
+    const w = worktree({ writtenPaths: ['.nax/features/f/spec.md'] })
 
-    expect(handoffActionState(t, [], 'publish')).toEqual({ enabled: true, reason: null })
+    expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: true, reason: null })
   })
 
-  test('US-001 AC8: handoffActionState(thread, [], plan) returns notPublished when specPublished is false and activeJob is non-null', () => {
-    const t = thread({ specPublished: false, activeJob: { id: 'j1', state: 'RUNNING' } })
+  test('US-001 AC8: handoffActionState(thread, worktree, [], plan) returns notPublished when the worktree has no published spec', () => {
+    const t = thread({ activeJob: { id: 'j1', state: 'RUNNING' } })
 
-    expect(handoffActionState(t, [], 'plan')).toEqual({ enabled: false, reason: 'notPublished' })
+    expect(handoffActionState(t, worktree({ specPublished: false }), [], 'plan')).toEqual({ enabled: false, reason: 'notPublished' })
   })
 
-  test('US-001 AC9: handoffActionState(thread, [], plan) returns sessionActive when specPublished is true, handoff is idle and activeJob is non-null', () => {
-    const t = thread({
-      specPublished: true,
-      handoff: { plan: null, run: null },
-      activeJob: { id: 'j1', state: 'RUNNING' },
-    })
+  test('US-001 AC9: handoffActionState(thread, worktree, [], plan) returns sessionActive when the spec is published, handoff is idle and activeJob is non-null', () => {
+    const t = thread({ activeJob: { id: 'j1', state: 'RUNNING' } })
+    const w = worktree({ specPublished: true, handoff: { plan: null, run: null } })
 
-    expect(handoffActionState(t, [], 'plan')).toEqual({ enabled: false, reason: 'sessionActive' })
+    expect(handoffActionState(t, w, [], 'plan')).toEqual({ enabled: false, reason: 'sessionActive' })
   })
 
-  test('US-001 AC10: handoffActionState(thread, [], plan) is enabled when specPublished is true, handoff is idle and activeJob is null', () => {
-    const t = thread({
-      specPublished: true,
-      handoff: { plan: null, run: null },
-      activeJob: null,
-    })
+  test('US-001 AC10: handoffActionState(thread, worktree, [], plan) is enabled when the spec is published, handoff is idle and activeJob is null', () => {
+    const t = thread({ activeJob: null })
+    const w = worktree({ specPublished: true, handoff: { plan: null, run: null } })
 
-    expect(handoffActionState(t, [], 'plan')).toEqual({ enabled: true, reason: null })
+    expect(handoffActionState(t, w, [], 'plan')).toEqual({ enabled: true, reason: null })
   })
 
-  test('US-001 AC11: handoffActionState(thread, [], run) returns notPlanned when handoff.plan is null', () => {
-    const t = thread({ handoff: { plan: null, run: null } })
+  test('US-001 AC11: handoffActionState(thread, worktree, [], run) returns notPlanned when handoff.plan is null', () => {
+    const t = thread()
 
-    expect(handoffActionState(t, [], 'run')).toEqual({ enabled: false, reason: 'notPlanned' })
+    expect(handoffActionState(t, worktree(handoffOf({ plan: null, run: null })), [], 'run')).toEqual({ enabled: false, reason: 'notPlanned' })
   })
 
-  test('US-001 AC12: handoffActionState(thread, [], run) returns handoffBusy when handoff.plan is QUEUED', () => {
-    const t = thread({ handoff: { plan: job('QUEUED'), run: null } })
+  test('US-001 AC12: handoffActionState(thread, worktree, [], run) returns handoffBusy when handoff.plan is QUEUED', () => {
+    const t = thread()
 
-    expect(handoffActionState(t, [], 'run')).toEqual({ enabled: false, reason: 'handoffBusy' })
+    expect(handoffActionState(t, worktree(handoffOf({ plan: job('QUEUED'), run: null })), [], 'run')).toEqual({ enabled: false, reason: 'handoffBusy' })
   })
 
-  test('US-001 AC13: handoffActionState(thread, [], run) returns planNotCompleted when handoff.plan is FAILED and handoff.run is null', () => {
-    const t = thread({ handoff: { plan: job('FAILED'), run: null } })
+  test('US-001 AC13: handoffActionState(thread, worktree, [], run) returns planNotCompleted when handoff.plan is FAILED and handoff.run is null', () => {
+    const t = thread()
 
-    expect(handoffActionState(t, [], 'run')).toEqual({ enabled: false, reason: 'planNotCompleted' })
+    expect(handoffActionState(t, worktree(handoffOf({ plan: job('FAILED'), run: null })), [], 'run')).toEqual({ enabled: false, reason: 'planNotCompleted' })
   })
 
-  test('US-001 AC14: handoffActionState(thread, [], run) returns sessionActive when the plan is COMPLETED and activeJob is non-null', () => {
-    const t = thread({
-      handoff: { plan: job('COMPLETED'), run: null },
-      activeJob: { id: 'j1', state: 'RUNNING' },
-    })
+  test('US-001 AC14: handoffActionState(thread, worktree, [], run) returns sessionActive when the plan is COMPLETED and activeJob is non-null', () => {
+    const t = thread({ activeJob: { id: 'j1', state: 'RUNNING' } })
+    const w = worktree(handoffOf({ plan: job('COMPLETED'), run: null }))
 
-    expect(handoffActionState(t, [], 'run')).toEqual({ enabled: false, reason: 'sessionActive' })
+    expect(handoffActionState(t, w, [], 'run')).toEqual({ enabled: false, reason: 'sessionActive' })
   })
 
-  test('US-001 AC15: handoffActionState(thread, [], discard) returns sessionActive when handoff is idle and activeJob is non-null', () => {
-    const t = thread({
-      handoff: { plan: null, run: null },
-      activeJob: { id: 'j1', state: 'RUNNING' },
-    })
+  test('US-001 AC15: handoffActionState(thread, worktree, [], discard) returns sessionActive when handoff is idle and activeJob is non-null', () => {
+    const t = thread({ activeJob: { id: 'j1', state: 'RUNNING' } })
 
-    expect(handoffActionState(t, [], 'discard')).toEqual({ enabled: false, reason: 'sessionActive' })
+    expect(handoffActionState(t, worktree(handoffOf({ plan: null, run: null })), [], 'discard')).toEqual({ enabled: false, reason: 'sessionActive' })
+  })
+})
+
+describe('US-014 handoff rules read the worktree row', () => {
+  test('US-014 AC-9: handoffActionState(thread, worktree, messages, publish) reports nothingToPublish for a read-mode thread whose worktree has writtenPaths []', () => {
+    const t = thread({ mode: 'read' })
+    const w = worktree({ writtenPaths: [] })
+
+    expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
+  })
+
+  // The thread row's own (legacy) written paths no longer satisfy a read-mode publish: the worktree row is the one the
+  // API reads, so a worktree with no path stays blocked even while the legacy field still carries one.
+  test('a read-mode thread is blocked when only the thread row has a written path', () => {
+    const t = thread({ mode: 'read', writtenPaths: ['.nax/features/f/spec.md'] })
+    const w = worktree({ writtenPaths: [] })
+
+    expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
+  })
+
+  test('plan is enabled for one worktree whose spec is published while another worktree of the thread has none', () => {
+    const t = thread({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null, activeJob: null })
+    const app = worktree({ repoId: 'r1', specPublished: true })
+    const lib = worktree({ repoId: 'r2', repo: 'acme/lib', feature: 'g2', specPublished: false })
+
+    expect(handoffActionState(t, app, [], 'plan')).toEqual({ enabled: true, reason: null })
+    expect(handoffActionState(t, lib, [], 'plan')).toEqual({ enabled: false, reason: 'notPublished' })
+  })
+
+  test('run reads the worktree handoff, not the thread row handoff', () => {
+    const t = thread({ handoff: { plan: job('COMPLETED'), run: null } })
+
+    expect(handoffActionState(t, worktree(handoffOf({ plan: null, run: null })), [], 'run')).toEqual({ enabled: false, reason: 'notPlanned' })
+  })
+
+  test('US-014: showStaleBanner answers the worktree row stale flag', () => {
+    expect(showStaleBanner(worktree({ stale: true }))).toBe(true)
+    expect(showStaleBanner(worktree({ stale: false }))).toBe(false)
   })
 })
 
 describe('US-007 showActionBar scope rule', () => {
-  test('AC10: a PROJECT thread whose creator is the viewer shows no action bar (the API answers 409 notRepoThread)', () => {
+  // thread-grow-in-place US-014: a PROJECT thread with a worktree runs Publish, Discard, Plan and Run as a REPO thread
+  // does; the strip renders no row for a thread without a worktree, so the bar is no longer limited by kind.
+  test('US-014 AC-13: a PROJECT thread whose creator is the viewer offers the action bar', () => {
     const t = thread({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null })
 
-    expect(showActionBar(t, true)).toBe(false)
+    expect(showActionBar(t, true)).toBe(true)
+  })
+
+  test('US-007 AC-10: a thread whose viewer is not its creator shows no action bar', () => {
+    const t = thread({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null })
+
+    expect(showActionBar(t, false)).toBe(false)
   })
 
   test('AC11: an eligible REPO thread whose creator is the viewer shows the action bar', () => {
@@ -217,25 +279,27 @@ describe('US-007 showActionBar scope rule', () => {
 
 /**
  * thread-steer US-007: queued input (`steering` / `waiting`) is a turn the thread has not finished with, so Publish
- * stays busy exactly as it does while a message streams. The thread below is otherwise publish-eligible.
+ * stays busy exactly as it does while a message streams. The worktree below is otherwise publish-eligible.
  */
 describe('US-007 thread-steer: queued input keeps publish busy', () => {
-  const publishable = () => thread({
-    mode: 'read',
+  const publishable = () => worktree({
     writtenPaths: ['.nax/features/f/spec.md'],
+  })
+  const publishing = () => thread({
+    mode: 'read',
     activeJob: { id: 'j1', state: 'RUNNING' },
   })
 
   test('US-007 AC-10: publish stays blocked while the only open message is steering', () => {
     const messages = [message({ id: 'm1', seq: 1, status: 'steering' })]
 
-    expect(handoffActionState(publishable(), messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+    expect(handoffActionState(publishing(), publishable(), messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
   })
 
   test('US-007: publish stays blocked while the only open message is waiting', () => {
     const messages = [message({ id: 'm1', seq: 1, status: 'waiting' })]
 
-    expect(handoffActionState(publishable(), messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+    expect(handoffActionState(publishing(), publishable(), messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
   })
 
   test('US-007: publish is enabled once every message of the transcript is settled', () => {
@@ -245,6 +309,6 @@ describe('US-007 thread-steer: queued input keeps publish busy', () => {
       message({ id: 'm3', seq: 3, status: 'discarded' }),
     ]
 
-    expect(handoffActionState(publishable(), messages, 'publish')).toEqual({ enabled: true, reason: null })
+    expect(handoffActionState(publishing(), publishable(), messages, 'publish')).toEqual({ enabled: true, reason: null })
   })
 })

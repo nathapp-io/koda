@@ -1,0 +1,301 @@
+import { describe, expect, jest, test } from '@jest/globals'
+import * as Vue from 'vue'
+import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import type { FakeNode } from '../helpers/mount-sfc'
+import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { createThreadController } from '~/lib/thread-controller'
+import type { ChatMessageDto, ThreadDetailDto, ThreadHandoffJob, ThreadWorktreeDto } from '~/lib/thread-types'
+
+/**
+ * thread-grow-in-place US-014: the worktree strip on the thread page.
+ *
+ * The strip renders one `ThreadWorktreeRow` per worktree of a thread and each row carries its own checkout state —
+ * repository, branch, written-file count, PR status, stale banner and its own Publish, Discard, Plan and Run. Every
+ * action addresses the row's repository (`repoId`, the FleetRepo id), never the ThreadWorktree row id, so these mounts
+ * drive the real row components and a real thread controller over a fake API and assert what reached the API client.
+ */
+
+const THREAD_PATH = '/projects/web/threads/th1'
+
+const job = (state: string): ThreadHandoffJob => ({ jobId: 'hj1', state, stateReason: null })
+
+const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 'th1',
+  repoId: 'r1',
+  repo: 'acme/app',
+  feature: 'f',
+  baseRef: 'main',
+  specPath: '.nax/features/f/spec.md',
+  writtenPaths: [],
+  publishedSha: null,
+  specPublished: false,
+  lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
+  handoff: { plan: null, run: null },
+  ...over,
+})
+
+const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
+  id: 'th1',
+  // Two worktrees is a PROJECT thread: it starts with none and its agent opens one per repository.
+  kind: 'PROJECT',
+  mode: 'ask',
+  repoId: null,
+  baseRef: null,
+  feature: null,
+  title: 'Bundle the two repos',
+  createdById: 'u1',
+  runnerId: 'rn1',
+  backend: { kind: 'native', model: 'gpt-5' },
+  status: 'ACTIVE',
+  archivedAt: null,
+  skills: [],
+  maxCostUsd: '5',
+  costUsd: '0',
+  tokens: null,
+  specPath: null,
+  pendingQuestion: null,
+  session: null,
+  lastActivityAt: '2026-10-14T00:00:00.000Z',
+  createdAt: '2026-10-14T00:00:00.000Z',
+  activeJob: null,
+  sendRefusal: null,
+  writtenPaths: [],
+  publishedSha: null,
+  specPublished: false,
+  lastWrite: null,
+  handoff: { plan: null, run: null },
+  worktrees: [worktree(), worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g' })],
+  ...over,
+})
+
+/** The real strip and every real child it renders, under the contract and Nuxt auto-import names. */
+function realComponents(i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } = () => enI18n()): Record<string, unknown> {
+  const globals = { useI18n: i18n }
+  const strip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeStrip.vue'), globals)
+  const row = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeRow.vue'), globals)
+  const actionBar = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadActionBar.vue'), globals)
+  const staleBanner = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadStaleBanner.vue'), globals)
+  const prStatus = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadPrStatus.vue'), globals)
+  const publishDialog = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadPublishDialog.vue'), globals)
+  const handoffDialog = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHandoffDialog.vue'), globals)
+  const tokenList = loadSfc(webFile('components', 'fleet', 'FleetTokenListInput.vue'), globals)
+  return {
+    ...uiStubs,
+    FleetThreadsThreadWorktreeStrip: strip,
+    ThreadWorktreeStrip: strip,
+    FleetThreadsThreadWorktreeRow: row,
+    ThreadWorktreeRow: row,
+    FleetThreadsThreadActionBar: actionBar,
+    ThreadActionBar: actionBar,
+    FleetThreadsThreadStaleBanner: staleBanner,
+    ThreadStaleBanner: staleBanner,
+    FleetThreadsThreadPrStatus: prStatus,
+    ThreadPrStatus: prStatus,
+    FleetThreadsThreadPublishDialog: publishDialog,
+    ThreadPublishDialog: publishDialog,
+    FleetThreadsThreadHandoffDialog: handoffDialog,
+    ThreadHandoffDialog: handoffDialog,
+    FleetTokenListInput: tokenList,
+  }
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 6; i += 1) {
+    await new Promise((resolve) => { setImmediate(resolve) })
+    await Vue.nextTick()
+  }
+}
+
+interface StripMount {
+  app: ReturnType<typeof mountSfc>
+  post: jest.Mock
+  rows: () => FakeNode[]
+  row: (index: number) => FakeNode
+}
+
+/**
+ * Mounts the strip over a real thread controller. The strip's four action events are wired to the controller exactly
+ * as the thread page wires them, so a click in a row is observed where it lands: as the POST the API client sent.
+ */
+function mountStrip(over: { thread?: ThreadDetailDto; isCreator?: boolean; messages?: ChatMessageDto[] } = {}): StripMount {
+  const post = jest.fn(async () => ({}))
+  const controller = createThreadController({
+    api: { get: jest.fn(async () => over.thread ?? thread()), post, patch: jest.fn() },
+    slug: 'web',
+    threadId: 'th1',
+    openStream: () => ({ close: () => undefined }),
+    setTimer: () => null,
+    clearTimer: () => undefined,
+    now: () => 0,
+  })
+  const app = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeStrip.vue'), {
+    props: {
+      thread: over.thread ?? thread(),
+      messages: over.messages ?? [],
+      isCreator: over.isCreator ?? true,
+      slug: 'web',
+      // The page's wiring: the controller takes the repository first and the rest of the payload second.
+      onPublish: (payload: { repoId: string; openPr: boolean }): void => { void controller.publish(payload.repoId, payload.openPr) },
+      onDiscard: (payload: { repoId: string }): void => { void controller.discard(payload.repoId) },
+      onPlan: (payload: { repoId: string } & Record<string, unknown>): void => {
+        const { repoId, ...body } = payload
+        void controller.plan(repoId, body)
+      },
+      onRun: (payload: { repoId: string } & Record<string, unknown>): void => {
+        const { repoId, ...body } = payload
+        void controller.run(repoId, body)
+      },
+    },
+    components: realComponents(),
+    globals: { useI18n: () => enI18n(), useRoute: () => ({ params: { project: 'web', id: 'th1' } }) },
+  })
+  const rows = (): FakeNode[] => app.find('[data-testid="thread-worktree-row"]')
+  return { app, post, rows, row: (index: number) => rows()[index] as FakeNode }
+}
+
+const click = (node: FakeNode | undefined): void => {
+  if (typeof node?.props.onClick === 'function') (node.props.onClick as () => void)()
+}
+
+/** The story's fixture: a PROJECT thread with acme/app and acme/lib. */
+const twoWorktrees = (): ThreadDetailDto => thread({
+  worktrees: [
+    worktree({
+      id: 'tw1', repoId: 'r1', repo: 'acme/app', feature: 'f', writtenPaths: ['a.md', 'b.md', 'c.md'],
+      specPublished: true, handoff: { plan: job('COMPLETED'), run: null },
+    }),
+    worktree({
+      id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', writtenPaths: ['x.md', 'y.md'],
+      stale: true, prUrl: 'https://github.com/acme/lib/pull/5', prNumber: 5,
+    }),
+  ],
+})
+
+describe('US-014 ThreadWorktreeStrip', () => {
+  test('AC-1: two worktrees render two rows showing acme/app with feat/f and acme/lib with feat/g', () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const rows = m.rows()
+    expect(rows).toHaveLength(2)
+    expect(m.app.textOf(rows[0])).toContain('acme/app')
+    expect(m.app.textOf(rows[0])).toContain('feat/f')
+    expect(m.app.textOf(rows[1])).toContain('acme/lib')
+    expect(m.app.textOf(rows[1])).toContain('feat/g')
+    m.app.unmount()
+  })
+
+  test('AC-2: each row shows its own written-file count', () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const rows = m.rows()
+    expect(m.app.textOf(rows[0])).toContain('3 written files')
+    expect(m.app.textOf(rows[1])).toContain('2 written files')
+    m.app.unmount()
+  })
+
+  test('AC-3: clicking Publish in the acme/lib row posts publish with acme/lib repository id', async () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const libRow = m.row(1)
+    click(m.app.one('[data-testid="thread-action-publish"]', libRow))
+    await settle()
+    click(m.app.one('[data-testid="thread-publish-confirm"]', libRow))
+    await settle()
+    expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/publish`, { repoId: 'r2' })
+    m.app.unmount()
+  })
+
+  test('AC-4: clicking Discard in the stale acme/lib row posts discard with acme/lib repository id', async () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const libRow = m.row(1)
+    click(m.app.one('[data-testid="thread-stale-discard"]', libRow))
+    await settle()
+    click(m.app.one('[data-testid="thread-discard-confirm"]', libRow))
+    await settle()
+    expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/discard`, { repoId: 'r2' })
+    m.app.unmount()
+  })
+
+  test('AC-5: submitting Plan in the acme/app row posts the handoff body with acme/app repository id', async () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const appRow = m.row(0)
+    click(m.app.one('[data-testid="thread-action-plan"]', appRow))
+    await settle()
+    click(m.app.one('[data-testid="thread-handoff-submit"]', appRow))
+    await settle()
+    expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/plan`, { maxCostUsd: 5, repoId: 'r1' })
+    m.app.unmount()
+  })
+
+  test('AC-6: submitting Run in the acme/app row posts the handoff body with acme/app repository id', async () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const appRow = m.row(0)
+    click(m.app.one('[data-testid="thread-action-run"]', appRow))
+    await settle()
+    click(m.app.one('[data-testid="thread-handoff-submit"]', appRow))
+    await settle()
+    expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/run`, { maxCostUsd: 5, bashMode: 'raw', repoId: 'r1' })
+    m.app.unmount()
+  })
+
+  test('AC-7: the stale banner renders in the stale row and not in the other row', () => {
+    const m = mountStrip({ thread: twoWorktrees() })
+    const rows = m.rows()
+    expect(m.app.find('[data-testid="thread-stale-banner"]')).toHaveLength(1)
+    expect(m.app.find('[data-testid="thread-stale-banner"]', rows[0])).toHaveLength(0)
+    expect(m.app.find('[data-testid="thread-stale-banner"]', rows[1])).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-8: each row renders its own PR status link and number', () => {
+    const m = mountStrip({
+      thread: thread({
+        worktrees: [
+          worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', feature: 'f', prUrl: 'https://github.com/acme/app/pull/3', prNumber: 3 }),
+          worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', prUrl: 'https://github.com/acme/lib/pull/5', prNumber: 5 }),
+        ],
+      }),
+    })
+    const rows = m.rows()
+    const first = m.app.one('[data-testid="thread-pr-link"]', rows[0])
+    const second = m.app.one('[data-testid="thread-pr-link"]', rows[1])
+    expect(first?.props.href).toBe('https://github.com/acme/app/pull/3')
+    expect(m.app.textOf(first as FakeNode)).toContain('Draft PR #3')
+    expect(second?.props.href).toBe('https://github.com/acme/lib/pull/5')
+    expect(m.app.textOf(second as FakeNode)).toContain('Draft PR #5')
+    m.app.unmount()
+  })
+
+  test('AC-10: the publish dialog opened from a row whose worktree has a PR link shows that link', async () => {
+    const m = mountStrip({
+      thread: thread({
+        worktrees: [worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', writtenPaths: ['x.md'], prUrl: 'https://github.com/acme/lib/pull/8', prNumber: 8 })],
+      }),
+    })
+    const libRow = m.row(0)
+    click(m.app.one('[data-testid="thread-action-publish"]', libRow))
+    await settle()
+    const link = m.app.one('[data-testid="thread-publish-pr-link"]', libRow)
+    expect(link).toBeDefined()
+    expect(link?.props.href).toBe('https://github.com/acme/lib/pull/8')
+    expect(m.app.textOf(link as FakeNode)).toContain('Draft PR #8')
+    m.app.unmount()
+  })
+
+  test('a row of a thread whose creator is not the viewer offers no actions', () => {
+    const m = mountStrip({ thread: twoWorktrees(), isCreator: false })
+    expect(m.rows()).toHaveLength(2)
+    expect(m.app.find('[data-testid="thread-action-bar"]')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('a worktree read without its repository falls back to its repository id', () => {
+    const m = mountStrip({ thread: thread({ worktrees: [worktree({ repoId: 'r9', repo: null })] }) })
+    expect(m.app.textOf(m.row(0))).toContain('r9')
+    m.app.unmount()
+  })
+})

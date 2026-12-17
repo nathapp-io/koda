@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ThreadDetailDto } from '~/lib/thread-types'
+import { safePrUrl } from '~/lib/fleet-jobs'
+import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
-const props = defineProps<{ open: boolean; paths: string[]; thread: ThreadDetailDto }>()
+const props = defineProps<{ open: boolean; paths: string[]; thread: ThreadDetailDto; worktree: ThreadWorktreeDto }>()
 const emit = defineEmits<{ (event:'update:open', value:boolean):void; (event:'confirm', value:{openPr:boolean}):void }>()
 const { t } = useI18n()
+/**
+ * thread-grow-in-place US-014: the dialog publishes ONE worktree, so the PR it would push to is that row's
+ * (`worktree.prUrl`), not the thread row's. A thread with two worktrees can already have a PR on one and none on the
+ * other. Only an https link is rendered, and the number is interpolated text.
+ */
+const prHref = computed(() => safePrUrl(props.worktree.prUrl))
 /**
  * pr-commands US-017 (PUBLISH-ENH-3): only a runner that reports `threadPublishPr` can open a draft PR, and the thread
  * detail says so through `publishPrSupported` (`null` when no runner is pinned). The switch starts on only for `true`:
@@ -29,12 +36,13 @@ const unsupportedReasonKey = computed(() => props.thread.publishPrSupported === 
   <Dialog :open="props.open" @update:open="emit('update:open',$event)">
     <DialogContent v-if="props.open">
       <DialogHeader><DialogTitle>{{ t('fleet.threads.handoff.publishDialog.title') }}</DialogTitle></DialogHeader>
+      <a v-if="prHref" :href="prHref" target="_blank" rel="noopener noreferrer" class="text-link underline-offset-4 hover:underline" data-testid="thread-publish-pr-link">{{ t('fleet.threads.pr.link', { number: props.worktree.prNumber }) }}</a>
       <ul><li v-for="path in props.paths" :key="path" data-testid="thread-publish-path">{{ path }}</li></ul>
       <!-- An ask/full turn edits the worktree through the agent's own tools, so it has no write_doc paths to list. -->
       <p v-if="props.paths.length === 0" class="text-sm text-muted-foreground" data-testid="thread-publish-no-paths">{{ t('fleet.threads.handoff.publishDialog.noPaths') }}</p>
       <div v-if="showOpenPr" class="flex items-center gap-2">
         <Switch id="thread-publish-open-pr" data-testid="thread-publish-open-pr" :checked="openPr" :disabled="!supportsPr" @update:checked="openPr = $event" />
-        <label id="thread-publish-open-pr-label" data-testid="thread-publish-open-pr-label" for="thread-publish-open-pr">{{ t(props.thread.prUrl ? 'fleet.threads.handoff.publishDialog.openPrExisting' : 'fleet.threads.handoff.publishDialog.openPr') }}</label>
+        <label id="thread-publish-open-pr-label" data-testid="thread-publish-open-pr-label" for="thread-publish-open-pr">{{ t(props.worktree.prUrl ? 'fleet.threads.handoff.publishDialog.openPrExisting' : 'fleet.threads.handoff.publishDialog.openPr') }}</label>
       </div>
       <!-- The switch is locked off on a runner that cannot open a PR, or on none at all: say which, instead of leaving it silently dead. -->
       <p v-if="showOpenPr && !supportsPr" class="text-xs text-muted-foreground" data-testid="thread-publish-open-pr-reason">{{ t(unsupportedReasonKey) }}</p>

@@ -3,7 +3,7 @@ import { defineComponent, h, nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { i18nStub, uiStubs } from '../helpers/fleet-harness'
-import type { ThreadDetailDto } from '~/lib/thread-types'
+import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   id: 't', kind: 'REPO', mode: 'full', prUrl: null, writtenPaths: ['src/file.ts'],
@@ -20,8 +20,20 @@ const Switch = defineComponent({
   emits: ['update:checked'],
   setup(props, { attrs, emit }) { return () => h('button', { ...attrs, id: props.id, checked: props.checked, disabled: props.disabled, 'onUpdate:checked': (value: boolean) => emit('update:checked', value) }) },
 })
+/**
+ * thread-grow-in-place US-014: the dialog publishes one worktree row, which carries the written paths and the PR it
+ * would push to. The fixture builds that row from the thread's old fields, so each case keeps asserting the same thing.
+ */
+const worktree = (threadValue: ThreadDetailDto): ThreadWorktreeDto => ({
+  id: 'tw1', threadId: threadValue.id, repoId: threadValue.repoId ?? 'r1', repo: 'acme/app',
+  feature: threadValue.feature ?? 'f', baseRef: threadValue.baseRef ?? 'main', specPath: threadValue.specPath ?? '',
+  writtenPaths: threadValue.writtenPaths, publishedSha: threadValue.publishedSha ?? null,
+  specPublished: threadValue.specPublished ?? false, lastWrite: null, stale: false,
+  prUrl: threadValue.prUrl ?? null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+  handoff: { plan: null, run: null },
+})
 const mount = (value: ThreadDetailDto) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadPublishDialog.vue'), {
-  props: { open: true, paths: value.writtenPaths, thread: value },
+  props: { open: true, paths: value.writtenPaths, thread: value, worktree: worktree(value) },
   components: { ...uiStubs, Switch },
   globals: { useI18n: () => i18nStub() },
 })
@@ -60,6 +72,32 @@ describe('US-011 ThreadPublishDialog', () => {
     expect(label && app.textOf(label)).toContain('fleet.threads.handoff.publishDialog.openPrExisting')
     app.unmount()
   })
+  // thread-grow-in-place US-014: the dialog opens for one worktree row, so the PR it says it would push to is that
+  // row's — a thread whose other worktree opened a PR must not make this row claim one.
+  test('US-014: the PR link and the existing-PR label follow the worktree row, not the thread row', () => {
+    const mountRow = (threadValue: ThreadDetailDto, row: ThreadWorktreeDto) => mountSfc(
+      webFile('components', 'fleet', 'threads', 'ThreadPublishDialog.vue'),
+      {
+        props: { open: true, paths: row.writtenPaths, thread: threadValue, worktree: row },
+        components: { ...uiStubs, Switch },
+        globals: { useI18n: () => i18nStub() },
+      },
+    )
+
+    const withoutRowPr = mountRow(thread({ prUrl: 'https://github.com/o/r/pull/1' }), worktree(thread({ prUrl: null })))
+    expect(withoutRowPr.one('[data-testid="thread-publish-pr-link"]')).toBeUndefined()
+    expect(withoutRowPr.textOf(withoutRowPr.one('[data-testid="thread-publish-open-pr-label"]') as FakeNode))
+      .toContain('fleet.threads.handoff.publishDialog.openPr')
+
+    const withRowPr = mountRow(thread({ prUrl: null }), { ...worktree(thread({ prUrl: null })), prUrl: 'https://github.com/o/r/pull/2', prNumber: 2 })
+    const link = withRowPr.one('[data-testid="thread-publish-pr-link"]')
+    expect(link?.props.href).toBe('https://github.com/o/r/pull/2')
+    expect(withRowPr.textOf(withRowPr.one('[data-testid="thread-publish-open-pr-label"]') as FakeNode))
+      .toContain('fleet.threads.handoff.publishDialog.openPrExisting')
+    withRowPr.unmount()
+    withoutRowPr.unmount()
+  })
+
   test('AC-5 confirm emits openPr true by default', () => {
     const app = mount(thread())
     click(app.one('[data-testid="thread-publish-confirm"]'))

@@ -10,7 +10,7 @@ import type { FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, enI18n } from '../helpers/fleet-harness'
 import { createThreadController } from '~/lib/thread-controller'
 import type { ThreadActionResult } from '~/lib/thread-controller'
-import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
+import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 import { permissionSet } from '~/lib/permissions'
 
@@ -116,38 +116,89 @@ function realI18n(locale: 'en' | 'zh'): { useI18n: () => { t: (key: string, para
   return { useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => i18n.global.t(key, params ?? {}) }) }
 }
 
-const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
-  id: 'th1',
-  kind: 'REPO',
-  mode: 'read',
+/**
+ * thread-grow-in-place US-014: one worktree row of the thread page's strip. Its repository is `acme/app` and its
+ * branch `feat/<feature>`; the per-checkout state defaults are the ones a fresh checkout has.
+ */
+const worktree = (over: Record<string, unknown> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 'th1',
   repoId: 'r1',
-  baseRef: 'main',
+  repo: 'acme/app',
   feature: 'add-auth',
-  title: 'Auth spec',
-  createdById: 'u1',
-  runnerId: 'r1',
-  backend: { kind: 'native', model: 'gpt-5' },
-  status: 'ACTIVE',
-  archivedAt: null,
-  skills: [],
-  maxCostUsd: '5',
-  costUsd: '0',
-  tokens: null,
-  specPath: '.nax/features/add-auth/prd.json',
-  pendingQuestion: null,
-  pendingApprovals: [],
-  session: null,
-  lastActivityAt: '2026-10-14T00:00:00.000Z',
-  createdAt: '2026-10-14T00:00:00.000Z',
-  activeJob: null,
-  sendRefusal: null,
+  baseRef: 'main',
+  specPath: '.nax/features/add-auth/spec.md',
   writtenPaths: [],
   publishedSha: null,
   specPublished: false,
   lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
   handoff: { plan: null, run: null },
   ...over,
 })
+
+/** A REPO thread's single worktree row built from the thread's per-checkout fields, as the API mirrors them. */
+const worktreeOf = (thread: ThreadDetailDto): ThreadWorktreeDto => worktree({
+  threadId: thread.id,
+  repoId: thread.repoId ?? 'r1',
+  repo: 'acme/app',
+  feature: thread.feature ?? 'add-auth',
+  baseRef: thread.baseRef ?? 'main',
+  specPath: thread.specPath ?? '',
+  writtenPaths: thread.writtenPaths,
+  publishedSha: thread.publishedSha,
+  specPublished: thread.specPublished,
+  lastWrite: thread.lastWrite,
+  prUrl: thread.prUrl ?? null,
+  prNumber: thread.prNumber ?? null,
+  prError: thread.prError ?? null,
+  prReviewJobId: thread.prReviewJobId ?? null,
+  prReviewError: thread.prReviewError ?? null,
+})
+
+const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => {
+  const merged: ThreadDetailDto = {
+    id: 'th1',
+    kind: 'REPO',
+    mode: 'read',
+    repoId: 'r1',
+    baseRef: 'main',
+    feature: 'add-auth',
+    title: 'Auth spec',
+    createdById: 'u1',
+    runnerId: 'r1',
+    backend: { kind: 'native', model: 'gpt-5' },
+    status: 'ACTIVE',
+    archivedAt: null,
+    skills: [],
+    maxCostUsd: '5',
+    costUsd: '0',
+    tokens: null,
+    specPath: '.nax/features/add-auth/prd.json',
+    pendingQuestion: null,
+    pendingApprovals: [],
+    session: null,
+    lastActivityAt: '2026-10-14T00:00:00.000Z',
+    createdAt: '2026-10-14T00:00:00.000Z',
+    activeJob: null,
+    sendRefusal: null,
+    writtenPaths: [],
+    publishedSha: null,
+    specPublished: false,
+    lastWrite: null,
+    handoff: { plan: null, run: null },
+    ...over,
+  }
+  // thread-grow-in-place US-014: a REPO thread carries one worktree row built from its old fields; a PROJECT thread
+  // carries the rows the test gave it (none unless it says otherwise).
+  if (over.worktrees !== undefined) return merged
+  return { ...merged, worktrees: merged.kind === 'REPO' ? [worktreeOf(merged)] : [] }
+}
 
 const message = (over: Record<string, unknown> = {}): ChatMessageDto => ({
   id: 'm1',
@@ -286,6 +337,12 @@ function mountPage(over: {
   const reviewPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
   const composer = over.composerMarker === true ? composerMarker() : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), { useI18n: () => i18nStub() })
+  // thread-grow-in-place US-014: the page renders one row per worktree inside the strip, through the real row and the
+  // real action bar, so a PROJECT thread's creator sees the row's own Publish, Discard, Plan and Run.
+  const stripGlobals = { useI18n: () => enI18n() }
+  const worktreeStrip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeStrip.vue'), stripGlobals)
+  const worktreeRow = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeRow.vue'), stripGlobals)
+  const actionBar = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadActionBar.vue'), stripGlobals)
   const app = mountSfc(pageFile, {
     components: {
       ...uiStubs,
@@ -316,6 +373,12 @@ function mountPage(over: {
       FleetThreadsThreadQuestionCard: questionCard,
       ThreadJobCard: jobCard,
       FleetThreadsThreadJobCard: jobCard,
+      ThreadWorktreeStrip: worktreeStrip,
+      FleetThreadsThreadWorktreeStrip: worktreeStrip,
+      ThreadWorktreeRow: worktreeRow,
+      FleetThreadsThreadWorktreeRow: worktreeRow,
+      ThreadActionBar: actionBar,
+      FleetThreadsThreadActionBar: actionBar,
     },
     globals: {
       definePageMeta: () => undefined,
@@ -1281,5 +1344,55 @@ describe('US-003 the project thread page fills its column', () => {
     } finally {
       m.app.unmount()
     }
+  })
+})
+
+/**
+ * thread-grow-in-place US-014: the page renders the thread's worktrees through the strip, one row per worktree. A
+ * PROJECT thread with no worktree yet shows no row (and so no actions); a REPO thread shows its one row; a PROJECT
+ * thread's creator sees that row's Publish.
+ */
+describe('US-014: the worktree strip on the thread page', () => {
+  test('AC-11: a PROJECT thread with worktrees [] renders no worktree row', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null, worktrees: [] }) })
+    await m.settle()
+
+    expect(m.app.find('[data-testid="thread-worktree-row"]')).toHaveLength(0)
+    expect(m.app.find('[data-testid="thread-action-publish"]')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('AC-12: a REPO thread with one worktree renders one worktree row', async () => {
+    const m = mountPage({ thread: threadDetail() })
+    await m.settle()
+
+    const rows = m.app.find('[data-testid="thread-worktree-row"]')
+    expect(rows).toHaveLength(1)
+    expect(m.app.textOf(rows[0])).toContain('acme/app')
+    expect(m.app.textOf(rows[0])).toContain('feat/add-auth')
+    m.app.unmount()
+  })
+
+  test('AC-13: a PROJECT thread shows Publish in its worktree row for its creator', async () => {
+    const m = mountPage({
+      thread: threadDetail({
+        kind: 'PROJECT',
+        repoId: null,
+        baseRef: null,
+        feature: null,
+        specPath: null,
+        mode: 'ask',
+        createdById: 'u1',
+        worktrees: [worktree({ repoId: 'r7', repo: 'acme/app', feature: 'bundle', writtenPaths: ['spec.md'] })],
+      }),
+      creatorId: 'u1',
+      viewerId: 'u1',
+    })
+    await m.settle()
+
+    const row = m.app.one('[data-testid="thread-worktree-row"]')
+    expect(row).toBeDefined()
+    expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    m.app.unmount()
   })
 })

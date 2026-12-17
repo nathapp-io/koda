@@ -2290,6 +2290,11 @@
           "needsYou": "Needs you"
         }
       },
+      "worktrees": {
+        "title": "Worktrees",
+        "branch": "feat/{feature}",
+        "writtenFiles": "{count} written files"
+      },
       "kodaTools": {
         "unavailable": "koda tools are unavailable on runner {runner}; this session cannot read koda data."
       },

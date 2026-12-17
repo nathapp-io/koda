@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import { i18nStub, uiStubs } from '../helpers/fleet-harness'
-import type { ThreadDetailDto } from '~/lib/thread-types'
+import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const Button = loadSfc(webFile('components', 'ui', 'button', 'Button.vue'))
 
@@ -13,12 +13,19 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   specPublished: true, lastWrite: null, handoff: { plan: null, run: null }, ...over,
 })
 
+// thread-grow-in-place US-014: the bar takes the worktree row it acts on, which carries the written paths it counts.
+const worktree = (over: Record<string, unknown> = {}): ThreadWorktreeDto => ({
+  id: 'tw1', threadId: 't', repoId: 'r1', repo: 'acme/app', feature: 'f', baseRef: 'main', specPath: 'spec.md',
+  writtenPaths: ['a.md'], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null,
+  prNumber: null, prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null }, ...over,
+})
+
 const mountButton = (variant: string) => mountSfc(webFile('components', 'ui', 'button', 'Button.vue'), {
   props: { variant, disabled: true },
 })
 
-const mountActionBar = (value: ThreadDetailDto) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadActionBar.vue'), {
-  props: { thread: value, messages: [], isCreator: true },
+const mountActionBar = (value: ThreadDetailDto, worktreeOver: Record<string, unknown> = {}) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadActionBar.vue'), {
+  props: { thread: value, worktree: worktree(worktreeOver), messages: [], isCreator: true },
   components: {
     ...uiStubs,
     Button,
@@ -57,7 +64,7 @@ describe('disabled button styling and thread action reasons', () => {
   })
 
   test('AC-4 blocked Publish reason is a paragraph under its button in the same flex column', () => {
-    const app = mountActionBar(thread({ writtenPaths: [] }))
+    const app = mountActionBar(thread(), { writtenPaths: [] })
     const button = app.one('[data-testid="thread-action-publish"]')
     const reason = app.one('[data-testid="thread-action-publish-reason"]')
     expect(reason?.tag).toBe('p')
@@ -74,7 +81,7 @@ describe('disabled button styling and thread action reasons', () => {
   })
 
   test('AC-5 blocked Publish button describes its reason by id', () => {
-    const app = mountActionBar(thread({ writtenPaths: [] }))
+    const app = mountActionBar(thread(), { writtenPaths: [] })
     const button = app.one('[data-testid="thread-action-publish"]')
     const reason = app.one('[data-testid="thread-action-publish-reason"]')
     expect(reason?.props.id).toBe('thread-action-publish-reason')
@@ -83,7 +90,7 @@ describe('disabled button styling and thread action reasons', () => {
   })
 
   test('AC-6 ask-mode Publish has no described-by when it has no reason', () => {
-    const app = mountActionBar(thread({ mode: 'ask', writtenPaths: [] }))
+    const app = mountActionBar(thread({ mode: 'ask' }), { writtenPaths: [] })
     const button = app.one('[data-testid="thread-action-publish"]')
     expect(button?.props.disabled).toBe(false)
     expect(button?.props['aria-describedby']).toBeUndefined()
