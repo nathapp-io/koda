@@ -3,7 +3,7 @@
   "feature": "thread-pipeline-awareness",
   "branchName": "feat/thread-pipeline-awareness",
   "createdAt": "2026-12-17T09:33:09.250Z",
-  "updatedAt": "2026-12-17T09:43:17.052Z",
+  "updatedAt": "2026-12-17T09:55:01.427Z",
   "userStories": [
     {
       "id": "US-001",
@@ -98,14 +98,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Adds one injected dependency, a preview validation branch and descriptor text through existing tool/DI paths; permission and approval policy algorithms are unchanged."
+        "reasoning": "Adds one injected dependency, a preview validation branch and descriptor text through existing tool/DI paths; permission and approval policy algorithms are unchanged.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/assistant/tools/dispatch-job-tool.ts",
@@ -177,7 +180,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "09f4df511d746f00660939c1e488b5ad4aa7b133"
     },
     {
       "id": "US-003",
