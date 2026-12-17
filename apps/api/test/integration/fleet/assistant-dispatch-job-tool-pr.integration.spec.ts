@@ -25,6 +25,7 @@ import { bootHttpApp, data } from '../../helpers/http-app';
 import { FleetHttpWorld, enrollRunner, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { seedThreadJobFor, ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
+import { DispatchPreCheckService } from '../../../src/fleet/repo-config/dispatch-pre-check.service';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -101,6 +102,7 @@ describeIntegration('fleet assistant dispatch job tool (PG, US-003)', () => {
   });
 
   it('AC-13 + AC-14: the call proposes, and dev\'s approval dispatches a RUN job as dev', async () => {
+    vi.spyOn(app.get(DispatchPreCheckService), 'check').mockResolvedValue({ kind: 'ok' });
     const { content, isError } = resultOf(await callTool('ac13', {
       repo: 'acme/app', command: 'RUN', feature: FEATURE, maxCostUsd: 0.5,
     }).expect(200));
