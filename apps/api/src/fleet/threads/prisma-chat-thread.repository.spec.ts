@@ -1459,7 +1459,7 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
 
   it('AC-12: a thread whose repo row was deleted answers repoId null, with no profiles and a zero cap', async () => {
     const { repository, fleetRepo } = build(
-      { projectId: 'P', repoId: 'gone', prRequestedById: 'U', prRequestedByType: 'USER' }, null,
+      { projectId: 'P', repoId: 'gone', worktrees: [{ repoId: 'gone', prRequestedById: 'U', prRequestedByType: 'USER' }] }, null,
     );
     await expect(repository.prContext('T')).resolves.toEqual({
       projectId: 'P', repoId: null, autoReviewProfiles: [], autoReviewMaxCostUsd: '0.0000',
@@ -1470,7 +1470,7 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
 
   it('reads the repo auto-review settings and the PR requester for a dispatch', async () => {
     const { repository } = build(
-      { projectId: 'P', repoId: 'R', prRequestedById: 'A', prRequestedByType: 'AGENT' },
+      { projectId: 'P', repoId: 'R', prRequestedById: 'U', prRequestedByType: 'USER', worktrees: [{ repoId: 'R', prRequestedById: 'A', prRequestedByType: 'AGENT' }] },
       { autoReviewProfiles: ['fast'], autoReviewMaxCostUsd: new Prisma.Decimal('2.5') },
     );
     await expect(repository.prContext('T')).resolves.toEqual({

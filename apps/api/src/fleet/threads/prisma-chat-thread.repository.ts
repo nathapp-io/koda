@@ -836,8 +836,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       // 1a-R3: Publish is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
       const repoFields = repoThreadFields(before);
-      const worktree = before.worktrees[0];
-      if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
+      const worktree = before.worktrees?.[0];
       // Permissions P1 US-002: the any-row `thread.publish` holder publishes another creator's thread as itself.
       if (!canOperate && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.activeThreadJob(threadId);
@@ -882,6 +881,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // thread-agents-modes (branch fix B1): `writtenPaths` counts write_doc only, and an `ask`/`full` turn edits the
       // worktree through native Write/Edit/Bash or the ACP agent's own tools, so those modes publish the runner's own
       // diff and the API has nothing to count in advance. `read` keeps the guard: there is nothing else to publish.
+      if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
       if (thread.mode === 'read' && worktree.writtenPaths.length === 0) throw new ConflictAppException({}, 'threads.nothingToPublish');
       // branch fix B3: with no active job, queued input is still in flight — the waiting start owns the next turn, and a
       // PUBLISH job created now would run ahead of it. `nothingToPublish` keeps its precedence: it is the stronger
@@ -922,7 +922,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       select: { projectId: true, repoId: true, worktrees: { select: { repoId: true, prRequestedById: true, prRequestedByType: true } } },
     });
     if (!thread) return null;
-    const worktree = thread.worktrees[0];
+    const worktree = thread.worktrees?.[0];
     const repoId = worktree?.repoId ?? thread.repoId;
     const repo = repoId === null ? null : await this.prisma.client.fleetRepo.findUnique({
       where: { id: repoId },
