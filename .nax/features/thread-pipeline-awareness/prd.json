@@ -3,7 +3,7 @@
   "feature": "thread-pipeline-awareness",
   "branchName": "feat/thread-pipeline-awareness",
   "createdAt": "2026-12-17T09:33:09.250Z",
-  "updatedAt": "2026-12-17T10:08:57.768Z",
+  "updatedAt": "2026-12-17T10:12:58.580Z",
   "userStories": [
     {
       "id": "US-001",
@@ -310,14 +310,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "Only one existing recorder gains an additive enqueue branch using the upstream helper; its co-located fake-outbox tests can pin exclusions and unchanged notifications in one TDD session."
+        "reasoning": "Only one existing recorder gains an additive enqueue branch using the upstream helper; its co-located fake-outbox tests can pin exclusions and unchanged notifications in one TDD session.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/job-outcome.recorder.ts",
@@ -339,7 +342,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "39bb4a0912039b9d34312df1302d6cdb7d83b247"
     },
     {
       "id": "US-005",
