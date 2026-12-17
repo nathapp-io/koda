@@ -3,7 +3,7 @@
   "feature": "thread-pipeline-awareness",
   "branchName": "feat/thread-pipeline-awareness",
   "createdAt": "2026-12-17T09:33:09.250Z",
-  "updatedAt": "2026-12-17T10:12:58.580Z",
+  "updatedAt": "2026-12-17T10:34:03.351Z",
   "userStories": [
     {
       "id": "US-001",
@@ -370,14 +370,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Reuses the existing subscriber, repository locks and deliveryText pattern, but must keep two-table delivery bookkeeping and assignment reconstruction identical across transactional retries."
+        "reasoning": "Reuses the existing subscriber, repository locks and deliveryText pattern, but must keep two-table delivery bookkeeping and assignment reconstruction identical across transactional retries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/assistant/requests/assistant-action-outcome.subscriber.ts",
@@ -441,7 +444,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e3ca85ba3ba6c935c526bdcf147c56c6dd52e9d3"
     },
     {
       "id": "US-006",
