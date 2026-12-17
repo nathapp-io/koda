@@ -42,7 +42,9 @@ test.describe('workspace dashboard viewport fit', () => {
       await page.context().addCookies([{ name: 'koda_locale', value: locale, url: page.url() }])
       await page.goto('/')
       await ready(page)
-      await expect(page.getByText(locale === 'en' ? 'Create your first project to get started' : '创建您的第一个项目以开始').first()).toBeVisible()
+      await expect(page.getByText(locale === 'en'
+        ? 'No projects yet. Ask an administrator to add you to a project.'
+        : '暂无项目。请联系管理员将你加入项目。').first()).toBeVisible()
 
       for (const width of desktopWidths) {
         await page.setViewportSize({ width, height: 900 })
@@ -97,7 +99,7 @@ test.describe('workspace dashboard viewport fit', () => {
     await webLogin(page, user.email, user.password)
     await page.goto('/')
     await ready(page)
-    await expect(page.getByText('Create your first project to get started')).toBeVisible()
+    await expect(page.getByText('No projects yet. Ask an administrator to add you to a project.')).toBeVisible()
     const toggle = page.locator('#sidebar-toggle')
     await page.setViewportSize({ width: 1280, height: 900 })
     const original = await geometry(page, '#main')
