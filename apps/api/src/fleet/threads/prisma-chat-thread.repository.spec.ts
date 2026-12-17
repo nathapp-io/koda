@@ -780,7 +780,10 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
     const anchorFindFirst = vi.fn(async (_args: unknown) => ({ id: 'A', defaultBranch: 'trunk' }));
     const prisma = {
       client: {
-        chatThread: { findFirst: vi.fn(async () => row), update: vi.fn(async () => row) },
+        chatThread: {
+          findFirst: vi.fn(async () => row), update: vi.fn(async () => row),
+          findUniqueOrThrow: vi.fn(async () => ({ worktrees: row.worktrees ?? [] })),
+        },
         chatMessage: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null), count: vi.fn(async () => 0), create: vi.fn(async () => messageRow), update: vi.fn(async () => messageRow) },
         fleetJob: { findFirst: vi.fn(async () => null) },
         fleetThreadTurn: { findFirst: vi.fn(async () => null), create: turnCreate },
@@ -827,6 +830,24 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
     expect(instructionsOf(turnCreate).split('\n').slice(1, 4))
       .toEqual(['Project brief:', 'Seeded brief', 'Repository context: unavailable (no installation)']);
     expect(turnCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'SESSION' }) });
+  });
+
+  it('PROJECT SESSION snapshots open worktrees alongside its project brief', async () => {
+    const { repo, turnCreate } = sendRepo(threadRow({
+      kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null,
+      worktrees: [
+        { feature: 'app-feature', repo: { owner: 'acme', name: 'app' } },
+        { feature: 'lib-feature', repo: { owner: 'acme', name: 'lib' } },
+      ],
+    }));
+
+    await repo.sendMessage({ scope: { kind: 'project', projectId: 'P' }, threadId: 'T', userId: 'U', text: 'hi', clientMessageId: 'c1', repoContext: 'Repository context: unavailable (no installation)' });
+
+    const instructions = instructionsOf(turnCreate);
+    expect(instructions).toContain('Seeded brief');
+    expect(instructions).toContain('acme/app on feat/app-feature at worktrees/acme/app');
+    expect(instructions).toContain('acme/lib on feat/lib-feature at worktrees/acme/lib');
+    expect(instructions).toContain('koda_open_worktree');
   });
 
   it.each(['read', 'ask', 'full'] as const)('snapshots %s instructions with the turn mode for native and ACP sessions', async (mode) => {
