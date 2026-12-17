@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T15:04:25.342Z",
+  "updatedAt": "2026-12-17T15:30:56.812Z",
   "userStories": [
     {
       "id": "US-001",
@@ -916,14 +916,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The new route reuses RunnerToolService fencing and the upstream repository lock/insert primitives, but runner authentication, lease checks and concurrent allocation require security-isolated TDD."
+        "reasoning": "The new route reuses RunnerToolService fencing and the upstream repository lock/insert primitives, but runner authentication, lease checks and concurrent allocation require security-isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/assistant/runner-tool.controller.ts",
@@ -955,7 +958,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8b4c3857659eee44ad2fba80149eba7862982c81"
     },
     {
       "id": "US-010",
