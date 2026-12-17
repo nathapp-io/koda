@@ -12,7 +12,21 @@ const { allowed, groups, submitted, search, retry } = useProjectSearch(slug, per
 const icons = { documents: BookOpen, repositories: Files, memory: Brain, code: Code2, tickets: Ticket }
 const query = computed(() => typeof route.query.q === 'string' ? route.query.q.trim() : '')
 const draft = ref(query.value)
-const selected = ref<SearchSource | null>(null)
+/**
+ * US-010 (finding 25-01): the selected source is URL state, beside `q`, so reloading or sharing a
+ * narrowed search shows the same group. A source the URL names but the viewer may not read — or one
+ * no source here answers to — narrows nothing: every available source is shown, as before.
+ */
+const sourceParam = computed(() => {
+  const raw = Array.isArray(route.query.source) ? route.query.source[0] : route.query.source
+  return typeof raw === 'string' ? raw.trim() : ''
+})
+const selected = computed<SearchSource | null>(() => allowed.value.find(source => source === sourceParam.value) ?? null)
+/** Clicking a source chip (or All) narrows through the URL: `q` stays, only `source` moves. */
+function selectSource(source: SearchSource | null): void {
+  const { source: _source, ...rest } = route.query ?? {}
+  void router.replace({ query: { ...rest, ...(source === null ? {} : { source }) } })
+}
 const visible = computed(() => groups.value.filter(group => {
   if (selected.value) return group.source === selected.value
   return group.state !== 'ready' || group.hits.length || group.limited || group.unindexed || group.lexicalOnly || group.disabled
@@ -23,7 +37,7 @@ const empty = computed(() => !selected.value && visible.value.length === 0)
 
 onMounted(() => {
   watch([query, allowed], ([value]) => {
-    selected.value = null
+    // A new search reads every source again; the URL's `source` (if it has one) still narrows it.
     draft.value = value
     search(value)
   }, { immediate: true })
@@ -33,7 +47,8 @@ function submit() {
   const q = draft.value.trim()
   if (!q || q.length > 100) return
   if (q === query.value) {
-    selected.value = null
+    // Re-submitting the same query re-reads every source, so the narrowing goes back to all of them.
+    selectSource(null)
     search(q)
   } else {
     void router.push({ path: route.path, query: { q } })
@@ -72,11 +87,11 @@ function submit() {
           <p v-if="empty">{{ t('projectSearch.empty') }}</p>
         </div>
         <div v-if="!empty && groups.length > 1" class="flex flex-wrap gap-2" role="group" :aria-label="t('projectSearch.filter')">
-          <Button size="sm" :variant="selected === null ? 'default' : 'outline'" :aria-pressed="!selected" @click="selected = null">
+          <Button size="sm" :variant="selected === null ? 'default' : 'outline'" :aria-pressed="!selected" @click="selectSource(null)">
             {{ t('projectSearch.all') }}
           </Button>
           <Button v-for="group in groups" :key="group.source" size="sm" :variant="selected === group.source ? 'default' : 'outline'"
-            :aria-pressed="selected === group.source" @click="selected = group.source">
+            :aria-pressed="selected === group.source" @click="selectSource(group.source)">
             {{ t(`projectSearch.sources.${group.source}`) }}
             <span class="ml-2 font-mono text-xs">{{ group.state === 'ready' ? group.hits.length : group.state === 'loading' ? '…' : '!' }}</span>
           </Button>
@@ -115,7 +130,7 @@ function submit() {
                   <p v-else-if="hit.text" class="text-muted-foreground">{{ hit.text }}</p>
                 </li>
               </ul>
-              <Button v-if="!selected && groups.length > 1 && group.hits.length > 3" size="sm" variant="outline" @click="selected = group.source">
+              <Button v-if="!selected && groups.length > 1 && group.hits.length > 3" size="sm" variant="outline" @click="selectSource(group.source)">
                 {{ t('projectSearch.show', { count: group.hits.length }) }}
               </Button>
               <p v-if="group.limited" class="mt-2 text-xs text-muted-foreground">{{ t('projectSearch.limited') }}</p>

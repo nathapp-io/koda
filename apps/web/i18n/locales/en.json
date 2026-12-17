@@ -72,6 +72,7 @@
     "automation": "Automation"
   },
   "common": {
+    "dateRange": { "reversed": "The start date must be on or before the end date" },
     "logout": "Logout",
     "cancel": "Cancel",
     "confirm": "Confirm",
@@ -81,6 +82,7 @@
     "viewBoard": "View Board",
     "details": "Details",
     "noCommentsYet": "No comments yet.",
+    "noPermission": "You do not have permission to change this",
     "loadingComments": "Loading comments...",
     "failedLoadComments": "Failed to load comments.",
     "loadingTicket": "Loading ticket...",
@@ -93,7 +95,10 @@
     "edit": "Edit",
     "save": "Save",
     "delete": "Delete",
-    "formerMember": "Former member"
+    "formerMember": "Former member",
+    "filteredEmpty": "Nothing matches these filters",
+    "staleSince": "Last updated {time}",
+    "clearFilters": "Clear filters"
   },
   "auth": {
     "forgot": {
@@ -427,6 +432,7 @@
         "covered": "covered"
       },
       "entries": {
+        "label": "Permission pattern",
         "title": "Wildcards and exclusions",
         "hint": "Entries such as *.read, prefix.* or !ticket.delete are kept as written, in this order.",
         "placeholder": "e.g. ticket.transition.*",
@@ -536,6 +542,8 @@
       "saved": "Security setting saved",
       "pending": "Your change is waiting for approval. The setting stays as it is until then.",
       "loadFailed": "Could not load the security setting.",
+      "confirmTitle": "Change two-factor policy for every account?",
+      "confirmBody": "This applies to all users. Your current session stays signed in.",
       "mcpHosts": {
         "title": "MCP private hosts",
         "hint": "Hosts on this list may be used by MCP servers that need access to private networks.",
@@ -570,6 +578,7 @@
     "wizard": {
       "title": "Set up your project",
       "noPermission": "You do not have permission to create a project.",
+      "stepLocked": "Create the project first",
       "description": "Description",
       "slugHint": "The project URL identifier. You can edit it before creating the project.",
       "keyHint": "Ticket references will look like {key}-12.",
@@ -702,6 +711,9 @@
         },
         "allowedTools": "Allowed tools",
         "offerAllTools": "Offer every tool the server lists",
+        "effectiveAll": "Effective tools: all advertised tools",
+        "effectiveNone": "Effective tools: none",
+        "effectiveNamed": "Effective tools: {count} named",
         "allowedToolsHint": "The names this server may offer; leave empty to offer none.",
         "addTool": "Add tool name",
         "removeTool": "Remove",
@@ -775,6 +787,8 @@
       "agentPlaceholder": "Choose an agent",
       "addAgent": "Add agent",
       "noAgents": "Every agent is already a member of this project.",
+      "noAgentsExist": "No agents exist yet",
+      "unavailable": "Membership could not be loaded",
       "addRole": "Add role",
       "selectRole": "Choose a role",
       "removeRole": "Remove {name}",
@@ -853,7 +867,9 @@
       "scrollLeft": "Show earlier columns"
     },
     "live": {
-      "deleted": "This ticket was deleted."
+      "deleted": "This ticket was deleted.",
+      "deletedReadOnly": "This ticket was deleted. You are viewing a read-only copy.",
+      "backToBoard": "Back to board"
     },
     "status": {
       "CREATED": "Created",
@@ -1397,6 +1413,7 @@
       "create": "Create Label",
       "name": "Name",
       "namePlaceholder": "Label name",
+      "renameLabel": "Rename {name}",
       "color": "Color",
       "submit": "Create Label"
     },
@@ -2018,6 +2035,9 @@
           "pending": "Not started"
         }
       },
+      "timeline": {
+        "transcriptLabel": "Conversation transcript"
+      },
       "detail": {
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",
@@ -2055,6 +2075,7 @@
         "steerHint": "Steers the running turn",
         "waitHint": "Runs after this turn",
         "mcpPartial": "Some MCP prompts or resources are not shown because the catalog was truncated.",
+        "suggestionsLabel": "Prompt suggestions",
         "readOnly": "You can read this thread, but only the creator can send messages.",
         "pendingApproval": "Message pending approval: {id}"
       },
@@ -2458,7 +2479,8 @@
         "access": "Access",
         "keys": "Stored keys"
       },
-      "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner."
+      "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner.",
+      "profilesEmpty": "No profiles yet: enroll a runner or add a provider key"
     },
     "credentials": {
       "source": {
@@ -2654,6 +2676,7 @@
       },
       "enrollment": {
         "title": "New enrollment token",
+        "resultHeading": "Enrollment token created",
         "labels": "Labels for the new runner",
         "labelsPlaceholder": "linux, gpu",
         "labelsHint": "Optional. Comma or space separated.",
@@ -3354,6 +3377,7 @@
       "emptyRepos": "View project repositories",
       "emptyDispatch": "Dispatch a job",
       "total": "{total} jobs",
+      "resultsHeading": "Runs",
       "unknownMember": "Unknown member",
       "previous": "Previous",
       "next": "Next",
@@ -3570,6 +3594,7 @@
       "loadMore": "Load more",
       "jumpToLatest": "Jump to latest",
       "following": "Following",
+      "completed": "Completed",
       "searching": {
         "forward": "Searched up to {scanned} of {size}",
         "backward": "Searched back to {scanned} of {size}",
@@ -3577,6 +3602,9 @@
       },
       "rateLimited": "Rate limited, retrying",
       "download": "Download",
+      "downloadFull": "Download full log",
+      "downloadScope": "Filters are not applied to the download",
+      "searchTruncated": "Search is limited to {max} characters",
       "notice": {
         "bundle": "Filled from the bundle (the live upload did not finish)",
         "truncated": "Truncated at {size}; download the bundle for the full log",
@@ -3664,6 +3692,9 @@
       "pinPlaceholder": "Select a runner",
       "runnerOffline": "offline",
       "runnerDisabled": "disabled",
+      "runnerDisabledError": "Disabled runners cannot be pinned. Choose a ready runner or automatic placement.",
+      "pendingTicketText": "Add or clear the ticket you typed before submitting",
+      "addTicket": "Add",
       "moreRunners": "Only the first 100 runners are listed.",
       "submit": "Dispatch",
       "submitting": "Dispatching...",
@@ -4442,6 +4473,7 @@
     },
     "inbox": {
       "title": "Approvals",
+      "resultsHeading": "Requests",
       "subtitle": "Requests waiting on a decision, and the history of decided ones.",
       "subtitleProject": "Requests this project is waiting on, and the history of decided ones.",
       "tabs": {
@@ -4575,6 +4607,7 @@
         "saving": "Saving..."
       },
       "validation": {
+        "patternRequired": "Enter a permission pattern",
         "pattern": "This pattern covers no approvable permission key.",
         "role": "Choose the role the policy applies to.",
         "timeout": "Enter a whole number of seconds from 60 to 2592000, or leave it blank.",

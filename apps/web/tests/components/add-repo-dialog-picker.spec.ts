@@ -105,8 +105,14 @@ const createdRepo = (over: Partial<FleetRepo> = {}): FleetRepo => ({
 
 type NewFleetRepoInput = { projectSlug: string; provider: 'github' | 'gitlab'; owner: string; name: string }
 
+interface FocusSpy { focusFirstInvalid: jest.Mock; focusById: jest.Mock }
+
+/** The focus helpers, replaced so an invalid submit's focus move is observable. */
+const focusSpy = (): FocusSpy => ({ focusFirstInvalid: jest.fn(() => false), focusById: jest.fn(() => false) })
+
 function mount(api: Api, props: Record<string, unknown> = {}) {
   const toasts = { successes: [] as string[], errors: [] as string[], success: (m: string) => toasts.successes.push(m), error: (m: string) => toasts.errors.push(m) }
+  const focus = focusSpy()
   const closes: unknown[][] = []
   const component = helpers.loadSfc(helpers.webFile('components', 'fleet', 'AddRepoDialog.vue'), {
     useI18n: () => {
@@ -121,7 +127,7 @@ function mount(api: Api, props: Record<string, unknown> = {}) {
     useAppToast: () => toasts,
     useApi: () => ({ $api: api }),
     useFleetRepos: () => ({ create: async (input: NewFleetRepoInput) => await api.post('/fleet/repos', input) as FleetRepo }),
-  }, { '~/composables/useFleetRepos': { useFleetRepos: () => ({}) } })
+  }, { '~/composables/useFleetRepos': { useFleetRepos: () => ({}) }, '~/lib/focus-target': focus })
   const h = Vue.h
   const app = Vue.createApp(component, {
     open: true,
@@ -150,7 +156,7 @@ function mount(api: Api, props: Record<string, unknown> = {}) {
     const instance = (app as unknown as { _instance?: { props?: Record<string, unknown> } })._instance
     if (instance?.props) instance.props.open = open
   }
-  return { app, container, toasts, closes, setOpen }
+  return { app, container, toasts, closes, setOpen, focus }
 }
 
 /** Lets the schema validation, the listing request and the re-render that follows them settle. */
@@ -583,6 +589,23 @@ describe('US-003 AC-10, AC-14: the typed fallback', () => {
 
     expect(container.textContent ?? '').toContain(enText('unavailable'))
     expect(el(container, 'fleet-repo-picker')).toBeNull()
+    app.unmount()
+    container.remove()
+  })
+})
+
+describe('US-001 AC-13: an invalid submit moves focus to the first correction', () => {
+  test('AC-13: submitting with nothing chosen posts nothing and focuses the form element', async () => {
+    const api = listingApi()
+    const { container, app, focus } = mount(api)
+    await settle()
+
+    submit(container)
+    await settle()
+
+    expect(api.post).not.toHaveBeenCalled()
+    expect(focus.focusFirstInvalid).toHaveBeenCalledTimes(1)
+    expect(focus.focusFirstInvalid.mock.calls[0]?.[0]).toBe(container.querySelector('form'))
     app.unmount()
     container.remove()
   })

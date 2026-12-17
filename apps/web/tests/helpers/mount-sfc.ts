@@ -30,6 +30,8 @@ export interface FakeNode {
   parent: FakeNode | null
   addEventListener: (type: string, listener: (...args: unknown[]) => void) => void
   removeEventListener: (type: string, listener: (...args: unknown[]) => void) => void
+  /** What Vue's built-in `v-model` directive asks a native element for; neither a Document nor a ShadowRoot. */
+  getRootNode: () => undefined
   readonly options: FakeNode[]
   value: string
 }
@@ -85,6 +87,14 @@ const node = (tag: string, text = ''): FakeNode => ({
   // Native v-model directives attach listeners even though the custom renderer does not dispatch DOM events.
   addEventListener: () => undefined,
   removeEventListener: () => undefined,
+  /**
+   * Vue's built-in `v-model` directive asks a native element for its root node before it writes a new
+   * value, and compares that root against `Document` / `ShadowRoot`. This node answers `undefined`,
+   * which is neither, so the directive skips its activeElement branch. (The node test environment has
+   * no DOM, so a spec that updates a `v-model` on a native control also defines those two
+   * constructors — see `tests/components/failed-vs-empty-states.spec.ts`.)
+   */
+  getRootNode: () => undefined,
   get options() { return this.children.filter((child) => child.tag === 'option') },
   get value() { return String(this.props.value ?? '') },
   set value(value: string) { this.props.value = value },
@@ -132,7 +142,7 @@ const renderer = Vue.createRenderer({
  * Vue's reactivity helpers, injected from the real `vue` so a mounted component shares one runtime.
  * The rest are Nuxt auto-imports a test supplies per mount.
  */
-const VUE_HELPERS = ['ref', 'computed', 'reactive', 'watch', 'onMounted', 'onBeforeUnmount', 'onUnmounted', 'nextTick', 'useId'] as const
+const VUE_HELPERS = ['ref', 'computed', 'reactive', 'watch', 'onMounted', 'onBeforeUnmount', 'onUnmounted', 'nextTick', 'useId', 'useAttrs'] as const
 
 /** Nuxt auto-import names injected as undefined unless the test supplies them (see MountOptions.globals). */
 const NUXT_AUTO_IMPORTS = [

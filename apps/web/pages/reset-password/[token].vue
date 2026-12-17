@@ -4,6 +4,8 @@ import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError, extractErrorStatus, extractFieldError } from '~/composables/useApi'
 import { usePasswordActions } from '~/composables/usePasswordActions'
+import { focusById } from '~/lib/focus-target'
+import { nextTick } from 'vue'
 
 definePageMeta({ layout: 'auth' })
 const { t } = useI18n()
@@ -42,6 +44,9 @@ const onSubmit = handleSubmit(async values => {
       toast.error(extractApiError(err))
     }
   }
+}, async () => {
+  await nextTick()
+  focusById(errors.value.newPassword ? 'newPassword' : 'confirmNewPassword')
 })
 </script>
 
@@ -55,13 +60,13 @@ const onSubmit = handleSubmit(async values => {
     <form v-else class="space-y-4" @submit.prevent="onSubmit">
       <div class="space-y-2">
         <label for="newPassword" class="text-sm font-medium">{{ t('auth.account.newPassword') }}</label>
-        <input id="newPassword" :value="newPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="newPassword = ($event.target as HTMLInputElement).value">
-        <p v-if="errors.newPassword" class="text-sm text-status-rejected">{{ errors.newPassword }}</p>
+        <input id="newPassword" :value="newPassword" type="password" autocomplete="new-password" :aria-invalid="errors.newPassword ? 'true' : undefined" :aria-describedby="errors.newPassword ? 'newPassword-error' : undefined" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="newPassword = ($event.target as HTMLInputElement).value">
+        <p v-if="errors.newPassword" id="newPassword-error" role="alert" class="text-sm text-status-rejected">{{ errors.newPassword }}</p>
       </div>
       <div class="space-y-2">
         <label for="confirmNewPassword" class="text-sm font-medium">{{ t('auth.account.confirmNewPassword') }}</label>
-        <input id="confirmNewPassword" :value="confirmNewPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="confirmNewPassword = ($event.target as HTMLInputElement).value">
-        <p v-if="errors.confirmNewPassword" class="text-sm text-status-rejected">{{ errors.confirmNewPassword }}</p>
+        <input id="confirmNewPassword" :value="confirmNewPassword" type="password" autocomplete="new-password" :aria-invalid="errors.confirmNewPassword ? 'true' : undefined" :aria-describedby="errors.confirmNewPassword ? 'confirmNewPassword-error' : undefined" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="confirmNewPassword = ($event.target as HTMLInputElement).value">
+        <p v-if="errors.confirmNewPassword" id="confirmNewPassword-error" role="alert" class="text-sm text-status-rejected">{{ errors.confirmNewPassword }}</p>
       </div>
       <Button type="submit" :disabled="isSubmitting" class="w-full">{{ t('auth.reset.submit') }}</Button>
     </form>

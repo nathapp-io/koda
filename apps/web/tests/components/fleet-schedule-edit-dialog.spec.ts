@@ -59,11 +59,19 @@ function harness(over: Partial<Api> = {}) {
   return { api, toasts, flush }
 }
 
-function mountDialog(props: Record<string, unknown>, api: Api, toasts: ReturnType<typeof toastRecorder>, navigateTo = jest.fn()) {
+interface FocusSpy { focusFirstInvalid: jest.Mock; focusById: jest.Mock }
+
+/** The focus helpers, replaced so a submit's focus move is observable. */
+const focusSpy = (): FocusSpy => ({ focusFirstInvalid: jest.fn(() => false), focusById: jest.fn(() => false) })
+
+function mountDialog(
+  props: Record<string, unknown>, api: Api, toasts: ReturnType<typeof toastRecorder>,
+  navigateTo = jest.fn(), focus: FocusSpy = focusSpy(),
+) {
   return mountSfc(dialog, {
     components: { ...uiStubs, FormField: formFieldStub },
     props: { slug: 'koda', repoOptions: [{ value: 'r1', label: 'acme/app' }], runnerOptions: [{ value: 'run1', label: 'mac-1' }], ...props },
-    alias: { '~/composables/useApi': apiModule, '~/components/fleet/FleetTokenListInput.vue': tokenListStub },
+    alias: { '~/composables/useApi': apiModule, '~/lib/focus-target': focus, '~/components/fleet/FleetTokenListInput.vue': tokenListStub },
     globals: {
       ref, computed, watch, nextTick,
       onMounted: Vue.onMounted,
@@ -151,6 +159,24 @@ describe('FleetScheduleEditDialog (behaviour)', () => {
     const placement = app.find('[data-stub="fleet-select"]').find((n) => n.props.testid === 'fleet-schedule-placement')
     expect(((placement?.props.options ?? []) as Array<{ value: string }>).map((o) => o.value)).toEqual(['auto', 'labels', 'pin'])
     expect(testids(app)).toContain('fleet-schedule-pin')
+    app.unmount()
+  })
+
+  test('US-001 AC-13: an empty create form does not post and focuses the first invalid control', async () => {
+    const { api, toasts, flush } = harness()
+    const focus = focusSpy()
+    const app = mountDialog({ open: true, schedule: null }, api, toasts, jest.fn(), focus)
+    await flush()
+    await submit(app)
+    await flush()
+
+    expect(api.post).not.toHaveBeenCalled()
+    expect(focus.focusFirstInvalid).toHaveBeenCalledTimes(1)
+    // The fake renderer's records are not stable across a re-render, so the form is named by its
+    // tag and test id rather than by identity.
+    const target = focus.focusFirstInvalid.mock.calls[0]?.[0] as { tag?: string; props?: Record<string, unknown> } | undefined
+    expect(target?.tag).toBe('form')
+    expect(target?.props?.['data-testid']).toBe('fleet-schedule-form')
     app.unmount()
   })
 

@@ -228,9 +228,9 @@ async function remove(row: ProviderCredentialRow) {
           </FormField>
           <FormField v-slot="{ componentField: providerField }" name="provider">
             <FormItem>
-              <FormLabel>{{ t('fleet.providerKeys.modelKeys.provider') }}</FormLabel>
+              <FormLabel id="model-key-provider-label">{{ t('fleet.providerKeys.modelKeys.provider') }}</FormLabel>
               <FormControl>
-                <Select v-bind="providerField" data-testid="model-key-provider"><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem v-for="choice in providerChoices" :key="choice" :value="choice">{{ choice }}</SelectItem><SelectItem :value="OTHER_PROVIDER">{{ t('fleet.providerKeys.modelKeys.other') }}</SelectItem></SelectContent></Select>
+                <Select v-bind="providerField" data-testid="model-key-provider"><SelectTrigger aria-labelledby="model-key-provider-label"><SelectValue /></SelectTrigger><SelectContent><SelectItem v-for="choice in providerChoices" :key="choice" :value="choice">{{ choice }}</SelectItem><SelectItem :value="OTHER_PROVIDER">{{ t('fleet.providerKeys.modelKeys.other') }}</SelectItem></SelectContent></Select>
               </FormControl>
               <FormMessage />
             </FormItem>

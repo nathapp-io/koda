@@ -31,7 +31,7 @@ function mountMemory(applyFilters = async () => undefined) {
       useProjectAgentNames: () => ({ nameOf: () => null, load: async () => undefined }),
     },
     alias: {
-      '~/composables/useMemory': { useMemory: () => memory, watchDebouncedMemorySearch: () => undefined },
+      '~/composables/useMemory': { useMemory: () => memory, watchDebouncedMemorySearch: () => () => undefined },
       '~/composables/useProjectRef': { useProjectRef: () => ({ load: async () => null }) },
       '~/composables/useProjectAgentNames': { useProjectAgentNames: () => ({ nameOf: () => null, load: async () => undefined }) },
       '~/composables/useApi': { extractApiError: (error: unknown) => String(error) },

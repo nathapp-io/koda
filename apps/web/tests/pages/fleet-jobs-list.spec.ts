@@ -32,7 +32,8 @@ function mountJobs(jobs: FleetJobDto[], memberName: (id: string) => string | nul
   const noop = async (): Promise<void> => undefined
   return mountSfc(webFile('pages', '[project]', 'fleet', 'index.vue'), {
     globals: {
-      useRoute: () => ({ params: { project: 'demo' } }),
+      useRoute: () => ({ params: { project: 'demo' }, query: {} }),
+      useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
       useI18n: () => enI18n(), useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
       useFleetJobs: () => ({ jobs: ref(jobs), total: ref(jobs.length), hasNext: ref(false), load }),
       useFleetDispatchOptions: () => ({ repos: ref([]), runners: ref([]), repoName: () => 'repo', runnerName: () => null, load: noop }),
@@ -107,7 +108,8 @@ describe('fleet jobs list', () => {
     const noop = async (): Promise<void> => undefined
     const mounted = mountSfc(path.join(__dirname, '../../pages/[project]/fleet/index.vue'), {
       globals: {
-        useRoute: () => ({ params: { project: 'demo' } }),
+        useRoute: () => ({ params: { project: 'demo' }, query: {} }),
+        useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
         useI18n: () => enI18n(), useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
         useFleetJobs: () => ({ jobs, total: ref(2), hasNext: ref(false), load: async () => true }),
         useFleetDispatchOptions: () => ({ repos: ref([]), runners: ref([]), repoName: () => 'repo', runnerName: () => null, load: noop }),
@@ -183,6 +185,19 @@ describe('fleet jobs list', () => {
     expect(list).toMatch(/const accepted = await jobsApi\.load\([\s\S]*?if \(!accepted \|\| reloadId !== latestReloadId\) return/)
     expect(list).toMatch(/catch \(err: unknown\) \{[\s\S]*?if \(reloadId !== latestReloadId\) return/)
     expect(list).toMatch(/finally \{\s*if \(reloadId === latestReloadId\) pending\.value = false/)
+  })
+
+  test('US-005 (06-05): a failed background refresh keeps the rows and offers a persistent Retry', () => {
+    // Only a background refresh of rows that are already listed is stale; a first or user-initiated
+    // load (pending) still reports the error state.
+    expect(list).toContain('const background = !pending.value && jobsApi.jobs.value.length > 0')
+    expect(list).toContain('staleAt.value = background ? (refreshedAt.value ?? staleAt.value) : null')
+    expect(list).toContain('staleAt.value = null')
+    expect(list).toContain('data-testid="fleet-jobs-stale"')
+    expect(list).toContain("t('common.staleSince', { time: dates.dateTime(staleAt) })")
+    expect(list).toMatch(/data-testid="fleet-jobs-stale-retry" @click="reload\(\)"/)
+    // Retry re-reads without moving focus: `reload()` never calls focusById.
+    expect(list).not.toMatch(/data-testid="fleet-jobs-stale-retry"[^>]*focusById/)
   })
 
   test('refreshes on any fleet_job event, debounced, and cancels on unmount', () => {
@@ -302,7 +317,8 @@ describe('US-005 AC-13: the jobs list repo filter', () => {
     const noop = async (): Promise<void> => undefined
     const mounted = mountSfc(webFile('pages', '[project]', 'fleet', 'index.vue'), {
       globals: {
-        useRoute: () => ({ params: { project: 'demo' } }),
+        useRoute: () => ({ params: { project: 'demo' }, query: {} }),
+        useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
         useI18n: () => enI18n(), useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
         useFleetJobs: () => ({ jobs: ref([]), total: ref(0), hasNext: ref(false), load: async () => true }),
         useFleetDispatchOptions: () => ({

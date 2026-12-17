@@ -34,6 +34,8 @@ const slug = route.params.project as string
  */
 const { permissions } = useProjectPermissions(slug)
 const canUpdateProject = computed(() => permissions.value.has('project.update'))
+// US-006: the Danger zone's delete follows the key the project DELETE route requires.
+const canDeleteProject = computed(() => permissions.value.has('project.delete'))
 
 // R3-46: the open tab lives in the URL (`?tab=members`), so a tab can be linked and survives a reload.
 const activeTab = computed(() => settingsTab(route.query?.tab))
@@ -196,11 +198,12 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
           <SettingsProjectCard
             v-else-if="projectData"
             :project="projectData"
+            :can-update="canUpdateProject"
             @saved="refreshProject()"
           />
         </div>
 
-        <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
+        <SettingsDangerZoneCard v-if="projectData" :project="projectData" :can-delete="canDeleteProject" />
       </TabsContent>
 
       <!-- R3-46: members and invites -->

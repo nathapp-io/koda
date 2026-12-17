@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { focusById } from '~/lib/focus-target'
 import { createDebouncer } from '~/lib/debounce'
 import { codeLabel } from '~/lib/fleet-i18n'
 import { ageParts } from '~/lib/fleet-age'
@@ -11,12 +12,16 @@ import FleetRunInspector from '~/components/fleet/FleetRunInspector.vue'
 import type { FleetJobDto } from '~/lib/fleet-types'
 import { useLocalDates } from '~/lib/local-dates'
 import { repoChoices } from '~/lib/fleet-repo-choices'
+import { fleetJobsRouteQuery, parseFleetJobsRoute, type FleetJobsRoute } from '~/lib/fleet-jobs-route'
 import FleetJobStateBadge from '~/components/fleet/FleetJobStateBadge.vue'
 import RepoConfigList from '~/components/fleet/config/RepoConfigList.vue'
 
 definePageMeta({ layout: 'default' })
 
 const route = useRoute()
+// A page mounted by a spec that does not register a router has no writes to make; `route.query` may
+// also be absent there, so both are read through the guards below instead of being destructured.
+const router = typeof useRouter === 'function' ? useRouter() : null
 const slug = route.params.project as string
 const i18n = useI18n()
 const { t, te } = i18n
@@ -32,7 +37,58 @@ const canDispatch = computed(() => permissions.value.has('fleet.job.dispatch'))
 /** Radix Select items cannot have an empty value, so "no filter" is a sentinel. */
 const ALL = '__all__'
 const defaults = { state: ALL, repoId: ALL, runnerId: ALL, requestedById: ALL, linked: ALL }
-const filters = reactive({ ...defaults })
+
+/**
+ * US-010 (06-04): the state filter and the page live in the URL, so a reload, a shared link and
+ * browser Back/forward restore the run history a reader left. `filters` and `page` stay the one
+ * source of truth the controls write; the route only carries them there and back.
+ */
+function routeQuery(): Record<string, unknown> {
+  return (route.query ?? {}) as Record<string, unknown>
+}
+
+/** The list state the controls ask for: what the URL must say. */
+function askedRoute(): FleetJobsRoute {
+  return { state: filters.state === ALL ? undefined : filters.state, page: page.value }
+}
+
+/** The list state the URL currently names; an unknown value reads as unfiltered page 1. */
+function urlRoute(): FleetJobsRoute {
+  return parseFleetJobsRoute(routeQuery())
+}
+
+function routeKey(value: FleetJobsRoute): string {
+  return JSON.stringify([value.state ?? '', value.page])
+}
+
+/** The query without this page's own `state` and `page`, so a write never drops another parameter. */
+function otherQuery(): Record<string, string> {
+  const query: Record<string, string> = {}
+  for (const [key, value] of Object.entries(routeQuery())) {
+    if (key === 'state' || key === 'page') continue
+    if (typeof value === 'string' && value.length > 0) query[key] = value
+  }
+  return query
+}
+
+/**
+ * Write the asked state to the URL — only when the URL does not carry it already, so a filter that
+ * stays out of the URL (or an echo of our own `replace`) never costs a navigation.
+ */
+function writeRoute(): void {
+  const asked = askedRoute()
+  if (routeKey(asked) === routeKey(urlRoute())) return
+  void router?.replace({ query: { ...otherQuery(), ...fleetJobsRouteQuery(asked) } })
+}
+
+const firstRoute = parseFleetJobsRoute(routeQuery())
+const filters = reactive({ ...defaults, state: firstRoute.state ?? ALL })
+/**
+ * The filters as they stood the last time a control or the URL had been accounted for. A `filters`
+ * change that leaves this snapshot untouched came from the URL (an adoption, which loads itself) or
+ * from an already-handled control, so the watcher below must not load it a second time.
+ */
+let settledFilters = JSON.stringify(filters)
 const filtered = computed(() => Object.values(filters).some(value => value !== ALL))
 const expanded = ref<string | null>(null)
 const now = ref(new Date())
@@ -47,6 +103,8 @@ function elapsed(job: FleetJobDto): string {
 
 function clearFilters() {
   Object.assign(filters, defaults)
+  // US-004: Clear filters removes its own control, so the results heading takes the focus.
+  void nextTick(() => { focusById('fleet-jobs-results-heading') })
 }
 
 const group = computed(() => filters.state === 'active' || filters.state === 'attention' ? filters.state : undefined)
@@ -54,9 +112,15 @@ const linked = computed(() => {
   const value = filters.linked
   return value === 'thread' || value === 'ticket' || value === 'schedule' ? value : undefined
 })
-const page = ref(1)
+const page = ref(firstRoute.page)
 const pending = ref(true)
 const loadFailed = ref(false)
+/**
+ * US-005 / finding 06-05: the ISO time of the newest successful read, and the time the rows on
+ * screen were last known current when a background refresh then failed.
+ */
+const refreshedAt = ref<string | null>(null)
+const staleAt = ref<string | null>(null)
 let latestReloadId = 0
 
 const pick = (value: string): string | undefined => (value === ALL ? undefined : value)
@@ -75,14 +139,24 @@ async function reload(): Promise<void> {
     })
     if (!accepted || reloadId !== latestReloadId) return
     if (page.value > 1 && !jobsApi.jobs.value.length) {
+      // The asked page holds nothing (a live change emptied it): fall back to page 1 and say so in
+      // the URL, so a reload does not ask for the empty page again.
       page.value = 1
+      writeRoute()
       return reload()
     }
     if (!jobsApi.jobs.value.some(job => job.id === expanded.value)) expanded.value = null
     loadFailed.value = false
+    // The newest answer is current again: nothing stale is left to name.
+    staleAt.value = null
+    refreshedAt.value = new Date().toISOString()
   }
   catch (err: unknown) {
     if (reloadId !== latestReloadId) return
+    // A background refresh of rows that are already listed keeps them on screen and says how old
+    // they are, with a Retry. A first or user-initiated load (pending) still reports the error state.
+    const background = !pending.value && jobsApi.jobs.value.length > 0
+    staleAt.value = background ? (refreshedAt.value ?? staleAt.value) : null
     loadFailed.value = loadFailed.value || pending.value || jobsApi.jobs.value.length === 0
     toast.error(extractApiError(err))
   }
@@ -101,15 +175,39 @@ onMounted(() => {
 
 onBeforeUnmount(() => clearInterval(timer))
 
+/**
+ * A control's filter change starts at page 1 and writes the URL. An adopted URL has already been
+ * loaded by `adoptRoute`, so its own filter write is recognised by the snapshot and does not reset
+ * the restored page or ask for the rows twice.
+ */
 watch(filters, () => {
+  if (JSON.stringify(filters) === settledFilters) return
   goTo(1)
 })
 
-function goTo(next: number): void {
+/** Back/forward: adopt the URL's state and page and load them, instead of keeping the local list. */
+function adoptRoute(): void {
+  const url = urlRoute()
+  if (routeKey(url) === routeKey(askedRoute())) return
+  page.value = url.page
+  filters.state = url.state ?? ALL
+  // Recorded before the batched watcher runs: this write is the URL's, not a control's.
+  settledFilters = JSON.stringify(filters)
+  pending.value = true
+  void reload()
+}
+
+watch(() => routeKey(urlRoute()), () => { adoptRoute() })
+
+function goTo(next: number, focusResults = false): void {
   expanded.value = null
   pending.value = true
   page.value = next
+  writeRoute()
+  settledFilters = JSON.stringify(filters)
   void reload()
+  // US-004: a pager click removes the control it landed on; the results heading names where the reader is.
+  if (focusResults) void nextTick(() => { focusById('fleet-jobs-results-heading') })
 }
 
 // Live: any fleet job notice of this project refreshes the visible page, debounced (S1 spec §1).
@@ -226,6 +324,10 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
       <button v-if="filtered" type="button" class="text-sm text-link hover:underline" data-testid="fleet-clear" @click="clearFilters">{{ t('fleet.jobs.history.clear') }}</button>
     </div>
 
+    <!-- US-004: the named focus successor after paging or clearing filters. Rendered in every state,
+         because the pager focuses it while the next page is still loading. -->
+    <h2 id="fleet-jobs-results-heading" tabindex="-1" class="text-sm font-medium text-muted-foreground">{{ t('fleet.jobs.resultsHeading') }}</h2>
+
     <LoadingState v-if="pending" />
     <ErrorState v-else-if="loadFailed" @retry="reload()" />
     <EmptyState v-else-if="jobsApi.jobs.value.length === 0" :message="t(filtered ? 'fleet.jobs.history.noMatches' : 'fleet.jobs.empty')">
@@ -237,6 +339,19 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
       </template>
     </EmptyState>
     <template v-else>
+      <!-- US-005: the rows are the last good answer, and the notice says so. Retry re-reads without
+           moving focus (a background refresh never steals it). -->
+      <div
+        v-if="staleAt"
+        class="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+        role="status"
+        data-testid="fleet-jobs-stale"
+      >
+        <span>{{ t('common.staleSince', { time: dates.dateTime(staleAt) }) }}</span>
+        <Button variant="outline" size="sm" data-testid="fleet-jobs-stale-retry" @click="reload()">
+          {{ t('common.retry') }}
+        </Button>
+      </div>
       <ul class="divide-y rounded-lg border bg-card" data-testid="fleet-jobs-table">
         <li v-for="job in sortedJobs" :key="job.id" :data-testid="`fleet-job-row-${job.id}`">
           <div class="grid min-w-0 gap-3 p-4 text-sm lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto_auto] lg:items-center">
@@ -281,8 +396,8 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
       <div class="flex items-center justify-between text-sm text-muted-foreground">
         <span>{{ t('fleet.jobs.history.total', { count: jobsApi.total.value }) }}</span>
         <div class="flex gap-2">
-          <Button variant="outline" size="sm" :disabled="page <= 1" @click="goTo(page - 1)">{{ t('fleet.jobs.previous') }}</Button>
-          <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(page + 1)">{{ t('fleet.jobs.next') }}</Button>
+          <Button variant="outline" size="sm" :disabled="page <= 1" @click="goTo(page - 1, true)">{{ t('fleet.jobs.previous') }}</Button>
+          <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(page + 1, true)">{{ t('fleet.jobs.next') }}</Button>
         </div>
       </div>
     </template>

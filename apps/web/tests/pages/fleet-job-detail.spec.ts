@@ -74,10 +74,18 @@ describe('job detail', () => {
     expect(detail).not.toContain('canWorkOnFleet')
   })
 
-  test('a live reload catches up a bounded number of event pages; a failed first load is reported', () => {
+  test('a live reload catches up a bounded number of event pages; a failed event read is shown inline (US-005)', () => {
     expect(detail).toContain('const LIVE_CATCH_UP_PAGES = 10')
     expect(detail).toMatch(/for \(let i = 0; i < LIVE_CATCH_UP_PAGES && moreEvents\.value; i \+= 1\)/)
-    expect(detail).toContain('void loadEventsFrom(1).catch((err: unknown) => toast.error(extractApiError(err)))')
+    // US-005 / finding 07-05: the page owns the event read, so a failed page is recorded and handed to
+    // the timeline's inline error with a Retry — it is no longer only a toast beside "No events yet".
+    expect(detail).toContain('void loadEventsFrom(1).catch(() => undefined)')
+    expect(detail).not.toContain('void loadEventsFrom(1).catch((err: unknown) => toast.error(extractApiError(err)))')
+    expect(detail).toMatch(/catch \(err: unknown\) \{\s*eventsFailed\.value = true\s*failedEventsPage\.value = pageNo/)
+    expect(detail).toContain(':error="eventsFailed"')
+    expect(detail).toContain('@retry="retryEvents"')
+    expect(timeline).toContain("t('common.loadFailed')")
+    expect(timeline).toContain('data-testid="fleet-job-timeline-retry"')
   })
 
   test('a requeue shows its placement without a link to this same job', () => {

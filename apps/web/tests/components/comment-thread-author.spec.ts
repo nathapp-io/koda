@@ -13,13 +13,14 @@ function mountThread(options: {
   agent?: Roster
   confirm?: (options: Record<string, unknown>) => Promise<boolean>
   delete?: () => Promise<unknown>
+  readOnly?: boolean
 } = {}) {
   const comments = [options.comment ?? comment()]
   const api = { get: jest.fn(async () => comments), post: jest.fn(async () => ({})), patch: jest.fn(async () => ({})), delete: jest.fn(options.delete ?? (async () => ({}))) }
   const toast = { success: jest.fn(), error: jest.fn() }
   const confirm = options.confirm ?? jest.fn(async () => true)
   const app = mountSfc(webFile('components', 'CommentThread.vue'), {
-    props: { projectSlug: 'proj', ticketRef: 'ABC-1' }, components: {
+    props: { projectSlug: 'proj', ticketRef: 'ABC-1', ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }) }, components: {
       ...uiStubs,
       MarkdownEditor: defineComponent({ setup: () => () => h('textarea') }),
     },
@@ -112,5 +113,70 @@ describe('CommentThread styled delete confirmation', () => {
     const { app, toast } = mountThread({ confirm: async () => true, delete: async () => { throw failure } })
     await clickDelete(app)
     expect(toast.error).toHaveBeenCalledTimes(1); expect(toast.error).toHaveBeenCalledWith('delete failed'); app.unmount()
+  })
+})
+
+/**
+ * US-006: a deleted ticket accepts no comment writes. The ticket page hands `readOnly` down to this
+ * component; a write whose control was on screen when the deletion arrived must not be sent.
+ */
+describe('CommentThread on a deleted (read-only) ticket', () => {
+  const buttons = (app: ReturnType<typeof mountThread>['app']): string[] =>
+    app.find('[data-stub="button"]').map(item => app.textOf(item))
+
+  test('AC-5: readOnly withdraws Edit, Delete and the new-comment composer', async () => {
+    const { app, api } = mountThread({ readOnly: true })
+    await settle()
+    expect(buttons(app)).not.toContain('Edit')
+    expect(buttons(app)).not.toContain('Delete')
+    expect(buttons(app)).not.toContain('Add Comment')
+    expect(api.patch).not.toHaveBeenCalled()
+    expect(api.delete).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('a delete confirmed after the ticket became read-only sends no DELETE', async () => {
+    let release: (value: boolean) => void = () => undefined
+    const confirm = jest.fn(() => new Promise<boolean>((resolve) => { release = resolve }))
+    const { app, api } = mountThread({ confirm })
+    await settle()
+    const button = app.find('[data-stub="button"]').find(item => app.textOf(item) === 'Delete')
+    expect(button).toBeDefined()
+    // The confirmation opens, then the ticket is deleted while it is still up.
+    const inFlight = (button?.props.onClick as () => Promise<void>)()
+    await settle()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    app.setProps({ readOnly: true })
+    await settle()
+    release(true)
+    await inFlight
+    await settle()
+    expect(api.delete).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('an edit open when the ticket became read-only keeps its draft as text and sends no PATCH', async () => {
+    const { app, api } = mountThread()
+    await settle()
+    const edit = app.find('[data-stub="button"]').find(item => app.textOf(item) === 'Edit')
+    expect(edit).toBeDefined()
+    ;(edit?.props.onClick as () => void)()
+    await settle()
+    // The edit box is a MarkdownEditor (stubbed as a textarea here); type into it, as an operator would.
+    const editor = app.one('textarea')
+    expect(editor).toBeDefined()
+    ;(editor?.props['onUpdate:modelValue'] as (value: string) => void)('Unsaved body')
+    await settle()
+
+    app.setProps({ readOnly: true })
+    await settle()
+
+    expect(app.find('textarea')).toHaveLength(0)
+    expect(buttons(app)).not.toContain('Save')
+    const draft = app.one('[data-testid="comment-edit-draft-readonly"]')
+    expect(draft).toBeDefined()
+    expect(app.textOf(draft as NonNullable<typeof draft>)).toContain('Unsaved body')
+    expect(api.patch).not.toHaveBeenCalled()
+    app.unmount()
   })
 })

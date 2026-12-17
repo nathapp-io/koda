@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { Brain } from 'lucide-vue-next'
 import { extractApiError } from '~/composables/useApi'
 import { useMemory, watchDebouncedMemorySearch } from '~/composables/useMemory'
@@ -49,11 +49,30 @@ async function withToastError(action: () => Promise<unknown>) {
   }
 }
 
+/**
+ * US-005 / finding 29-01: a zero result under an active filter is not an empty project. The
+ * status-mirror exclusion is the default view, so only turning mirrors on counts as a filter here —
+ * otherwise the plain empty project could never say "No memory items yet.".
+ */
+const filtersActive = computed(() =>
+  textFilter.value.trim() !== '' || kindFilter.value !== '' || statusFilter.value !== '' || showStatusMirrors.value)
+
+/** US-005: clears every filter back to the default view and re-reads the list. */
+function clearMemoryFilters(): void {
+  kindFilter.value = ''
+  statusFilter.value = ''
+  textFilter.value = ''
+  showStatusMirrors.value = false
+  // M1: emptying the text field also schedules the debounced read; this clear reads once, not twice.
+  cancelDebouncedSearch()
+  void withToastError(applyFilters)
+}
+
 const loadAndToast = () => withToastError(loadMemory)
 const applyAndToast = () => withToastError(applyFilters)
 const loadMoreAndToast = () => withToastError(loadMore)
 const expandedNotes = reactive(new Set<string>())
-watchDebouncedMemorySearch(textFilter, () => {
+const cancelDebouncedSearch = watchDebouncedMemorySearch(textFilter, () => {
   void withToastError(applyFilters)
 })
 
@@ -203,6 +222,17 @@ function objectLabel(item: MemoryItem) {
       class="rounded-lg border border-dashed border-border py-16 text-center"
     >
       <p class="text-sm font-medium text-muted-foreground">{{ t('memory.error') }}</p>
+    </div>
+
+    <div
+      v-else-if="items.length === 0 && filtersActive"
+      class="rounded-lg border border-dashed border-border py-16 text-center"
+      data-testid="memory-filtered-empty"
+    >
+      <p class="text-sm font-medium text-muted-foreground">{{ t('common.filteredEmpty') }}</p>
+      <Button variant="outline" class="mt-4" data-testid="memory-clear-filters" @click="clearMemoryFilters()">
+        {{ t('common.clearFilters') }}
+      </Button>
     </div>
 
     <div

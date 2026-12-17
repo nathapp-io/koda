@@ -92,6 +92,30 @@ function ticketsForStatus(status: string): Ticket[] {
 
 <template>
   <div class="relative">
+    <div data-testid="board-scroll-overlay" class="sticky top-0 z-10 h-0 flex justify-between">
+      <div v-if="scrollHints.left" data-testid="board-scroll-left" class="pointer-events-none flex items-center bg-gradient-to-r from-background to-transparent pl-2">
+        <Button
+          variant="outline"
+          size="icon"
+          class="pointer-events-auto"
+          :aria-label="t('tickets.board.scrollLeft')"
+          @click="scrollBy(-300)"
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+      </div>
+      <div v-if="scrollHints.right" data-testid="board-scroll-right" class="pointer-events-none flex items-center bg-gradient-to-l from-background to-transparent pr-2">
+        <Button
+          variant="outline"
+          size="icon"
+          class="pointer-events-auto"
+          :aria-label="t('tickets.board.scrollRight')"
+          @click="scrollBy(300)"
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
     <div
       ref="scrollContainer"
       data-testid="board-scroll-container"
@@ -129,32 +153,6 @@ function ticketsForStatus(status: string): Ticket[] {
           />
         </div>
       </div>
-    </div>
-    <!--
-      The overlays sit beside the overflow element, not inside it: a child of the scroller would be
-      positioned against its content box and scroll away with the cards.
-    -->
-    <div v-if="scrollHints.left" data-testid="board-scroll-left" class="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-background to-transparent pl-2">
-      <Button
-        variant="outline"
-        size="icon"
-        class="pointer-events-auto"
-        :aria-label="t('tickets.board.scrollLeft')"
-        @click="scrollBy(-300)"
-      >
-        <ChevronLeft aria-hidden="true" />
-      </Button>
-    </div>
-    <div v-if="scrollHints.right" data-testid="board-scroll-right" class="pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-background to-transparent pr-2">
-      <Button
-        variant="outline"
-        size="icon"
-        class="pointer-events-auto"
-        :aria-label="t('tickets.board.scrollRight')"
-        @click="scrollBy(300)"
-      >
-        <ChevronRight aria-hidden="true" />
-      </Button>
     </div>
   </div>
 </template>

@@ -6,7 +6,7 @@
       </DialogHeader>
       <p class="text-sm text-muted-foreground">{{ t('skills.form.hint') }}</p>
 
-      <form class="space-y-4" @submit="onSubmit">
+      <form ref="formRef" class="space-y-4" @submit="onSubmit">
         <FormField v-slot="{ componentField }" name="gitUrl">
           <FormItem>
             <FormLabel>{{ t('skills.form.gitUrl') }}</FormLabel>
@@ -43,11 +43,12 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
+import { focusFirstInvalid } from '~/lib/focus-target'
 import type { SkillSourceDto } from '~/composables/useSkillCatalog'
 
 const props = defineProps<{ open: boolean }>()
@@ -60,6 +61,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useAppToast()
 const { create } = useSkillCatalog()
+const formRef = ref<HTMLFormElement | null>(null)
 
 /**
  * Mirrors the API's parseGitHubUrl (apps/api/src/skills/github-url.ts) so a URL the form accepts is one
@@ -102,5 +104,9 @@ const onSubmit = handleSubmit(async (values) => {
   } catch (err: unknown) {
     toast.error(extractApiError(err))
   }
+}, async () => {
+  // The refusal is what renders aria-invalid and the messages, so wait for that update first.
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 </script>

@@ -12,12 +12,13 @@ const error = jest.fn()
 
 const confirm = jest.fn<(...args: unknown[]) => Promise<boolean>>(async () => true)
 
-function mount(confirmed: boolean, reject = false, i18n: { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } = i18nStub()) {
+function mount(confirmed: boolean, reject = false, i18n: { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } = i18nStub(), canDelete?: boolean) {
   confirm.mockResolvedValue(confirmed)
   deleted.mockImplementation(reject ? async () => { throw new Error('delete failed') } : async () => ({}))
   const toast = { ...toastRecorder(), success, error }
   return mountSfc(file, {
-    props: { project: { id: 'p1', name: 'Web', slug: 'web', key: 'WEB' } },
+    // US-006: `canDelete` (project.delete) is optional; an omitted prop must keep the prior path.
+    props: { project: { id: 'p1', name: 'Web', slug: 'web', key: 'WEB' }, ...(canDelete === undefined ? {} : { canDelete }) },
     components: uiStubs,
     alias: { '~/composables/useApi': apiModule },
     globals: {
@@ -87,6 +88,20 @@ describe('SettingsDangerZoneCard', () => {
     await (app.one('[data-testid="project-delete"]')?.props.onClick as () => Promise<void>)()
     expect(error).toHaveBeenCalledWith('delete failed')
     expect(push).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('US-006: without canDelete the danger zone and its Delete Project button are not rendered', () => {
+    const app = mount(true, false, i18nStub(), false)
+    expect(app.one('[data-testid="project-delete"]')).toBeUndefined()
+    expect(app.one('[data-testid="settings-danger-zone"]')).toBeUndefined()
+    expect(app.text()).not.toContain('projects.settings.delete')
+    app.unmount()
+  })
+
+  test('US-006: with canDelete the Delete Project button is rendered', () => {
+    const app = mount(true, false, i18nStub(), true)
+    expect(app.one('[data-testid="project-delete"]')).toBeDefined()
     app.unmount()
   })
 })

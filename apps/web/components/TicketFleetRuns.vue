@@ -55,6 +55,13 @@ useProjectEvents(props.projectSlug, {
   onResync: () => { if (standalone) liveReload.trigger() },
 })
 
+/**
+ * US-006/F1: unlinking a fleet run is a write on the ticket, so `canWork` carries the permission key
+ * AND the ticket's writability. When it is withdrawn (the ticket was deleted mid-confirmation) an
+ * open confirmation closes and a click already in flight sends nothing.
+ */
+watch(() => props.canWork, (allowed) => { if (!allowed) unlinkTarget.value = null })
+
 const rows = computed(() => runs.value.map(run => ({
   run,
   reason: runReason(run),
@@ -70,7 +77,7 @@ function closeUnlink(open: boolean): void {
 
 async function confirmUnlink(): Promise<void> {
   const target = unlinkTarget.value
-  if (!target) return
+  if (!target || !props.canWork) return
   unlinking.value = true
   try {
     await $api.delete(apiPath`/projects/${props.projectSlug}/tickets/${props.ticketRef}/fleet-jobs/${target.id}`)

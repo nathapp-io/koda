@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals'
 import { computed, h, nextTick, ref } from 'vue'
 import { mountSfc, webFile, type FakeNode, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import type { ToastRecorder } from '../helpers/fleet-harness'
 
 // US-005 (finding 28-01): a KB search answers one question, and only the newest question may put its
@@ -81,6 +82,8 @@ function mountKb(search: (query: string) => Promise<unknown>): KbMount {
       useApi: () => ({ $api: { post, get: async () => ({ items: [] }), delete: async () => undefined } }),
       useAsyncData: () => ({ data: ref({ items: [] }), pending: ref(false), error: ref(null), refresh: async () => undefined }),
       useConfirm: () => ({ confirm: async () => true, settle: () => undefined, current: ref(null) }),
+      // US-006: the page reads kb.optimize for its Optimize buttons.
+      useProjectPermissions: () => projectPermissionsStub(['kb.optimize']),
     },
   })
   const settle = async (): Promise<void> => {

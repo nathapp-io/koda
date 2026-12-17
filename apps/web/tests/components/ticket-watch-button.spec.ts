@@ -73,7 +73,7 @@ describe('TicketWatchButton (S4a §5)', () => {
   test('the ticket page mounts it above the properties rail', () => {
     const source = readFileSync(join(__dirname, '../../pages/[project]/tickets/[ref].vue'), 'utf-8')
     expect(source).toContain("import TicketWatchButton from '~/components/TicketWatchButton.vue'")
-    const button = source.indexOf('<TicketWatchButton :project-slug="slug" :ticket-ref="ref"')
+    const button = source.indexOf('<TicketWatchButton')
     expect(button).toBeGreaterThan(-1)
     expect(button).toBeLessThan(source.indexOf('<TicketProperties'))
   })

@@ -22,12 +22,19 @@ interface Comment {
   [key: string]: unknown
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   projectSlug: string
   ticketRef: string
   /** R3-16: the ticket's own events, interleaved with the comments by time. */
   events?: FeedEvent[]
-}>()
+  /** US-006: `comment.create` — without it the new-comment composer is withdrawn (history stays). */
+  canComment?: boolean
+  /** US-006: a deleted ticket accepts no comment writes: no composer and no per-comment edit/delete. */
+  readOnly?: boolean
+}>(), { canComment: true, readOnly: false })
+
+/** US-006: the composer needs the key and a ticket that still takes writes. */
+const composerOpen = computed(() => props.canComment && !props.readOnly)
 
 const emit = defineEmits<{
   (e: 'comment-added'): void
@@ -109,13 +116,26 @@ const { handleSubmit, resetForm } = useForm({
   },
 })
 
-const onSubmit = handleSubmit(async (values) => {
+/**
+ * US-006: what was typed into the composer. vee-validate drops a field's value when the field
+ * unmounts, so the draft is mirrored here while the composer is open: when the ticket is deleted
+ * (or `comment.create` is gone) the form goes away and the draft stays readable and copyable.
+ */
+const bodyDraft = ref('')
+function onBodyInput(value: string): void {
+  bodyDraft.value = value
+}
+const commentDraft = computed(() => bodyDraft.value.trim())
+
+const onSubmit = handleSubmit(async (formValues) => {
+  // US-006: a deleted ticket accepts no comment writes, whatever stays mounted.
+  if (props.readOnly) return
   const key = `comment.create:${props.projectSlug}/${props.ticketRef}`
-  const fingerprint = requestFingerprint(values.body)
+  const fingerprint = requestFingerprint(formValues.body)
   if (isHeld(key, fingerprint)) return
   try {
     const result = await $api.post(commentsEndpoint, {
-      body: values.body,
+      body: formValues.body,
       type: 'GENERAL',
     })
     if (pendingApproval(result, 'comment.create')) {
@@ -125,6 +145,7 @@ const onSubmit = handleSubmit(async (values) => {
     }
     await refreshComments()
     resetForm()
+    bodyDraft.value = ''
     emit('comment-added')
     toast.success(t('comments.toast.added'))
   } catch (err: unknown) {
@@ -136,6 +157,8 @@ const editingId = ref<string | null>(null)
 const editDraft = ref('')
 
 function startEdit(comment: Comment) {
+  // US-006: a deleted ticket accepts no comment writes.
+  if (props.readOnly) return
   editingId.value = comment.id
   editDraft.value = comment.body
 }
@@ -146,6 +169,7 @@ function cancelEdit() {
 }
 
 async function saveEdit(comment: Comment) {
+  if (props.readOnly) return
   if (!editDraft.value.trim()) return
 
   try {
@@ -163,13 +187,16 @@ async function saveEdit(comment: Comment) {
 }
 
 async function deleteComment(comment: Comment) {
+  // US-006: a deleted ticket accepts no comment writes.
+  if (props.readOnly) return
   const confirmed = await confirm({
     title: t('comments.confirmDelete'),
     body: t('comments.deleteBody'),
     confirmLabel: t('common.delete'),
     destructive: true,
   })
-  if (!confirmed) return
+  // US-006: the ticket can be deleted while the confirmation is open — re-check before the DELETE.
+  if (!confirmed || props.readOnly) return
   try {
     await $api.delete(apiPath`/comments/${comment.id}`)
     await refreshComments()
@@ -216,7 +243,8 @@ async function deleteComment(comment: Comment) {
           <time class="text-xs text-muted-foreground" :datetime="item.comment.createdAt" data-testid="comment-time">{{ dates.dateTime(item.comment.createdAt) }}</time>
         </div>
 
-        <div v-if="editingId === item.comment.id" class="space-y-2">
+        <!-- US-006 AC-5: a deleted ticket takes no comment writes, so an open editor is withdrawn. -->
+        <div v-if="editingId === item.comment.id && !readOnly" class="space-y-2">
           <MarkdownEditor v-model="editDraft" :mention-slug="projectSlug" :aria-label="t('comments.label')" />
           <div class="flex gap-2">
             <Button size="sm" @click="saveEdit(item.comment)">
@@ -226,6 +254,11 @@ async function deleteComment(comment: Comment) {
               {{ t('common.cancel') }}
             </Button>
           </div>
+        </div>
+        <!-- US-006: an edit draft typed before the deletion stays readable and copyable. -->
+        <div v-else-if="editingId === item.comment.id && editDraft.trim()" class="space-y-1" data-testid="comment-edit-draft-readonly">
+          <p class="text-xs font-medium text-muted-foreground">{{ t('comments.label') }}</p>
+          <p class="whitespace-pre-wrap rounded-md border bg-muted p-3 text-sm">{{ editDraft }}</p>
         </div>
         <template v-else>
           <!--
@@ -241,11 +274,11 @@ async function deleteComment(comment: Comment) {
             data-testid="comment-body"
             v-html="renderMarkdownWithoutImages(withMentionChips(item.comment.body, id => memberNames.nameOf(id) ?? null), { breaks: true })"
           />
-          <Button v-if="item.comment.type === 'GENERAL'" size="sm" variant="ghost" @click="startEdit(item.comment)">
+          <Button v-if="item.comment.type === 'GENERAL' && !readOnly" size="sm" variant="ghost" @click="startEdit(item.comment)">
             {{ t('common.edit') }}
           </Button>
           <!-- R3-20: the API deletes only GENERAL comments; a workflow comment (Fix Report, Verification, Ruling) is evidence. -->
-          <Button v-if="item.comment.type === 'GENERAL'" size="sm" variant="ghost" class="text-status-rejected" @click="deleteComment(item.comment)">
+          <Button v-if="item.comment.type === 'GENERAL' && !readOnly" size="sm" variant="ghost" class="text-status-rejected" @click="deleteComment(item.comment)">
             {{ t('common.delete') }}
           </Button>
         </template>
@@ -254,13 +287,13 @@ async function deleteComment(comment: Comment) {
       <p v-if="feed.length === 0" class="text-muted-foreground text-sm">{{ t('common.noCommentsYet') }}</p>
     </div>
 
-    <!-- Add comment form -->
-    <form class="space-y-4" @submit="onSubmit">
+    <!-- Add comment form (US-006: needs comment.create and a ticket that still takes writes) -->
+    <form v-if="composerOpen" class="space-y-4" @submit="onSubmit">
       <FormField name="body" v-slot="{ componentField }">
         <FormItem>
           <FormLabel>{{ t('comments.label') }}</FormLabel>
           <FormControl>
-            <MarkdownEditor v-bind="componentField" :mention-slug="projectSlug" :aria-label="t('comments.label')" />
+            <MarkdownEditor v-bind="componentField" :mention-slug="projectSlug" :aria-label="t('comments.label')" @update:model-value="onBodyInput" />
           </FormControl>
           <FormMessage />
         </FormItem>
@@ -268,5 +301,11 @@ async function deleteComment(comment: Comment) {
 
       <Button type="submit">{{ t('comments.add') }}</Button>
     </form>
+
+    <!-- US-006: a draft typed before the composer was withdrawn stays readable and copyable. -->
+    <div v-else-if="commentDraft" class="space-y-1" data-testid="comment-draft-readonly">
+      <p class="text-xs font-medium text-muted-foreground">{{ t('comments.label') }}</p>
+      <p class="whitespace-pre-wrap rounded-md border bg-muted p-3 text-sm">{{ commentDraft }}</p>
+    </div>
   </div>
 </template>

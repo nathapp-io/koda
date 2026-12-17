@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { EMPTY_LOG_FILTERS, hasActiveFilter, type LogFilters } from '~/lib/fleet-log-query'
+import { EMPTY_LOG_FILTERS, hasActiveFilter, MAX_Q, type LogFilters } from '~/lib/fleet-log-query'
 import { isLogLevel, LOG_LEVELS, type LogStream } from '~/lib/fleet-log-types'
 
-const props = defineProps<{ stream: LogStream; filters: LogFilters; stories: readonly string[] }>()
+/** `searchTruncated` (08-06): the search on its way in was longer than the cap, so say what was kept. */
+const props = defineProps<{ stream: LogStream; filters: LogFilters; stories: readonly string[]; searchTruncated?: boolean }>()
 const emit = defineEmits<{ update: [filters: LogFilters] }>()
 const { t } = useI18n()
 
@@ -54,6 +55,9 @@ function setLevel(value: string): void {
       <span class="text-muted-foreground">{{ t('fleet.logs.filters.text') }}</span>
       <Input :model-value="filters.q" class="h-9 w-56" data-testid="fleet-log-filter-text" @change="set('q', $event)" />
     </label>
+    <p v-if="searchTruncated" class="text-xs text-muted-foreground" data-testid="fleet-log-search-truncated">
+      {{ t('fleet.logs.searchTruncated', { max: MAX_Q }) }}
+    </p>
     <Button v-if="active" variant="ghost" size="sm" data-testid="fleet-log-filter-clear" @click="emit('update', EMPTY_LOG_FILTERS)">
       {{ t('fleet.logs.filters.clear') }}
     </Button>

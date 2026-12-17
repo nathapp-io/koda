@@ -88,7 +88,7 @@ describe('ConfirmDialogHost', () => {
         ClientOnly: { name: 'ClientOnlyStub', template: '<div><slot /></div>' },
         ConfirmDialogHost: { name: 'ConfirmDialogHostStub', template: '<span data-testid="confirm-host-stub" />' },
       },
-      globals: { useColorMode: () => ({ value: 'light', preference: 'system' }) },
+      globals: { useColorMode: () => ({ value: 'light', preference: 'system' }), useI18n: () => enI18n() },
     })
     expect(app.find('[data-testid="confirm-host-stub"]')).toHaveLength(1)
     app.unmount()

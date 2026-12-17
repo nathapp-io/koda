@@ -18,6 +18,11 @@
       </label>
     </div>
 
+    <!-- US-004: the named focus successor for a pager click or a decision that removes its row.
+         Rendered in every state — the pending, failed and forbidden branches are all reachable after
+         an action that took the reader's control away, and the heading must be there when focus lands. -->
+    <h2 id="approval-inbox-results-heading" tabindex="-1" class="text-sm font-medium text-muted-foreground">{{ t('approvals.inbox.resultsHeading') }}</h2>
+
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="approvals-inbox-forbidden">
       {{ t('approvals.inbox.forbidden') }}
     </p>
@@ -43,6 +48,7 @@
           <button
             type="button"
             class="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left text-sm hover:bg-muted/50"
+            :id="`approval-request-summary-${row.id}`"
             :aria-expanded="openId === row.id"
             data-testid="approval-request-toggle"
             @click="toggle(row.id)"
@@ -94,6 +100,7 @@
               :user-id="userId"
               :busy="mutationBusy || verifying || stale"
               :project-slug="projectSlug ?? detail.projectSlug ?? null"
+              :comment-drafts="commentDrafts"
               @decide="decide(row.id, $event)"
               @cancel="cancel(row.id)"
               @expired="onExpired(row.id)"
@@ -115,14 +122,14 @@
           size="sm"
           :disabled="page <= 1"
           data-testid="approvals-inbox-prev"
-          @click="goTo(page - 1)"
+          @click="goTo(page - 1, true)"
         >{{ t('approvals.inbox.pager.prev') }}</Button>
         <Button
           variant="outline"
           size="sm"
           :disabled="!hasNext"
           data-testid="approvals-inbox-next"
-          @click="goTo(page + 1)"
+          @click="goTo(page + 1, true)"
         >{{ t('approvals.inbox.pager.next') }}</Button>
       </div>
     </template>
@@ -141,16 +148,18 @@
  * The lookups a row's requester and project need belong to the page (member names on a project, admin
  * users and the project list globally), so the pages pass them in and a failed lookup only costs a name.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { extractApiError } from '~/composables/useApi'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import type { DecideRequestBody } from '~/lib/approval-requests'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
+import { createApprovalCommentDrafts } from '~/composables/useApprovalCommentDrafts'
 import { APPROVAL_STATUS_DOT, REQUEST_TABS, requestExpired, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
 import { useLocalDates } from '~/lib/local-dates'
-import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestTab } from '~/lib/approval-requests'
+import { focusById } from '~/lib/focus-target'
+import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestStatus, RequestTab } from '~/lib/approval-requests'
 import { createDebouncer } from '~/lib/debounce'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
 
@@ -180,6 +189,21 @@ const userId = computed(() => user.value?.id ?? null)
 const mutationBusy = ref(false)
 const verifying = ref(false)
 const { now } = useApprovalCountdown()
+/**
+ * web-ux-p2-fixes US-007: the per-request comment drafts of this inbox, handed to the panel so a
+ * comment typed before collapsing a row is still there when it reopens, and gone once it settles.
+ */
+const commentDrafts = createApprovalCommentDrafts()
+
+/** A request that is no longer pending has settled: its draft has nothing left to decide. */
+function forgetSettledDraft(id: string, status: RequestStatus): void {
+  if (status !== 'pending') commentDrafts.clear(id)
+}
+
+/** Every listed request that is no longer pending drops its draft (a failed read never reaches here). */
+function forgetSettledListDrafts(rows: readonly ApprovalRequestSummary[]): void {
+  for (const row of rows) forgetSettledDraft(row.id, row.status)
+}
 
 const tab = ref<RequestTab>('pending')
 const mine = ref(false)
@@ -188,6 +212,12 @@ const loaded = ref(false)
 const loadFailed = ref(false)
 const stale = ref(false)
 const forbidden = ref(false)
+/**
+ * US-004: the named focus successor of the control an intentional action removes, focused once the
+ * reload that action caused has settled. Only the pager and a decision set it — a poll or a live
+ * refresh never moves the keyboard.
+ */
+const focusAfterReload = ref<{ kind: 'heading' } | { kind: 'decision'; requestId: string } | null>(null)
 
 /** The request the URL names, if it names one: `id` is this page's one query entry. */
 function queryId(): string | null {
@@ -291,6 +321,7 @@ async function loadDetail(id: string): Promise<void> {
     }
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch (err: unknown) {
     if (call !== latestDetail || openId.value !== id) return
     toast.error(extractApiError(err))
@@ -333,11 +364,15 @@ async function refreshedDetail(id: string, fallback: ApprovalRequestDetail | nul
     if (call !== latestDetail || openId.value !== id) return
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch {
     // Intentional: the write landed; only the enriched block is missing. The write's own answer stays
     // on screen and the miss is remembered, so a later reload re-reads it (see reconcileOpenRow).
     if (call !== latestDetail || openId.value !== id) return
-    if (fallback !== null) detail.value = fallback
+    if (fallback !== null) {
+      detail.value = fallback
+      forgetSettledDraft(id, fallback.status)
+    }
     detailNeedsEnrichment.value = id
   }
 }
@@ -362,6 +397,7 @@ async function rereadExpired(id: string): Promise<void> {
     if (call !== latestDetail || openId.value !== id) return
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch {
     // Intentional: a failed re-read keeps the detail that is on screen — the last one that answered,
     // whose expired guard still withholds every decision. Retry is how the reader asks again.
@@ -410,6 +446,7 @@ async function reconcileOpenRow(): Promise<void> {
     verifying.value = false
     detail.value = fetched
     detailNeedsEnrichment.value = null
+    forgetSettledDraft(id, fetched.status)
   } catch {
     // A stale panel must not allow another decision while the next refresh retries.
     if (call === latestDetail && openId.value === id) stale.value = true
@@ -427,8 +464,12 @@ async function decide(id: string, body: DecideRequestBody): Promise<void> {
   mutationBusy.value = true
   try {
     const updated = await postDecision(id, body)
+    forgetSettledDraft(id, updated.status)
     if (openId.value === id) await refreshedDetail(id, updated)
-    if (!unmounted) liveReload.trigger()
+    if (!unmounted) {
+      focusAfterReload.value = { kind: 'decision', requestId: id }
+      liveReload.trigger()
+    }
   } catch (error: unknown) {
     await recoverMutation(id, error)
   } finally {
@@ -441,6 +482,7 @@ async function cancel(id: string): Promise<void> {
   mutationBusy.value = true
   try {
     const updated = await postCancel(id)
+    forgetSettledDraft(id, updated.status)
     if (openId.value === id) await refreshedDetail(id, updated)
     if (!unmounted) liveReload.trigger()
   } catch (error: unknown) {
@@ -457,6 +499,7 @@ let unmounted = false
 
 async function reload(): Promise<void> {
   const id = ++latestReloadId
+  let failed = false
   try {
     await list({ tab: tab.value, projectId, page: page.value, mine: mine.value || undefined })
     if (id !== latestReloadId || unmounted) return
@@ -467,8 +510,10 @@ async function reload(): Promise<void> {
     loaded.value = true
     loadFailed.value = false
     stale.value = false
+    forgetSettledListDrafts(requests.value)
   } catch (err: unknown) {
     if (id !== latestReloadId || unmounted) return
+    failed = true
     if (isForbidden(err)) {
       // A refusal is not a transient failure: nothing to poll for.
       forbidden.value = true
@@ -480,12 +525,32 @@ async function reload(): Promise<void> {
       loadFailed.value = true
       toast.error(extractApiError(err))
     }
-    return
   } finally {
     // Only the newest call may end the loading state, and every call ends: `list` has a deadline.
     if (id === latestReloadId && !unmounted) pending.value = false
   }
-  await reconcileOpenRow()
+  if (!failed) await reconcileOpenRow()
+  await focusSuccessor(id)
+}
+
+/**
+ * US-004: moves focus to the named successor of the control the reload's action removed.
+ *
+ * The decided row is named only while the page still lists it: once it leaves Pending the row's
+ * toggle is either not on screen or no longer the result the reader acted on, so the results
+ * heading takes the focus. The attributes are rendered first — the reload changed both the pager
+ * and the list.
+ */
+async function focusSuccessor(id: number): Promise<void> {
+  const next = focusAfterReload.value
+  if (next === null || id !== latestReloadId || unmounted) return
+  focusAfterReload.value = null
+  await nextTick()
+  if (next.kind === 'decision' && requests.value.some((row) => row.id === next.requestId)) {
+    focusById(`approval-request-summary-${next.requestId}`)
+    return
+  }
+  focusById('approval-inbox-results-heading')
 }
 
 /** Retry from the error state: back to Loading until this attempt answers or runs out of time. */
@@ -511,11 +576,13 @@ function selectTab(name: RequestTab): void {
   tab.value = name
 }
 
-function goTo(next: number): void {
+function goTo(next: number, focusResults = false): void {
   if (openId.value !== null) closeRow()
   pending.value = true
   loaded.value = false
   page.value = next
+  // US-004: a pager click removes its own button; a tab change keeps the tab the reader pressed.
+  if (focusResults) focusAfterReload.value = { kind: 'heading' }
   void reload()
 }
 

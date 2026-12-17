@@ -180,7 +180,9 @@ describe('fleet dispatch PR commands', () => {
     await Vue.nextTick(); await Vue.nextTick()
     deferred.fields.feature.handleChange('submitted-feature')
     const lookupPending = submitForm(deferred.app)
-    await Vue.nextTick()
+    // The submit validates its snapshot first (US-011), so wait for the lookup to begin rather
+    // than for a fixed number of ticks.
+    while (lookupArgs.length === 0) await new Promise((resolve) => { setImmediate(resolve) })
     deferred.fields.feature.handleChange('edited-feature')
     resolveLookup(null)
     await lookupPending

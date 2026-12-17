@@ -343,13 +343,17 @@ describe('US-007 board scroll hints', () => {
 
     for (const testId of ['board-scroll-left', 'board-scroll-right']) {
       const hint = app.one(`[data-testid="${testId}"]`)
+      const overlay = app.one('[data-testid="board-scroll-overlay"]')
       expect(hint).toBeDefined()
-      // An absolutely positioned child of the overflow element is positioned against its content box:
-      // it scrolls with the cards, so after scrolling right the left control is clipped off-screen.
-      expect(hint?.parent).toBe(container.parent)
-      expect(containerAncestors.has(hint as FakeNode)).toBe(false)
+      expect(overlay).toBeDefined()
+      // The sticky zero-height overlay is a sibling of the horizontal scroller, never its child.
+      expect(overlay?.parent).toBe(container.parent)
+      expect(hint?.parent).toBe(overlay)
+      expect(containerAncestors.has(overlay as FakeNode)).toBe(false)
       expect(String(container.props.class)).toContain('overflow-x-auto')
-      expect(String(hint?.parent?.props.class ?? '')).not.toMatch(/overflow/)
+      expect(String(overlay?.props.class)).toContain('sticky top-0')
+      expect(String(overlay?.props.class)).toContain('h-0')
+      expect(String(hint?.props.class)).not.toMatch(/inset-y-0/)
     }
     app.unmount()
   })

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { activeBoardFilters, boardFilterOptions, filterBoardTickets, UNASSIGNED } from '~/lib/board-filters'
+import { focusById } from '~/lib/focus-target'
+import { nextTick } from 'vue'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
@@ -109,6 +111,8 @@ function clearFilters() {
   assigneeFilter.value = ''
   typeFilter.value = ''
   labelFilter.value = ''
+  // US-004: the Clear filters control is removed by its own click, so the search field takes focus.
+  void nextTick(() => { focusById('board-search') })
 }
 
 const showCreateDialog = ref(false)
@@ -120,7 +124,10 @@ function handleOpenTicket(ticket: Ticket) {
 
 function handleCreated() {
   showCreateDialog.value = false
-  refresh()
+  // US-010 (03-03): the ticket board refreshes through the pages it already loaded, so a creation
+  // neither collapses the board back to page 1 nor drops the later pages' matches. The silent
+  // reload swaps them in together, exactly as a live update does.
+  void reloadLoaded()
 }
 </script>
 
@@ -166,7 +173,12 @@ function handleCreated() {
           </button>
         </div>
         <label class="sr-only" for="board-filter-assignee">{{ t('tickets.filter.assignee') }}</label>
-        <select id="board-filter-assignee" v-model="assigneeFilter" :class="FILTER_CONTROL_CLASS">
+        <select
+          id="board-filter-assignee"
+          v-model="assigneeFilter"
+          :class="`${FILTER_CONTROL_CLASS} min-w-0 max-w-full`"
+          :title="filterOptions.assignees.find(person => person.id === assigneeFilter)?.name"
+        >
           <option value="">{{ t('tickets.filter.assignee') }}: {{ t('tickets.filter.any') }}</option>
           <option :value="UNASSIGNED">{{ t('tickets.filter.unassigned') }}</option>
           <option v-for="person in filterOptions.assignees" :key="person.id" :value="person.id">{{ person.name }}</option>

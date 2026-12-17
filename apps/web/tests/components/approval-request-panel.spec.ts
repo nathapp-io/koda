@@ -35,6 +35,8 @@ const request = (over: Partial<ApprovalRequestDetail> = {}): ApprovalRequestDeta
   createdAt: '2026-01-01T00:00:00Z', input: { label: 'safe' }, result: null, details: null, decisions: [], ...over,
 })
 
+const focusById = jest.fn<(...args: unknown[]) => boolean>(() => true)
+
 function mount(
   detail: ApprovalRequestDetail,
   userId: string | null = 'viewer',
@@ -47,6 +49,7 @@ function mount(
     components: { ...uiStubs, ApprovalsApprovalInputPreview: Preview },
     alias: {
       '~/lib/markdown': markdownStub,
+      '~/lib/focus-target': { focusById },
       // The real countdown ticks with setInterval; the panel owns no timer of its own beyond it.
       '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now }) },
     },
@@ -152,7 +155,8 @@ describe('ApprovalRequestPanel', () => {
     app.unmount()
   })
 
-  test('AC-4, AC-5, AC-6: emits normalized bodies and refuses comments over 2000 chars', () => {
+  test('AC-4, AC-5, AC-6, AC-8: invalid decisions name and focus the comment field', async () => {
+    focusById.mockClear()
     const app = mount(request())
     const textarea = required(app.one('[data-testid="approval-request-comment"]'))
     const update = textarea.props['onUpdate:modelValue'] as (value: string) => void
@@ -164,8 +168,28 @@ describe('ApprovalRequestPanel', () => {
     ;(required(app.one('[data-testid="approval-request-reject"]')).props.onClick as () => void)()
     expect(app.emitted('decide')).toEqual([[{ decision: 'approve', comment: 'ok' }], [{ decision: 'reject' }]])
     update('x'.repeat(2001))
-    ;(form.props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: () => undefined })
+    await nextTick()
+    ;(required(app.one('[data-testid="approval-request-reject"]')).props.onClick as () => void)()
+    await nextTick()
     expect(app.emitted('decide')).toHaveLength(2)
+    expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-invalid']).toBe('true')
+    expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-describedby']).toBe('approval-request-comment-error')
+    expect(app.one('[data-testid="approval-request-comment-error"]')).toBeDefined()
+    // US-003 AC-6: the id the textarea names exists on the alert and carries the validation message.
+    const describedBy = required(app.one('[data-testid="approval-request-comment"]')).props['aria-describedby']
+    const errorNode = required(app.one(`[id="${String(describedBy)}"]`))
+    expect(errorNode.props.role).toBe('alert')
+    expect(app.textOf(errorNode).length).toBeGreaterThan(0)
+    expect(app.textOf(errorNode)).toBe(app.textOf(required(app.one('[data-testid="approval-request-comment-error"]'))))
+    expect(focusById).toHaveBeenCalledWith('approval-request-comment')
+    update('x'.repeat(10))
+    await nextTick()
+    expect(app.one('[data-testid="approval-request-comment-error"]')).toBeUndefined()
+    expect(required(app.one('[data-testid="approval-request-comment"]')).props['aria-invalid']).toBeUndefined()
+    update(` ${'x'.repeat(2000)} `)
+    ;(required(app.one('[data-testid="approval-request-reject"]')).props.onClick as () => void)()
+    expect(app.emitted('decide')).toHaveLength(3)
+    expect(app.emitted('decide')?.[2]).toEqual([{ decision: 'reject', comment: 'x'.repeat(2000) }])
     app.unmount()
   })
 })

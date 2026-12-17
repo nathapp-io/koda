@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
@@ -103,6 +103,8 @@ const messageSchema = computed(() => toTypedSchema(
 const { value: draft, errorMessage, validate, resetField } = useField('message', messageSchema, { initialValue: '' })
 const caret = ref(0)
 const textareaComponent = ref<{ $el: HTMLTextAreaElement } | null>(null)
+/** The suggestion listbox's stable id (one per composer): its accessible name is `fleet.threads.composer.suggestionsLabel`. */
+const listboxId = `thread-composer-mcp-listbox-${useId()}`
 const listboxDismissed = ref(false)
 const highlightedIndex = ref(0)
 const trigger = computed(() => activeTrigger(String(draft.value ?? ''), caret.value))
@@ -185,6 +187,13 @@ function handleKeydown(event: KeyboardEvent): void {
     const start = target?.selectionStart ?? current.length
     const end = target?.selectionEnd ?? current.length
     draft.value = `${current.slice(0, start)}\n${current.slice(end)}`
+    caret.value = start + 1
+    // web-ux-p2-fixes US-007: the draft update moves the browser caret to the end; put it after the
+    // newline the person inserted once Vue has written the new value into the textarea.
+    void nextTick(() => {
+      const element = textareaComponent.value?.$el
+      if (typeof element?.setSelectionRange === 'function') element.setSelectionRange(start + 1, start + 1)
+    })
     return
   }
   void sendDraft()
@@ -378,6 +387,7 @@ function stop(): void {
         :aria-describedby="showRestartHint ? 'thread-restart-hint thread-send-keys' : 'thread-send-keys'"
         :disabled="!props.composerState.canSend"
         :aria-activedescendant="highlightedOptionId"
+        :aria-controls="mcpListboxOpen ? listboxId : undefined"
         class="min-h-[80px] text-sm"
         data-testid="thread-composer-input"
         @update:model-value="updateDraft($event)"
@@ -390,7 +400,7 @@ function stop(): void {
       <p v-if="mcpPartial" class="px-2 py-1 text-xs text-muted-foreground" data-testid="thread-composer-mcp-partial">
         {{ t('fleet.threads.composer.mcpPartial') }}
       </p>
-      <div v-if="mcpListboxOpen" class="rounded-md border border-border bg-popover p-1" role="listbox" data-testid="thread-composer-mcp-listbox">
+      <div v-if="mcpListboxOpen" :id="listboxId" class="rounded-md border border-border bg-popover p-1" role="listbox" :aria-label="t('fleet.threads.composer.suggestionsLabel')" data-testid="thread-composer-mcp-listbox">
         <button
           v-for="(row, index) in mcpRows"
           :key="`${row.kind}:${row.insert}`"

@@ -20,7 +20,8 @@ export interface LogViewParams {
 export const EMPTY_LOG_FILTERS: LogFilters = { level: null, storyId: '', stage: '', role: '', q: '' }
 /** The API caps these at 128 (story, stage, role) and 256 (q) characters (1c `LogEntriesQuery`). */
 const MAX_FIELD = 128
-const MAX_Q = 256
+/** The search cap in UTF-16 code units; the filters say so when a longer search was shortened to it (08-06). */
+export const MAX_Q = 256
 
 type QueryValue = string | null | undefined | ReadonlyArray<string | null>
 
@@ -58,6 +59,16 @@ export function parseLogViewQuery(query: Record<string, QueryValue>): LogViewPar
       q: cut(first(query.q), MAX_Q),
     },
   }
+}
+
+/**
+ * 08-06: whether a raw search value is longer than the cap, so the filters can explain the shortening instead of
+ * dropping the distinguishing suffix silently. `raw` is a route query value, a just-typed field value, or anything
+ * else: only a string — or an array whose first entry is one, as the query parser reads it — can be over the cap.
+ */
+export function isSearchTruncated(raw: unknown): boolean {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value.trim().length > MAX_Q
 }
 
 /** The URL query for the params: only set values; the default stream is omitted. */

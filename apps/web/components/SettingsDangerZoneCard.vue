@@ -10,7 +10,11 @@ interface ProjectDetails {
   description?: string | null
 }
 
-const props = defineProps<{ project: ProjectDetails }>()
+const props = withDefaults(defineProps<{
+  project: ProjectDetails
+  /** US-006: `project.delete`, the key the project DELETE route requires; false withdraws the zone. */
+  canDelete?: boolean
+}>(), { canDelete: true })
 const { $api } = useApi()
 const { t } = useI18n()
 const { confirm } = useConfirm()
@@ -18,6 +22,8 @@ const toast = useAppToast()
 const deletingProject = ref(false)
 
 async function deleteProject() {
+  // US-006: the zone is not rendered without project.delete; this keeps the write unreachable anyway.
+  if (!props.canDelete) return
   if (!(await confirm({
     title: t('projects.settings.deleteConfirmNamed', { name: props.project.name }),
     body: t('projects.settings.deleteConfirmNamedBody', { slug: props.project.slug }),
@@ -38,7 +44,7 @@ async function deleteProject() {
 </script>
 
 <template>
-  <section data-testid="settings-danger-zone" class="rounded-md border border-destructive/50 p-6 space-y-4">
+  <section v-if="canDelete" data-testid="settings-danger-zone" class="rounded-md border border-destructive/50 p-6 space-y-4">
     <div>
       <h2 class="text-lg font-semibold">{{ t('projects.settings.dangerZone.title') }}</h2>
       <p class="text-sm text-muted-foreground">{{ t('projects.settings.dangerZone.description') }}</p>

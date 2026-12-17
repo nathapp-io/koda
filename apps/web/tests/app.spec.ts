@@ -2,6 +2,7 @@ import { describe, test, expect } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { existsSync } from 'fs'
 import { join } from 'path'
+import { ref } from 'vue'
 import { mountSfc, webFile } from './helpers/mount-sfc'
 
 // US-005 AC-1: inspect the props passed by the real app shell.
@@ -9,7 +10,7 @@ test('AC-1 app shell positions three toasts at bottom-right', () => {
   const mounted = mountSfc(webFile('app.vue'), {
     alias: { 'vue-sonner': { Toaster: { props: ['position', 'visibleToasts', 'richColors'], template: '<div data-testid="toaster" :data-position="position" :data-visible-toasts="visibleToasts" />' } } },
     components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' }, ClientOnly: { template: '<div><slot /></div>' } },
-    globals: { useColorMode: () => ({ value: 'light', preference: 'system' }) },
+    globals: { useColorMode: () => ({ value: 'light', preference: 'system' }), useI18n: () => ({ locale: ref('en') }), useHead: () => undefined },
   })
   const toaster = mounted.one('[data-testid="toaster"]')
   expect(toaster?.props['data-position']).toBe('bottom-right')
@@ -26,7 +27,7 @@ test.each([
   const mounted = mountSfc(webFile('app.vue'), {
     alias: { 'vue-sonner': { Toaster: { props: ['position', 'visibleToasts', 'richColors', 'theme'], template: '<div data-testid="toaster" :data-theme="theme" />' } } },
     components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' }, ClientOnly: { template: '<div><slot /></div>' } },
-    globals: { useColorMode: () => ({ value: mode, preference: 'system' }) },
+    globals: { useColorMode: () => ({ value: mode, preference: 'system' }), useI18n: () => ({ locale: ref('en') }), useHead: () => undefined },
   })
   expect(mounted.one('[data-testid="toaster"]')?.props['data-theme']).toBe(expected)
   mounted.unmount()
@@ -42,7 +43,7 @@ test('R3-13 the toaster renders only on the client', () => {
       // A server-side ClientOnly renders nothing.
       ClientOnly: { template: '<div data-testid="client-only" />' },
     },
-    globals: { useColorMode: () => ({ value: 'dark', preference: 'dark' }) },
+    globals: { useColorMode: () => ({ value: 'dark', preference: 'dark' }), useI18n: () => ({ locale: ref('en') }), useHead: () => undefined },
   })
   expect(mounted.one('[data-testid="client-only"]')).toBeDefined()
   expect(mounted.one('[data-testid="toaster"]')).toBeUndefined()

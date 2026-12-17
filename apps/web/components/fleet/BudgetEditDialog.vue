@@ -5,7 +5,7 @@
         <DialogTitle>{{ policy ? t('fleet.budgets.form.editTitle') : t('fleet.budgets.form.createTitle') }}</DialogTitle>
       </DialogHeader>
 
-      <form class="space-y-4" data-testid="fleet-budget-form" @submit="onSubmit">
+      <form ref="formRef" class="space-y-4" data-testid="fleet-budget-form" @submit="onSubmit">
         <template v-if="!policy">
           <FormField v-slot="{ componentField }" name="scopeType">
             <FormItem>
@@ -96,11 +96,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetBudgets } from '~/composables/useFleetBudgets'
+import { focusFirstInvalid } from '~/lib/focus-target'
 import type { BudgetBase } from '~/composables/useFleetBudgets'
 import { buildBudgetSchema, initialFormValues, needsScopeId, scopesFor, toCreateBody, toPatchBody } from '~/lib/fleet-budgets'
 import { BUDGET_RUNNING_JOBS, BUDGET_WINDOW_KINDS } from '~/lib/fleet-types'
@@ -124,6 +125,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useAppToast()
 const { create, update } = useFleetBudgets(props.base)
+const formRef = ref<HTMLFormElement | null>(null)
 
 const scopeOptions = computed(() => scopesFor(props.base.kind).map((scope) => ({ value: scope, label: t(`fleet.budgets.scope.${scope}`) })))
 const windowOptions = computed(() => BUDGET_WINDOW_KINDS.map((kind) => ({ value: kind, label: t(`fleet.budgets.window.${kind}`) })))
@@ -165,5 +167,9 @@ const onSubmit = handleSubmit(async (values) => {
     toast.error(extractApiError(err))
     emit('failed')
   }
+}, async () => {
+  // The refusal is what renders aria-invalid and the messages, so wait for that update first.
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 </script>

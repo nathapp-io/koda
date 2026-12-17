@@ -26,7 +26,7 @@
           <span class="font-medium">{{ decision.deciderName ?? decision.deciderId }}</span>
           · <span>{{ t(`approvals.panel.decision.${decision.decision}`) }}</span>
           · <time class="text-muted-foreground" :datetime="decision.decidedAt">{{ dates.dateTime(decision.decidedAt) }}</time>
-          <span v-if="decision.comment !== null"> · {{ decision.comment }}</span>
+          <span v-if="decision.comment !== null" class="[overflow-wrap:anywhere]"> · {{ decision.comment }}</span>
         </li>
       </ul>
     </div>
@@ -55,8 +55,8 @@
         {{ approvalScope }}
       </p>
       <label for="approval-request-comment">{{ t('approvals.panel.comment') }}</label>
-      <Textarea id="approval-request-comment" v-model="comment" :disabled="busy" :placeholder="t('approvals.panel.commentPlaceholder')" data-testid="approval-request-comment" />
-      <p v-if="commentError" class="text-status-rejected" data-testid="approval-request-comment-error">{{ commentError }}</p>
+      <Textarea id="approval-request-comment" v-model="comment" :aria-invalid="commentError ? 'true' : undefined" :aria-describedby="commentError ? 'approval-request-comment-error' : undefined" :disabled="busy" :placeholder="t('approvals.panel.commentPlaceholder')" data-testid="approval-request-comment" />
+      <p v-if="commentError" id="approval-request-comment-error" role="alert" class="text-status-rejected" data-testid="approval-request-comment-error">{{ commentError }}</p>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy" data-testid="approval-request-approve">{{ t('approvals.panel.approve') }}</Button>
         <Button type="button" variant="outline" :disabled="busy" data-testid="approval-request-reject" @click="reject">{{ t('approvals.panel.reject') }}</Button>
@@ -85,7 +85,8 @@
  * generic, bash and budget surfaces alike, and no Cancel — says its status is being checked instead,
  * and asks the inbox once (`expired`) to re-read it.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { focusById } from '~/lib/focus-target'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { decodeApprovalPreview } from '~/lib/approval-preview'
 import type { CreationPreview } from '~/lib/approval-preview'
@@ -93,6 +94,7 @@ import { requestPanelKind } from '~/lib/approval-request-fleet'
 import { buildCommentSchema, requestExpired, viewerActions } from '~/lib/approval-requests'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
 import { useLocalDates } from '~/lib/local-dates'
+import type { ApprovalCommentDrafts } from '~/composables/useApprovalCommentDrafts'
 import type { ApprovalRequestDetail, DecideRequestBody } from '~/lib/approval-requests'
 
 const props = defineProps<{
@@ -101,6 +103,11 @@ const props = defineProps<{
   busy: boolean
   /** The request's project slug, when the surface knows it: what a bash ask links its job with. */
   projectSlug?: string | null
+  /**
+   * web-ux-p2-fixes US-007: the inbox's per-request comment drafts. When absent (a standalone mount)
+   * the panel keeps its own draft in local state instead.
+   */
+  commentDrafts?: ApprovalCommentDrafts | null
 }>()
 const emit = defineEmits<{
   (event: 'decide', body: DecideRequestBody): void
@@ -112,8 +119,22 @@ const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
 const { now } = useApprovalCountdown()
-const comment = ref('')
+/**
+ * The comment draft: the inbox's store when one is injected (so a collapsed row keeps its draft and
+ * each request has its own), otherwise a local ref for a standalone mount.
+ */
+const localComment = ref('')
+const comment = computed<string>({
+  get: () => (props.commentDrafts ? props.commentDrafts.read(props.request.id) : localComment.value),
+  set: (value: string) => {
+    if (props.commentDrafts) props.commentDrafts.write(props.request.id, value)
+    else localComment.value = value
+  },
+})
 const commentError = ref('')
+watch(comment, (value) => {
+  if (commentError.value !== '' && commentSchema.value.safeParse({ comment: value }).success) commentError.value = ''
+})
 /** US-009: the countdown's own moment decides expiry, so the panel keeps no second clock. */
 const nowMs = computed(() => now.value.getTime())
 const expired = computed(() => requestExpired(props.request, nowMs.value))
@@ -155,6 +176,7 @@ function body(decision: 'approve' | 'reject'): void {
   const result = commentSchema.value.safeParse({ comment: comment.value })
   if (!result.success) {
     commentError.value = result.error.issues[0]?.message ?? ''
+    void nextTick(() => { focusById('approval-request-comment') })
     return
   }
   commentError.value = ''

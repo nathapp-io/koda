@@ -72,6 +72,7 @@
     "automation": "自动化"
   },
   "common": {
+    "dateRange": { "reversed": "开始日期必须早于或等于结束日期" },
     "logout": "退出",
     "cancel": "取消",
     "confirm": "确认",
@@ -81,6 +82,7 @@
     "viewBoard": "查看看板",
     "details": "详情",
     "noCommentsYet": "暂无评论。",
+    "noPermission": "你没有修改此项的权限",
     "loadingComments": "正在加载评论...",
     "failedLoadComments": "加载评论失败。",
     "loadingTicket": "正在加载工单...",
@@ -93,7 +95,10 @@
     "edit": "编辑",
     "save": "保存",
     "delete": "删除",
-    "formerMember": "已离开的成员"
+    "formerMember": "已离开的成员",
+    "filteredEmpty": "没有符合筛选条件的结果",
+    "staleSince": "最后更新于 {time}",
+    "clearFilters": "清除筛选"
   },
   "auth": {
     "forgot": {
@@ -427,6 +432,7 @@
         "covered": "已覆盖"
       },
       "entries": {
+        "label": "权限模式",
         "title": "通配符与排除项",
         "hint": "*.read、prefix.* 或 !ticket.delete 这类条目会按原样、按此顺序保存。",
         "placeholder": "例如 ticket.transition.*",
@@ -536,6 +542,8 @@
       "saved": "安全设置已保存",
       "pending": "你的修改正在等待审批。在此之前设置保持不变。",
       "loadFailed": "无法加载安全设置。",
+      "confirmTitle": "要为所有账户更改双因素策略吗？",
+      "confirmBody": "此更改适用于所有用户。你当前的会话将保持登录。",
       "mcpHosts": {
         "title": "MCP 私有主机",
         "hint": "此列表中的主机可供需要访问私有网络的 MCP 服务器使用。",
@@ -570,6 +578,7 @@
     "wizard": {
       "title": "设置项目",
       "noPermission": "你没有创建项目的权限。",
+      "stepLocked": "请先创建项目",
       "description": "描述",
       "slugHint": "项目 URL 标识符。创建项目之前可以修改。",
       "keyHint": "工单编号示例：{key}-12。",
@@ -702,6 +711,9 @@
         },
         "allowedTools": "允许的工具",
         "offerAllTools": "提供该服务器列出的全部工具",
+        "effectiveAll": "生效工具：全部公开的工具",
+        "effectiveNone": "生效工具：无",
+        "effectiveNamed": "生效工具：{count} 个指定工具",
         "allowedToolsHint": "该服务器可提供的工具名称；留空表示不提供任何工具。",
         "addTool": "添加工具名称",
         "removeTool": "移除",
@@ -775,6 +787,8 @@
       "agentPlaceholder": "选择代理",
       "addAgent": "添加代理",
       "noAgents": "所有代理都已是此项目的成员。",
+      "noAgentsExist": "还没有智能体",
+      "unavailable": "无法加载成员",
       "addRole": "添加角色",
       "selectRole": "选择角色",
       "removeRole": "移除 {name}",
@@ -853,7 +867,9 @@
       "scrollLeft": "显示前面的列"
     },
     "live": {
-      "deleted": "此工单已被删除。"
+      "deleted": "此工单已被删除。",
+      "deletedReadOnly": "此工单已删除，当前为只读副本。",
+      "backToBoard": "返回看板"
     },
     "status": {
       "CREATED": "已创建",
@@ -1397,6 +1413,7 @@
       "create": "创建标签",
       "name": "名称",
       "namePlaceholder": "标签名称",
+      "renameLabel": "重命名 {name}",
       "color": "颜色",
       "submit": "创建标签"
     },
@@ -2018,6 +2035,9 @@
           "pending": "未开始"
         }
       },
+      "timeline": {
+        "transcriptLabel": "对话记录"
+      },
       "detail": {
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",
@@ -2055,6 +2075,7 @@
         "steerHint": "将引导正在进行的这一轮",
         "waitHint": "将在这一轮结束后运行",
         "mcpPartial": "MCP 目录已截断，部分提示或资源未显示。",
+        "suggestionsLabel": "提示建议",
         "readOnly": "你可以阅读该线程，但只有创建者可以发送消息。",
         "pendingApproval": "消息等待审批：{id}"
       },
@@ -2458,7 +2479,8 @@
         "access": "访问",
         "keys": "已存储密钥"
       },
-      "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。"
+      "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。",
+      "profilesEmpty": "暂无配置：请注册运行器或添加提供方密钥"
     },
     "credentials": {
       "source": {
@@ -2654,6 +2676,7 @@
       },
       "enrollment": {
         "title": "新建注册令牌",
+        "resultHeading": "已创建注册令牌",
         "labels": "新执行机的标签",
         "labelsPlaceholder": "linux, gpu",
         "labelsHint": "可选。用逗号或空格分隔。",
@@ -3354,6 +3377,7 @@
       "emptyRepos": "查看项目代码仓库",
       "emptyDispatch": "派发任务",
       "total": "共 {total} 个任务",
+      "resultsHeading": "运行记录",
       "unknownMember": "未知成员",
       "previous": "上一页",
       "next": "下一页",
@@ -3570,6 +3594,7 @@
       "loadMore": "加载更多",
       "jumpToLatest": "跳到最新",
       "following": "跟随中",
+      "completed": "已完成",
       "searching": {
         "forward": "已搜索到 {scanned} / {size}",
         "backward": "已向前搜索到 {scanned} / {size}",
@@ -3577,6 +3602,9 @@
       },
       "rateLimited": "请求过于频繁，正在重试",
       "download": "下载",
+      "downloadFull": "下载完整日志",
+      "downloadScope": "下载内容不应用筛选条件",
+      "searchTruncated": "搜索最多 {max} 个字符",
       "notice": {
         "bundle": "已从产物包补全（实时上传未完成）",
         "truncated": "已在 {size} 处截断；完整日志请下载产物包",
@@ -3664,6 +3692,9 @@
       "pinPlaceholder": "选择执行机",
       "runnerOffline": "离线",
       "runnerDisabled": "已停用",
+      "runnerDisabledError": "已禁用的运行器不能固定。请选择就绪的运行器或自动分配。",
+      "pendingTicketText": "提交前请添加或清除你输入的工单",
+      "addTicket": "添加",
       "moreRunners": "只列出前 100 台执行机。",
       "submit": "派发",
       "submitting": "派发中...",
@@ -4441,6 +4472,7 @@
     },
     "inbox": {
       "title": "审批",
+      "resultsHeading": "请求",
       "subtitle": "等待决策的请求，以及已决策请求的历史。",
       "subtitleProject": "本项目等待决策的请求，以及已决策请求的历史。",
       "tabs": {
@@ -4574,6 +4606,7 @@
         "saving": "保存中..."
       },
       "validation": {
+        "patternRequired": "请输入权限模式",
         "pattern": "该模式没有覆盖任何可审批的权限键。",
         "role": "请选择策略适用的角色。",
         "timeout": "请输入 60 到 2592000 之间的整数秒数，或留空。",

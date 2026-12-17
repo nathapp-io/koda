@@ -5,7 +5,7 @@
         <DialogTitle>{{ schedule ? t('fleet.schedules.form.editTitle') : t('fleet.schedules.form.createTitle') }}</DialogTitle>
       </DialogHeader>
 
-      <form class="space-y-4" data-testid="fleet-schedule-form" @submit="onSubmit">
+      <form ref="formRef" class="space-y-4" data-testid="fleet-schedule-form" @submit="onSubmit">
         <FormField v-slot="{ componentField }" name="name">
           <FormItem>
             <FormLabel>{{ t('fleet.schedules.form.name') }}</FormLabel>
@@ -183,11 +183,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import { inboxHref } from '~/lib/approval-requests'
+import { focusFirstInvalid } from '~/lib/focus-target'
 import { useFleetSchedules } from '~/composables/useFleetSchedules'
 import { useSchedulePreview } from '~/composables/useSchedulePreview'
 import { BASH_MODES } from '~/lib/fleet-bash-mode'
@@ -223,6 +224,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useAppToast()
 const { create, update } = useFleetSchedules(props.slug)
+const formRef = ref<HTMLFormElement | null>(null)
 const schedulePreview = useSchedulePreview(props.slug)
 const previewFires = ref<string[]>([])
 const previewError = ref('')
@@ -351,5 +353,9 @@ const onSubmit = handleSubmit(async (values) => {
     toast.error(extractApiError(err))
     emit('failed')
   }
+}, async () => {
+  // The refusal is what renders aria-invalid and the messages, so wait for that update first.
+  await nextTick()
+  focusFirstInvalid(formRef.value)
 })
 </script>

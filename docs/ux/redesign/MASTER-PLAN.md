@@ -76,6 +76,7 @@ Principles:
 | 27 | [Project repository management](./REPOSITORIES.md) | Implemented on `feat/repository-management` |
 | 28 | [Project knowledge search](./PROJECT-SEARCH.md) | Implemented on `feat/project-knowledge-search` |
 | 29 | [Consolidated navigation](./NAVIGATION.md) | Implemented on `feat/consolidated-navigation` |
+| 30 | UX P2 narrow-screen fixes | Implemented locally — web-ux-p2-fixes US-008 constrains assignee text, wraps settled comments, keeps board scroll hints sticky, stacks timeline rows and sizes the log pane to remaining viewport height |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -171,6 +172,7 @@ Update these in Slice 3 (or sooner if you touch the area):
 
 | Date | Decision | Why |
 |:-----|:---------|:----|
+| 2026-12-30 | Narrow-screen P2 fixes wrap settled approval comments and assignee names, keep board scroll hints sticky, stack fleet timeline metadata and size log scrolling to remaining viewport height | Preserve all text and existing behavior while keeping long content usable on narrow screens (web-ux-p2-fixes US-008) |
 | 2026-12-23 | Legacy fleet credentials and provider-key URLs redirect to `/admin/fleet/model-access`; navigation exposes one permission-gated Model access destination | Keep old bookmarks working while giving users one discoverable home for access, stored keys and profiles (US-006) |
 | 2026-12-04 | Fleet Repos gains an instance review-timing card above the registry, with approval-pending feedback and webhook readiness notes; per-repo timing remains in the repo dialog | US-007 owns the shared default and settings routes, while the later repo-dialog story owns per-repo overrides; mounting still makes no implicit forge checks |
 | 2026-12-11 | Each project gets a Repositories page as the first link in its Fleet section; list access uses project `fleet.repo.read`, while adding remains globally gated by `fleet.repo.create` | US-004 implements the #605/#606 owner ruling without adding a settings tab or changing create permission semantics |

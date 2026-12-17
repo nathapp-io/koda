@@ -24,7 +24,9 @@ function mountPage() {
     globals: {
       useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
       useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
-      useProjectPermissions: () => projectPermissionsStub([]),
+      // US-006: the Danger zone card is rendered only for project.delete; this fixture is about the
+      // tabs' layout, so it holds that key.
+      useProjectPermissions: () => projectPermissionsStub(['project.delete']),
       useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
       useAsyncData: () => {
         count += 1

@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
@@ -44,15 +45,28 @@ const mountComposer = (
   /** thread-steer US-007: the turn/backend/waiting context the page hands the hint. */
   extraProps: Record<string, unknown> = {},
   alias: Record<string, unknown> = {},
+  components: Record<string, unknown> = {},
 ): Mounted =>
   mountSfc(composerFile, {
     // thread-images US-014: the images half of the composer is covered by thread-composer-images.spec.ts, so these
     // tests mount it without the upload control they never drive.
     props: { composerState, send, showStop, uploadPath: '/projects/web/thread-images', canUploadImages: false, ...extraProps },
-    components: uiStubs,
+    components: { ...uiStubs, ...components },
     alias,
     globals: { useI18n: i18n, useAppToast: () => ({ error: toastError }) },
   })
+
+/** web-ux-p2-fixes US-007: a Textarea stub whose `$el` answers `setSelectionRange`, as a real textarea does. */
+function textareaWithSelection(setSelectionRange: jest.Mock) {
+  return defineComponent({
+    name: 'StubSelectionTextarea',
+    inheritAttrs: false,
+    setup(_props: unknown, { attrs, expose }) {
+      expose({ $el: { setSelectionRange } })
+      return () => h('x-stub-stub', { ...(attrs as Record<string, unknown>), 'data-stub': 'textarea' })
+    },
+  })
+}
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i += 1) {
@@ -381,12 +395,23 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
     app.unmount()
   })
 
-  test('AC2: pressing Shift+Enter inserts a newline and emits no send', async () => {
+  test('AC2: pressing Shift+Enter inserts a newline at the caret, restores it and emits no send', async () => {
     const send = jest.fn(async () => ({ ok: true }))
-    const app = mountComposer({ canSend: true, reason: null }, send)
+    const setSelectionRange = jest.fn()
+    const app = mountComposer(
+      { canSend: true, reason: null },
+      send,
+      false,
+      jest.fn(),
+      () => enI18n(),
+      {},
+      {},
+      { Textarea: textareaWithSelection(setSelectionRange) },
+    )
 
     typeText(app, 'hello')
     pressEnter(app, true)
+    await nextTick()
     await settle()
 
     expect(send).not.toHaveBeenCalled()
@@ -394,6 +419,9 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
     // Enter sends the multi-line text rather than nothing. The stub forwards the
     // `model-value` attr kebab-cased (the fake renderer's patchProp key).
     expect(textarea(app)?.props['model-value']).toBe('hello\n')
+    // web-ux-p2-fixes US-007: the browser would put the caret at the end after the
+    // programmatic draft update; the composer puts it right after the newline instead.
+    expect(setSelectionRange).toHaveBeenCalledWith(6, 6)
     typeText(app, 'hello\nworld')
     pressEnter(app)
     await settle()

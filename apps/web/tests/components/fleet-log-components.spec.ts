@@ -110,6 +110,21 @@ describe('FleetLogFilters (spec §4.1)', () => {
     expect(updates).toEqual([EMPTY_LOG_FILTERS])
     m.unmount()
   })
+
+  // 08-06: the parser cuts a search to 256 characters, so a shortened search says so instead of dropping the suffix.
+  test('a shortened search explains the 256-character cap; an unshortened one says nothing', () => {
+    const shortened = mountSfc(webFile('components', 'fleet', 'FleetLogFilters.vue'), {
+      props: { stream: 'run', filters: EMPTY_LOG_FILTERS, stories: ['US-001'], searchTruncated: true }, globals, components: uiStubs,
+    })
+    expect(shortened.textOf(shortened.find('[data-testid="fleet-log-search-truncated"]')[0])).toBe('Search is limited to 256 characters')
+    shortened.unmount()
+
+    const plain = mountSfc(webFile('components', 'fleet', 'FleetLogFilters.vue'), {
+      props: { stream: 'run', filters: EMPTY_LOG_FILTERS, stories: ['US-001'] }, globals, components: uiStubs,
+    })
+    expect(plain.find('[data-testid="fleet-log-search-truncated"]')).toHaveLength(0)
+    plain.unmount()
+  })
 })
 
 describe('FleetLogNotices (spec §4.1)', () => {

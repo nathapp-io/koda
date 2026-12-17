@@ -45,7 +45,8 @@ function mountTicketPage(answer: () => Promise<unknown> = async () => undefined)
       useNuxtData: () => ({ data: ref(null) }),
       useProjectEvents: () => undefined,
       // The page reads `pending` off this composable too (its next-step loader waits for the keys).
-      useProjectPermissions: () => projectPermissionsStub([]),
+      // US-006: the page's edit gate (ticket.update) is what this fixture drives.
+      useProjectPermissions: () => projectPermissionsStub(['ticket.update']),
     },
     alias: {
       '~/components/TicketHeader.vue': header,

@@ -61,6 +61,6 @@ describe('ticket detail live wiring', () => {
   test('shows a notice instead of refetching a deleted ticket', () => {
     expect(detail).toContain("event.action === 'deleted'")
     expect(detail).toContain('data-testid="ticket-deleted-notice"')
-    expect(detail).toContain("t('tickets.live.deleted')")
+    expect(detail).toContain("t('tickets.live.deletedReadOnly')")
   })
 })

@@ -69,6 +69,15 @@ function latest() {
   following.value = true
   node.scrollTop = node.scrollHeight
 }
+/**
+ * US-004: only the Latest control moves focus to the transcript. Content that streams in while the
+ * reader is anywhere else (the composer, say) is followed by `latest` alone — a background arrival
+ * must never pull the keyboard off what the reader is typing into.
+ */
+function onLatest() {
+  latest()
+  viewport.value?.focus()
+}
 function trackPosition() {
   const node = viewport.value
   if (node) following.value = node.scrollHeight - node.clientHeight - node.scrollTop <= 48
@@ -88,7 +97,7 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
 
 <template>
   <div class="relative min-w-0">
-    <div ref="viewport" class="max-h-[58dvh] overflow-y-auto p-1" tabindex="0" data-testid="thread-timeline" @scroll="trackPosition">
+    <div ref="viewport" class="max-h-[58dvh] overflow-y-auto p-1" tabindex="0" :aria-label="t('fleet.threads.timeline.transcriptLabel')" data-testid="thread-timeline" @scroll="trackPosition">
       <div ref="transcript" class="space-y-3">
         <FleetThreadsThreadQuestionCard
           v-if="!separateReview && props.thread.pendingQuestion"
@@ -131,7 +140,7 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
         </template>
       </div>
     </div>
-    <Button v-if="!following" variant="outline" size="sm" class="absolute bottom-2 left-1/2 -translate-x-1/2 shadow" data-testid="thread-latest" @click="latest">
+    <Button v-if="!following" variant="outline" size="sm" class="absolute bottom-2 left-1/2 -translate-x-1/2 shadow" data-testid="thread-latest" @click="onLatest">
       ↓ {{ t('threadReview.latest') }}
     </Button>
   </div>

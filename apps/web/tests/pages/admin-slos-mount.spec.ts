@@ -150,6 +150,25 @@ async function mountSlosPage(opts: MountOptions) {
 //       returned metric with its label and value.
 // ─────────────────────────────────────────────────────────────────────────────
 
+describe('US-012 reversed date window', () => {
+  test('AC-8: reversed window skips the API and preserves the last metrics', async () => {
+    const fetchMock = jest.fn(async () => ({ data: {
+      retrievalLatency: { p50: 50, p95: 100, p99: 150, sampleCount: 1 },
+      staleHitRate: 0, provenanceCoverage: 1, leakageIncidents: 0, memoryGrowthRate: 0,
+    } }))
+    const { bindings, fetchCalls } = await mountSlosPage({ fetchMock })
+    const metrics = bindings.metrics as { value: unknown[] }
+    const previous = metrics.value
+    const from = bindings.from as { value: string }
+    const to = bindings.to as { value: string }
+    from.value = '2026-12-15'
+    to.value = '2026-12-10'
+    await (bindings.reload as () => Promise<void>)()
+    expect(fetchCalls.filter(call => call.url === '/admin/slos')).toHaveLength(1)
+    expect(metrics.value).toBe(previous)
+  })
+})
+
 describe('US-011 SLO targets and outcomes', () => {
   const makeResponse = (p95: number, sampleCount: number) => ({ data: {
     retrievalLatency: { p50: 20, p95, p99: 700, sampleCount }, staleHitRate: 0.01,

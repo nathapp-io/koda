@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { addToken, buildDispatchSchema, DISPATCH_DEFAULTS, dispatchPrefillFromQuery, filterSuggestions, groupSuggestionsByPrefix, liveDispatchValues, prefillNotice, removeToken, toDispatchBody, type DispatchFormValues } from '~/lib/fleet-dispatch'
+import { addToken, buildDispatchSchema, DISPATCH_DEFAULTS, dispatchPrefillFromQuery, dispatchSnapshot, filterSuggestions, groupSuggestionsByPrefix, liveDispatchValues, prefillNotice, removeToken, toDispatchBody, type DispatchFormValues } from '~/lib/fleet-dispatch'
 import en from '../../i18n/locales/en.json'
 
 const t = (key: string): string => key
@@ -253,5 +253,29 @@ describe('dispatch tickets (C9 §4)', () => {
     const handoff = dispatchPrefillFromQuery({ command: 'RUN', repoId: 'r1', feature: 'f', ref: 'feat/f', tickets: 'WEB-3' })
     expect(prefillNotice(handoff)).toBe('plan')
     expect(prefillNotice(dispatchPrefillFromQuery({ tickets: 'junk' }))).toBeNull()
+  })
+})
+
+describe('dispatchSnapshot (US-011 submission snapshot)', () => {
+  test('copies the list fields, so an edit after the snapshot cannot join the submission', () => {
+    const live: Partial<DispatchFormValues> = {
+      ...DISPATCH_DEFAULTS, repoId: 'r1', ticketRefs: ['WEB-1'], selectorLabels: ['gpu'], profiles: ['native-codex'],
+    }
+    const snapshot = dispatchSnapshot(live)
+    live.ticketRefs?.push('WEB-2')
+    live.selectorLabels?.push('big')
+    live.profiles?.push('other')
+    live.maxCostUsd = 99
+    expect(snapshot).toMatchObject({
+      maxCostUsd: DISPATCH_DEFAULTS.maxCostUsd,
+      ticketRefs: ['WEB-1'],
+      selectorLabels: ['gpu'],
+      profiles: ['native-codex'],
+    })
+  })
+
+  test('reads absent values as empty lists', () => {
+    expect(dispatchSnapshot(null)).toEqual({ profiles: [], selectorLabels: [], ticketRefs: [] })
+    expect(dispatchSnapshot(undefined)).toEqual({ profiles: [], selectorLabels: [], ticketRefs: [] })
   })
 })

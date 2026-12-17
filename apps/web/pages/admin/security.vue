@@ -7,6 +7,7 @@ import { pendingApproval } from '~/lib/approval-requests'
 definePageMeta({ layout: 'default' })
 
 const { t } = useI18n()
+const { confirm } = useConfirm()
 const toast = useAppToast()
 const { $api } = useApi()
 const { permissions } = useGlobalPermissions()
@@ -28,6 +29,7 @@ const canUpdate = computed(() => permissions.value.has('instance.security.update
 const requireTwoFactor = ref(false)
 const loading = ref(true)
 const saving = ref(false)
+const confirming = ref(false)
 const loadError = ref('')
 const notice = ref('')
 
@@ -116,14 +118,26 @@ async function load(): Promise<void> {
  * for HTTP 202, the `ApprovalRequestSummary` that `$api.patch` unwraps — told apart by its
  * `permissionKey` marker, because the envelope carries no status for the caller to read.
  *
- * The switch moves optimistically and is restored on both non-successes: a queued request has changed
- * nothing yet, and a refusal changed nothing at all.
+ * The switch is confirmed before the write. After confirmation it moves optimistically and is restored on
+ * both non-successes: a queued request has changed nothing yet, and a refusal changed nothing at all.
  */
 async function change(next: boolean): Promise<void> {
-  if (!canUpdate.value || saving.value) return
+  if (!canUpdate.value || saving.value || confirming.value) return
   const previous = requireTwoFactor.value
-  requireTwoFactor.value = next
+  confirming.value = true
+  let approved: boolean
+  try {
+    approved = await confirm({
+      title: t('admin.security.confirmTitle'),
+      body: t('admin.security.confirmBody'),
+    })
+  }
+  finally {
+    confirming.value = false
+  }
+  if (!approved) return
   saving.value = true
+  requireTwoFactor.value = next
   notice.value = ''
   try {
     const data = await $api.patch<InstanceSecuritySetting | ApprovalRequestSummary>('/admin/security', {
@@ -179,7 +193,7 @@ onMounted(() => { void load(); void loadMcpHosts() })
           <div class="flex items-start gap-3">
             <Switch
               :checked="requireTwoFactor"
-              :disabled="!canUpdate || saving"
+              :disabled="!canUpdate || saving || confirming"
               :aria-label="t('admin.security.require')"
               data-testid="security-require-two-factor"
               @update:checked="change"

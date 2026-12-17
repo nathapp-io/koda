@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { extractApiError } from '~/composables/useApi'
 import { inboxHref, pendingApproval } from '~/lib/approval-requests'
 import { REQUEUEABLE_JOB_STATES, canCancelJob, canRequeueJob, isTerminalJobState, safePrUrl } from '~/lib/fleet-jobs'
+import { focusById } from '~/lib/focus-target'
 import type { FleetJobDto } from '~/lib/fleet-types'
 
 const props = defineProps<{ slug: string; summary: FleetJobDto }>()
@@ -93,6 +94,21 @@ watch(() => props.summary, () => { if (!busy.value) void load() }, { immediate: 
 let mounted = true
 onBeforeUnmount(() => { mounted = false; revision++ })
 
+/**
+ * US-004: the confirmation replaces the trigger the reader pressed, so focus moves onto the option
+ * that keeps the job running. Dismissing it re-renders the trigger, so focus returns there.
+ */
+function askConfirmation(action: 'cancel' | 'requeue'): void {
+  confirmation.value = action
+  void nextTick(() => { focusById('fleet-run-inspector-keep-running') })
+}
+
+function dismissConfirmation(): void {
+  const trigger = confirmation.value === 'requeue' ? 'fleet-run-inspector-retry' : 'fleet-run-inspector-cancel'
+  confirmation.value = null
+  void nextTick(() => { focusById(trigger) })
+}
+
 async function confirm() {
   const action = confirmation.value
   if (!job.value || busy.value || !action || !(action === 'cancel' ? canCancel.value : canRetry.value)) return
@@ -153,11 +169,11 @@ async function confirm() {
       </p>
       <div v-if="confirmation" class="flex flex-wrap items-center gap-2">
         <p>{{ t(confirmation === 'cancel' ? 'fleet.jobs.history.confirmCancel' : 'fleet.jobs.history.confirmRetry') }}</p>
-        <Button size="sm" variant="outline" :disabled="busy" @click="confirmation = null">{{ t('fleet.jobs.history.back') }}</Button>
+        <Button id="fleet-run-inspector-keep-running" size="sm" variant="outline" :disabled="busy" @click="dismissConfirmation()">{{ t('fleet.jobs.history.back') }}</Button>
         <Button size="sm" :variant="confirmation === 'cancel' ? 'destructive' : 'default'" :disabled="busy" data-testid="run-confirm" @click="confirm">{{ t(`fleet.jobs.actions.${confirmation}`) }}</Button>
       </div>
-      <Button v-else-if="canCancel" size="sm" variant="outline" data-testid="run-cancel" @click="confirmation = 'cancel'">{{ t('fleet.jobs.actions.cancel') }}</Button>
-      <Button v-else-if="canRetry" size="sm" variant="outline" data-testid="run-retry" @click="confirmation = 'requeue'">{{ t('fleet.jobs.actions.requeue') }}</Button>
+      <Button v-else-if="canCancel" id="fleet-run-inspector-cancel" size="sm" variant="outline" data-testid="run-cancel" @click="askConfirmation('cancel')">{{ t('fleet.jobs.actions.cancel') }}</Button>
+      <Button v-else-if="canRetry" id="fleet-run-inspector-retry" size="sm" variant="outline" data-testid="run-retry" @click="askConfirmation('requeue')">{{ t('fleet.jobs.actions.requeue') }}</Button>
     </template>
     <p v-else role="status">{{ t('common.loading') }}</p>
   </div>

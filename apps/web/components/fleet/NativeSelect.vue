@@ -8,7 +8,7 @@
     @blur="emit('blur', $event)"
   >
     <option v-if="placeholder" value="" disabled>{{ placeholder }}</option>
-    <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
+    <option v-for="option in options" :key="option.value" :value="option.value" :disabled="option.disabled">{{ option.label }}</option>
   </select>
 </template>
 
@@ -25,6 +25,8 @@ import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 interface NativeSelectOption {
   value: string
   label: string
+  /** US-011 (05-05): a listed option a person must not be able to pick — a disabled runner. */
+  disabled?: boolean
 }
 
 defineProps<{ modelValue?: string; options: readonly NativeSelectOption[]; testid?: string; placeholder?: string; id?: string }>()

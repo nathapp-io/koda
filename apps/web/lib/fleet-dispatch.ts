@@ -122,6 +122,23 @@ export function liveDispatchValues(input: Partial<DispatchFormValues> | null | u
   }
 }
 
+/**
+ * An immutable copy of the form values taken when an explicit submit begins (US-011, 05-07): the
+ * schema validates this copy and the request body is built from the same one, so a value edited
+ * while validation runs cannot travel in its place. Arrays are copied too, so a token added later
+ * cannot join an in-flight submission.
+ */
+export function dispatchSnapshot(input: Partial<DispatchFormValues> | null | undefined): Partial<DispatchFormValues> {
+  const raw = input ?? {}
+  const copyList = <T>(value: readonly T[] | undefined): T[] => Array.isArray(value) ? [...value] : []
+  return {
+    ...raw,
+    profiles: copyList(raw.profiles),
+    selectorLabels: copyList(raw.selectorLabels),
+    ticketRefs: copyList(raw.ticketRefs),
+  }
+}
+
 /** Form values -> request body: trims, drops empty optionals, planFrom only for PLAN, bash fields only for a gated/escalate RUN (D299). */
 export function toDispatchBody(input: Partial<DispatchFormValues>, opts: { acknowledgeOpenPr?: boolean } = {}): DispatchBody {
   const v = liveDispatchValues(input)

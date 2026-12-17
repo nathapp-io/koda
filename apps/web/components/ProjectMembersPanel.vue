@@ -39,6 +39,12 @@ const { roles, load: loadRoles } = useProjectRoles(props.slug)
 const { create: createBinding, remove: removeBinding } = useRoleBindings()
 
 const loading = ref(true)
+/**
+ * US-005 / finding 13-03: `useProjectMembers` exposes no error state, so the panel records whether a
+ * membership read ever answered. Only a successful answer may claim a count or "No members yet" — a
+ * refused or failed read is its own state, with a Retry.
+ */
+const membersRead = ref(false)
 const newEmail = ref('')
 const newRoleKey = ref('')
 const addingMember = ref(false)
@@ -83,6 +89,14 @@ const offerableAgents = computed(() => {
   return agentChoices.value.filter((agent) => !listedIds.has(agent.id) && !listedSlugs.has(agent.slug))
 })
 
+/**
+ * US-005 / finding 13-01: "no agent exists" and "every agent is already a member" are different
+ * facts. Only a successful catalog read may claim either, and an empty catalog is never read as
+ * everything already being assigned.
+ */
+const noAgentsExist = computed(() => agentsLoaded.value && agentChoices.value.length === 0)
+const allAgentsAssigned = computed(() =>
+  agentsLoaded.value && agentChoices.value.length > 0 && offerableAgents.value.length === 0)
 
 async function run(action: () => Promise<unknown>, successKey?: string): Promise<boolean> {
   try {
@@ -258,9 +272,18 @@ async function onRemoveRow(row: ProjectPrincipalRow): Promise<void> {
   await run(reload)
 }
 
-onMounted(async () => {
-  await run(load)
+/**
+ * US-005 / finding 13-03: reads the membership list and records whether it answered. A refused or
+ * failed read leaves the panel saying so, with this same call behind its Retry.
+ */
+async function readMembers(): Promise<void> {
+  loading.value = true
+  membersRead.value = await run(load)
   loading.value = false
+}
+
+onMounted(async () => {
+  await readMembers()
   await run(loadRoles)
 })
 </script>
@@ -269,7 +292,7 @@ onMounted(async () => {
   <div class="rounded-md border border-border p-6 space-y-4">
     <div>
       <h2 class="text-lg font-semibold">
-        {{ t('projects.members.title') }} <span class="text-sm text-muted-foreground">({{ total }})</span>
+        {{ t('projects.members.title') }} <span v-if="membersRead" class="text-sm text-muted-foreground" data-testid="members-count">({{ total }})</span>
       </h2>
       <p class="text-sm text-muted-foreground">{{ t('projects.members.subtitle') }}</p>
     </div>
@@ -325,12 +348,25 @@ onMounted(async () => {
         {{ addingAgent ? t('common.loading') : t('projects.members.addAgent') }}
       </Button>
     </form>
-    <p v-if="canManageBindings && agentsLoaded && offerableAgents.length === 0" class="text-sm text-muted-foreground">
+    <p v-if="canManageBindings && noAgentsExist" class="text-sm text-muted-foreground" data-testid="members-no-agents-exist">
+      {{ t('projects.members.noAgentsExist') }}
+    </p>
+    <p v-else-if="canManageBindings && allAgentsAssigned" class="text-sm text-muted-foreground" data-testid="members-no-agents">
       {{ t('projects.members.noAgents') }}
     </p>
 
     <LoadingState v-if="loading" />
-    <p v-else-if="members.length === 0" class="text-sm text-muted-foreground">{{ t('projects.members.empty') }}</p>
+    <div
+      v-else-if="!membersRead"
+      class="flex flex-wrap items-center gap-3"
+      data-testid="members-unavailable"
+    >
+      <p class="text-sm text-muted-foreground">{{ t('projects.members.unavailable') }}</p>
+      <Button variant="outline" size="sm" data-testid="members-retry" @click="readMembers()">
+        {{ t('common.retry') }}
+      </Button>
+    </div>
+    <p v-else-if="members.length === 0" class="text-sm text-muted-foreground" data-testid="members-empty">{{ t('projects.members.empty') }}</p>
     <ul v-else class="divide-y divide-border">
       <li
         v-for="row in members"

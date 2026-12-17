@@ -112,6 +112,11 @@ useHead(() => ({ title: pageTitle.value }))
 // `pending`, which swaps the page for LoadingState and unmounts an open edit form.
 const LIVE_RELOAD_DEBOUNCE_MS = 300
 const ticketDeleted = vueRef(false)
+/**
+ * US-006: the unsaved title and description an open edit held when the ticket was deleted. They stay
+ * on screen as copyable read-only text: the drafts are kept, never reset, and no Save is offered.
+ */
+const deletedDraft = vueRef<{ title: string; description: string } | null>(null)
 const { data: liveComments } = useNuxtData(`comments-${slug}-${ref}`)
 
 async function reloadTicketSilently() {
@@ -185,6 +190,11 @@ useProjectEvents(slug, {
     if (!ticket.value || event.ticketId !== ticket.value.id) return
     if (event.action === 'deleted') {
       ticketDeleted.value = true
+      // US-006: the open edit ends here (no Save may be left behind), and what was typed stays readable.
+      if (editState.isEditing) {
+        deletedDraft.value = { title: editState.title, description: editState.description }
+        editState.isEditing = false
+      }
       return
     }
     liveTicketReload.trigger()
@@ -221,7 +231,7 @@ const editState = reactive({
 })
 
 function startEdit() {
-  if (!ticket.value) return
+  if (!ticket.value || ticketDeleted.value || !canEditTicket.value) return
   editState.title = ticket.value.title
   editState.description = ticket.value.description ?? ''
   editState.priority = ticket.value.priority
@@ -235,7 +245,8 @@ function cancelEdit() {
 }
 
 async function saveEdit() {
-  if (!ticket.value || !editBaseline) return
+  // US-006: a deleted ticket takes no update, and no key means no update — neither is ever sent.
+  if (!ticket.value || !editBaseline || ticketDeleted.value || !canEditTicket.value) return
   const body: Partial<Pick<Ticket, 'title' | 'description' | 'priority' | 'type'>> = {}
   for (const key of ['title', 'description', 'priority', 'type'] as const) {
     const value = key === 'description' ? editState.description : editState[key]
@@ -271,6 +282,12 @@ async function saveEdit() {
 const { permissions, pending: permissionsPending } = useProjectPermissions(slug)
 const { step: ticketStep, runs, threads, loading: workLoading, failed: workFailed, load: loadTicketStep } = useTicketNextStep(slug, ref)
 const canViewJob = computed(() => permissions.value.has('fleet.job.read'))
+/** US-006: the ticket edit and its E shortcut follow the key the ticket PATCH route requires. */
+const canEditTicket = computed(() => permissions.value.has('ticket.update'))
+/** US-006: the new-comment composer follows the key the comment POST route requires. */
+const canComment = computed(() => permissions.value.has('comment.create'))
+/** US-006: a deleted ticket is a read-only snapshot — every write path is withdrawn. */
+const ticketWritable = computed(() => !ticketDeleted.value)
 const changes = computed(() => ticketLinks.value.filter(link => link.prNumber != null && safePrUrl(link.url)))
 const views = computed(() => [
   { key: 'runs', count: runs.value.length },
@@ -372,14 +389,25 @@ async function onTransition() {
   await refetchAll()
 }
 
+/**
+ * web-ux-p2-fixes US-007: Escape cancels the ticket edit only when the key came from one of the
+ * ticket's own editors (the title or the description, marked `data-ticket-editor`). An Escape in
+ * the comment composer belongs to the composer, not the ticket edit.
+ */
+function isTicketEditorTarget(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => unknown } | null
+  if (element === null || typeof element.closest !== 'function') return false
+  return element.closest('[data-ticket-editor]') !== null
+}
+
 function onPageKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && editState.isEditing) {
+  if (event.key === 'Escape' && editState.isEditing && isTicketEditorTarget(event.target)) {
     cancelEdit()
     return
   }
   const target = event.target as HTMLElement | null
   if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return
-  if ((event.key === 'e' || event.key === 'E') && !editState.isEditing && ticket.value) {
+  if ((event.key === 'e' || event.key === 'E') && !editState.isEditing && ticket.value && canEditTicket.value && ticketWritable.value) {
     event.preventDefault()
     startEdit()
   }
@@ -408,7 +436,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           data-testid="ticket-deleted-notice"
           class="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-status-rejected"
         >
-          {{ t('tickets.live.deleted') }}
+          <p>{{ t('tickets.live.deletedReadOnly') }}</p>
+          <NuxtLink :to="`/${slug}`" class="text-link underline">{{ t('tickets.live.backToBoard') }}</NuxtLink>
         </div>
         <TicketHeader
           :ticket="ticket"
@@ -416,6 +445,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :edit-title="editState.title"
           :edit-priority="editState.priority"
           :edit-type="editState.type"
+          :can-edit="canEditTicket && ticketWritable"
+          :read-only-title="deletedDraft?.title ?? null"
           :dispatch-href="dispatchHref"
           :next-step="nextStep"
           @start-edit="startEdit"
@@ -475,7 +506,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :ticket-ref="ref"
           :ticket-id="ticket.id"
           :ticket-links="ticketLinks"
-          :can-work="canUnlinkFleetRun"
+          :can-work="canUnlinkFleetRun && ticketWritable"
           @changed="refetchAll()"
         />
         <!-- R3-19: below lg the rail comes last; this jumps to its Next step actions. -->
@@ -490,6 +521,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :ticket-ref="ref"
           :editing="editState.isEditing"
           :edit-description="editState.description"
+          :read-only-description="deletedDraft?.description ?? null"
+          :can-comment="canComment && ticketWritable"
+          :read-only="!ticketWritable"
           :history="ticketHistory"
           :links="ticketLinks"
           @update:edit-description="editState.description = $event"
@@ -498,9 +532,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
 
       <!-- R3-19: the rail follows the description and activity in reading and tab order; grid placement keeps it on the right. -->
       <div class="min-w-0 space-y-3 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[72px] lg:self-start">
-        <TicketWatchButton :project-slug="slug" :ticket-ref="ref" />
+        <TicketWatchButton v-if="ticketWritable" :project-slug="slug" :ticket-ref="ref" />
         <TicketProperties
           :has-work-action="!!nextStep && !editState.isEditing"
+          :read-only="!ticketWritable"
           :ticket="ticket"
           :project-slug="slug"
           :ticket-ref="ref"

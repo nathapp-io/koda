@@ -102,10 +102,11 @@ const onSubmit = handleSubmit(async values => {
 
 <template>
   <section class="rounded-md border border-border p-6 space-y-4" data-testid="settings-dispatch-card">
-    <header><h2 class="text-lg font-semibold">{{ t('projects.settings.dispatch.title') }}</h2><p class="text-sm text-muted-foreground">{{ t('projects.settings.dispatch.description') }}</p></header>
+    <header><h2 id="settings-dispatch-profiles-heading" class="text-lg font-semibold">{{ t('projects.settings.dispatch.title') }}</h2><p class="text-sm text-muted-foreground">{{ t('projects.settings.dispatch.description') }}</p></header>
     <FleetTokenListInput
       :model-value="chain"
       test-id="settings-dispatch-profiles"
+      labelledby="settings-dispatch-profiles-heading"
       :suggestions="suggestions"
       :descriptions="descriptions"
       collapsible

@@ -23,6 +23,9 @@
       </form>
 
       <div v-else class="enrollment-results space-y-4">
+        <!-- US-004: the result heading is where focus lands once the token replaces the form. The
+             token itself stays out of any live region: it is shown once and read only on purpose. -->
+        <h3 id="enrollment-token-result-heading" tabindex="-1" class="text-base font-medium">{{ t('fleet.runners.enrollment.resultHeading') }}</h3>
         <p class="text-sm text-muted-foreground">
           {{ t('fleet.runners.enrollment.tokenOnce', { expiresAt: dates.dateTime(created.expiresAt) }) }}
         </p>
@@ -50,11 +53,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
+import { focusById } from '~/lib/focus-target'
 import { parseLabels } from '~/lib/fleet-validation'
 import { enrollCommand } from '~/lib/fleet-enroll'
 import { useLocalDates } from '~/lib/local-dates'
@@ -104,6 +108,9 @@ const onSubmit = handleSubmit(async (values) => {
       return
     }
     created.value = result
+    // US-004: the form the reader submitted is replaced by the token, which is shown once — name it.
+    await nextTick()
+    focusById('enrollment-token-result-heading')
   } catch (err: unknown) {
     toast.error(extractApiError(err))
   }
