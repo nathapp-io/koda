@@ -8,6 +8,7 @@ import type { DispatchFleetJobDto } from '../../jobs/dto/dispatch-fleet-job.dto'
 import type { FleetJobsService } from '../../jobs/fleet-jobs.service';
 import type { KnowledgeRepoRef } from '../../knowledge/knowledge-index.domain';
 import type { KnowledgeIndexService } from '../../knowledge/knowledge-index.service';
+import type { DispatchPreCheckService } from '../../repo-config/dispatch-pre-check.service';
 import { TICKET_REF } from './ticket-tools';
 import { fleetWriteRefusal } from './fleet-write-refusal';
 import { asRecord, jobPath } from './tool-input';
@@ -54,7 +55,11 @@ export interface DispatchJobInput {
  * bounds the input, `preview` refuses a request that cannot run and words what the user approves, and `execute` — what an
  * approve runs — dispatches it through `FleetJobsService` as the requester.
  */
-export function dispatchJobTool(fleetJobs: FleetJobsService, knowledge: KnowledgeIndexService): AssistantTool<DispatchJobInput> {
+export function dispatchJobTool(
+  fleetJobs: FleetJobsService,
+  knowledge: KnowledgeIndexService,
+  preCheck: DispatchPreCheckService,
+): AssistantTool<DispatchJobInput> {
   return {
     descriptor: KODA_DISPATCH_JOB,
     key: 'fleet.job.dispatch',
@@ -98,6 +103,17 @@ export function dispatchJobTool(fleetJobs: FleetJobsService, knowledge: Knowledg
     async preview(ctx: ToolContext, input: DispatchJobInput): Promise<string> {
       const repo = await resolveRepo(knowledge, ctx, input);
       assertDispatchable(input, repo);
+      const preCheckResult = await preCheck.check({
+        repoId: repo.id,
+        command: input.command,
+        ...(input.feature === undefined ? {} : { feature: input.feature }),
+        ...(input.ref === undefined ? {} : { ref: input.ref }),
+        ...(input.planFrom === undefined ? {} : { planFrom: input.planFrom }),
+      });
+      if (preCheckResult.kind === 'missing') {
+        const reason = input.command === 'RUN' ? 'prd_missing' : 'spec_missing';
+        throw new ToolInputError(reason, `${preCheckResult.path} at ${preCheckResult.ref}`);
+      }
       const lines = [
         `Dispatch ${input.command} in ${ctx.projectSlug}:`,
         `repo: ${repo.owner}/${repo.name} @ ${input.ref ?? repo.defaultBranch}`,
@@ -108,6 +124,7 @@ export function dispatchJobTool(fleetJobs: FleetJobsService, knowledge: Knowledg
       if (input.profiles !== undefined) lines.push(`profiles: ${input.profiles.join(', ')}`);
       if (input.bashMode !== undefined) lines.push(`bash: ${input.bashMode}`);
       if (input.ticketRefs !== undefined) lines.push(`tickets: ${input.ticketRefs.join(', ')}`);
+      if (preCheckResult.kind === 'unchecked') lines.push('pre-check: not run (repository host unavailable)');
       return maskSecrets(lines.join('\n'));
     },
     /**

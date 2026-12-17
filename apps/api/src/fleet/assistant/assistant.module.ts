@@ -15,6 +15,7 @@ import { FleetRulingsModule } from '../rulings/fleet-rulings.module';
 import { PrRulingTools } from './tools/pr-ruling-tools';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { RepoFilesModule } from '../repo-config/repo-files.module';
 import { LogsModule } from '../logs/logs.module';
 import { RunnersModule } from '../runners/runners.module';
 import { SyncModule } from '../sync/sync.module';
@@ -53,6 +54,7 @@ import { WorkspaceTools } from './tools/workspace-tools';
     MemoryModule,
     // US-006: the documentation tools read the project's knowledge index and its indexed chunks (1c-c-D13).
     KnowledgeModule,
+    RepoFilesModule,
     // US-003: `koda_my_projects` reaches its projects through ProjectsService (already in this graph via
     // MemoryModule); the import is what makes the service injectable here.
     ProjectsModule,
