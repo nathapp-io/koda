@@ -275,6 +275,25 @@ async function withdrawOne(git: Git, repoDir: string, worktree: string): Promise
   if (result.code !== 0) throw new GitError(args, result);
 }
 
+/**
+ * US-011: whether `dir` is a registered worktree of the clone at `repoDir`. A missing clone registers nothing, so
+ * that is answered without running git; a git that cannot be read is raised, because "git said nothing" is not "no".
+ */
+export async function worktreeRegistered(git: Git, repoDir: string, dir: string): Promise<boolean> {
+  if (!(await isClone(repoDir))) return false;
+  return (await listWorktrees(git, repoDir)).has(await normalizeWorktreePath(dir));
+}
+
+/**
+ * US-011 (F1): withdraw the worktree registered at `dir` from the clone at `repoDir`, when it is registered there.
+ * Returns whether a registration was withdrawn; a git refusal is raised for the caller to decide what to record.
+ */
+export async function withdrawThreadWorktree(git: Git, repoDir: string, dir: string): Promise<boolean> {
+  if (!(await worktreeRegistered(git, repoDir, dir))) return false;
+  await withdrawOne(git, repoDir, dir);
+  return true;
+}
+
 /** The captured fields of a PROJECT worktree entry of `thread.json`, or null when the entry is not one. */
 function metaWorktree(entry: unknown): ThreadMetaWorktree | null {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;

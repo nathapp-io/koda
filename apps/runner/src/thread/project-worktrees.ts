@@ -9,8 +9,8 @@ import { repoDirFor } from '../paths/safe-segment';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import { threadProjectWorktreeDir } from './thread-paths';
 import {
-  prepareThreadWorktree, writeThreadMeta,
-  type PrepareThreadWorktreeInput, type ThreadWorktreeIdentity, type ThreadWorktreeResult,
+  prepareThreadWorktree, withdrawThreadWorktree, worktreeRegistered, writeThreadMeta,
+  type PrepareThreadWorktreeInput, type ThreadMetaWorktree, type ThreadWorktreeIdentity, type ThreadWorktreeResult,
 } from './thread-worktree';
 
 /** What a PROJECT session needs from the repository credentials: one per worktree, released when it is prepared. */
@@ -60,7 +60,48 @@ export interface PreparedProjectWorktrees {
   readonly unavailable: readonly ProjectWorktreeFailure[];
 }
 
-type OneWorktree = { readonly ok: true; readonly entry: ProjectWorktreeEntry } | { readonly ok: false; readonly reason: string };
+type OneWorktree =
+  | { readonly ok: true; readonly entry: ProjectWorktreeEntry }
+  | {
+    readonly ok: false;
+    readonly reason: string;
+    /** A registration that outlives this attempt (it predates it, or cleaning it up failed): `thread.json` keeps it. */
+    readonly kept?: ThreadMetaWorktree;
+  }
+
+/** Whether `dir` is registered in the clone before this attempt, or null when git could not be asked. */
+async function registeredBefore(
+  input: PrepareProjectWorktreesInput, repoDir: string, dir: string, repoId: string,
+): Promise<boolean | null> {
+  try {
+    return await worktreeRegistered(input.git, repoDir, dir);
+  } catch (error) {
+    input.log?.warn('project worktree registration check failed', { jobId: input.row.jobId, repoId, error: errorMessage(error) });
+    return null;
+  }
+}
+
+/**
+ * US-011 (F1): what a failed attempt leaves behind. A registration this attempt made is withdrawn, so a failed
+ * preparation cannot orphan a worktree in the shared clone; a registration that was already there is left alone — it
+ * may hold the agent's own work — and returned, so `thread.json` still names it for the archive prune.
+ */
+async function leftoverRegistration(
+  input: PrepareProjectWorktreesInput,
+  worktree: { readonly repoId: string; readonly repoDir: string; readonly dir: string },
+  registered: boolean | null,
+): Promise<ThreadMetaWorktree | undefined> {
+  if (registered !== false) return { repoId: worktree.repoId, repoDir: worktree.repoDir, dir: worktree.dir };
+  try {
+    await withdrawThreadWorktree(input.git, worktree.repoDir, worktree.dir);
+    return undefined;
+  } catch (error) {
+    input.log?.warn('project worktree cleanup failed', {
+      jobId: input.row.jobId, repoId: worktree.repoId, dir: worktree.dir, error: errorMessage(error),
+    });
+    return { repoId: worktree.repoId, repoDir: worktree.repoDir, dir: worktree.dir };
+  }
+}
 
 /** The clone of one worktree's repository is shared with REPO jobs of the same repository, so it takes that key. */
 async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadWorktreeAssign): Promise<OneWorktree> {
@@ -87,6 +128,8 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
       return { ok: false, reason: 'token: acquisition failed' };
     }
     const prepare = input.prepareWorktree ?? prepareThreadWorktree;
+    // Read before the attempt: only a registration this attempt makes may be withdrawn on failure.
+    const registered = await registeredBefore(input, repoDir, dir, repoId);
     const result = await prepare({
       git: input.git,
       mutex: input.mutex,
@@ -103,7 +146,10 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
       dir,
       ...(input.allowLocalCloneUrls === undefined ? {} : { allowLocalCloneUrls: input.allowLocalCloneUrls }),
     });
-    if (!result.ok) return { ok: false, reason: result.reason };
+    if (!result.ok) {
+      const kept = await leftoverRegistration(input, { repoId, repoDir, dir }, registered);
+      return { ok: false, reason: result.reason, ...(kept === undefined ? {} : { kept }) };
+    }
     return { ok: true, entry: { repo: `${owner}/${name}`, repoId, repoDir, dir } };
   } finally {
     // A refused acquisition can still own a wanted token and its socket, so the release is unconditional.
@@ -122,25 +168,29 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
  * A worktree that cannot be prepared does not fail the session: it is reported to the agent by `list_repos` and the
  * others stay usable. A cancelled session stops preparing the rest — the run ends CANCELLED, not with a list of
  * worktrees nothing will use.
+ *
+ * `thread.json` names every worktree the thread has registered: the ones this session prepared, and any whose
+ * registration outlived a failed attempt (US-011 F1), so the archive prune can always withdraw them.
  */
 export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInput): Promise<PreparedProjectWorktrees> {
   const worktrees: ProjectWorktreeEntry[] = [];
   const unavailable: ProjectWorktreeFailure[] = [];
+  const meta: ThreadMetaWorktree[] = [];
   for (const worktree of input.worktrees) {
     if (input.isCancelled?.() === true) break;
     const result = await prepareOne(input, worktree);
     if (result.ok) {
       worktrees.push(result.entry);
+      meta.push({ repoId: result.entry.repoId, repoDir: result.entry.repoDir, dir: result.entry.dir });
       continue;
     }
+    if (result.kept !== undefined) meta.push(result.kept);
     // The agent is told a sanitized reason; the operator keeps the full one.
     input.log?.warn('project worktree unavailable', {
       jobId: input.row.jobId, threadId: input.threadId, repo: `${worktree.owner}/${worktree.name}`, reason: result.reason,
     });
     unavailable.push({ repo: `${worktree.owner}/${worktree.name}`, repoId: worktree.repoId, reason: sanitizeDiagnostic(result.reason) });
   }
-  await writeThreadMeta(input.homeDir, input.threadId, {
-    worktrees: worktrees.map(({ repoId, repoDir, dir }) => ({ repoId, repoDir, dir })),
-  });
+  await writeThreadMeta(input.homeDir, input.threadId, { worktrees: meta });
   return { worktrees, unavailable };
 }

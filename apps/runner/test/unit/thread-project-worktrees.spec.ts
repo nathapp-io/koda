@@ -304,3 +304,65 @@ describe('archived PROJECT thread prune (US-011)', () => {
     expect(existsSync(threadDirFor(f.homeDir, 't4'))).toBe(false);
   });
 });
+
+/** Any repository credential the prepare asks for is granted, and no socket is involved. */
+const anyCredentials: RepoCredentialProvider = {
+  async acquireRepo() { return { ok: true, credentials: { helper: null, binDir: null } }; },
+  async releaseRepo() {},
+};
+
+/** One worktree over a clone of a real origin: the fixture a prepare needs to reach placement. */
+async function clonedFixture(threadId: string) {
+  const f = await pruneFixture([threadId]);
+  const origin = await makeOrigin(f.root, 'origin-app', { files: { 'README.md': 'main\n' } });
+  const cloneDir = repoDirFor(f.workspaceRoot, 'acme', 'app');
+  await git(f.root, 'clone', '-q', origin.url, cloneDir);
+  const worktree: ThreadWorktreeAssign = {
+    repoId: 'r-app', owner: 'acme', name: 'app', defaultBranch: 'main',
+    cloneUrl: origin.url, feature: 'f', baseRef: 'main',
+  };
+  const prepare = (over: Partial<Parameters<typeof prepareProjectWorktrees>[0]> = {}) => prepareProjectWorktrees({
+    git: createGit(), mutex: new RepoMutex(), credentials: anyCredentials, row: f.row.row,
+    homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadId, identity: { owner: 'acme', repo: 'app' },
+    worktrees: [worktree], allowLocalCloneUrls: true, log: f.log, ...over,
+  });
+  const meta = async (): Promise<unknown> => JSON.parse(await readFile(threadMetaPath(f.homeDir, threadId), 'utf8')) as unknown;
+  return { ...f, cloneDir, worktree, dir: threadProjectWorktreeDir(f.homeDir, threadId, 'acme', 'app'), prepare, meta };
+}
+
+describe('PROJECT worktree preparation failure cleanup (US-011 F1)', () => {
+  test('US-011 F1: a registration this attempt made and then failed on is withdrawn, leaving no orphan', async () => {
+    const f = await clonedFixture('t5');
+    const prepared = await f.prepare({
+      // A placement that registered the worktree and then refused it, as `placeWorktree` does on a conflict.
+      prepareWorktree: async (input) => {
+        await git(f.cloneDir, 'worktree', 'add', '--detach', '--lock', '--reason', 'koda-thread', input.dir as string, 'HEAD');
+        return { ok: false, reason: 'worktree_conflict' };
+      },
+    });
+
+    expect(prepared.unavailable.map((entry) => entry.repo)).toEqual(['acme/app']);
+    expect(prepared.unavailable[0]?.reason).toBe('worktree_conflict');
+    expect(await git(f.cloneDir, 'worktree', 'list')).not.toContain(f.dir);
+    expect(existsSync(f.dir)).toBe(false);
+    // Nothing is left registered, so `thread.json` names no worktree for this session either.
+    expect(await f.meta()).toEqual({ worktrees: [] });
+    expect(f.log.lines.some((line) => line.message === 'project worktree unavailable')).toBe(true);
+  });
+
+  test('US-011 F1: a registration that predates the attempt is kept and recorded, and the prune pass withdraws it', async () => {
+    const f = await clonedFixture('t6');
+    await git(f.cloneDir, 'worktree', 'add', '--detach', '--lock', '--reason', 'koda-thread', f.dir, 'HEAD');
+
+    const prepared = await f.prepare({ prepareWorktree: async () => ({ ok: false, reason: 'worktree_conflict' }) });
+
+    expect(prepared.unavailable).toHaveLength(1);
+    expect(await git(f.cloneDir, 'worktree', 'list')).toContain(f.dir);
+    expect(await f.meta()).toEqual({ worktrees: [{ repoId: 'r-app', repoDir: f.cloneDir, dir: f.dir }] });
+
+    await pruneArchivedThreads({ git: createGit(), homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadIds: ['t6'], activeThreadIds: [], log: f.log });
+
+    expect(await git(f.cloneDir, 'worktree', 'list')).not.toContain(f.dir);
+    expect(existsSync(threadDirFor(f.homeDir, 't6'))).toBe(false);
+  });
+});
