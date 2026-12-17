@@ -185,7 +185,7 @@ describeDb('fleet flow read and stop endpoints', () => {
     const flow = await create();
     const thread = await db.chatThread.create({ data: { projectId: world.projectId, repoId: world.repoId, kind: 'REPO',
       feature: `archived-${++serial}`, baseRef: 'main', title: 'Archived flow parent', createdById: world.ids.dev,
-      backend: { kind: 'native', model: 'model' }, skills: [], status: 'ARCHIVED', specPublished: false, runnerId: null } });
+      backend: { kind: 'native', model: 'model' }, skills: [], status: 'ARCHIVED', runnerId: null } });
     await db.fleetFlow.update({ where: { id: flow.id }, data: { entry: 'THREAD', threadId: thread.id } });
     expect(data<FleetFlowDto>(await stop(flow.id, agent.apiKey).expect(200))).toMatchObject({ state: 'STOPPED', stopReason: 'human_stop' });
   });

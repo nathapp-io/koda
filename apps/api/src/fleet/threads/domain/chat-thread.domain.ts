@@ -49,8 +49,6 @@ export interface ThreadSession {
   contextReset: boolean;
   reason: string | null;
   at: string;
-  /** Set while the runner reports the session's worktree stale; absent otherwise (fleet S5a §4). */
-  stale?: true;
   /** Fleet S5b 1b-D4: the runner hosting this session does not advertise `kodaTools`, so its sessions get none. */
   kodaToolsUnavailableOn?: string;
   /**
@@ -168,17 +166,7 @@ export interface ChatThreadRecord {
    */
   todos?: ThreadTodos | null;
   activeJob: { id: string; state: string; requesterUserId: string | null } | null;
-  /** Distinct paths write_doc touched since the last publish (capped at 200 by the ingest, US-002). */
-  writtenPaths: string[];
-  publishedSha: string | null;
-  specPublished: boolean;
   preApproval: ThreadPreApproval | null;
-  lastWrite: ThreadWriteResult | null;
-  prUrl: string | null;
-  prNumber: number | null;
-  prError: string | null;
-  prReviewJobId: string | null;
-  prReviewError: string | null;
   /**
    * thread-grow-in-place US-002: the thread's worktrees, oldest first. A REPO thread has exactly one (its creation
    * repository); a PROJECT thread starts with none; a WORKSPACE thread never has one. Always an array — a row read
@@ -207,7 +195,7 @@ export interface ThreadPrContext {
   autoReviewProfiles: string[];
   /** The repo's cap, as its 4-decimal decimal string (`FleetRepoRecord.autoReviewMaxCostUsd`); '0.0000' with no repo. */
   autoReviewMaxCostUsd: string;
-  /** `ChatThread.prRequestedById`/`prRequestedByType`; null on a thread whose PR request was never recorded. */
+  /** `ThreadWorktree.prRequestedById`/`prRequestedByType`; null on a worktree whose PR request was never recorded. */
   requestedBy: { id: string; type: 'USER' | 'AGENT' } | null;
 }
 

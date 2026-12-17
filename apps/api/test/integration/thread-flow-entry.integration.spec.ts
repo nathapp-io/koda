@@ -60,13 +60,13 @@ describeDb('thread fleet flow entry endpoint', () => {
       projectId: world.projectId, repoId: world.repoId, title: 'published flow thread',
       createdById: world.ids.dev, createdByType: 'USER', backend: {}, skills: [], baseRef: 'trunk',
       feature: 'flow-x', specPath: input.features[0].specPath, runnerId,
-      specPublished: true, publishedSha: sha,
       worktrees: { create: { repoId: world.repoId, feature: 'flow-x', baseRef: 'trunk', specPath: input.features[0].specPath, specPublished: true, publishedSha: sha } },
     } })).id;
     foreignThreadId = (await db.chatThread.create({ data: {
       projectId: world.opsProjectId, repoId: world.foreignRepoId, title: 'foreign thread',
       createdById: world.ids.dev, createdByType: 'USER', backend: {}, skills: [], baseRef: 'main',
-      feature: 'foreign-flow', specPath: 'docs/spec.md', runnerId, specPublished: true, publishedSha: sha,
+      feature: 'foreign-flow', specPath: 'docs/spec.md', runnerId,
+      worktrees: { create: { repoId: world.foreignRepoId, feature: 'foreign-flow', baseRef: 'main', specPath: 'docs/spec.md', specPublished: true, publishedSha: sha } },
     } })).id;
   }, 60_000);
 
@@ -77,7 +77,7 @@ describeDb('thread fleet flow entry endpoint', () => {
 
   beforeEach(async () => {
     resetThrottle(app);
-    await db.chatThread.update({ where: { id: threadId }, data: { kind: 'REPO', status: 'ACTIVE', repoId: world.repoId, feature: 'flow-x', specPath: input.features[0].specPath, runnerId, specPublished: true, publishedSha: sha, preApproval: null } });
+    await db.chatThread.update({ where: { id: threadId }, data: { kind: 'REPO', status: 'ACTIVE', repoId: world.repoId, feature: 'flow-x', specPath: input.features[0].specPath, runnerId, preApproval: null } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { repoId: world.repoId, feature: 'flow-x', baseRef: 'trunk', specPath: input.features[0].specPath, specPublished: true, publishedSha: sha } });
     await db.approvalDecision.deleteMany();
     await db.approvalRequest.deleteMany();
@@ -114,12 +114,12 @@ describeDb('thread fleet flow entry endpoint', () => {
     return row;
   }
 
-  it('AC-1: flow entry takes publishedSha from the repository worktree, not the legacy thread column', async () => {
+  it('AC-1: flow entry takes publishedSha from the repository worktree', async () => {
     const worktreeSha = 'c'.repeat(40);
     await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: worktreeSha } });
     const flow = data<FleetFlowDto>(await post().expect(201));
     expect(flow.specSha).toBe(worktreeSha);
-    expect((await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha).toBe(sha);
+    expect((await db.threadWorktree.findFirstOrThrow({ where: { threadId } })).publishedSha).toBe(worktreeSha);
   });
 
   it('AC-2: flow entry refuses when the repository worktree has no published spec', async () => {
@@ -168,8 +168,10 @@ describeDb('thread fleet flow entry endpoint', () => {
     ['AC-5', { status: 'ARCHIVED' }, 'threads.archived.409'],
     ['AC-15', { runnerId: null }, 'threads.runnerMissing.409'],
   ])('%s: refuses an ineligible thread with the exact key and no writes', async (_ac, update, key) => {
-    await db.chatThread.update({ where: { id: threadId }, data: update });
-    if ('specPublished' in update) await db.threadWorktree.updateMany({ where: { threadId }, data: { specPublished: update.specPublished } });
+    // thread-grow-in-place US-016: `specPublished` is the worktree's alone now, so it never reaches the thread row.
+    const { specPublished, ...threadUpdate } = update as { specPublished?: boolean; [key: string]: unknown };
+    await db.chatThread.update({ where: { id: threadId }, data: threadUpdate });
+    if (specPublished !== undefined) await db.threadWorktree.updateMany({ where: { threadId }, data: { specPublished } });
     refusal(await post().expect(409), key);
     await expectNoFlowWrites();
   });
@@ -229,7 +231,7 @@ describeDb('thread fleet flow entry endpoint', () => {
         input: { projectId: world.projectId, threadId, body: { features: parsedFeatures, roles: input.roles, costCapUsd: '25' } },
       });
       const latest = { branch: 'feat/latest-flow', specSha: 'b'.repeat(40), pinnedRunnerId: (await insertRunner(db)).id };
-      await db.chatThread.update({ where: { id: threadId }, data: { feature: 'latest-flow', publishedSha: latest.specSha, runnerId: latest.pinnedRunnerId } });
+      await db.chatThread.update({ where: { id: threadId }, data: { feature: 'latest-flow', runnerId: latest.pinnedRunnerId } });
       await db.threadWorktree.updateMany({ where: { threadId }, data: { feature: 'latest-flow', publishedSha: latest.specSha } });
       const decision = await request(app.getHttpServer()).post(`/api/approvals/${pending.id}/decisions`)
         .set({ Authorization: `Bearer ${world.tokens.root}` }).send({ decision: 'approve' }).expect(200);

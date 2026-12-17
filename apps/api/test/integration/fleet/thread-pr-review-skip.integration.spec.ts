@@ -54,8 +54,8 @@ describeIntegration('thread first-PR review skip outcomes', () => {
 
   it('AC-12: safely records not_allowed under system-writer audit coverage in throw mode', async () => {
     const seed: ThreadJobSeed = await seedThreadJobFor(prisma, world, runner, { feature: 'thread-pr-review-skip-ac12' });
-    await prisma.chatThread.update({
-      where: { id: seed.threadId },
+    await prisma.threadWorktree.updateMany({
+      where: { threadId: seed.threadId },
       data: { prRequestedById: world.ids.outsider, prRequestedByType: 'USER' },
     });
     await expect(putThreadLines(server, seed.runnerKey, { id: seed.jobId }, [JSON.stringify({
@@ -63,8 +63,8 @@ describeIntegration('thread first-PR review skip outcomes', () => {
       pr: { url: URL, number: 7, created: true },
     })], 0)).resolves.toBeGreaterThan(0);
 
-    await expect(prisma.chatThread.findUniqueOrThrow({
-      where: { id: seed.threadId },
+    await expect(prisma.threadWorktree.findFirstOrThrow({
+      where: { threadId: seed.threadId },
       select: { prReviewError: true },
     })).resolves.toEqual({ prReviewError: 'not_allowed' });
   });

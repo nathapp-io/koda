@@ -49,7 +49,8 @@ integration('fleet flow advancement through the database', () => {
     const thread = await db.chatThread.create({ data: {
       projectId, repoId, title: 'flow integration', createdById: creatorId,
       backend: { kind: 'native', model: 'm1' }, skills: [], feature: 'flow', specPath: SPEC,
-      baseRef: 'main', runnerId, publishedSha: SHA, specPublished: true, writtenPaths: [SPEC],
+      baseRef: 'main', runnerId,
+      worktrees: { create: { repoId, feature: 'flow', baseRef: 'main', specPath: SPEC, publishedSha: SHA, specPublished: true, writtenPaths: [SPEC] } },
     } });
     threadId = thread.id;
     await db.chatThread.update({ where: { id: threadId }, data: {

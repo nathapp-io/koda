@@ -45,10 +45,29 @@ describeDb('thread flow pre-approval', () => {
     }
   });
 
+  /**
+   * A project thread. thread-grow-in-place US-016: a REPO thread's checkout state (its publication) lives on its
+   * worktree row, so `specPublished`/`publishedSha` in `overrides` seed that row instead of the thread.
+   */
   async function thread(overrides: Record<string, unknown> = {}) {
-    return prisma.chatThread.create({ data: {
+    const { specPublished, publishedSha, ...threadOverrides } = overrides;
+    const feature = `feature-${++sequence}`;
+    const specPath = '.nax/features/feature/spec.md';
+    const data = {
       projectId, repoId, title: 'flow thread', createdById: 'creator', backend: {}, skills: [],
-      baseRef: 'main', feature: `feature-${++sequence}`, specPath: '.nax/features/feature/spec.md', ...overrides,
+      baseRef: 'main', feature, specPath, ...threadOverrides,
+    };
+    const publishes = specPublished !== undefined || publishedSha !== undefined;
+    return prisma.chatThread.create({ data: {
+      ...data,
+      ...(publishes ? { worktrees: { create: {
+        repoId: (threadOverrides.repoId as string | null) ?? repoId,
+        feature: (threadOverrides.feature as string | null) ?? feature,
+        baseRef: (threadOverrides.baseRef as string | null) ?? 'main',
+        specPath: (threadOverrides.specPath as string | null) ?? specPath,
+        specPublished: specPublished === true,
+        publishedSha: (publishedSha as string | null) ?? null,
+      } } } : {}),
     } });
   }
 
@@ -171,7 +190,7 @@ describeDb('thread flow pre-approval', () => {
     const originalSession = { jobId: 'job', state: 'live', resumed: false, contextReset: false, reason: null, at: '2026-01-01T00:00:00.000Z' };
     const approvals = [{ requestId: 'q1', tool: 'write_doc', summary: 'Write the design', expiresAt: '2026-01-02T00:00:00.000Z' }];
     const row = await thread({ runnerId: (await insertRunner(prisma)).id, specPublished: true, publishedSha: 'published', mode: 'ask', pendingApprovals: approvals, pendingQuestion: { requestId: 'p', text: 'Question' }, session: originalSession });
-    const expected = { publishedSha: 'published', specPublished: true, runnerId: row.runnerId, mode: 'ask', pendingApprovals: approvals, pendingQuestion: { requestId: 'p', text: 'Question' }, session: originalSession };
+    const expected = { runnerId: row.runnerId, mode: 'ask', pendingApprovals: approvals, pendingQuestion: { requestId: 'p', text: 'Question' }, session: originalSession, worktrees: [expect.objectContaining({ publishedSha: 'published', specPublished: true })] };
     await withTestActor({ type: 'USER', id: 'preapproval-user' }, async () => {
       await service.setPreApproval(projectId, row.id, 'preapproval-user', '30');
     });

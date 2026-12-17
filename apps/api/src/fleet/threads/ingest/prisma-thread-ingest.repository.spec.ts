@@ -72,13 +72,24 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
     // thread-agents-modes US-007: the open session approvals the fold appends, resolves and clears.
     pendingApprovals: (opts.pendingApprovals ?? null) as unknown,
     session: (opts.session ?? null) as unknown,
+  };
+  // thread-grow-in-place US-016: the thread's only checkout row. Every write-path fold and the session's stale marks
+  // land here; the thread row carries no write state of its own any more.
+  const worktree = {
+    id: 'W', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'main', specPath: '.nax/features/f/spec.md',
     writtenPaths: [...(opts.writtenPaths ?? [])] as string[],
     publishedSha: null as string | null,
-    prNumber: opts.prNumber ?? null,
-    prUrl: null as string | null,
-    prError: null as string | null,
     specPublished: false,
     lastWrite: null as unknown,
+    stale: false,
+    prUrl: null as string | null,
+    prNumber: opts.prNumber ?? null,
+    prError: null as string | null,
+    prRequestedById: null as string | null,
+    prRequestedByType: null as string | null,
+    prReviewJobId: null as string | null,
+    prReviewError: null as string | null,
+    createdAt: new Date(0), updatedAt: new Date(0), repo: null as { owner: string; name: string } | null,
   };
   const turn = { resume: opts.resume ?? false };
   const job = { id: 'J', command: opts.command ?? 'THREAD', threadId: opts.threadId === undefined ? 'T' : opts.threadId, state: opts.jobState ?? 'RUNNING', leaseEpoch: opts.leaseEpoch ?? 1, runnerId: opts.runnerId ?? null };
@@ -126,7 +137,7 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
       }),
     },
     chatThread: {
-      findUnique: vi.fn(async () => ({ ...thread, worktrees: [{ ...thread, id: 'W', threadId: 'T', repoId: 'R' }] })),
+      findUnique: vi.fn(async () => ({ ...thread, worktrees: [{ ...worktree }] })),
       update: vi.fn(async ({ data }: { data: Partial<typeof thread> }) => {
         // Prisma rejects an update with no fields ("at least one field is required"), aborting the fold transaction.
         if (Object.keys(data).length === 0) throw new Error('chatThread.update: empty data');
@@ -134,13 +145,20 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
       }),
     },
     threadIngestCursor: { upsert: vi.fn(async () => cursor) },
-    // thread-grow-in-place US-003: every write-path and session_started fold mirrors onto the thread's only worktree.
-    threadWorktree: { findMany: vi.fn(async () => [{ id: 'W' }]), updateMany: vi.fn(async () => ({ count: 1 })) },
+    // thread-grow-in-place US-016: the worktree row owns every write-state column. A write is applied to this thread's
+    // only checkout; a session start's repo-filtered replace addresses worktrees by repository and is not.
+    threadWorktree: {
+      findMany: vi.fn(async () => [{ id: 'W' }]),
+      updateMany: vi.fn(async ({ where, data }: { where: { id?: string; threadId?: string; repoId?: unknown }; data: Partial<typeof worktree> }) => {
+        if (where.id === worktree.id || (where.threadId === 'T' && where.repoId === undefined)) Object.assign(worktree, data);
+        return { count: 1 };
+      }),
+    },
     // 1b-D4: the runner's stored capabilities decide the tools notice; a job with no runner never reads this.
     runner: { findUnique: vi.fn(async () => opts.runner ?? null) },
     $executeRaw: vi.fn(async () => 0),
   };
-  return { client, messages, thread };
+  return { client, messages, thread, worktree };
 }
 
 function repoWith(client: unknown, audit = { record: vi.fn().mockResolvedValue(undefined) }, emitter = new EventEmitter2(), committed = () => {}, projectMcp: unknown = { replacePendingTools: vi.fn(async () => undefined) }): PrismaThreadIngestRepository {
@@ -178,14 +196,14 @@ describe('thread publish events (US-012)', () => {
   });
 
   it('US-002 AC-6: publication event carries PR metadata and a null previous PR number', async () => {
-    const { client, thread } = fakeClient();
+    const { client, worktree } = fakeClient();
     const emitter = new EventEmitter2();
     const received: unknown[] = [];
     emitter.on('thread.spec.published', (event) => received.push(event));
     const line: ThreadLine = { type: 'published', sha: 'b'.repeat(40), paths: ['docs/spec.md'], ignored: [], specPresent: true,
       pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true } };
     await repoWith(client, undefined, emitter).fold(batch([line]));
-    expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
+    expect(worktree).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
     expect(received).toEqual([{ threadId: 'T', repoId: 'R', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null,
       previousPrNumber: null, pr: line.pr }]);
   });
@@ -200,17 +218,17 @@ describe('thread publish events (US-012)', () => {
   });
 
   it('US-002 AC-5: PR error preserves the existing PR URL and number', async () => {
-    const { client, thread } = fakeClient({ prNumber: 7 });
-    thread.prUrl = 'https://github.com/o/r/pull/7';
+    const { client, worktree } = fakeClient({ prNumber: 7 });
+    worktree.prUrl = 'https://github.com/o/r/pull/7';
     await repoWith(client).fold(batch([{ ...(published as Extract<ThreadLine, { type: 'published' }>), pr: { error: 'push_failed' } }]));
-    expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: 'push_failed' });
+    expect(worktree).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: 'push_failed' });
   });
 
   it('US-002 AC-2: PR URL and number are set and the previous PR error is cleared', async () => {
-    const { client, thread } = fakeClient();
-    thread.prError = 'push_failed';
+    const { client, worktree } = fakeClient();
+    worktree.prError = 'push_failed';
     await repoWith(client).fold(batch([{ ...(published as Extract<ThreadLine, { type: 'published' }>), pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true } }]));
-    expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
+    expect(worktree).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
   });
 
   it('AC-2: write_doc alone emits no publication', async () => {
@@ -222,7 +240,7 @@ describe('thread publish events (US-012)', () => {
   });
 
   it('AC-13/14: listener failure is logged, metadata and live events survive, and later publications still emit', async () => {
-    const { client, thread } = fakeClient({ writtenPaths: ['docs/spec.md'], jobState: 'COMPLETED' });
+    const { client, worktree } = fakeClient({ writtenPaths: ['docs/spec.md'], jobState: 'COMPLETED' });
     const emitter = new EventEmitter2();
     const listen = vi.fn().mockRejectedValueOnce(new Error('listener failed')).mockResolvedValue(undefined);
     emitter.on('thread.spec.published', listen);
@@ -231,7 +249,7 @@ describe('thread publish events (US-012)', () => {
     const result = await repoWith(client, undefined, emitter).fold(batch([published, published]));
     expect(listen).toHaveBeenCalledTimes(2);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('listener failed'));
-    expect(thread).toMatchObject({ publishedSha: 'b'.repeat(40), specPublished: true, writtenPaths: [],
+    expect(worktree).toMatchObject({ publishedSha: 'b'.repeat(40), specPublished: true, writtenPaths: [],
       lastWrite: { kind: 'published', jobId: 'J', sha: 'b'.repeat(40), paths: ['docs/spec.md'], ignored: ['other'] } });
     expect(result).toMatchObject({ costChanged: false, events: [expect.objectContaining({ type: 'thread', threadId: 'T' })] });
   });
@@ -817,45 +835,45 @@ const published = (over: Partial<Extract<ThreadLine, { type: 'published' }>> = {
 
 describe('PrismaThreadIngestRepository.fold write-path lines (US-002)', () => {
   it('US-002 AC-9: two write_doc lines for one path and one for another leave writtenPaths in first-seen order', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2 });
+    const { client, worktree } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([writeDoc('docs/a.md'), writeDoc('docs/a.md'), writeDoc('docs/b.md')]));
-    expect(thread.writtenPaths).toEqual(['docs/a.md', 'docs/b.md']);
+    expect(worktree.writtenPaths).toEqual(['docs/a.md', 'docs/b.md']);
   });
 
-  it('US-002 AC-9: write_doc lines append to the paths already on the thread across folds', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+  it('US-002 AC-9: write_doc lines append to the paths already on the worktree across folds', async () => {
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
     const repo = repoWith(client);
     await repo.fold(batch([writeDoc('docs/b.md')]));
     await repo.fold(batch([writeDoc('docs/a.md')]));
-    expect(thread.writtenPaths).toEqual(['docs/a.md', 'docs/b.md']);
+    expect(worktree.writtenPaths).toEqual(['docs/a.md', 'docs/b.md']);
   });
 
-  it('US-002 AC-9: a repeated write_doc for a path already held folds without an empty chatThread update', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+  it('US-002 AC-9: a repeated write_doc for a path already held folds without an empty worktree update', async () => {
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
     await expect(repoWith(client).fold(batch([writeDoc('docs/a.md')]))).resolves.toBeDefined();
-    expect(client.chatThread.update).not.toHaveBeenCalled();
-    expect(thread.writtenPaths).toEqual(['docs/a.md']);
+    expect(client.threadWorktree.updateMany).not.toHaveBeenCalled();
+    expect(worktree.writtenPaths).toEqual(['docs/a.md']);
   });
 
   it('US-002 AC-9: a write_doc line that is a duplicate in one batch still emits the thread live event', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2 });
+    const { client, worktree } = fakeClient({ nextSeq: 2 });
     const result = await repoWith(client).fold(batch([writeDoc('docs/a.md'), writeDoc('docs/a.md')]));
-    expect(thread.writtenPaths).toEqual(['docs/a.md']);
+    expect(worktree.writtenPaths).toEqual(['docs/a.md']);
     expect(result.events.filter((event) => event.type === 'thread')).toHaveLength(1);
   });
 
   it('US-002 AC-10: a write_doc line beyond 200 distinct paths does not add its path', async () => {
     const full = Array.from({ length: 200 }, (_, i) => `d${i}.md`);
-    const { client, thread } = fakeClient({ nextSeq: 2, writtenPaths: full });
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: full });
     await repoWith(client).fold(batch([writeDoc('overflow.md')]));
-    expect(thread.writtenPaths).toHaveLength(200);
-    expect(thread.writtenPaths).not.toContain('overflow.md');
+    expect(worktree.writtenPaths).toHaveLength(200);
+    expect(worktree.writtenPaths).not.toContain('overflow.md');
   });
 
   it('US-002 AC-11: a published line sets publishedSha, specPublished, empties writtenPaths and records lastWrite', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
     await repoWith(client).fold(batch([published({ at: '2026-10-15T00:00:00.000Z' })]));
-    expect(thread).toMatchObject({
+    expect(worktree).toMatchObject({
       publishedSha: 'a'.repeat(40),
       specPublished: true,
       writtenPaths: [],
@@ -864,15 +882,15 @@ describe('PrismaThreadIngestRepository.fold write-path lines (US-002)', () => {
   });
 
   it('US-016: a published PR failure detail survives the ingest fold in the stored lastWrite wire shape', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2 });
+    const { client, worktree } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([published({
       pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
     })]));
-    expect(thread.lastWrite).toMatchObject({
+    expect(worktree.lastWrite).toMatchObject({
       kind: 'published',
       pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
     });
-    expect(client.chatThread.update).toHaveBeenCalledWith(expect.objectContaining({
+    expect(client.threadWorktree.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         lastWrite: expect.objectContaining({
           kind: 'published',
@@ -883,54 +901,53 @@ describe('PrismaThreadIngestRepository.fold write-path lines (US-002)', () => {
   });
 
   it('US-002 AC-11: a published line without at stamps lastWrite.at with the fold clock', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2 });
+    const { client, worktree } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([published()]));
-    expect((thread.lastWrite as { at: string }).at).toEqual(expect.any(String));
-    expect(Number.isNaN(Date.parse((thread.lastWrite as { at: string }).at))).toBe(false);
+    expect((worktree.lastWrite as { at: string }).at).toEqual(expect.any(String));
+    expect(Number.isNaN(Date.parse((worktree.lastWrite as { at: string }).at))).toBe(false);
   });
 
   it('US-002 AC-12: a publish_failed line sets lastWrite to publish_failed with the reason and the line at', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
     await repoWith(client).fold(batch([{ type: 'publish_failed', at: '2026-10-15T02:00:00.000Z', reason: 'branch_moved' }]));
-    expect(thread.lastWrite).toEqual({ kind: 'publish_failed', jobId: 'J', at: '2026-10-15T02:00:00.000Z', reason: 'branch_moved' });
-    expect(thread.writtenPaths).toEqual(['docs/a.md']);
+    expect(worktree.lastWrite).toEqual({ kind: 'publish_failed', jobId: 'J', at: '2026-10-15T02:00:00.000Z', reason: 'branch_moved' });
+    expect(worktree.writtenPaths).toEqual(['docs/a.md']);
   });
 
-  it('US-002 AC-13: a discarded line empties writtenPaths, records the tip and drops stale from the stored session', async () => {
+  it('US-016: a discarded line empties writtenPaths, records the tip and clears the worktree stale flag', async () => {
     const tip = 'd'.repeat(40);
-    const { client, thread } = fakeClient({
-      nextSeq: 2,
-      writtenPaths: ['docs/a.md'],
-      session: { jobId: 'J', state: 'live', resumed: false, contextReset: false, reason: null, at: 'A', stale: true },
-    });
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+    worktree.stale = true;
     await repoWith(client).fold(batch([{ type: 'discarded', tipSha: tip }]));
-    expect(thread.writtenPaths).toEqual([]);
-    expect(thread.lastWrite).toMatchObject({ kind: 'discarded', sha: tip });
-    expect(thread.session).not.toHaveProperty('stale');
-    expect(thread.session).toMatchObject({ jobId: 'J', state: 'live' });
+    expect(worktree.writtenPaths).toEqual([]);
+    expect(worktree.lastWrite).toMatchObject({ kind: 'discarded', sha: tip });
+    expect(worktree.stale).toBe(false);
   });
 
   it('US-002 AC-13: discard_failed sets lastWrite to discard_failed and leaves writtenPaths', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+    const { client, worktree } = fakeClient({ nextSeq: 2, writtenPaths: ['docs/a.md'] });
+    worktree.stale = true;
     await repoWith(client).fold(batch([{ type: 'discard_failed', reason: 'git_error' }]));
-    expect(thread.lastWrite).toMatchObject({ kind: 'discard_failed', reason: 'git_error', jobId: 'J' });
-    expect(thread.writtenPaths).toEqual(['docs/a.md']);
+    expect(worktree.lastWrite).toMatchObject({ kind: 'discard_failed', reason: 'git_error', jobId: 'J' });
+    expect(worktree.writtenPaths).toEqual(['docs/a.md']);
+    expect(worktree.stale).toBe(true);
   });
 
-  it('US-002 AC-14: a session_started line with stale true stores a live session with stale true', async () => {
-    const { client, thread } = fakeClient({ nextSeq: 2 });
+  it('US-016: a legacy session_started stale true marks the only worktree stale and stores no stale on the session', async () => {
+    const { client, thread, worktree } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([sessionStarted({ stale: true })]));
-    expect(thread.session).toEqual({ jobId: 'J', state: 'live', resumed: false, contextReset: false, reason: null, at: '2026-10-14T00:00:00.000Z', stale: true });
+    expect(worktree.stale).toBe(true);
+    expect(thread.session).toEqual({ jobId: 'J', state: 'live', resumed: false, contextReset: false, reason: null, at: '2026-10-14T00:00:00.000Z' });
   });
 
-  it.each(['session_closed', 'session_failed'] as const)('%s preserves stale until a successful discard', async (type) => {
-    const { client, thread } = fakeClient({ nextSeq: 2 });
+  it.each(['session_closed', 'session_failed'] as const)('%s leaves the worktree stale flag for a discard to clear', async (type) => {
+    const { client, worktree } = fakeClient({ nextSeq: 2 });
     const repo = repoWith(client);
     await repo.fold(batch([sessionStarted({ stale: true })]));
     await repo.fold(batch([{ type, reason: 'idle' }]));
-    expect(thread.session).toMatchObject({ jobId: 'J', stale: true, state: type === 'session_closed' ? 'closed' : 'failed' });
+    expect(worktree.stale).toBe(true);
     await repo.fold(batch([{ type: 'discarded', tipSha: 'd'.repeat(40) }]));
-    expect(thread.session).not.toHaveProperty('stale');
+    expect(worktree.stale).toBe(false);
   });
 
   it('a close for another job does not inherit the old session stale flag', async () => {

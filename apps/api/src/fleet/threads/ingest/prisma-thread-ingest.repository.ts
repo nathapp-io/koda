@@ -39,7 +39,7 @@ const UNFOLDED_STREAM_LIMIT = 200;
 const QUESTION_TEXT_MAX = 2048;
 
 /** A ThreadSession as stored in `ChatThread.session` (the API `session` JSON). */
-interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus; mcpCatalog?: Record<string, ThreadMcpCatalogEntry> }
+interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus; mcpCatalog?: Record<string, ThreadMcpCatalogEntry> }
 
 /** JSONB rejects lone UTF-16 surrogates; replace malformed code units while preserving valid pairs. */
 function wellFormedJsonString(value: string): string {
@@ -710,7 +710,6 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       const notice = await this.sessionNotices(threadId, runnerId);
       const session: StoredSession = {
         jobId: batch.jobId, state: 'live', resumed: line.resumed, contextReset: turn?.resume === true && !line.resumed, reason: null, at,
-        ...(line.stale === true ? { stale: true as const } : {}),
         ...notice,
       };
       await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
@@ -739,11 +738,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       state: line.type === 'session_closed' ? 'closed' : 'failed',
       resumed: current?.resumed ?? false,
       contextReset: current?.contextReset ?? false,
-      // A same-job close keeps the session's own facts (1b-D4's and 1c-b-D8's notices, 1a's stale flag).
+      // A same-job close keeps the session's own facts (1b-D4's and 1c-b-D8's notices).
       ...(current?.kodaToolsUnavailableOn !== undefined ? { kodaToolsUnavailableOn: current.kodaToolsUnavailableOn } : {}),
       ...(current?.projectCodeUnavailableOn !== undefined ? { projectCodeUnavailableOn: current.projectCodeUnavailableOn } : {}),
-      // Closing a stale session must leave Discard available; only a successful discard clears it.
-      ...(current?.stale === true ? { stale: true as const } : {}),
       // thread-mcp US-008: the status the session opened with outlives the session itself.
       ...(current?.mcp === undefined ? {} : { mcp: current.mcp }),
       ...(current?.mcpCatalog === undefined ? {} : { mcpCatalog: current.mcpCatalog }),
@@ -900,12 +897,13 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
   }
 
   /**
-   * Folds one write-path line (fleet S5a §4) into the thread's write columns. The caller holds the thread row lock, so
-   * the row read here is the one the single update writes back over.
+   * Folds one write-path line (fleet S5a §4) into the addressed worktree row: its write state, its PR and its review
+   * live there since thread-grow-in-place US-003/US-016. The caller holds the thread row lock, so the row read here is
+   * the one the single update writes back over.
    */
   private async foldWriteLine(batch: ThreadIngestBatch, threadId: string, line: WriteLine): Promise<ThreadSpecPublishedEvent | null> {
     const db = this.prisma.client;
-    const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: { kind: true, session: true, ...THREAD_WITH_WORKTREES } });
+    const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: THREAD_WITH_WORKTREES });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
     const worktrees = (thread.worktrees ?? []).map(mapThreadWorktree);
     const worktree = line.repoId !== undefined ? worktrees.find((row) => row.repoId === line.repoId) : worktrees.length === 1 ? worktrees[0] : undefined;
@@ -921,48 +919,25 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ? await db.fleetThreadTurn.findUnique({ where: { jobId: batch.jobId }, select: { openPr: true } })
       : null;
     const patch: WriteFoldPatch = writeLinePatch(
-      {
-        writtenPaths: worktree.writtenPaths,
-        session: (thread.session as unknown as StoredSession | null) ?? null,
-        openPr: turn?.openPr === true,
-      },
+      { writtenPaths: worktree.writtenPaths, openPr: turn?.openPr === true },
       line,
       { jobId: batch.jobId, at: new Date().toISOString() },
     );
     // A patch with no keys (a duplicate path, or a path past the cap) has nothing to write, and Prisma rejects an
     // update with empty data. The caller still marks the thread changed, so the live event is emitted.
-    const data = this.writePatchData(patch);
-    if (thread.kind === 'REPO' && Object.keys(data).length > 0) await db.chatThread.update({ where: { id: threadId }, data });
-    // The addressed checkout owns write state. Keep the legacy REPO mirror until US-016;
-    // a PROJECT publication must never overwrite another checkout's state.
-    const worktreeData = this.worktreePatchData(patch, line.type === 'discarded' ? false : undefined);
-    if (Object.keys(worktreeData).length > 0) await db.threadWorktree.updateMany({ where: { id: worktree.id }, data: worktreeData });
+    const data = this.worktreePatchData(patch);
+    if (Object.keys(data).length > 0) await db.threadWorktree.updateMany({ where: { id: worktree.id }, data });
     return line.type === 'published' ? {
       threadId, repoId: worktree.repoId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
       ...(line.pr !== undefined ? { pr: line.pr } : {}),
     } : null;
   }
 
-  /** Maps a fold patch onto `ChatThread` columns. Keys the patch leaves out are not touched. */
-  private writePatchData(patch: WriteFoldPatch): Prisma.ChatThreadUncheckedUpdateInput {
-    const data: Prisma.ChatThreadUncheckedUpdateInput = {};
-    if (patch.writtenPaths !== undefined) data.writtenPaths = patch.writtenPaths;
-    if (patch.publishedSha !== undefined) data.publishedSha = patch.publishedSha;
-    if (patch.prUrl !== undefined) data.prUrl = patch.prUrl;
-    if (patch.prNumber !== undefined) data.prNumber = patch.prNumber;
-    if (patch.prError !== undefined) data.prError = patch.prError;
-    if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
-    if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
-    if (patch.session !== undefined) data.session = patch.session as unknown as Prisma.InputJsonValue;
-    return data;
-  }
-
   /**
-   * thread-grow-in-place US-003: maps the same fold patch onto `ThreadWorktree` columns — every write-state key
-   * `writePatchData` maps except the thread's own `session`; `stale` comes from the line when it implies one
-   * (`discarded` clears it, a `session_started` sets it).
+   * Maps a fold patch onto `ThreadWorktree` columns. Keys the patch leaves out are not touched; `stale` is the
+   * patch's own (`discarded` clears it — a `session_started` clears and sets it from the line itself).
    */
-  private worktreePatchData(patch: WriteFoldPatch, stale?: boolean): Prisma.ThreadWorktreeUpdateManyMutationInput {
+  private worktreePatchData(patch: WriteFoldPatch): Prisma.ThreadWorktreeUpdateManyMutationInput {
     const data: Prisma.ThreadWorktreeUpdateManyMutationInput = {};
     if (patch.writtenPaths !== undefined) data.writtenPaths = patch.writtenPaths;
     if (patch.publishedSha !== undefined) data.publishedSha = patch.publishedSha;
@@ -971,7 +946,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (patch.prError !== undefined) data.prError = patch.prError;
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
     if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
-    if (stale !== undefined) data.stale = stale;
+    if (patch.stale !== undefined) data.stale = patch.stale;
     return data;
   }
 

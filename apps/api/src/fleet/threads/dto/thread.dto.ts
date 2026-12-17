@@ -3,7 +3,7 @@ import { Allow } from 'class-validator';
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
 import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
-import type { ChatMessageInputExpansion, ChatThreadTicket, ThreadSession, ThreadTodos, ThreadWriteResult } from '../domain/chat-thread.domain';
+import type { ChatMessageInputExpansion, ChatThreadTicket, ThreadSession, ThreadTodos } from '../domain/chat-thread.domain';
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { ChatThreadHandoff } from '../domain/chat-thread.domain';
 import { UNPLACEABLE_VERDICTS } from '../../jobs/unplaceable-verdict';
@@ -87,7 +87,7 @@ export class ThreadDto {
   @ApiProperty({ type: [ThreadPendingApprovalDto], description: 'The answerable session approvals the thread waits on, oldest first (US-007)' }) pendingApprovals: ThreadPendingApprovalDto[];
   @ApiProperty({ nullable: true, type: 'object', properties: {
     jobId: { type: 'string' }, state: { type: 'string', enum: ['live', 'closed', 'failed'] }, resumed: { type: 'boolean' },
-    contextReset: { type: 'boolean' }, reason: { type: 'string', nullable: true }, at: { type: 'string' }, stale: { type: 'boolean' },
+    contextReset: { type: 'boolean' }, reason: { type: 'string', nullable: true }, at: { type: 'string' },
     kodaToolsUnavailableOn: { type: 'string', description: 'Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)' },
     projectCodeUnavailableOn: { type: 'string', description: 'Set when the hosting runner does not advertise projectCode on a PROJECT thread (S5b 1c-b-D8)' },
     // thread-mcp US-008: the MCP status the session opened with, kept when the same job closes it.
@@ -141,16 +141,7 @@ export class ThreadDto {
   @ApiProperty() lastActivityAt: Date;
   @ApiProperty() createdAt: Date;
   @ApiProperty({ nullable: true, type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' }, requesterUserId: { type: 'string', nullable: true } } }) activeJob: { id: string; state: string; requesterUserId: string | null } | null;
-  @ApiProperty({ type: [String] }) writtenPaths: string[];
-  @ApiProperty({ nullable: true, type: String }) publishedSha: string | null;
-  @ApiProperty() specPublished: boolean;
   @ApiProperty({ nullable: true, type: 'object', properties: { userId: { type: 'string' }, at: { type: 'string', format: 'date-time' }, costCapUsd: { type: 'string' } } }) preApproval: { userId: string; at: string; costCapUsd: string } | null;
-  @ApiProperty({ nullable: true, type: 'object', additionalProperties: true }) lastWrite: ThreadWriteResult | null;
-  @ApiProperty({ nullable: true, type: String }) prUrl: string | null;
-  @ApiProperty({ nullable: true, type: Number }) prNumber: number | null;
-  @ApiProperty({ nullable: true, type: String }) prError: string | null;
-  @ApiProperty({ nullable: true, type: String }) prReviewJobId: string | null;
-  @ApiProperty({ nullable: true, type: String }) prReviewError: string | null;
   @ApiProperty({
     type: [ThreadWorktreeDto],
     description: 'The thread\'s worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)',

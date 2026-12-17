@@ -33,7 +33,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -915,12 +915,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
-   * thread-grow-in-place US-003: records who asked for the draft PR on the thread and mirrors it onto the thread's
-   * only worktree row. Caller holds the thread row lock.
+   * thread-grow-in-place US-003: records who asked for the draft PR on the addressed worktree row. Caller holds the
+   * thread row lock.
    */
   private async markPrRequested(threadId: string, userId: string, repoId: string): Promise<void> {
     const data = { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) };
-    await this.prisma.client.chatThread.updateMany({ where: { id: threadId, kind: 'REPO' }, data });
     await this.prisma.client.threadWorktree.updateMany({ where: { threadId, repoId }, data });
   }
 
@@ -956,22 +955,17 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
-   * thread-publish-pr US-005: the review outcome on the thread. A job id also clears `prReviewError`, so the
-   * thread never shows an old refusal beside a live review job.
+   * thread-publish-pr US-005: the review outcome on the addressed worktree row. A job id also clears
+   * `prReviewError`, so the thread never shows an old refusal beside a live review job.
    *
-   * thread-grow-in-place US-003: the thread row and its only worktree row are written in one transaction, so a
-   * failed second write never leaves the two representations disagreeing. Still no row lock: the rows it touches
-   * are this thread's own bookkeeping and nothing else reads them inside a transaction.
+   * No row lock: what it writes is this thread's own bookkeeping and nothing reads it back inside a transaction.
    */
   async recordPrReview(threadId: string, update: ThreadPrReviewUpdate, repoId?: string): Promise<void> {
     const data = 'jobId' in update
       ? { prReviewJobId: update.jobId, prReviewError: null }
       : { prReviewError: update.error };
-    await this.txManager.run(async () => {
-      const worktree = resolveThreadWorktree(await this.listWorktrees(threadId), repoId);
-      await this.prisma.client.chatThread.updateMany({ where: { id: threadId, kind: 'REPO' }, data });
-      await this.prisma.client.threadWorktree.updateMany({ where: { threadId, repoId: worktree.repoId }, data });
-    });
+    const worktree = resolveThreadWorktree(await this.listWorktrees(threadId), repoId);
+    await this.prisma.client.threadWorktree.updateMany({ where: { threadId, repoId: worktree.repoId }, data });
   }
 
   /**
@@ -1891,11 +1885,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       pendingApprovals: readPendingApprovals(row.pendingApprovals),
       lastActivityAt: row.lastActivityAt, createdAt: row.createdAt,
       activeJob: activeJob && { id: activeJob.id, state: activeJob.state, requesterUserId: activeJob.requestedByType === 'USER' ? activeJob.requestedById : null },
-      writtenPaths: row.writtenPaths, publishedSha: row.publishedSha, specPublished: row.specPublished,
       preApproval: (row.preApproval as unknown as ThreadPreApproval | null) ?? null,
-      lastWrite: (row.lastWrite as unknown as ThreadWriteResult | null) ?? null,
-      prUrl: row.prUrl, prNumber: row.prNumber, prError: row.prError,
-      prReviewJobId: row.prReviewJobId, prReviewError: row.prReviewError,
       // thread-grow-in-place US-002: every thread read loads its worktrees in the same query (`THREAD_WITH_WORKTREES`),
       // so this stays synchronous; a row read without the include maps to no worktrees rather than failing.
       worktrees: (row.worktrees ?? []).map(mapThreadWorktree),

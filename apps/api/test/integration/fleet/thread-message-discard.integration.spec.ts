@@ -240,7 +240,8 @@ describeIntegration('thread message discard (PG, thread-steer US-005)', () => {
     if (!first.jobId) throw new Error('the first send must start a turn');
     // The turn is live on the runner and has already taken its message; only queued input is left.
     await prisma.fleetJob.update({ where: { id: first.jobId }, data: { state: 'RUNNING', runnerId, leaseEpoch: 1, startedAt: new Date(), firstStartedAt: new Date() } });
-    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId, writtenPaths: ['docs/a.md'], mode: 'full' } });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId, mode: 'full' } });
+    await prisma.threadWorktree.updateMany({ where: { threadId }, data: { writtenPaths: ['docs/a.md'] } });
     await prisma.chatMessage.update({ where: { id: first.message.id }, data: { status: 'complete' } });
     await seedMessage(threadId, 'waiting');
 

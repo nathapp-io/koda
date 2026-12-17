@@ -42,13 +42,24 @@ describeDb('US-003 thread publish', () => {
 
   afterAll(async () => { if (app) await app.close(); });
 
+  // thread-grow-in-place US-016: every checkout field lives on the thread's worktree row, so `over` keys that name
+  // one seed that row instead of the (now column-less) thread row.
   const makeThread = (over: Record<string, unknown> = {}) => {
+    const { writtenPaths, prRequestedById, prRequestedByType, specPublished, publishedSha, ...threadOver } = over;
     const feature = `publish-${Math.random().toString(36).slice(2)}`;
+    const specPath = '.nax/features/publish/spec.md';
     return db.chatThread.create({ data: {
       projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature,
       title: 'Publish test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-      specPath: '.nax/features/publish/spec.md', ...over,
-      worktrees: { create: { repoId: world.repoId, feature, baseRef: 'trunk', specPath: '.nax/features/publish/spec.md', writtenPaths: (over.writtenPaths ?? []) as string[] } },
+      specPath, ...threadOver,
+      worktrees: { create: {
+        repoId: world.repoId, feature, baseRef: 'trunk', specPath,
+        writtenPaths: (writtenPaths as string[] | undefined) ?? [],
+        ...(prRequestedById === undefined ? {} : { prRequestedById: prRequestedById as string }),
+        ...(prRequestedByType === undefined ? {} : { prRequestedByType: prRequestedByType as string }),
+        ...(specPublished === undefined ? {} : { specPublished: specPublished as boolean }),
+        ...(publishedSha === undefined ? {} : { publishedSha: publishedSha as string | null }),
+      } },
     } });
   };
   const publish = (id: string, token = world.tokens.dev, body?: unknown) => {
@@ -347,14 +358,14 @@ describeDb('US-003 thread publish', () => {
     const runner = await makeRunner(`publish-pr-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
     const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
     await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
-    expect(await db.chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
+    expect(await db.threadWorktree.findFirstOrThrow({ where: { threadId: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
   });
 
   it('US-003 AC-6: publish without openPr preserves the stored requester', async () => {
     const runner = await makeRunner(`publish-pr-false-${Math.random().toString(36).slice(2)}`);
     const thread = await makeThread({ runnerId: runner.id, mode: 'full', prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
     await publish(thread.id).expect(200);
-    expect(await db.chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
+    expect(await db.threadWorktree.findFirstOrThrow({ where: { threadId: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
   });
 
   // B1 live-session coverage: an ask/full thread with no written path publishes INTO its idle live session.

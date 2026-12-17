@@ -29708,9 +29708,6 @@
               "at": {
                 "type": "string"
               },
-              "stale": {
-                "type": "boolean"
-              },
               "kodaToolsUnavailableOn": {
                 "type": "string",
                 "description": "Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)"
@@ -29936,19 +29933,6 @@
               }
             }
           },
-          "writtenPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publishedSha": {
-            "type": "string",
-            "nullable": true
-          },
-          "specPublished": {
-            "type": "boolean"
-          },
           "preApproval": {
             "type": "object",
             "nullable": true,
@@ -29964,31 +29948,6 @@
                 "type": "string"
               }
             }
-          },
-          "lastWrite": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
-          },
-          "prUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "prNumber": {
-            "type": "number",
-            "nullable": true
-          },
-          "prError": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewJobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewError": {
-            "type": "string",
-            "nullable": true
           },
           "worktrees": {
             "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
@@ -30043,16 +30002,7 @@
           "lastActivityAt",
           "createdAt",
           "activeJob",
-          "writtenPaths",
-          "publishedSha",
-          "specPublished",
           "preApproval",
-          "lastWrite",
-          "prUrl",
-          "prNumber",
-          "prError",
-          "prReviewJobId",
-          "prReviewError",
           "worktrees"
         ]
       },
@@ -30246,9 +30196,6 @@
               "at": {
                 "type": "string"
               },
-              "stale": {
-                "type": "boolean"
-              },
               "kodaToolsUnavailableOn": {
                 "type": "string",
                 "description": "Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)"
@@ -30474,19 +30421,6 @@
               }
             }
           },
-          "writtenPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publishedSha": {
-            "type": "string",
-            "nullable": true
-          },
-          "specPublished": {
-            "type": "boolean"
-          },
           "preApproval": {
             "type": "object",
             "nullable": true,
@@ -30502,31 +30436,6 @@
                 "type": "string"
               }
             }
-          },
-          "lastWrite": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
-          },
-          "prUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "prNumber": {
-            "type": "number",
-            "nullable": true
-          },
-          "prError": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewJobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewError": {
-            "type": "string",
-            "nullable": true
           },
           "worktrees": {
             "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
@@ -30589,16 +30498,7 @@
           "lastActivityAt",
           "createdAt",
           "activeJob",
-          "writtenPaths",
-          "publishedSha",
-          "specPublished",
           "preApproval",
-          "lastWrite",
-          "prUrl",
-          "prNumber",
-          "prError",
-          "prReviewJobId",
-          "prReviewError",
           "worktrees",
           "projectSlug",
           "projectName"
@@ -30944,9 +30844,6 @@
               "at": {
                 "type": "string"
               },
-              "stale": {
-                "type": "boolean"
-              },
               "kodaToolsUnavailableOn": {
                 "type": "string",
                 "description": "Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)"
@@ -31172,19 +31069,6 @@
               }
             }
           },
-          "writtenPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publishedSha": {
-            "type": "string",
-            "nullable": true
-          },
-          "specPublished": {
-            "type": "boolean"
-          },
           "preApproval": {
             "type": "object",
             "nullable": true,
@@ -31200,31 +31084,6 @@
                 "type": "string"
               }
             }
-          },
-          "lastWrite": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
-          },
-          "prUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "prNumber": {
-            "type": "number",
-            "nullable": true
-          },
-          "prError": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewJobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewError": {
-            "type": "string",
-            "nullable": true
           },
           "worktrees": {
             "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
@@ -31338,16 +31197,7 @@
           "lastActivityAt",
           "createdAt",
           "activeJob",
-          "writtenPaths",
-          "publishedSha",
-          "specPublished",
           "preApproval",
-          "lastWrite",
-          "prUrl",
-          "prNumber",
-          "prError",
-          "prReviewJobId",
-          "prReviewError",
           "worktrees",
           "movable",
           "sendRefusal",
@@ -31862,9 +31712,6 @@
               "at": {
                 "type": "string"
               },
-              "stale": {
-                "type": "boolean"
-              },
               "kodaToolsUnavailableOn": {
                 "type": "string",
                 "description": "Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)"
@@ -32090,19 +31937,6 @@
               }
             }
           },
-          "writtenPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publishedSha": {
-            "type": "string",
-            "nullable": true
-          },
-          "specPublished": {
-            "type": "boolean"
-          },
           "preApproval": {
             "type": "object",
             "nullable": true,
@@ -32118,31 +31952,6 @@
                 "type": "string"
               }
             }
-          },
-          "lastWrite": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
-          },
-          "prUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "prNumber": {
-            "type": "number",
-            "nullable": true
-          },
-          "prError": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewJobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewError": {
-            "type": "string",
-            "nullable": true
           },
           "worktrees": {
             "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
@@ -32182,16 +31991,7 @@
           "lastActivityAt",
           "createdAt",
           "activeJob",
-          "writtenPaths",
-          "publishedSha",
-          "specPublished",
           "preApproval",
-          "lastWrite",
-          "prUrl",
-          "prNumber",
-          "prError",
-          "prReviewJobId",
-          "prReviewError",
           "worktrees"
         ]
       },
@@ -32370,9 +32170,6 @@
               "at": {
                 "type": "string"
               },
-              "stale": {
-                "type": "boolean"
-              },
               "kodaToolsUnavailableOn": {
                 "type": "string",
                 "description": "Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)"
@@ -32598,19 +32395,6 @@
               }
             }
           },
-          "writtenPaths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publishedSha": {
-            "type": "string",
-            "nullable": true
-          },
-          "specPublished": {
-            "type": "boolean"
-          },
           "preApproval": {
             "type": "object",
             "nullable": true,
@@ -32626,31 +32410,6 @@
                 "type": "string"
               }
             }
-          },
-          "lastWrite": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
-          },
-          "prUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "prNumber": {
-            "type": "number",
-            "nullable": true
-          },
-          "prError": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewJobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "prReviewError": {
-            "type": "string",
-            "nullable": true
           },
           "worktrees": {
             "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
@@ -32749,16 +32508,7 @@
           "lastActivityAt",
           "createdAt",
           "activeJob",
-          "writtenPaths",
-          "publishedSha",
-          "specPublished",
           "preApproval",
-          "lastWrite",
-          "prUrl",
-          "prNumber",
-          "prError",
-          "prReviewJobId",
-          "prReviewError",
           "worktrees",
           "movable",
           "sendRefusal",

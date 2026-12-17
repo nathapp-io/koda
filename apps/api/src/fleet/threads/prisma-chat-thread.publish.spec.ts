@@ -98,16 +98,17 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     expect(prisma.client.chatThread.updateMany).not.toHaveBeenCalled();
   });
 
-  it('US-003 AC-5/6: stores publisher only when openPr is accepted', async () => {
+  it('US-016: stores the PR requester on the addressed worktree only when openPr is accepted', async () => {
     const { repo, prisma: { client } } = publishRepo({
       thread: { mode: 'full', writtenPaths: [] },
       runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } },
     });
     await repo.publish('P', 'T', 'U', false, true);
-    expect(client.chatThread.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { id: 'T', kind: 'REPO' }, data: { prRequestedById: 'U', prRequestedByType: 'USER' } });
-    client.chatThread.updateMany.mockClear();
-    await repo.publish('P', 'T', 'U', false, false);
+    expect(client.threadWorktree.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { threadId: 'T', repoId: 'R' }, data: { prRequestedById: 'U', prRequestedByType: 'USER' } });
     expect(client.chatThread.updateMany).not.toHaveBeenCalled();
+    client.threadWorktree.updateMany.mockClear();
+    await repo.publish('P', 'T', 'U', false, false);
+    expect(client.threadWorktree.updateMany).not.toHaveBeenCalled();
   });
 
   it('US-004 AC-1: publish guard reads worktree writtenPaths, not the thread mirror', async () => {

@@ -245,7 +245,6 @@ export class ThreadJobEffects {
       where: { threadId: job.threadId, ...(typeof repoId === 'string' ? { repoId } : {}) }, select: { id: true }, take: 2,
     });
     if (worktrees.length !== 1) return;
-    await this.prisma.client.chatThread.updateMany({ where: { id: job.threadId, kind: 'REPO' }, data });
     await this.prisma.client.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data });
   }
 

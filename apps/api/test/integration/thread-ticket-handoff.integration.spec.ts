@@ -37,7 +37,8 @@ describeIntegration('thread ticket handoffs (ticket-spec-step US-004)', () => {
       capabilities: { ...FLEET_CAPS, threadWrite: true, threadBackends: { native: ['m1'], acp: [] } }, daemonVersion: '0.1.0', protocolVersion: 4,
       bootId: `thread-handoff-boot-${seq}`, enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
-    await prisma.chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id, specPublished: true } });
+    await prisma.chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });
+    await prisma.threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
     await prisma.fleetJob.create({ data: { projectId: world.projectId, repoId: world.repoId, ref: `feat/${feature}`, command: 'PLAN', feature,
       planFrom: thread.specPath, profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
       state: 'COMPLETED', pinnedRunnerId: runner.id } });

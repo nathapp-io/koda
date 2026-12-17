@@ -48,10 +48,11 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
   }, 60_000);
   afterAll(async () => { await app?.close(); });
 
-  it('AC-1: publish endpoint refuses when only the thread row has written paths', async () => {
+  // thread-grow-in-place US-016: the eleven per-worktree columns are gone from `ChatThread`, so these reads are
+  // judged against the worktree row alone (there is no thread mirror left to contradict it).
+  it('AC-1: publish endpoint refuses when the worktree has no written paths', async () => {
     const runner = await createRunner();
     const threadId = await createThread(runner.id);
-    await db.chatThread.update({ where: { id: threadId }, data: { writtenPaths: ['x.md'] } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { writtenPaths: [] } });
 
     const response = await request(server()).post(`/api/projects/web/threads/${threadId}/publish`).set(auth()).send({}).expect(409);
@@ -60,10 +61,9 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
     expect(await db.fleetJob.count({ where: { threadId, command: 'THREAD' } })).toBe(0);
   });
 
-  it('AC-2: publish endpoint creates a PUBLISH turn from worktree paths when the thread mirror is empty', async () => {
+  it('AC-2: publish endpoint creates a PUBLISH turn from the worktree written paths', async () => {
     const runner = await createRunner();
     const threadId = await createThread(runner.id);
-    await db.chatThread.update({ where: { id: threadId }, data: { writtenPaths: [] } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { writtenPaths: ['x.md'] } });
 
     const response = await request(server()).post(`/api/projects/web/threads/${threadId}/publish`).set(auth()).send({}).expect(200);
@@ -72,10 +72,9 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ action: 'PUBLISH' });
   });
 
-  it('AC-3: plan endpoint refuses when only the thread row says the spec is published', async () => {
+  it('AC-3: plan endpoint refuses when the worktree spec is not published', async () => {
     const runner = await createRunner();
     const threadId = await createThread(runner.id);
-    await db.chatThread.update({ where: { id: threadId }, data: { specPublished: true } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { specPublished: false } });
 
     const response = await request(server()).post(`/api/projects/web/threads/${threadId}/plan`).set(auth()).send({}).expect(409);
@@ -84,9 +83,8 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
     expect(await db.fleetJob.count({ where: { threadId, command: 'PLAN' } })).toBe(0);
   });
 
-  it('AC-4: lockForFlow refuses when only the thread row says the spec is published', async () => {
+  it('AC-4: lockForFlow refuses when the worktree spec is not published', async () => {
     const threadId = await createThread((await createRunner()).id);
-    await db.chatThread.update({ where: { id: threadId }, data: { specPublished: true } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { specPublished: false } });
 
     await expect(app.get(ThreadsService).lockForFlow(world.projectId, threadId)).rejects.toMatchObject({ prefix: 'threads.notPublished' });
@@ -94,7 +92,6 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
 
   it('AC-5: lockForFlowTransition projects publishedSha from the requested repository worktree', async () => {
     const threadId = await createThread((await createRunner()).id);
-    await db.chatThread.update({ where: { id: threadId }, data: { publishedSha: 'a'.repeat(40) } });
     await db.threadWorktree.updateMany({ where: { threadId, repoId: world.repoId }, data: { publishedSha: 'b'.repeat(40) } });
 
     await expect(app.get(ThreadsService).lockForFlowTransition(world.projectId, threadId, world.repoId))
@@ -103,7 +100,6 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
 
   it('AC-5: prContext returns requester identity from persisted worktree values', async () => {
     const threadId = await createThread((await createRunner()).id);
-    await db.chatThread.update({ where: { id: threadId }, data: { prRequestedById: world.ids.dev, prRequestedByType: 'USER' } });
     await db.threadWorktree.updateMany({ where: { threadId }, data: { prRequestedById: world.ids.root, prRequestedByType: 'USER' } });
 
     await expect(app.get(ThreadsService).prContext(threadId)).resolves.toMatchObject({

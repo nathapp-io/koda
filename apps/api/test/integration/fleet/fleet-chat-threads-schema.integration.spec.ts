@@ -47,16 +47,24 @@ describeIntegration('fleet chat threads schema (PG)', () => {
     await expect(thread({ feature: 'after-archive' })).resolves.toMatchObject({ status: 'ACTIVE' });
   });
 
-  it('US-001 AC-1: a new thread reads back the write-path defaults', async () => {
-    const t = await thread({ feature: 'write-defaults' });
-    const row = await prisma.chatThread.findUniqueOrThrow({ where: { id: t.id } });
-    expect(row).toMatchObject({ writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null });
+  it('US-016: the ChatThread row carries no per-worktree column, and its worktree carries the write-path defaults', async () => {
+    const t = await thread({ feature: 'write-defaults', worktrees: { create: {
+      repoId: base.repoId, feature: 'write-defaults', baseRef: 'main', specPath: '.nax/features/write-defaults/spec.md',
+    } } });
+    const row = await prisma.chatThread.findUniqueOrThrow({ where: { id: t.id }, include: { worktrees: true } });
+    for (const column of ['writtenPaths', 'publishedSha', 'specPublished', 'lastWrite', 'prUrl', 'prNumber', 'prError', 'prRequestedById', 'prRequestedByType', 'prReviewJobId', 'prReviewError']) {
+      expect(Object.hasOwn(row, column)).toBe(false);
+    }
+    expect(row.worktrees[0]).toMatchObject({ writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null });
   });
 
-  it('US-001 AC-2: lastWrite round-trips the published JSON shape', async () => {
+  it('US-016: the worktree lastWrite round-trips the published JSON shape', async () => {
     const lastWrite = { kind: 'published', jobId: 'j1', at: '2026-10-15T00:00:00.000Z', sha: 'a'.repeat(40), paths: ['docs/a.md'], ignored: [] };
-    const t = await thread({ feature: 'last-write', lastWrite, writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true });
-    const row = await prisma.chatThread.findUniqueOrThrow({ where: { id: t.id } });
+    const t = await thread({ feature: 'last-write', worktrees: { create: {
+      repoId: base.repoId, feature: 'last-write', baseRef: 'main', specPath: '.nax/features/last-write/spec.md',
+      lastWrite, writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true,
+    } } });
+    const row = await prisma.threadWorktree.findFirstOrThrow({ where: { threadId: t.id } });
     expect(row.lastWrite).toEqual(lastWrite);
   });
 

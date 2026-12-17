@@ -1695,17 +1695,6 @@ model ChatThread {
   pendingQuestion Json? // { requestId, text, expiresAt }; written by B2
   session         Json? // S5a: the thread's session state, folded from the thread stream
   todos           Json? // thread-todo: { items, source, updatedAt } | null
-  writtenPaths    String[]  @default([]) // S5a write path: distinct paths write_doc touched (capped at 200)
-  publishedSha    String? // S5a write path: the sha of the last publish
-  specPublished   Boolean   @default(false) // S5a write path: a publish has carried the feature spec
-  lastWrite       Json? // S5a write path: ThreadWriteResult of the last Publish or Discard
-  prUrl           String?
-  prNumber        Int?
-  prError         String?
-  prRequestedById String?
-  prRequestedByType String?
-  prReviewJobId   String?
-  prReviewError   String?
   nextSeq         Int       @default(1)
   lastActivityAt  DateTime  @default(now())
   createdAt       DateTime  @default(now())
@@ -1735,10 +1724,10 @@ model ChatThread {
 /// `20270120090000_thread_worktrees` and inserted by its create); a PROJECT thread starts with none and grows one
 /// per repository its agent opens; a WORKSPACE thread never has one.
 ///
-/// The eleven per-worktree columns the thread row still carries (`writtenPaths` … `prReviewError`) are mirrored
-/// here by US-003, stop being read in US-004/US-005, and are dropped from the thread by the terminal migration.
-/// `stale` is this row's own: the thread's `session.stale` cannot say which checkout went stale once a thread has
-/// more than one.
+/// The eleven per-worktree columns the thread row carried (`writtenPaths` … `prReviewError`) were mirrored here by
+/// US-003, moved to this row by US-004/US-005 and dropped from the thread by migration
+/// `20270121090000_drop_thread_worktree_columns` (US-016): this row is their only home. `stale` is this row's own —
+/// a thread's session cannot say which checkout went stale once it has more than one.
 model ThreadWorktree {
   id                String   @id @default(cuid())
   threadId          String

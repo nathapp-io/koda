@@ -177,42 +177,45 @@ function publishPrisma() {
 }
 
 describe('ThreadJobEffects.onInputAck for THREAD_PUBLISH (US-004)', () => {
-  it('AC-8: a rejected publish ack writes publish_failed with the ack detail to the thread lastWrite', async () => {
-    const { prisma, chatThread } = publishPrisma();
+  it('US-016: a rejected publish ack writes publish_failed with the ack detail to the worktree lastWrite, never the thread', async () => {
+    const { prisma, chatThread, threadWorktree } = publishPrisma();
     await new ThreadJobEffects(prisma).onInputAck(publishCommand(), 'rejected', 'turn_running');
-    expect(chatThread.updateMany).toHaveBeenCalledWith({
-      where: { id: 'T', kind: 'REPO' },
+    expect(threadWorktree.updateMany).toHaveBeenCalledWith({
+      where: { id: 'W' },
       data: { lastWrite: { kind: 'publish_failed', jobId: 'JP', at: expect.any(String), reason: 'turn_running' } },
     });
+    expect(chatThread.updateMany).not.toHaveBeenCalled();
   });
 
   it('AC-8: the publish_failed lastWrite is stamped with the ack time', async () => {
-    const { prisma, chatThread } = publishPrisma();
+    const { prisma, threadWorktree } = publishPrisma();
     const before = Date.now();
     await new ThreadJobEffects(prisma).onInputAck(publishCommand(), 'rejected', 'turn_running');
-    const data = (chatThread.updateMany.mock.calls[0] as unknown as [{ data: { lastWrite: { at: string } } }])[0].data;
+    const data = (threadWorktree.updateMany.mock.calls[0] as unknown as [{ data: { lastWrite: { at: string } } }])[0].data;
     const at = Date.parse(data.lastWrite.at);
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(Date.now());
   });
 
   it('AC-8: a rejected publish ack with a detail longer than 64 characters keeps only 64', async () => {
-    const { prisma, chatThread } = publishPrisma();
+    const { prisma, threadWorktree } = publishPrisma();
     await new ThreadJobEffects(prisma).onInputAck(publishCommand(), 'rejected', 'x'.repeat(100));
-    const data = (chatThread.updateMany.mock.calls[0] as unknown as [{ data: { lastWrite: { reason: string } } }])[0].data;
+    const data = (threadWorktree.updateMany.mock.calls[0] as unknown as [{ data: { lastWrite: { reason: string } } }])[0].data;
     expect(data.lastWrite.reason).toBe('x'.repeat(64));
   });
 
   it('AC-8: a rejected publish ack with the publishing detail leaves lastWrite alone (its own result line follows)', async () => {
-    const { prisma, chatThread } = publishPrisma();
+    const { prisma, chatThread, threadWorktree } = publishPrisma();
     await new ThreadJobEffects(prisma).onInputAck(publishCommand(), 'rejected', 'publishing');
     expect(chatThread.updateMany).not.toHaveBeenCalled();
+    expect(threadWorktree.updateMany).not.toHaveBeenCalled();
   });
 
   it('AC-9: an ok publish ack writes nothing (the published line follows on the stream)', async () => {
-    const { prisma, chatThread } = publishPrisma();
+    const { prisma, chatThread, threadWorktree } = publishPrisma();
     await new ThreadJobEffects(prisma).onInputAck(publishCommand(), 'ok', '');
     expect(chatThread.updateMany).not.toHaveBeenCalled();
+    expect(threadWorktree.updateMany).not.toHaveBeenCalled();
   });
 
   it('AC-9: an ok publish ack does not rewrite the command payload either', async () => {

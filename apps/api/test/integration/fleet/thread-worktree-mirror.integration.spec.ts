@@ -99,8 +99,6 @@ describeIntegration('thread worktree write mirror (PG, US-003)', () => {
       lines: lines.map((line, i) => ({ line: parse(line), endOffset: (i + 1) * 10 })),
     }));
   const worktreeOf = (threadId: string) => prisma.threadWorktree.findFirstOrThrow({ where: { threadId } });
-  const writtenPathsOf = async (threadId: string): Promise<string[]> =>
-    (await prisma.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { writtenPaths: true } })).writtenPaths;
   const published = (over: object = {}): object => ({
     type: 'published', sha: SHA, paths: ['docs/a.md'], ignored: [], specPresent: true, ...over,
   });
@@ -109,13 +107,12 @@ describeIntegration('thread worktree write mirror (PG, US-003)', () => {
     await expect(expectGuardActive(app)).resolves.toBeUndefined();
   });
 
-  it('AC-1: ingesting write_doc appends the path to the worktree and the thread row', async () => {
+  it('AC-1: ingesting write_doc appends the path to the worktree row alone', async () => {
     const seed = await fresh('mirror-ac1');
 
     await foldLines(seed, [{ type: 'write_doc', path: 'docs/a.md', bytes: 12 }]);
 
     expect(await worktreeOf(seed.threadId)).toMatchObject({ writtenPaths: ['docs/a.md'] });
-    expect(await writtenPathsOf(seed.threadId)).toEqual(['docs/a.md']);
   });
 
   it('AC-2: ingesting published sets the worktree publishedSha, specPublished and empty writtenPaths', async () => {

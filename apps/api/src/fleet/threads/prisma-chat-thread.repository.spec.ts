@@ -531,37 +531,40 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     expect((await repo.get({ kind: 'project', projectId: 'P' }, 'T'))?.session).toBeNull();
   });
 
-  it('US-001 AC-14: get() maps writtenPaths, publishedSha, specPublished and lastWrite unchanged', async () => {
+  it('US-016: get() carries write-path state on the worktree only, never on the thread record', async () => {
     const lastWrite = { kind: 'published', jobId: 'j1', at: '2026-10-15T00:00:00.000Z', sha: 'a'.repeat(40), paths: ['docs/a.md'], ignored: [] };
-    const threadRow = {
-      id: 'T', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', runnerId: null,
-      backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: { toString: () => '5' },
-      costUsd: { toString: () => '0' }, tokens: null, specPath: 's', pendingQuestion: null, session: null,
-      writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite,
-      lastActivityAt: new Date(0), createdAt: new Date(0),
+    const worktreeRow = {
+      id: 'W', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: 's',
+      writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite, stale: false,
+      prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
+      prReviewJobId: null, prReviewError: null, createdAt: new Date(0), updatedAt: new Date(0), repo: { owner: 'acme', name: 'app' },
     };
-    const prisma = {
-      client: {
-        chatThread: { findFirst: vi.fn(async () => threadRow) },
-        fleetJob: { findFirst: vi.fn(async () => null) },
-      },
-    } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    const repo = repoOfThreadRow(threadRow({ worktrees: [worktreeRow] }));
+
     const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
-    expect(thread).toMatchObject({ writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite });
+
+    expect(thread?.worktrees).toEqual([expect.objectContaining({
+      repo: 'acme/app', writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite,
+    })]);
+    for (const field of ['writtenPaths', 'publishedSha', 'specPublished', 'lastWrite', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError']) {
+      expect(Object.hasOwn(thread as object, field)).toBe(false);
+    }
   });
 
-  it('US-001 AC-1: create() reads back the write-path defaults', async () => {
+  it('US-016: create() maps the thread record without any per-worktree field', async () => {
     const createdRow = {
       id: 'T', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', runnerId: null,
       backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: { toString: () => '5' },
       costUsd: { toString: () => '0' }, tokens: null, specPath: 's', pendingQuestion: null, session: null,
-      writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+      worktrees: [],
       lastActivityAt: new Date(0), createdAt: new Date(0),
     };
     const { repo } = createRepo(vi.fn(async () => createdRow));
     const thread = await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
-    expect(thread).toMatchObject({ writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null });
+    expect(thread).toMatchObject({ id: 'T', worktrees: [] });
+    for (const field of ['writtenPaths', 'publishedSha', 'specPublished', 'lastWrite', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError']) {
+      expect(Object.hasOwn(thread as object, field)).toBe(false);
+    }
   });
 
   it('US-003: create() writes specPath from the feature for a REPO thread and null for a PROJECT thread', async () => {
@@ -1506,46 +1509,29 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
     expect(fleetRepo.findUnique).not.toHaveBeenCalled();
   });
 
-  it('records a dispatched job id and clears the previous error', async () => {
-    const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
+  it('US-016: records a dispatched job id on the addressed worktree and clears the previous error', async () => {
+    const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' });
     await repository.recordPrReview('T', { jobId: 'J1' });
-    expect(chatThread.updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'T', kind: 'REPO' }, data: { prReviewJobId: 'J1', prReviewError: null },
+    expect(threadWorktree.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { threadId: 'T', repoId: 'R' }, data: { prReviewJobId: 'J1', prReviewError: null },
     });
+    expect(chatThread.updateMany).not.toHaveBeenCalled();
   });
 
-  it('records a skip reason without touching the job link', async () => {
-    const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
+  it('US-016: records a skip reason without touching the job link, and never the thread row', async () => {
+    const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' });
     await repository.recordPrReview('T', { error: 'dispatch_refused' });
-    expect(chatThread.updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'T', kind: 'REPO' }, data: { prReviewError: 'dispatch_refused' },
+    expect(threadWorktree.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { threadId: 'T', repoId: 'R' }, data: { prReviewError: 'dispatch_refused' },
     });
+    expect(chatThread.updateMany).not.toHaveBeenCalled();
   });
 
-  it('F1: runs the thread and worktree review writes in one transaction, so the two never disagree', async () => {
-    const order: string[] = [];
-    const txManager = {
-      run: vi.fn(async (fn: () => Promise<unknown>) => {
-        order.push('begin');
-        try { return await fn(); } finally { order.push('end'); }
-      }),
-    };
-    const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' }, null, txManager);
-    chatThread.updateMany.mockImplementation(async () => { order.push('thread'); return { count: 1 }; });
-    threadWorktree.updateMany.mockImplementation(async () => { order.push('worktree'); return { count: 1 }; });
-
-    await repository.recordPrReview('T', { jobId: 'J1' });
-
-    expect(txManager.run).toHaveBeenCalledOnce();
-    expect(order).toEqual(['begin', 'thread', 'worktree', 'end']);
-  });
-
-  it('F1: a rejected worktree write rejects the review record instead of leaving only the thread updated', async () => {
-    const { repository, threadWorktree, txManager } = build({ projectId: 'P', repoId: 'R' });
+  it('US-016: a rejected worktree write rejects the review record', async () => {
+    const { repository, threadWorktree } = build({ projectId: 'P', repoId: 'R' });
     threadWorktree.updateMany.mockRejectedValue(new Error('worktree write failed'));
 
     await expect(repository.recordPrReview('T', { jobId: 'J1' })).rejects.toThrow('worktree write failed');
-    expect(txManager.run).toHaveBeenCalledOnce();
   });
 });
 
