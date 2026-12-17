@@ -297,7 +297,7 @@ describe('FleetFlowAdvanceService.advance, decide phase', () => {
     await h.service.advance('flow-1', NOW);
 
     expect(h.order.slice(0, 2)).toEqual(['thread', 'flow']);
-    expect(h.threads.lockForFlowTransition).toHaveBeenCalledWith('p1', 'thread-1');
+    expect(h.threads.lockForFlowTransition).toHaveBeenCalledWith('p1', 'thread-1', 'repo-1');
     expect(h.repos.lockById).not.toHaveBeenCalled();
   });
 

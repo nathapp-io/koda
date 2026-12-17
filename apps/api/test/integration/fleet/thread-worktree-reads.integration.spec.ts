@@ -92,6 +92,15 @@ describeIntegration('thread action worktree reads (PG, US-004)', () => {
     await expect(app.get(ThreadsService).lockForFlow(world.projectId, threadId)).rejects.toMatchObject({ prefix: 'threads.notPublished' });
   });
 
+  it('AC-5: lockForFlowTransition projects publishedSha from the requested repository worktree', async () => {
+    const threadId = await createThread((await createRunner()).id);
+    await db.chatThread.update({ where: { id: threadId }, data: { publishedSha: 'a'.repeat(40) } });
+    await db.threadWorktree.updateMany({ where: { threadId, repoId: world.repoId }, data: { publishedSha: 'b'.repeat(40) } });
+
+    await expect(app.get(ThreadsService).lockForFlowTransition(world.projectId, threadId, world.repoId))
+      .resolves.toMatchObject({ publishedSha: 'b'.repeat(40) });
+  });
+
   it('AC-5: prContext returns requester identity from persisted worktree values', async () => {
     const threadId = await createThread((await createRunner()).id);
     await db.chatThread.update({ where: { id: threadId }, data: { prRequestedById: world.ids.dev, prRequestedByType: 'USER' } });

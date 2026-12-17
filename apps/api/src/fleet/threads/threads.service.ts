@@ -12,7 +12,7 @@ import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SkillsService } from '../../skills/skills.service';
 import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domain/fleet-repo.domain';
-import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
+import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type FlowThreadRecord, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateThread, type CreateThreadInput } from './thread-input';
 import { validateImageIds } from './images/attach-images';
 import { assertThreadServed } from './thread-backend-served';
@@ -146,21 +146,23 @@ export class ThreadsService {
    * Archived, disabled or runner-less threads must still allow their existing flow to stop.
    * The caller owns the transaction and takes the flow row lock next.
    */
-  lockForFlowTransition(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
-    return this.threads.lockForFlow(projectId, threadId);
+  async lockForFlowTransition(projectId: string, threadId: string, repoId: string): Promise<FlowThreadRecord | null> {
+    const thread = await this.threads.lockForFlow(projectId, threadId);
+    if (!thread) return null;
+    return { ...thread, publishedSha: thread.worktrees.find((worktree) => worktree.repoId === repoId)?.publishedSha ?? null };
   }
 
-  async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord> {
+  async lockForFlow(projectId: string, threadId: string): Promise<FlowThreadRecord> {
     const thread = await this.threads.lockForFlow(projectId, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     if (thread.kind !== 'REPO') throw new ConflictAppException({}, 'threads.notRepoThread');
-    const worktree = thread.worktrees[0];
+    const worktree = thread.worktrees.find((row) => row.repoId === thread.repoId);
     if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
     if (!worktree.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
-    return thread;
+    return { ...thread, publishedSha: worktree.publishedSha };
   }
 
   setPreApproval(projectId: string, threadId: string, userId: string, costCapUsd: string): Promise<ChatThreadRecord> {

@@ -201,6 +201,9 @@ export interface ChatThreadRecord {
   homeProject?: { slug: string; name: string };
 }
 
+/** Flow-facing thread read: published SHA is projected from the flow's repository worktree. */
+export type FlowThreadRecord = ChatThreadRecord & { publishedSha: string | null };
+
 export interface ThreadHandoffJob { jobId: string; state: string; stateReason: string | null }
 export type ChatThreadHandoff = { plan: ThreadHandoffJob | null; run: ThreadHandoffJob | null };
 

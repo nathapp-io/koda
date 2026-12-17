@@ -58,6 +58,7 @@ integration('thread publication -> flow respec', () => {
   };
   const publishEvent = async (paths = [PATH], sha = NEW, continuity = true) => {
     await db.chatThread.update({ where: { id: threadId }, data: { publishedSha: NEW } });
+    await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: NEW } });
     await emitter.emitAsync(EVENT, { threadId, sha, paths, ...(continuity ? { previousSha: OLD } : {}) });
   };
   const requests = () => db.approvalRequest.findMany({ where: { permissionKey: 'fleet.flow.start', status: 'pending' } });
@@ -87,7 +88,7 @@ integration('thread publication -> flow respec', () => {
     await db.fleetActivity.deleteMany({ where: { action: 'flow.respec' } });
     await db.fleetJob.deleteMany({ where: { projectId } });
     await db.chatThread.deleteMany({ where: { projectId } });
-    const thread = await db.chatThread.create({ data: { projectId, repoId, title: 'respec', createdById: creatorId, backend: { kind: 'native', model: 'm1' }, skills: [], feature: 'flow', specPath: PATH, baseRef: 'main', runnerId, publishedSha: OLD, specPublished: true, writtenPaths: [PATH] } });
+    const thread = await db.chatThread.create({ data: { projectId, repoId, title: 'respec', createdById: creatorId, backend: { kind: 'native', model: 'm1' }, skills: [], feature: 'flow', specPath: PATH, baseRef: 'main', runnerId, publishedSha: OLD, specPublished: true, writtenPaths: [PATH], worktrees: { create: { repoId, feature: 'flow', specPath: PATH, baseRef: 'main', publishedSha: OLD, specPublished: true, writtenPaths: [PATH] } } } });
     threadId = thread.id;
     jobId = (await db.fleetJob.create({ data: { projectId, repoId, runnerId, threadId, command: 'THREAD', feature: 'flow', ref: 'main', profiles: [], selectorLabels: [], maxCostUsd: '10', requestedById: creatorId, state: 'RUNNING', leaseEpoch: 1 } })).id;
   });
@@ -109,6 +110,15 @@ integration('thread publication -> flow respec', () => {
     await fold([{ type: 'write_doc', path: PATH, bytes: 10 }]);
     expect(received).not.toHaveBeenCalled();
   });
+  it('AC-3: respec reads the worktree SHA while the legacy thread SHA remains unchanged', async () => {
+    const flow = await create(true);
+    const threadSha = (await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha;
+    await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: NEW } });
+    await emitter.emitAsync(EVENT, { threadId, sha: NEW, paths: ['docs/unrelated.md'], previousSha: OLD, previousPrNumber: null });
+    expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ specSha: NEW, state: 'APPROVED' });
+    expect((await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha).toBe(threadSha);
+  });
+
   it('AC-3: real ingest and listener return touched APPROVED to PENDING and clear approval', async () => {
     const flow = await create(true);
     await fold([published()]);
