@@ -614,7 +614,7 @@ export const KODA_DISPATCH_JOB: KodaToolDescriptor = {
     '`.nax/features/<feature>/prd.json` committed at `ref`; a completed PLAN commits it to its branch (usually ' +
     '`feat/<feature>`), so use that branch as the RUN ref. Work several tickets as one by writing and committing ' +
     'one spec for them, then PLAN and RUN that one feature. A proposal whose file is missing is refused. The job is ' +
-    'started only after the user approves it: this call proposes it and the user decides, so tell the user it is ' +
+    'started only after the user approves it: this call proposes it and the user decides it, so tell the user it is ' +
     'waiting for their approval and do not call this tool again for the same job.',
   inputSchema: {
     type: 'object',
