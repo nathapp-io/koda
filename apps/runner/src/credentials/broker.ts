@@ -63,6 +63,12 @@ export interface CredentialProvider {
 export interface RepoCredentialProvider {
   acquireRepo(job: JobRow, repo: { repoId: string; cloneUrl: string }, options: AcquireOptions): Promise<AcquireResult>;
   releaseRepo(job: JobRow, repoId: string): Promise<void>;
+  /**
+   * US-012: forget this repository's cached token without giving up its socket, so the next `acquireRepo` asks the
+   * server for a fresh one. A token minted before the repository had a worktree is read-only, so opening one must not
+   * reuse it.
+   */
+  dropRepo(job: JobRow, repoId: string): Promise<void>;
 }
 
 export interface BrokerTiming {
@@ -209,6 +215,14 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     repos?.delete(repoId);
     if (repos?.size === 0) this.repositories.delete(keyOf(job));
     if (pending) await closeQuietly(pending);
+  }
+
+  /**
+   * US-012: forget one repository's cached token and keep its socket, so the acquire that follows asks the server for
+   * a fresh token (a token minted before the worktree existed is read-only).
+   */
+  async dropRepo(job: JobRow, repoId: string): Promise<void> {
+    this.deps.tokens.drop(job.jobId, job.leaseEpoch, repoId);
   }
 
   /** D90: this epoch's socket closes, its token is forgotten, its shims go. Other epochs are untouched. */

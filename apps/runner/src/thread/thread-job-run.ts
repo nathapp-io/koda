@@ -32,12 +32,13 @@ import { ThreadEventWriter } from './thread-event-writer';
 import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
 import type { Catalog, Pricing } from '@nathapp/nax-ai';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
-import { prepareProjectWorktrees, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
+import { prepareProjectWorktrees, ProjectWorktreeSet, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
 import { threadProjectDir, threadScratchDir, threadWorktreeDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
 import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
+import type { OpenWorktreeToolContext, OpenThreadWorktreeFn } from './tools/open-worktree';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 import { WebReviewBindings, enrichApproval, readWebTrust, refuseGrant } from './web/web-review';
@@ -146,6 +147,11 @@ export interface ThreadHostDeps {
    * `ServerClient.getThreadImage`. Absent, a turn that carries images is refused rather than sent without them.
    */
   readonly threadImages?: ThreadImageFetcher;
+  /**
+   * US-012: the open-worktree route of this runner's server, which `koda_open_worktree` calls. `daemon.ts` wires it
+   * over `ServerClient.openThreadWorktree`; absent, a PROJECT session is offered no way to open a worktree.
+   */
+  readonly openThreadWorktree?: OpenThreadWorktreeFn;
   /** Optional catalog seam for thread usage estimates; production defaults to the bundled catalog. */
   readonly costCatalog?: () => Promise<Catalog>;
 }
@@ -643,13 +649,18 @@ export class ThreadJobRun {
       ? await this.projectWorktrees(row, thread)
       : { worktrees: [], unavailable: [] };
     if (this.stopped()) return;
+    // US-012: the set the code tools and `koda_open_worktree` share. A PROJECT ASSIGN that carries `worktrees` is a
+    // worktree-capable session even when every preparation failed, so it also gets the tool that opens one more.
+    const worktreeSet = thread.kind === 'PROJECT' && thread.worktrees !== undefined
+      ? new ProjectWorktreeSet(worktrees.worktrees)
+      : undefined;
     const scratch = threadScratchDir(this.deps.host.homeDir, thread.threadId);
     await mkdir(scratch, { recursive: true, mode: 0o700 });
     // US-011: `threads/<id>/project` is the PROJECT session's working directory; `scratch` stays the directory the
     // web and MCP inputs read, and the only directory a WORKSPACE session opens on.
     const sessionDir = thread.kind === 'PROJECT' ? threadProjectDir(this.deps.host.homeDir, thread.threadId) : scratch;
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
-    const codeTools = await this.projectCodeTools(row, thread, worktrees.unavailable);
+    const codeTools = await this.projectCodeTools(row, thread, worktrees.unavailable, worktreeSet);
     if (this.stopped()) return;
     // US-011: a PROJECT or WORKSPACE session gets the same provider keys a REPO one does — the key is the model's, and
     // neither kind has a checkout to serve it from.
@@ -660,6 +671,8 @@ export class ThreadJobRun {
     // thread-mcp US-015: a PROJECT or WORKSPACE thread has no checkout, so it carries the project's servers only and
     // never reads a repository's config.
     const mcp = await this.jobMcp(thread, scratch, row.assign.ref, providerKeys);
+    // US-012: `koda_open_worktree` needs the route, this job's repository credentials and the shared worktree set.
+    const openWorktree = worktreeSet === undefined ? undefined : this.openWorktreeContext(row, thread, worktreeSet);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -674,6 +687,13 @@ export class ThreadJobRun {
           git: this.deps.host.git,
           searchTimeoutMs: this.deps.tuning.threadSearchTimeoutMs,
           nowMs: () => this.deps.now().getTime(),
+          sessionSignal: this.toolLifetime.signal,
+          // US-012: a PROJECT write names the repository whose worktree it wrote, so the line carries its repoId.
+          onDocWritten: (path, bytes, repoId) => {
+            if (this.accepting()) this.writer?.docWritten(path, bytes, repoId);
+          },
+          ...(worktreeSet === undefined ? {} : { worktrees: worktreeSet }),
+          ...(openWorktree === undefined ? {} : { openWorktree }),
         }),
         ...codeTools,
         ...this.kodaToolProxies(thread),
@@ -756,10 +776,39 @@ export class ThreadJobRun {
     });
   }
 
+  /**
+   * US-012: what `koda_open_worktree` needs. Absent without repository credentials or the route: the session then keeps
+   * the tools it has and the worktrees it was assigned, and offers no way to open another.
+   */
+  private openWorktreeContext(
+    row: JobRow, thread: ThreadAssign, worktrees: ProjectWorktreeSet,
+  ): OpenWorktreeToolContext | undefined {
+    const provider = this.deps.host.repoCredentials;
+    const openThreadWorktree = this.deps.host.openThreadWorktree;
+    if (provider === undefined || openThreadWorktree === undefined) return undefined;
+    return {
+      git: this.deps.host.git,
+      mutex: this.deps.mutex,
+      credentials: provider,
+      row,
+      homeDir: this.deps.host.homeDir,
+      workspaceRoot: this.deps.host.workspaceRoot,
+      threadId: thread.threadId,
+      identity: row.assign.gitIdentity,
+      worktrees,
+      openThreadWorktree,
+      allowLocalCloneUrls: this.deps.host.allowLocalCloneUrls === true,
+      isCancelled: () => this.cancelRequested() || this.halted,
+      log: this.deps.log,
+      sessionSignal: this.toolLifetime.signal,
+    };
+  }
+
   /** Want every token before waiting; bound only the mirror fetches, not credential acquisition. */
   private async projectCodeTools(
     row: JobRow, thread: ThreadAssign,
     worktreeUnavailable: readonly ProjectWorktreeFailure[] = [],
+    worktrees?: ProjectWorktreeSet,
   ): Promise<EmbedderTool[]> {
     const { host, tuning } = this.deps;
     const provider = host.repoCredentials;
@@ -827,6 +876,7 @@ export class ThreadJobRun {
     return buildProjectCodeTools({
       pins, unavailable, worktreeUnavailable, git: host.git,
       searchTimeoutMs: tuning.threadSearchTimeoutMs, nowMs: () => this.deps.now().getTime(),
+      ...(worktrees === undefined ? {} : { worktrees }),
     });
   }
 

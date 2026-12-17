@@ -205,6 +205,16 @@ export async function readThreadMeta(homeDir: string, threadId: string): Promise
   return typeof meta === 'object' && meta !== null && !Array.isArray(meta) ? meta as Record<string, unknown> : null;
 }
 
+/**
+ * US-012: the worktrees `thread.json` lists, parsed — an entry that is not one of `{ repoId, repoDir, dir }` is dropped,
+ * exactly as the prune drops it. Absent or unreadable metadata has no worktree.
+ */
+export async function readThreadWorktrees(homeDir: string, threadId: string): Promise<ThreadMetaWorktree[]> {
+  const entries = (await readThreadMeta(homeDir, threadId))?.worktrees;
+  if (!Array.isArray(entries)) return [];
+  return entries.map(metaWorktree).filter((entry): entry is ThreadMetaWorktree => entry !== null);
+}
+
 /** `ensureClone` writes `user.name` / `user.email`; a repository identity carries no commit author. */
 function commitIdentity(identity: ThreadWorktreeIdentity): GitIdentity | undefined {
   return 'email' in identity ? { name: identity.name, email: identity.email } : undefined;

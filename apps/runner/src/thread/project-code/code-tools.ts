@@ -1,8 +1,12 @@
 import type { EmbedderTool } from '@nathapp/nax-agent';
+import { open, lstat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type { Git, GitOptions } from '../../executor/git';
 import { runGitRecords } from '../../executor/git-records';
 import { firstLine } from '../../errors';
 import { assertRelativePath } from '../../paths/safe-segment';
+import type { ProjectWorktreeEntry, ProjectWorktreeSet } from '../project-worktrees';
 import { CappedLines, checkGlob, fieldOf, FileListing, InvalidToolInput, joinCapped, refused, refuseInvalidInput } from '../tools/shared';
 import { checkFixed, checkMax, checkPattern, collectGrep, GREP_ARGS, SEARCH_MAX_BYTES } from '../tools/grep-output';
 import type { ThreadToolResult } from '../tools/types';
@@ -20,6 +24,11 @@ export interface ProjectCodeToolContext {
   readonly unavailable: readonly { readonly repo: string; readonly reason: string }[];
   /** US-011: project worktrees this session could not prepare, each reported by `list_repos` with its reason. */
   readonly worktreeUnavailable?: readonly { readonly repo: string; readonly reason: string }[];
+  /**
+   * US-012: the session's worktrees. A repository that has one is read from that checkout's live files instead of its
+   * pinned mirror; a repository with none keeps reading the mirror.
+   */
+  readonly worktrees?: ProjectWorktreeSet;
   readonly git: Git;
   readonly searchTimeoutMs: number;
   readonly nowMs: () => number;
@@ -30,6 +39,21 @@ const LIST_MAX_BYTES = 262_144;
 /** A NUL in this many leading characters marks the content binary. */
 const BINARY_SCAN_CHARS = 8_000;
 const SYMLINK_MODE = '120000';
+/** Bytes a worktree file is read in: the file is streamed, never loaded whole. */
+const WORKTREE_READ_CHUNK = 64 * 1024;
+
+/** Where one repository is read from: its worktree when the session has one, else its pinned mirror. */
+type CodeTarget =
+  | { readonly kind: 'worktree'; readonly entry: ProjectWorktreeEntry }
+  | { readonly kind: 'pin'; readonly pin: ProjectCodePin };
+
+function targetFor(ctx: ProjectCodeToolContext, repo: unknown): CodeTarget | undefined {
+  if (typeof repo !== 'string') return undefined;
+  const entry = ctx.worktrees?.find(repo);
+  if (entry !== undefined) return { kind: 'worktree', entry };
+  const pin = pinFor(ctx, repo);
+  return pin === undefined ? undefined : { kind: 'pin', pin };
+}
 
 function pinFor(ctx: ProjectCodeToolContext, repo: unknown): ProjectCodePin | undefined {
   return ctx.pins.find((pin) => pin.repo === repo);
@@ -40,6 +64,11 @@ function gitOptions(ctx: ProjectCodeToolContext, pin: ProjectCodePin): GitOption
   return { cwd: pin.gitDir, env: { GIT_CONFIG_NOSYSTEM: '1' }, timeoutMs: ctx.searchTimeoutMs };
 }
 
+/** A git call inside a worktree: the checkout as cwd, the same isolated config and the same timeout. */
+function worktreeGitOptions(ctx: ProjectCodeToolContext, entry: ProjectWorktreeEntry): GitOptions {
+  return { cwd: entry.dir, env: { GIT_CONFIG_NOSYSTEM: '1' }, timeoutMs: ctx.searchTimeoutMs };
+}
+
 async function listRepos(ctx: ProjectCodeToolContext): Promise<ThreadToolResult> {
   const lines = [
     ...ctx.pins.map((pin) => `${pin.repo} @ ${pin.sha.slice(0, 7)}`),
@@ -47,30 +76,36 @@ async function listRepos(ctx: ProjectCodeToolContext): Promise<ThreadToolResult>
     // US-011: a project repository whose worktree could not be prepared is named with what went wrong, so the agent
     // does not offer to write into a checkout that is not there.
     ...(ctx.worktreeUnavailable ?? []).map((entry) => `${entry.repo}: worktree unavailable: ${entry.reason}`),
+    // US-012: the checkouts the session can read and write, so the agent knows which repositories it may name.
+    ...(ctx.worktrees?.entries() ?? []).map((entry) => `${entry.repo}: worktree on feat/${entry.feature}`),
   ];
   return { content: lines.length > 0 ? lines.join('\n') : 'no repositories' };
 }
 
 async function listFiles(ctx: ProjectCodeToolContext, input: unknown): Promise<ThreadToolResult> {
-  const pin = pinFor(ctx, fieldOf(input, 'repo'));
-  if (pin === undefined) return refused('unknown repo');
   const rawDir = fieldOf(input, 'dir');
   const dir = rawDir === undefined ? undefined : assertRelativePath('dir', rawDir);
   const rawGlob = fieldOf(input, 'glob');
   const glob = rawGlob === undefined ? undefined : checkGlob(rawGlob);
+  const target = targetFor(ctx, fieldOf(input, 'repo'));
+  if (target === undefined) return refused('unknown repo');
 
   const matcher = glob === undefined ? undefined : new Bun.Glob(glob);
   const listing = new FileListing(LIST_MAX_ENTRIES, LIST_MAX_BYTES);
-  const result = await runGitRecords(ctx.git, ['ls-tree', '-r', '-z', '--name-only', pin.sha], gitOptions(ctx, pin), {
-    delimiter: '\0',
-    maxRecordBytes: LIST_MAX_BYTES,
-    onRecord(path) {
-      if (path === null || (path.length > 0 && (dir === undefined || path.startsWith(`${dir}/`))
-        && (matcher === undefined || matcher.match(path)))) listing.add(path);
-      return true;
-    },
-  });
-  if (result.code !== 0) return refused(firstLine(result.stderr) || `git ls-tree exited ${result.code}`);
+  const keep = (path: string | null): boolean => {
+    if (path === null || (path.length > 0 && (dir === undefined || path.startsWith(`${dir}/`))
+      && (matcher === undefined || matcher.match(path)))) listing.add(path);
+    return true;
+  };
+  const result = target.kind === 'worktree'
+    // US-012: the live files of the checkout — what the pinned commit holds plus what the agent (or the branch) wrote
+    // there — never the mirror's pinned tree.
+    ? await runGitRecords(ctx.git, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      worktreeGitOptions(ctx, target.entry), { delimiter: '\0', maxRecordBytes: LIST_MAX_BYTES, onRecord: keep })
+    : await runGitRecords(ctx.git, ['ls-tree', '-r', '-z', '--name-only', target.pin.sha], gitOptions(ctx, target.pin),
+      { delimiter: '\0', maxRecordBytes: LIST_MAX_BYTES, onRecord: keep });
+  const command = target.kind === 'worktree' ? 'git ls-files' : 'git ls-tree';
+  if (result.code !== 0) return refused(firstLine(result.stderr) || `${command} exited ${result.code}`);
   return { content: listing.content() };
 }
 
@@ -81,18 +116,32 @@ async function search(ctx: ProjectCodeToolContext, input: unknown): Promise<Thre
   const max = checkMax(fieldOf(input, 'max'));
   const fixed = checkFixed(fieldOf(input, 'fixed'));
   const rawRepo = fieldOf(input, 'repo');
-  const named = rawRepo === undefined ? undefined : pinFor(ctx, rawRepo);
+  const named = rawRepo === undefined ? undefined : targetFor(ctx, rawRepo);
   if (rawRepo !== undefined && named === undefined) return refused('unknown repo');
-  const targets = named === undefined ? ctx.pins : [named];
+  const held = ctx.worktrees?.entries() ?? [];
+  // An unnamed search covers every repository once: a repository with a worktree is searched there, not in its mirror.
+  const targets: readonly CodeTarget[] = named === undefined
+    ? [
+      ...ctx.pins.filter((pin) => held.every((entry) => entry.repo !== pin.repo))
+        .map((pin): CodeTarget => ({ kind: 'pin', pin })),
+      ...held.map((entry): CodeTarget => ({ kind: 'worktree', entry })),
+    ]
+    : [named];
 
   const startedAt = ctx.nowMs();
   const hits = new CappedLines(SEARCH_MAX_BYTES, max);
-  for (const pin of targets) {
-    const args = [...GREP_ARGS, fixed ? '-F' : '-E', '-e', pattern, pin.sha];
+  for (const target of targets) {
+    // A worktree is searched on disk (its live files, tracked and untracked alike); a mirror at its pinned sha.
+    const args = target.kind === 'worktree'
+      ? [...GREP_ARGS, '--untracked', fixed ? '-F' : '-E', '-e', pattern]
+      : [...GREP_ARGS, fixed ? '-F' : '-E', '-e', pattern, target.pin.sha];
     if (glob !== undefined) args.push('--', `:(glob)${glob}`);
-    // Replace grep's pinned sha with the repository name.
-    const failed = await collectGrep(ctx.git, args, gitOptions(ctx, pin), () => ctx.nowMs() - startedAt >= ctx.searchTimeoutMs,
-      hits, { from: `${pin.sha}:`, to: `${pin.repo}:` });
+    const failed = await collectGrep(ctx.git, args,
+      target.kind === 'worktree' ? worktreeGitOptions(ctx, target.entry) : gitOptions(ctx, target.pin),
+      () => ctx.nowMs() - startedAt >= ctx.searchTimeoutMs, hits,
+      // A pin's hits carry its sha, which is replaced by the repository name; a worktree's hits carry only the path.
+      target.kind === 'worktree' ? undefined : { from: `${target.pin.sha}:`, to: `${target.pin.repo}:` },
+      target.kind === 'worktree' ? `${target.entry.repo}:` : undefined);
     if (failed !== undefined) return failed;
     if (hits.cut) break;
   }
@@ -111,13 +160,91 @@ function checkEndLine(value: unknown): number | undefined {
   return value;
 }
 
+/** The header and the requested line window of a file: `repo:path@<sha|worktree> lines a-b of n`. */
+function fileWindow(
+  repo: string, path: string, at: string, lines: readonly string[], total: number, cut: boolean,
+  startLine: number, endLine: number | undefined,
+): ThreadToolResult {
+  // An empty file has no line 1: only the default start defaults to its 0-0 window.
+  if (total === 0 ? startLine > 1 : startLine > total) return refused('invalid lines');
+  const first = total === 0 ? 0 : startLine;
+  const last = total === 0 ? 0 : Math.min(endLine ?? total, total);
+  const header = `${repo}:${path}@${at} lines ${first}-${last} of ${total}`;
+  return { content: joinCapped([header, ...lines], SEARCH_MAX_BYTES, cut) };
+}
+
+type DiskRead = { readonly ok: true; readonly lines: readonly string[]; readonly total: number; readonly cut: boolean };
+
+/**
+ * US-012: the live content of one worktree file, read the way `git cat-file` reads a blob of the mirror. A missing
+ * file, a directory and a symlink are refused as before, a NUL in the first characters marks binary content, and the
+ * requested window is kept under the same byte cap while the rest of the file is only counted.
+ */
+async function readWorktreeFile(
+  full: string, startLine: number, endLine: number | undefined,
+): Promise<DiskRead | { readonly ok: false; readonly reason: string }> {
+  const info = await lstat(full).catch(() => null);
+  if (info === null) return { ok: false, reason: 'not found' };
+  // A symlink is not a file of the checkout: its content is a path, and reading it would leave the worktree.
+  if (!info.isFile()) return { ok: false, reason: 'not a file' };
+
+  const lines: string[] = [];
+  let bytes = 0;
+  let cut = false;
+  let total = 0;
+  const take = (line: string): void => {
+    total++;
+    if (cut || total < startLine || (endLine !== undefined && total > endLine)) return;
+    const next = bytes + (lines.length > 0 ? 1 : 0) + Buffer.byteLength(line, 'utf8');
+    if (next > SEARCH_MAX_BYTES) {
+      cut = true;
+      return;
+    }
+    lines.push(line);
+    bytes = next;
+  };
+
+  const handle = await open(full, 'r');
+  try {
+    const decoder = new StringDecoder('utf8');
+    const buffer = new Uint8Array(WORKTREE_READ_CHUNK);
+    let scanned = '';
+    let pending = '';
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      const text = decoder.write(Buffer.from(buffer.buffer, buffer.byteOffset, bytesRead));
+      if (scanned.length < BINARY_SCAN_CHARS) {
+        scanned += text;
+        if (scanned.slice(0, BINARY_SCAN_CHARS).includes('\0')) return { ok: false, reason: 'binary file' };
+      }
+      pending += text;
+      for (let index = pending.indexOf('\n'); index !== -1; index = pending.indexOf('\n')) {
+        take(pending.slice(0, index));
+        pending = pending.slice(index + 1);
+      }
+    }
+    pending += decoder.end();
+    if (pending.length > 0) take(pending);
+  } finally {
+    await handle.close();
+  }
+  return { ok: true, lines, total, cut };
+}
+
 async function readFile(ctx: ProjectCodeToolContext, input: unknown): Promise<ThreadToolResult> {
-  const pin = pinFor(ctx, fieldOf(input, 'repo'));
-  if (pin === undefined) return refused('unknown repo');
   const path = assertRelativePath('path', fieldOf(input, 'path'));
   const startLine = checkStartLine(fieldOf(input, 'startLine'));
   const endLine = checkEndLine(fieldOf(input, 'endLine'));
   if (endLine !== undefined && endLine < startLine) throw new InvalidToolInput('invalid lines');
+  const target = targetFor(ctx, fieldOf(input, 'repo'));
+  if (target === undefined) return refused('unknown repo');
+  if (target.kind === 'worktree') {
+    const read = await readWorktreeFile(join(target.entry.dir, path), startLine, endLine);
+    if (!read.ok) return refused(read.reason);
+    return fileWindow(target.entry.repo, path, 'worktree', read.lines, read.total, read.cut, startLine, endLine);
+  }
+  const pin = target.pin;
 
   const options = gitOptions(ctx, pin);
   const treeEntry: { line: string | null } = { line: null };
@@ -164,12 +291,7 @@ async function readFile(ctx: ProjectCodeToolContext, input: unknown): Promise<Th
   if (blob.code !== 0) return refused(firstLine(blob.stderr) || `git cat-file exited ${blob.code}`);
   if (binary || (sampleLength < sample.length && isBinary())) return refused('binary file');
 
-  // An empty file has no line 1: only the default start defaults to its 0-0 window.
-  if (total === 0 ? startLine > 1 : startLine > total) return refused('invalid lines');
-  const first = total === 0 ? 0 : startLine;
-  const last = total === 0 ? 0 : Math.min(endLine ?? total, total);
-  const header = `${pin.repo}:${path}@${pin.sha.slice(0, 7)} lines ${first}-${last} of ${total}`;
-  return { content: joinCapped([header, ...selected.lines], SEARCH_MAX_BYTES, selected.cut) };
+  return fileWindow(pin.repo, path, pin.sha.slice(0, 7), selected.lines, total, selected.cut, startLine, endLine);
 }
 
 function listReposTool(ctx: ProjectCodeToolContext): EmbedderTool {
@@ -185,7 +307,7 @@ function listReposTool(ctx: ProjectCodeToolContext): EmbedderTool {
 function listFilesTool(ctx: ProjectCodeToolContext): EmbedderTool {
   return {
     name: 'list_files',
-    description: 'List the file paths of a project repository at its pinned commit, optionally under a directory or matching a glob.',
+    description: 'List the file paths of a project repository — its worktree\'s live files when the session has a checkout of it, else its pinned commit — optionally under a directory or matching a glob.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -204,11 +326,11 @@ function listFilesTool(ctx: ProjectCodeToolContext): EmbedderTool {
 function searchRepoTool(ctx: ProjectCodeToolContext): EmbedderTool {
   return {
     name: 'search_repo',
-    description: 'Search the pinned commit of one or every project repository for a pattern. Returns owner/name:path:line:text hits.',
+    description: 'Search one or every project repository for a pattern: a repository with a worktree is searched through its live files, the others at their pinned commit. Returns owner/name:path:line:text hits.',
     inputSchema: {
       type: 'object',
       properties: {
-        repo: { type: 'string', description: 'Repository as owner/name, from list_repos. Absent: search every pinned repository.' },
+        repo: { type: 'string', description: 'Repository as owner/name, from list_repos. Absent: search every project repository.' },
         pattern: { type: 'string', description: 'Pattern to search for (extended regex unless fixed is true).' },
         glob: { type: 'string', description: 'Restrict the search to paths matching this glob.' },
         max: { type: 'integer', minimum: 1, maximum: 200, description: 'Maximum hit lines to return; default 200.' },
@@ -225,7 +347,7 @@ function searchRepoTool(ctx: ProjectCodeToolContext): EmbedderTool {
 function readFileTool(ctx: ProjectCodeToolContext): EmbedderTool {
   return {
     name: 'read_file',
-    description: 'Read a line range of a file of a project repository at its pinned commit.',
+    description: 'Read a line range of a file of a project repository — from its worktree\'s live files when the session has a checkout of it, else at its pinned commit.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -243,8 +365,9 @@ function readFileTool(ctx: ProjectCodeToolContext): EmbedderTool {
 }
 
 /**
- * The read-only code tools of a PROJECT session: every repository is read at the pinned sha in its bare mirror,
- * so no checkout and no credential is involved. A repository the session could not prepare is listed, not read.
+ * The read-only code tools of a PROJECT session: a repository the session has a worktree of is read from that
+ * checkout's live files, and every other one at the pinned sha of its bare mirror, so no credential is involved
+ * either way. A repository the session could not prepare is listed, not read.
  */
 export function buildProjectCodeTools(ctx: ProjectCodeToolContext): EmbedderTool[] {
   return [listReposTool(ctx), listFilesTool(ctx), searchRepoTool(ctx), readFileTool(ctx)];

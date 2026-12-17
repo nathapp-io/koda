@@ -27,6 +27,11 @@ export interface PrepareProjectWorktreesInput {
   readonly identity: ThreadWorktreeIdentity;
   /** `thread.worktrees` of the ASSIGN, already validated by the assign parser. */
   readonly worktrees: readonly ThreadWorktreeAssign[];
+  /**
+   * US-012: worktrees `thread.json` already lists that this attempt must keep — the ones a session opened earlier, or
+   * a registration that outlived a failed attempt. Absent, `thread.json` is written with this attempt's worktrees alone.
+   */
+  readonly keep?: readonly ThreadMetaWorktree[];
   readonly allowLocalCloneUrls?: boolean;
   readonly isCancelled?: () => boolean;
   /** Operator lines only: a worktree that cannot be prepared is told to the agent through `list_repos`. */
@@ -44,6 +49,34 @@ export interface ProjectWorktreeEntry {
   readonly repoDir: string;
   /** `threads/<id>/project/worktrees/<owner>/<name>`. */
   readonly dir: string;
+  /** US-012: the feature the worktree is on (its branch is `feat/<feature>`), which bounds what `write_doc` may write. */
+  readonly feature: string;
+}
+
+/**
+ * US-012: the worktrees a PROJECT session can use right now. The set is replaced wholesale, never mutated in place, so
+ * a tool that read it during one call sees one consistent list and an opened worktree is visible to the next call.
+ */
+export class ProjectWorktreeSet {
+  private current: readonly ProjectWorktreeEntry[];
+
+  constructor(initial: readonly ProjectWorktreeEntry[] = []) {
+    this.current = Object.freeze([...initial]);
+  }
+
+  entries(): readonly ProjectWorktreeEntry[] {
+    return this.current;
+  }
+
+  /** The worktree of `owner/name`, as the agent names the repository. */
+  find(repo: string): ProjectWorktreeEntry | undefined {
+    return this.current.find((entry) => entry.repo === repo);
+  }
+
+  /** A new set holding everything this one held plus `entry`, replacing any older worktree of the same repository. */
+  add(entry: ProjectWorktreeEntry): void {
+    this.current = Object.freeze([...this.current.filter((other) => other.repo !== entry.repo), entry]);
+  }
 }
 
 /** One worktree this session could not prepare: `list_repos` reports it, and the rest stay usable. */
@@ -150,7 +183,7 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
       const kept = await leftoverRegistration(input, { repoId, repoDir, dir }, registered);
       return { ok: false, reason: result.reason, ...(kept === undefined ? {} : { kept }) };
     }
-    return { ok: true, entry: { repo: `${owner}/${name}`, repoId, repoDir, dir } };
+    return { ok: true, entry: { repo: `${owner}/${name}`, repoId, repoDir, dir, feature } };
   } finally {
     // A refused acquisition can still own a wanted token and its socket, so the release is unconditional.
     try {
@@ -191,6 +224,9 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
     });
     unavailable.push({ repo: `${worktree.owner}/${worktree.name}`, repoId: worktree.repoId, reason: sanitizeDiagnostic(result.reason) });
   }
-  await writeThreadMeta(input.homeDir, input.threadId, { worktrees: meta });
+  // US-012: an attempt that opens one worktree writes `thread.json` again, so the entries it was told to keep stay.
+  const own = new Set(meta.map((entry) => entry.repoId));
+  const kept = (input.keep ?? []).filter((entry) => !own.has(entry.repoId));
+  await writeThreadMeta(input.homeDir, input.threadId, { worktrees: [...kept, ...meta] });
   return { worktrees, unavailable };
 }

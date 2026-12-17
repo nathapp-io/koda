@@ -39,6 +39,7 @@ async function setup(options: { repos?: ProjectRepoAssign[]; absent?: boolean; n
   const provider: RepoCredentialProvider = {
     async acquireRepo(...args) { acquired.push(args); return { ok: true, credentials: { helper: `helper-${args[1].repoId}`, binDir: null } }; },
     async releaseRepo(_row, id) { released.push(id); },
+    async dropRepo() {},
   };
   const host: ThreadHostDeps & { repoCredentials?: RepoCredentialProvider; refreshMirror?: typeof refreshMirror } = {
     homeDir: root, workspaceRoot: root, git: createGit(),

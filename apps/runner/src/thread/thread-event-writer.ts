@@ -438,11 +438,11 @@ export class ThreadEventWriter {
     this.sealed = true;
   }
 
-  /** A `write_doc` call wrote `bytes` to `path`; the file stays uncommitted until Publish. */
-  docWritten(path: string, bytes: number): void {
+  /** A `write_doc` call wrote `bytes` to `path`; the file stays uncommitted until Publish. US-012: a PROJECT write names the worktree's repository. */
+  docWritten(path: string, bytes: number, repoId?: string): void {
     if (this.sealed) return;
     this.releaseAll();
-    this.appendRunner({ type: 'write_doc', at: this.now().toISOString(), path, bytes });
+    this.appendRunner({ type: 'write_doc', at: this.now().toISOString(), path, bytes, ...(repoId === undefined ? {} : { repoId }) });
   }
 
   /**

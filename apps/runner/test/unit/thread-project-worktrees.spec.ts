@@ -81,6 +81,7 @@ async function setup(options: SetupOptions = {}) {
   const provider: RepoCredentialProvider = {
     async acquireRepo(_row, repo) { acquired.push(repo); return { ok: true, credentials: { helper: null, binDir: null } }; },
     async releaseRepo(_row, repoId) { released.push(repoId); },
+    async dropRepo() {},
   };
   const opens: ThreadOpenInput[] = [];
   const host: ThreadHostDeps & { repoCredentials: RepoCredentialProvider } = {
@@ -234,6 +235,7 @@ describe('archived PROJECT thread prune (US-011)', () => {
     const credentials: RepoCredentialProvider = {
       async acquireRepo() { return { ok: true, credentials: { helper: null, binDir: null } }; },
       async releaseRepo() {},
+      async dropRepo() {},
     };
     const prepared = await prepareProjectWorktrees({
       git: createGit(), mutex: new RepoMutex(), credentials, row: f.row.row,
@@ -309,6 +311,7 @@ describe('archived PROJECT thread prune (US-011)', () => {
 const anyCredentials: RepoCredentialProvider = {
   async acquireRepo() { return { ok: true, credentials: { helper: null, binDir: null } }; },
   async releaseRepo() {},
+  async dropRepo() {},
 };
 
 /** One worktree over a clone of a real origin: the fixture a prepare needs to reach placement. */
