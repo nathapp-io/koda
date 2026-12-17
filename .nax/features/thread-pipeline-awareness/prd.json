@@ -3,7 +3,7 @@
   "feature": "thread-pipeline-awareness",
   "branchName": "feat/thread-pipeline-awareness",
   "createdAt": "2026-12-17T09:33:09.250Z",
-  "updatedAt": "2026-12-17T09:55:01.427Z",
+  "updatedAt": "2026-12-17T10:08:57.768Z",
   "userStories": [
     {
       "id": "US-001",
@@ -212,14 +212,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Additive schema migration, shared pure contract and provenance across dispatch/requeue/tool/button paths; no new authority or session policy is introduced."
+        "reasoning": "Additive schema migration, shared pure contract and provenance across dispatch/requeue/tool/button paths; no new authority or session policy is introduced.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/prisma/schema.prisma",
@@ -282,7 +285,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "1b2d91eb0208a7be93975d35349ad0fc3016a427"
     },
     {
       "id": "US-004",
