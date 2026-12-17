@@ -57,11 +57,15 @@ export function buildThreadInstructions(input: { repo: string; baseRef: string; 
  * project's name, no repository to read and no spec to draft. The skill block is the one `buildThreadInstructions`
  * renders, so both kinds list their skills identically.
  */
-export function buildProjectThreadInstructions(input: { project: string; skills: ThreadSkillSource[]; brief?: string }): string {
+export function buildProjectThreadInstructions(input: { project: string; skills: ThreadSkillSource[]; brief?: string; worktrees?: readonly { owner: string; name: string; feature: string }[] }): string {
   const lines = [
     `You are a brainstorming partner for the koda project "${input.project}". This thread is not tied to a repository.`,
     ...briefLines(input.brief),
     "Ask one question at a time. You have no shell and no web access. You read the project's code only through list_repos, list_files, search_repo and read_file when they are available (read-only, pinned at session start); cite code as owner/name:path@sha7 and never claim facts about code you have not read.",
+    ...(input.worktrees === undefined ? [] : [
+      'koda_open_worktree opens a repository worktree for this thread.',
+      ...input.worktrees.map(w => `${w.owner}/${w.name} on feat/${w.feature} at worktrees/${w.owner}/${w.name}`),
+    ]),
     KODA_TOOLS_LINE,
   ];
   return [...lines, ...skillLines(input.skills)].join('\n');

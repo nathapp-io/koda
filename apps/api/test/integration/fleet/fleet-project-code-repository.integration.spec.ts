@@ -153,9 +153,9 @@ describeIntegration('PrismaFleetJobRepository project-code projections (PG, S5b 
     // A RUN job never has a thread turn.
     const runJob = await job(null, 'RUN');
 
-    expect(await repo.findThreadTokenScope(sessionJob.id)).toEqual({ kind: 'PROJECT', action: 'SESSION' });
-    expect(await repo.findThreadTokenScope(publishTurnJob.id)).toEqual({ kind: 'PROJECT', action: 'PUBLISH' });
-    expect(await repo.findThreadTokenScope(repoJob.id)).toEqual({ kind: 'REPO', action: 'SESSION' });
+    expect(await repo.findThreadTokenScope(sessionJob.id)).toEqual({ threadId: projectThread.id, kind: 'PROJECT', action: 'SESSION' });
+    expect(await repo.findThreadTokenScope(publishTurnJob.id)).toEqual({ threadId: projectThread.id, kind: 'PROJECT', action: 'PUBLISH' });
+    expect(await repo.findThreadTokenScope(repoJob.id)).toEqual({ threadId: repoThread.id, kind: 'REPO', action: 'SESSION' });
     expect(await repo.findThreadTokenScope(runJob.id)).toBeNull();
     expect(await repo.findThreadTokenScope('no-such-job')).toBeNull();
   });

@@ -1749,7 +1749,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!anchor) throw new ConflictAppException({}, 'threads.noFleetRepo');
       const project = await this.prisma.client.project.findUnique({ where: { id: thread.projectId }, select: { slug: true, brief: true } });
       if (!project) throw new NotFoundAppException({}, 'projects');
-      return { repoId: anchor.id, ref: anchor.defaultBranch, instructions: buildProjectThreadInstructions({ project: project.slug, skills, brief: this.briefBlock(project.brief, repoContext) }) };
+      const aggregate = await this.prisma.client.chatThread.findUniqueOrThrow({
+        where: { id: thread.id },
+        select: { worktrees: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { feature: true, repo: { select: { owner: true, name: true } } },
+        } },
+      });
+      return { repoId: anchor.id, ref: anchor.defaultBranch, instructions: buildProjectThreadInstructions({ project: project.slug, skills,
+        worktrees: aggregate.worktrees.map(w => ({ ...w.repo, feature: w.feature })), brief: this.briefBlock(project.brief, repoContext) }) };
     }
     const { repoId, baseRef, feature, specPath } = thread;
     if (repoId === null || baseRef === null || feature === null || specPath === null) throw new Error('REPO thread is missing creation fields');

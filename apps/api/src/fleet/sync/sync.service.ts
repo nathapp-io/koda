@@ -221,7 +221,7 @@ export class SyncService {
     const gitTokenErrors: GitTokenError[] = [];
     const unknownJobIds: string[] = [];
     const toMint = await this.txManager.run(async () => {
-      const granted: Array<{ jobId: string; leaseEpoch: number; repo: FleetRepoRef; readOnly?: boolean; purpose?: GitTokenPurpose }> = [];
+      const granted: Array<{ jobId: string; leaseEpoch: number; repo: FleetRepoRef; repoId?: string; readOnly?: boolean; purpose?: GitTokenPurpose }> = [];
       // Review B3: take every distinct job lock in jobId order, like `grantProviderKeys` and the runner-disable sweep,
       // so two overlapping batches that name the same jobs in opposite orders (or a disable sweep) cannot deadlock.
       // The locks are held until the transaction ends either way, so only their order changes; the requests are still
@@ -240,17 +240,30 @@ export class SyncService {
           gitTokenErrors.push({ jobId: job.id, reason: 'job_not_active', ...(req.repoId !== undefined ? { repoId: req.repoId } : {}) });
         } else if (!enabled) {
           gitTokenErrors.push({ jobId: job.id, reason: RUNNER_DISABLED_REASON, ...(req.repoId !== undefined ? { repoId: req.repoId } : {}) });
-        } else if (req.repoId !== undefined) {
-          // No stored ASSIGN scope: recompute with the same ordered, capped walk used by placement.
-          const scope = job.command === 'THREAD' ? await this.repo.findThreadTokenScope(job.id) : null;
-          const repos = scope?.kind === 'PROJECT' && scope.action === 'SESSION'
-            ? fetchableProjectRepos(await this.repo.findProjectRepos(job.projectId)) : [];
-          const repo = repos.find((r) => r.id === req.repoId);
-          if (repo) granted.push({ jobId: job.id, leaseEpoch: job.leaseEpoch, repo, readOnly: true });
-          else gitTokenErrors.push({ jobId: job.id, repoId: req.repoId, reason: 'repo_not_assigned' });
-        } else if (job.command === 'THREAD' && ['WORKSPACE', 'PROJECT'].includes((await this.repo.findThreadTokenScope(job.id))?.kind ?? '')) {
-          gitTokenErrors.push({ jobId: job.id, reason: 'repo_not_assigned' });
         } else {
+          const scope = job.command === 'THREAD' ? await this.repo.findThreadTokenScope(job.id) : null;
+          if (req.repoId !== undefined) {
+            // Worktree membership grants the same write mint as a REPO session, for any thread action.
+            // Recheck project/fetchability; the mirror cap does not limit an existing worktree.
+            if (scope && await this.repo.hasThreadWorktree(scope.threadId, req.repoId) === true) {
+              const repo = await this.repo.findRepo(req.repoId);
+              if (repo?.projectId === job.projectId && fetchableProjectRepos([repo]).length === 1) {
+                granted.push({ jobId: job.id, leaseEpoch: job.leaseEpoch, repo, repoId: req.repoId });
+              } else gitTokenErrors.push({ jobId: job.id, repoId: req.repoId, reason: 'repo_not_assigned' });
+            } else {
+              // No stored ASSIGN scope: recompute the legacy ordered, capped read-only mirror walk.
+              const repos = scope?.kind === 'PROJECT' && scope.action === 'SESSION'
+                ? fetchableProjectRepos(await this.repo.findProjectRepos(job.projectId)) : [];
+              const repo = repos.find((r) => r.id === req.repoId);
+              if (repo) granted.push({ jobId: job.id, leaseEpoch: job.leaseEpoch, repo, repoId: req.repoId, readOnly: true });
+              else gitTokenErrors.push({ jobId: job.id, repoId: req.repoId, reason: 'repo_not_assigned' });
+            }
+            continue;
+          }
+          if (scope?.kind === 'WORKSPACE' || (scope?.kind === 'PROJECT' && scope.action === 'SESSION')) {
+            gitTokenErrors.push({ jobId: job.id, reason: 'repo_not_assigned' });
+            continue;
+          }
           const repo = await this.repo.findRepo(job.repoId);
           if (repo) granted.push({
             jobId: job.id,
@@ -266,10 +279,12 @@ export class SyncService {
       return granted;
     });
     for (const req of toMint) {
-      const result = await this.broker.mint(req, now);
+      const { repoId, ...mint } = req;
+      const result = await this.broker.mint(mint, now);
       // strictNullChecks is off repo-wide, so `result.ok` does not narrow the MintResult union; `in` does.
-      if ('error' in result) gitTokenErrors.push(result.error);
-      else gitTokens.push(result.token);
+      const named = repoId !== undefined ? { repoId } : {};
+      if ('error' in result) gitTokenErrors.push({ ...result.error, ...named });
+      else gitTokens.push({ ...result.token, ...named });
     }
     return { gitTokens, gitTokenErrors, unknownJobIds };
   }
