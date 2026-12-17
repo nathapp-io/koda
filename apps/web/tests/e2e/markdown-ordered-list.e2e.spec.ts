@@ -30,8 +30,11 @@ test.describe('markdown ordered-list marker spacing', () => {
     await page.goto(`/${projectSlug}/tickets/${ticket.ref}`)
     await waitForHydration(page)
 
-    const comment = page.getByTestId('comment-body').filter({ hasText: '120. item' })
-    const list = comment.locator('ol')
+    // The ticket was just created and this is its only comment; list markers are generated
+    // content and therefore cannot be used to identify the comment via rendered text.
+    const comments = page.getByTestId('comment-body')
+    await expect(comments).toHaveCount(1)
+    const list = comments.first().locator('ol')
     await expect(list).toBeVisible()
     const spacing = await list.evaluate((element) => {
       const style = getComputedStyle(element)
