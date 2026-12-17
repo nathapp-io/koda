@@ -284,7 +284,7 @@ describe('ThreadsService.plan (US-006)', () => {
     expect(dispatch).toHaveBeenCalledWith('u1', 'p1', {
       repoId: 'r1', command: 'PLAN', ref: 'feat/auth', feature: 'auth',
       planFrom: '.nax/features/auth/spec.md', profiles: undefined, maxCostUsd: 5, pinnedRunnerId: 'runner-1',
-    }, { threadId: 't1', auditKey: 'thread.plan' });
+    }, { threadId: 't1', originThreadId: 't1', auditKey: 'thread.plan' });
   });
 
   it('refuses a published thread whose owning runner was deleted', async () => {
@@ -329,7 +329,7 @@ describe('ThreadsService.plan ticket handoff (US-003)', () => {
   it('AC-1/2: plan links an eligible ticket and passes the ticket actor', async () => {
     const [,, dto, options] = await runLinkedCase({ id: 'tk1', ref: 'WEB-3', title: 'Login', status: 'CREATED' }, 'plan');
     expect(dto.ticketRefs).toEqual(['WEB-3']);
-    expect(options).toEqual({ threadId: 'th1', auditKey: 'thread.plan', ticketActor });
+    expect(options).toEqual({ threadId: 'th1', originThreadId: 'th1', auditKey: 'thread.plan', ticketActor });
   });
 
   it.each(['CLOSED', 'REJECTED'] as const)('AC-3/4/5: plan omits %s ticket keys', async (status) => {
@@ -341,13 +341,13 @@ describe('ThreadsService.plan ticket handoff (US-003)', () => {
   it('AC-6/12: plan leaves ticket-null handoff exact and does not attach an actor', async () => {
     const [,, dto, options] = await runLinkedCase(null, 'plan');
     expect(dto).not.toHaveProperty('ticketRefs');
-    expect(options).toEqual({ threadId: 'th1', auditKey: 'thread.plan' });
+    expect(options).toEqual({ threadId: 'th1', originThreadId: 'th1', auditKey: 'thread.plan' });
   });
 
   it('AC-7/8: run links an eligible ticket and passes the ticket actor', async () => {
     const [,, dto, options] = await runLinkedCase({ id: 'tk1', ref: 'WEB-3', title: 'Login', status: 'VERIFIED' }, 'run');
     expect(dto.ticketRefs).toEqual(['WEB-3']);
-    expect(options).toEqual({ threadId: 'th1', auditKey: 'thread.run', ticketActor });
+    expect(options).toEqual({ threadId: 'th1', originThreadId: 'th1', auditKey: 'thread.run', ticketActor });
   });
 
   it('AC-9: run omits a CLOSED ticket', async () => {
@@ -379,7 +379,7 @@ describe('ThreadsService.run (US-007)', () => {
     expect(dispatch).toHaveBeenCalledWith('u1', 'p1', {
       repoId: 'r1', command: 'RUN', ref: 'feat/auth', feature: 'auth',
       profiles: undefined, maxCostUsd: 5, bashMode: undefined, pinnedRunnerId: 'runner-1',
-    }, { threadId: 't1', auditKey: 'thread.run' });
+    }, { threadId: 't1', originThreadId: 't1', auditKey: 'thread.run' });
   });
 
   it('AC-2: refuses with threads.notPlanned when the thread has no PLAN job', async () => {
@@ -422,7 +422,7 @@ describe('ThreadsService.run (US-007)', () => {
     }, dispatch);
 
     await service.run('p1', 't1', 'u1', { acknowledgeOpenPr: true });
-    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ acknowledgeOpenPr: true }), { threadId: 't1', auditKey: 'thread.run' });
+    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ acknowledgeOpenPr: true }), { threadId: 't1', originThreadId: 't1', auditKey: 'thread.run' });
   });
 
   it('AC-4: omits acknowledgeOpenPr when it is not provided', async () => {
@@ -446,7 +446,7 @@ describe('ThreadsService.run (US-007)', () => {
     await service.run('p1', 't1', 'u1', { bashMode: 'escalate', profiles: ['native'], maxCostUsd: 3 });
     expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({
       command: 'RUN', profiles: ['native'], bashMode: 'escalate', maxCostUsd: 3,
-    }), { threadId: 't1', auditKey: 'thread.run' });
+    }), { threadId: 't1', originThreadId: 't1', auditKey: 'thread.run' });
   });
 
   it('refuses with threads.disabled before reading the plan when threads are off', async () => {
@@ -481,7 +481,40 @@ describe('ThreadsService.run (US-007)', () => {
 
     await service.run('p1', 't1', 'u1', {}, true);
 
-    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ command: 'RUN' }), { threadId: 't1', auditKey: 'thread.run' });
+    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ command: 'RUN' }), { threadId: 't1', originThreadId: 't1', auditKey: 'thread.run' });
+  });
+});
+
+describe('ThreadsService plan and run origin thread (thread-pipeline-awareness US-003)', () => {
+  const dispatchOf = (threads: Partial<ChatThreadRepository>, dispatch: ReturnType<typeof vi.fn>) => new ThreadsService(
+    threads as ChatThreadRepository,
+    {} as unknown as IFleetRepoRepository,
+    {} as unknown as SkillsService,
+    { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
+    { dispatch } as unknown as FleetJobsService,
+    briefStub(),
+    new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
+  );
+
+  it('AC-9 (thread-pipeline-awareness): plan names its thread as the dispatched job\'s origin thread', async () => {
+    const dispatch = vi.fn().mockResolvedValue({ job: { id: 'j1' } });
+    const service = dispatchOf({ get: vi.fn().mockResolvedValue({ ...record, specPublished: true, runnerId: 'runner-1' }) }, dispatch);
+
+    await service.plan('p1', 't1', 'u1', {});
+
+    expect(dispatch.mock.calls[0]?.[3]).toEqual(expect.objectContaining({ originThreadId: 't1', threadId: 't1' }));
+  });
+
+  it('AC-9 (thread-pipeline-awareness): run names its thread as the dispatched job\'s origin thread', async () => {
+    const dispatch = vi.fn().mockResolvedValue({ job: { id: 'j1' } });
+    const service = dispatchOf({
+      get: vi.fn().mockResolvedValue({ ...record, runnerId: 'runner-1' }),
+      handoff: vi.fn().mockResolvedValue({ plan: { jobId: 'plan-1', state: 'COMPLETED', stateReason: null }, run: null }),
+    }, dispatch);
+
+    await service.run('p1', 't1', 'u1', {});
+
+    expect(dispatch.mock.calls[0]?.[3]).toEqual(expect.objectContaining({ originThreadId: 't1', threadId: 't1' }));
   });
 });
 
@@ -855,7 +888,7 @@ describe('ThreadsService canOperate (US-002)', () => {
 
     await service.plan('p1', 't1', 'u1', {}, true);
 
-    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ command: 'PLAN' }), { threadId: 't1', auditKey: 'thread.plan' });
+    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ command: 'PLAN' }), { threadId: 't1', originThreadId: 't1', auditKey: 'thread.plan' });
   });
 
   it('refuses a plan of another creator\'s thread with 403 permissions when canOperate is false', async () => {

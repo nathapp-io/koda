@@ -19,11 +19,14 @@ const ctx = {
   projectId: 'p-web',
   projectSlug: 'web',
   actor: { id: 'dev-1', actorType: 'user', email: 'dev@koda.test' },
-  threadId: 'thread-1',
+  threadId: 't1',
   jobId: 'job-thread',
   now: new Date('2026-10-23T09:00:00.000Z'),
   data: (text: string) => text,
 } as unknown as ToolContext;
+
+/** An MCP call: it runs in the project but from no thread, so there is no origin thread to record. */
+const mcpCtx = { ...ctx, threadId: null, jobId: null } as unknown as ToolContext;
 
 /** The project's one repository, as `KnowledgeIndexService.resolveProjectRepo` would answer it (2b2-D5). */
 const REPO: KnowledgeRepoRef = {
@@ -369,14 +372,26 @@ describe('koda_dispatch_job execute (US-003)', () => {
     expect(dispatch.mock.calls[0]?.[1]).toBe(ctx.projectId);
   });
 
-  it('AC-9: hands the service the ticket actor and no thread, so the job is never bound to this thread', async () => {
+  it('AC-7 (thread-pipeline-awareness): records the calling thread as the origin thread, and still hands the service the ticket actor', async () => {
     const { dispatch, tool } = harness();
 
     await tool.execute(ctx, tool.parse(VALID));
 
+    const opts = dispatch.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(Object.keys(opts).sort()).toEqual(['originThreadId', 'ticketActor']);
+    expect(opts).toEqual({ originThreadId: 't1', ticketActor: { principal: ctx.actor, projectSlug: 'web' } });
+  });
+
+  it('AC-12 (thread-pipeline-awareness): with no thread it hands the service the ticket actor alone, and never a thread (2b2-R1)', async () => {
+    const { dispatch, tool } = harness();
+
+    await tool.execute(mcpCtx, tool.parse(VALID));
+
     const opts = dispatch.mock.calls[0]?.[3];
-    expect(opts).toEqual({ ticketActor: { principal: ctx.actor, projectSlug: 'web' } });
+    expect(opts).toEqual({ ticketActor: { principal: mcpCtx.actor, projectSlug: 'web' } });
     expect(Object.keys(opts as object)).toEqual(['ticketActor']);
+    expect(opts).not.toHaveProperty('originThreadId');
+    expect(opts).not.toHaveProperty('threadId');
   });
 
   it('AC-10: answers the job it dispatched and the path a human can open', async () => {

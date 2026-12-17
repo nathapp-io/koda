@@ -87,7 +87,7 @@ export class FleetJobsService {
   ) {}
 
   /** Spec §5.1: validate, insert QUEUED (409 on an active duplicate), record, place. */
-  async dispatch(actorId: string, projectId: string, dto: DispatchFleetJobDto, opts: { scheduleId?: string; ticketActor?: TicketActor; threadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
+  async dispatch(actorId: string, projectId: string, dto: DispatchFleetJobDto, opts: { scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
     const repo = await this.repo.findRepo(dto.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
     const input = normalizeDispatch(dto, repo.defaultBranch);
@@ -136,6 +136,9 @@ export class FleetJobsService {
           ...input, projectId, requestedById: actorId, requestedByType: actorTypeFor(actorId),
           ...(opts.scheduleId ? { scheduleId: opts.scheduleId } : {}),
           ...(opts.threadId ? { threadId: opts.threadId } : {}),
+          // US-003: the thread that started the job, recorded on the row without binding the job to it: it is
+          // stored by this insert alone — no idle-thread lock, no foreign key — so the thread keeps its own turn.
+          ...(opts.originThreadId ? { originThreadId: opts.originThreadId } : {}),
           // US-004: a flow step's link is written by the same insert, so the next tick finds this job even if
           // the process dies before the bookkeeping that follows the dispatch.
           ...(opts.flowId ? { flowId: opts.flowId } : {}),
@@ -452,8 +455,13 @@ export class FleetJobsService {
     return result;
   }
 
-  /** Spec §5.3 requeue: CRASHED | FAILED | CANCELLED -> QUEUED, run fields cleared, epoch + 1, then placement. */
-  async requeue(actorId: string, projectId: string, jobId: string): Promise<DispatchResultDto> {
+  /**
+   * Spec §5.3 requeue: CRASHED | FAILED | CANCELLED -> QUEUED, run fields cleared, epoch + 1, then placement.
+   * US-003: `opts.originThreadId` names the thread the new attempt is reported to — the one that asked for this
+   * requeue, so a thread's own requeue tells it about the new attempt. Without it (the job page, a budget override)
+   * the job keeps the origin thread it already has, which therefore hears about the new attempt too.
+   */
+  async requeue(actorId: string, projectId: string, jobId: string, opts: { originThreadId?: string } = {}): Promise<DispatchResultDto> {
     const now = new Date();
     let queued: FleetJobRecord;
     let feature = '';
@@ -491,6 +499,9 @@ export class FleetJobsService {
             configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
             // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
             agentResult: null,
+            // US-003: a requeue from a thread re-points the origin at that thread — never clearing it, so the
+            // thread that started the job keeps hearing about later attempts. Absent keeps the value as it is.
+            ...(opts.originThreadId ? { originThreadId: opts.originThreadId } : {}),
           },
         });
         await this.audit.record({ key: 'fleet.job.requeue', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `requeued from ${current.state}` });
