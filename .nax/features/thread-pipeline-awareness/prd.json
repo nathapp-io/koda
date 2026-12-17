@@ -3,7 +3,7 @@
   "feature": "thread-pipeline-awareness",
   "branchName": "feat/thread-pipeline-awareness",
   "createdAt": "2026-12-17T09:33:09.250Z",
-  "updatedAt": "2026-12-17T10:34:03.351Z",
+  "updatedAt": "2026-12-17T10:48:41.619Z",
   "userStories": [
     {
       "id": "US-001",
@@ -473,14 +473,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Several transactional state-machine sites and feature-specific event identities must remain consistent while preserving current notifications; creator access checks are reused unchanged."
+        "reasoning": "Several transactional state-machine sites and feature-specific event identities must remain consistent while preserving current notifications; creator access checks are reused unchanged.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/flows/fleet-flow-advance.service.ts",
@@ -512,7 +515,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e36d0e2e7194d5500adb75b44779f1ce3fee3c7d"
     },
     {
       "id": "US-007",
