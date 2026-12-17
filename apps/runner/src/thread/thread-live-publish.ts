@@ -1,28 +1,53 @@
 import { THREAD_PR_LIMITS, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { RepoMutex } from '../supervisor/repo-mutex';
-import { runThreadPrStep } from './thread-publish-pr';
+import { runThreadPrStep, type ThreadPrRepo } from './thread-publish-pr';
 import type { ThreadPublishInput, ThreadPublishResult } from './thread-job-run';
 import type { ThreadEventWriter } from './thread-event-writer';
 
 /**
- * US-010: what one `THREAD_PUBLISH` command asked for. The publish input is built per command from it, so a command
- * that asked for no PR reserves no PR bytes on the `published` line and runs no PR step.
+ * US-013: what one live publication addresses — the worktree, the mutex key and the branch it publishes. `repoId`
+ * and `pr` are set for a PROJECT worktree only: the repository whose line it writes, and whose PR step it runs. A
+ * REPO session's single worktree names neither.
+ */
+export interface ThreadPublishTarget {
+  readonly worktree: string;
+  readonly repoKey: string;
+  readonly feature: string;
+  readonly repoId?: string;
+  readonly pr?: ThreadPrRepo;
+}
+
+/** US-013: which worktree a command names, or why the command cannot be taken. */
+export type ThreadTargetResolution =
+  | { readonly ok: true; readonly target: ThreadPublishTarget }
+  | { readonly ok: false; readonly detail: 'bad_payload' | 'no_worktree' };
+
+/**
+ * US-010: what one `THREAD_PUBLISH` command asked for: the publish input is built per command from it, so a command
+ * that asked for no PR reserves no PR bytes on the `published` line and runs no PR step. US-013: it carries the
+ * worktree the command named.
  */
 export interface ThreadPublishRequest {
   readonly reservePr: boolean;
   /** The command's validated PR body; present exactly when the request asked for a PR. */
   readonly prBody?: string;
+  readonly target: ThreadPublishTarget;
 }
 
 export interface ThreadLivePublishOptions {
   readonly publish: (input: ThreadPublishInput) => Promise<ThreadPublishResult>;
+  /**
+   * US-013: which worktree the payload's `repoId` names. A REPO session answers its single worktree for a payload
+   * that names no repository; a PROJECT session refuses `no_worktree` when the payload names none of its worktrees.
+   */
+  readonly target: (repoId: string | undefined) => ThreadTargetResolution;
   /** Builds the publish input for one command's request. */
   readonly input: (request: ThreadPublishRequest) => ThreadPublishInput;
   /**
-   * US-010: the host's PR step, run after the publish succeeded. It reports a stopped run itself, so this class only
-   * decides whether a line may still be written.
+   * US-010: the host's PR step, run after the publish succeeded, for the worktree the command named. It reports a
+   * stopped run itself, so this class only decides whether a line may still be written.
    */
-  readonly publishPullRequest: (prBody: string) => Promise<ThreadPublishedPr>;
+  readonly publishPullRequest: (target: ThreadPublishTarget, prBody: string) => Promise<ThreadPublishedPr>;
   readonly writer: () => ThreadEventWriter | null;
   readonly turnRunning: () => boolean;
   readonly stopped: () => boolean;
@@ -43,12 +68,16 @@ export class ThreadLivePublish {
   command(payload: unknown = {}): { result: 'ok' | 'rejected'; detail?: string } {
     const request = readPublishRequest(payload);
     if (request === null) return { result: 'rejected', detail: 'bad_payload' };
+    // US-013: the worktree is resolved before anything else, so a command naming none of this session's worktrees
+    // reserves nothing, stops no idle timer and starts no publication.
+    const resolved = this.options.target(request.repoId);
+    if (!resolved.ok) return { result: 'rejected', detail: resolved.detail };
     if (this.options.turnRunning()) return { result: 'rejected', detail: 'turn_running' };
     if (this.pending !== null) return { result: 'rejected', detail: 'publishing' };
     this.options.stopIdle();
     // Defer execute so `pending` is installed before calling host code. `publish` may throw
     // synchronously, in which case execute's finally block must not be overwritten afterwards.
-    const pending = Promise.resolve().then(() => this.execute(request));
+    const pending = Promise.resolve().then(() => this.execute({ ...request, target: resolved.target }));
     this.pending = pending;
     return { result: 'ok' };
   }
@@ -68,7 +97,7 @@ export class ThreadLivePublish {
       const prBody = result.ok ? request.prBody : undefined;
       let pr: ThreadPublishedPr | undefined;
       if (prBody !== undefined) {
-        const outcome = await runThreadPrStep(() => this.options.publishPullRequest(prBody));
+        const outcome = await runThreadPrStep(() => this.options.publishPullRequest(request.target, prBody));
         // A cancelled or halted run (or a step that stopped) writes neither the published line nor publish_failed: the
         // publication it would report was interrupted, and its PR step has no verdict to give.
         if (outcome.kind === 'stopped' || this.options.cancelled()) return;
@@ -76,9 +105,15 @@ export class ThreadLivePublish {
       }
       const writer = this.options.writer();
       if (writer === null) return;
+      const repoId = request.target.repoId;
       // A PR that failed is still a successful local publication: its error rides on the `published` line.
-      if (result.ok) writer.published(pr === undefined ? result : { ...result, pr });
-      else writer.publishFailed(result.reason);
+      if (result.ok) {
+        writer.published({
+          ...result,
+          ...(pr === undefined ? {} : { pr }),
+          ...(repoId === undefined ? {} : { repoId }),
+        });
+      } else writer.publishFailed(result.reason, repoId);
     } finally {
       this.pending = null;
       if (!this.options.stopped()) this.options.armIdle();
@@ -86,16 +121,18 @@ export class ThreadLivePublish {
   }
 }
 
-/** The `THREAD_PUBLISH` payload: `{}`, or `{ openPr: true, prBody }` with a body of 1..maxBodyChars characters. */
-function readPublishRequest(payload: unknown): ThreadPublishRequest | null {
+/** The `THREAD_PUBLISH` payload: `{}`, optional `repoId`, and optionally `openPr: true` with a body of 1..maxBodyChars. */
+function readPublishRequest(payload: unknown): { reservePr: boolean; prBody?: string; repoId?: string } | null {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
   const value = payload as Record<string, unknown>;
   const keys = Object.keys(value);
-  if (keys.length === 0) return { reservePr: false };
-  const { openPr, prBody } = value;
-  if (keys.length !== 2 || !keys.includes('openPr') || !keys.includes('prBody') || openPr !== true) return null;
-  if (typeof prBody !== 'string' || prBody.length < 1 || prBody.length > THREAD_PR_LIMITS.maxBodyChars) return null;
-  return { reservePr: true, prBody };
+  if (keys.some((key) => !['repoId', 'openPr', 'prBody'].includes(key))) return null;
+  const { repoId, openPr, prBody } = value;
+  if (repoId !== undefined && (typeof repoId !== 'string' || repoId.length === 0)) return null;
+  const named = repoId === undefined ? {} : { repoId };
+  if (!keys.includes('openPr') && !keys.includes('prBody')) return { reservePr: false, ...named };
+  if (openPr !== true || typeof prBody !== 'string' || prBody.length < 1 || prBody.length > THREAD_PR_LIMITS.maxBodyChars) return null;
+  return { reservePr: true, prBody, ...named };
 }
 
 export function publishInputMutex(mutex: Pick<RepoMutex, 'acquire'> & Partial<Pick<RepoMutex, 'isLocked'>>): Pick<RepoMutex, 'acquire' | 'isLocked'> {

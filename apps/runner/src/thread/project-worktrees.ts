@@ -51,6 +51,10 @@ export interface ProjectWorktreeEntry {
   readonly dir: string;
   /** US-012: the feature the worktree is on (its branch is `feat/<feature>`), which bounds what `write_doc` may write. */
   readonly feature: string;
+  /** US-013: the repository's clone URL, which the worktree's `origin` names — a push checks it still does. */
+  readonly cloneUrl: string;
+  /** US-013: the branch a published pull request of this worktree is opened against. */
+  readonly baseRef: string;
 }
 
 /**
@@ -91,10 +95,15 @@ export interface ProjectWorktreeFailure {
 export interface PreparedProjectWorktrees {
   readonly worktrees: readonly ProjectWorktreeEntry[];
   readonly unavailable: readonly ProjectWorktreeFailure[];
+  /**
+   * US-013: the repositories whose worktree preparation reported `stale` — a start on the worktree's own HEAD, which
+   * the session announces so the person sees which worktree the tip did not reach.
+   */
+  readonly staleRepoIds: readonly string[];
 }
 
 type OneWorktree =
-  | { readonly ok: true; readonly entry: ProjectWorktreeEntry }
+  | { readonly ok: true; readonly entry: ProjectWorktreeEntry; readonly stale: boolean }
   | {
     readonly ok: false;
     readonly reason: string;
@@ -183,7 +192,7 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
       const kept = await leftoverRegistration(input, { repoId, repoDir, dir }, registered);
       return { ok: false, reason: result.reason, ...(kept === undefined ? {} : { kept }) };
     }
-    return { ok: true, entry: { repo: `${owner}/${name}`, repoId, repoDir, dir, feature } };
+    return { ok: true, entry: { repo: `${owner}/${name}`, repoId, repoDir, dir, feature, cloneUrl, baseRef }, stale: result.stale === true };
   } finally {
     // A refused acquisition can still own a wanted token and its socket, so the release is unconditional.
     try {
@@ -208,12 +217,14 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
 export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInput): Promise<PreparedProjectWorktrees> {
   const worktrees: ProjectWorktreeEntry[] = [];
   const unavailable: ProjectWorktreeFailure[] = [];
+  const staleRepoIds: string[] = [];
   const meta: ThreadMetaWorktree[] = [];
   for (const worktree of input.worktrees) {
     if (input.isCancelled?.() === true) break;
     const result = await prepareOne(input, worktree);
     if (result.ok) {
       worktrees.push(result.entry);
+      if (result.stale) staleRepoIds.push(result.entry.repoId);
       meta.push({ repoId: result.entry.repoId, repoDir: result.entry.repoDir, dir: result.entry.dir });
       continue;
     }
@@ -228,5 +239,5 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
   const own = new Set(meta.map((entry) => entry.repoId));
   const kept = (input.keep ?? []).filter((entry) => !own.has(entry.repoId));
   await writeThreadMeta(input.homeDir, input.threadId, { worktrees: [...kept, ...meta] });
-  return { worktrees, unavailable };
+  return { worktrees, unavailable, staleRepoIds };
 }

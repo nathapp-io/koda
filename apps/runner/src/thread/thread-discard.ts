@@ -16,6 +16,11 @@ export interface DiscardThreadChangesInput {
   readonly threadId: string;
   readonly feature: string;
   readonly baseRef: string;
+  /**
+   * US-013: the worktree to reset, when it is not the thread's single `threads/<id>/wt` — a PROJECT worktree is
+   * named by the job's `targetRepoId`. Absent, the REPO thread's own worktree.
+   */
+  readonly worktree?: string;
 }
 
 export type DiscardThreadChangesResult =
@@ -51,7 +56,7 @@ async function isOwnWorktree(git: Git, worktree: string): Promise<boolean> {
  */
 export async function discardThreadChanges(input: DiscardThreadChangesInput): Promise<DiscardThreadChangesResult> {
   const feature = assertFeature(input.feature);
-  const worktree = threadWorktreeDir(input.homeDir, input.threadId);
+  const worktree = input.worktree ?? threadWorktreeDir(input.homeDir, input.threadId);
   const { git } = input;
   const options = { cwd: worktree, timeoutMs: DISCARD_GIT_TIMEOUT_MS } as const;
   try {

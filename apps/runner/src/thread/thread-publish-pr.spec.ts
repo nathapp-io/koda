@@ -205,3 +205,79 @@ describe('publishThreadPullRequest', () => {
     }
   });
 });
+
+describe('publishThreadPullRequest for a PROJECT worktree (US-013)', () => {
+  const repo = { repoId: 'r2', slug: 'acme/lib', cloneUrl: 'https://github.com/acme/lib', baseRef: 'develop' };
+  const URL_CREATED = 'https://github.com/acme/lib/pull/34';
+
+  /** The same input as `setup`, for a worktree of its own repository, with the repository credential seams recorded. */
+  function projectSetup(credentialsOver: Partial<ThreadPullRequestInput['credentials']> = {}) {
+    const events: string[] = [];
+    const gitCalls: string[] = [];
+    const toolCalls: Array<readonly string[]> = [];
+    const credentials: ThreadPullRequestInput['credentials'] = {
+      async acquire() { events.push('acquire'); throw new Error('the job has no repository to acquire a token for'); },
+      async release() { events.push('release'); },
+      async acquireRepo(job, asked) {
+        events.push(`acquireRepo:${asked.repoId}`);
+        expect(job).toBe(row);
+        expect(asked).toEqual({ repoId: repo.repoId, cloneUrl: repo.cloneUrl });
+        return { ok: true as const, credentials: { helper: '/repo-helper', binDir: null } };
+      },
+      async releaseRepo(job, repoId) { events.push(`releaseRepo:${repoId}`); expect(job).toBe(row); },
+      ...credentialsOver,
+    };
+    const git: Git = {
+      async run(args, opts) {
+        gitCalls.push(args.join(' '));
+        // The push guard reads the worktree's config: no unsafe key, and origin still the worktree's own repository.
+        if (args[0] === 'config') return args.includes('--get-all') ? { code: 0, stdout: `${repo.cloneUrl}\n`, stderr: '' } : { code: 1, stdout: '', stderr: '' };
+        events.push(`git:push:${opts?.credentialHelper ?? 'none'}`);
+        return { code: 0, stdout: '', stderr: '' };
+      },
+      async ok() { return ''; },
+    };
+    const input: ThreadPullRequestInput = {
+      git, credentials, row, worktree: '/work/lib', feature: 'f2', title: 'A title', prBody: 'A body',
+      repo,
+      runTool: async (argv) => {
+        toolCalls.push(argv);
+        // No PR yet: the view answers nothing, the create answers the URL.
+        return argv.includes('view')
+          ? { code: 1, stdout: '', stderr: '', timedOut: false, stopped: false }
+          : { code: 0, stdout: `${URL_CREATED}\n`, stderr: '', timedOut: false, stopped: false };
+      },
+      baseEnv: { PATH: '/usr/bin' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 1000,
+      log: { info() {}, error() {}, warn() {} } as Logger,
+    };
+    return { input, events, gitCalls, toolCalls };
+  }
+
+  test('AC-11: acquires the worktree repository\'s token and opens the PR on that repository and base', async () => {
+    const t = projectSetup();
+
+    const pr = await publishThreadPullRequest(t.input);
+
+    expect(pr).toEqual({ url: URL_CREATED, number: 34, created: true });
+    expect(t.events).toContain(`acquireRepo:${repo.repoId}`);
+    expect(t.events).toContain(`releaseRepo:${repo.repoId}`);
+    expect(t.events).not.toContain('acquire');
+    expect(t.events).not.toContain('release');
+    expect(t.gitCalls).toContain(`-c http.sslVerify=true -c push.followTags=false push origin refs/heads/feat/f2:refs/heads/feat/f2`);
+    expect(t.events).toContain('git:push:/repo-helper');
+    expect(t.toolCalls[0]).toEqual(expect.arrayContaining([
+      'create', '--repo', 'acme/lib', '--base', 'develop', '--head', 'feat/f2',
+    ]));
+  });
+
+  test('a credentials seam without repository tokens answers no_credentials without touching git', async () => {
+    const t = projectSetup({ acquireRepo: undefined, releaseRepo: undefined });
+
+    expect(await publishThreadPullRequest(t.input)).toEqual({ error: 'no_credentials' });
+    expect(t.gitCalls).toEqual([]);
+    expect(t.toolCalls).toEqual([]);
+    expect(t.events).toEqual([]);
+  });
+});
+
+

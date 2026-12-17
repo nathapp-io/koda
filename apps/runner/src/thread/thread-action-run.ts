@@ -6,7 +6,7 @@ import { publishThreadDocs } from './thread-publish';
 import { runThreadPrStep } from './thread-publish-pr';
 import { discardThreadChanges, type DiscardThreadChangesInput } from './thread-discard';
 import type { ThreadEventWriter } from './thread-event-writer';
-import { threadWorktreeDir } from './thread-paths';
+import { threadProjectWorktreeDir, threadWorktreeDir } from './thread-paths';
 
 export type ThreadDiscardInput = { [K in keyof DiscardThreadChangesInput]: DiscardThreadChangesInput[K] };
 export type ThreadDiscardResult = { ok: true; tipSha: string } | { ok: false; reason: string; detail?: string };
@@ -18,6 +18,33 @@ export type ThreadActionDependencies = Pick<ThreadRunDeps, 'journal' | 'log' | '
    */
   readonly publishPullRequest: (prBody: string) => Promise<ThreadPublishedPr>;
 };
+
+/** US-013: the worktree a PUBLISH or DISCARD job addresses, its mutex key, and the repository a PROJECT line names. */
+export interface ThreadActionTarget {
+  readonly worktree: string;
+  readonly repoKey: string;
+  /** Set for a PROJECT thread's worktree: the `repoId` its write lines carry. Absent for a REPO thread. */
+  readonly repoId?: string;
+}
+
+/**
+ * US-013: which worktree a PUBLISH or DISCARD job acts on. A PROJECT thread's job names its worktree's repository
+ * (`targetRepoId`) and lives in the PROJECT layout, under the job's own repository — the API creates a PUBLISH or
+ * DISCARD job on the worktree's repository. A REPO thread keeps the single `threads/<id>/wt`, whether or not the
+ * assign also carries a `targetRepoId`: the API sends one on a worktree-capable runner, and a REPO thread never
+ * opened a second worktree.
+ */
+export function threadActionTarget(input: { readonly homeDir: string; readonly thread: ThreadAssign; readonly row: JobRow }): ThreadActionTarget {
+  const { thread, row } = input;
+  if (thread.kind === 'PROJECT' && typeof thread.targetRepoId === 'string') {
+    return {
+      worktree: threadProjectWorktreeDir(input.homeDir, thread.threadId, row.assign.repo.owner, row.assign.repo.name),
+      repoKey: row.repoKey,
+      repoId: thread.targetRepoId,
+    };
+  }
+  return { worktree: threadWorktreeDir(input.homeDir, thread.threadId), repoKey: row.repoKey };
+}
 
 /** Execute a no-session PUBLISH or DISCARD THREAD job and persist its single result line. */
 export async function runThreadAction(input: {
@@ -37,6 +64,8 @@ export async function runThreadAction(input: {
 }): Promise<void> {
   const { deps, row, thread, writer } = input;
   let reason: string;
+  // US-013: the worktree this job acts on, and (for a PROJECT thread) the repository its result line names.
+  const target = threadActionTarget({ homeDir: deps.host.homeDir, thread, row });
   if (thread.action === 'PUBLISH') {
     // US-010: a publish asks for the PR step by carrying its PR body; that is also the only case that reserves the
     // line's PR bytes, so a publish with no PR adds nothing to what it writes.
@@ -46,7 +75,7 @@ export async function runThreadAction(input: {
       const publish = deps.host.publish ?? publishThreadDocs;
       result = await publish({
         git: deps.host.git, mutex: { acquire: deps.mutex.acquire.bind(deps.mutex), isLocked: deps.mutex.isLocked?.bind(deps.mutex) ?? (() => false) },
-        repoKey: row.repoKey, worktree: threadWorktreeDir(deps.host.homeDir, thread.threadId), feature: thread.feature,
+        repoKey: target.repoKey, worktree: target.worktree, feature: thread.feature,
         threadId: thread.threadId, title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(openPr ? { reservePr: true } : {}),
       } as ThreadPublishInput);
@@ -56,7 +85,7 @@ export async function runThreadAction(input: {
     if (input.halted()) return;
     if (!result.ok) {
       // A failed publish writes no PR at all: there is no commit for one to point at.
-      writer.publishFailed(result.reason);
+      writer.publishFailed(result.reason, target.repoId);
       reason = 'publish_failed';
     } else {
       const prBody = openPr ? thread.prBody : undefined;
@@ -72,7 +101,11 @@ export async function runThreadAction(input: {
         if (outcome.kind === 'pr' && !input.cancelled()) pr = outcome.pr;
       }
       // A PR that failed is still a successful local publication: its error rides on the `published` line.
-      reason = writer.published(pr === undefined ? result : { ...result, pr });
+      reason = writer.published({
+        ...result,
+        ...(pr === undefined ? {} : { pr }),
+        ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
+      });
     }
   } else {
     let result: ThreadDiscardResult;
@@ -81,14 +114,14 @@ export async function runThreadAction(input: {
       result = await discard({
         git: deps.host.git, homeDir: deps.host.homeDir,
         repoDir: repoDirFor(deps.host.workspaceRoot, row.assign.repo.owner, row.assign.repo.name),
-        threadId: thread.threadId, feature: thread.feature, baseRef: row.assign.ref,
+        threadId: thread.threadId, feature: thread.feature, baseRef: row.assign.ref, worktree: target.worktree,
       });
     } catch {
       result = { ok: false, reason: 'git_error' };
     }
     if (input.halted()) return;
-    if (result.ok) { writer.discarded(result.tipSha); reason = 'discarded'; }
-    else { writer.discardFailed(result.reason); reason = 'discard_failed'; }
+    if (result.ok) { writer.discarded(result.tipSha, target.repoId); reason = 'discarded'; }
+    else { writer.discardFailed(result.reason, target.repoId); reason = 'discard_failed'; }
   }
   const current = input.deps.journal.getJob(row.jobId, row.leaseEpoch);
   if (current === null || current.doneAt !== null) return;

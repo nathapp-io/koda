@@ -1,6 +1,6 @@
 import { delimiter } from 'node:path';
 import { THREAD_PR_LIMITS, type ThreadPrError, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
-import type { CredentialProvider, JobCredentials } from '../credentials/broker';
+import type { AcquireResult, CredentialProvider, JobCredentials, RepoCredentialProvider } from '../credentials/broker';
 import type { JobRow } from '../journal/types';
 import type { Logger } from '../logger';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -9,14 +9,37 @@ import type { Git } from '../executor/git';
 import { openPullRequest } from '../executor/config-job/open-pr';
 import { pushThreadBranch } from './thread-push';
 
+/**
+ * US-013: one PROJECT worktree's repository, which a publication pushes to and opens its pull request on. Absent, the
+ * job's own repository is used, exactly as before this feature.
+ */
+export interface ThreadPrRepo {
+  /** The repository a token is acquired for (`acquireRepo`), because the job's own token is not r1's. */
+  readonly repoId: string;
+  /** `owner/name`, the slug the pull request is opened on. */
+  readonly slug: string;
+  /** The clone URL the worktree's `origin` names; a push refuses when it still does not. */
+  readonly cloneUrl: string;
+  /** The branch the pull request is opened against. */
+  readonly baseRef: string;
+}
+
+/**
+ * US-013: what a PR step may reach on the credential provider — the job's own credentials, and a named repository's
+ * when the broker wires them (a PROJECT session's job has no repository of its own).
+ */
+export type ThreadPrCredentials = CredentialProvider & Partial<Pick<RepoCredentialProvider, 'acquireRepo' | 'releaseRepo'>>;
+
 export interface ThreadPullRequestInput {
   readonly git: Git;
-  readonly credentials: CredentialProvider;
+  readonly credentials: ThreadPrCredentials;
   readonly row: JobRow;
   readonly worktree: string;
   readonly feature: string;
   readonly title: string;
   readonly prBody: string;
+  /** US-013: the worktree's own repository for a PROJECT worktree; absent, the job's repository. */
+  readonly repo?: ThreadPrRepo;
   readonly runTool: (argv: readonly string[], env: Readonly<Record<string, string | undefined>>) => Promise<ProcResult>;
   readonly baseEnv: Readonly<Record<string, string | undefined>>;
   readonly isCancelled: () => boolean;
@@ -70,6 +93,17 @@ export async function runThreadPrStep(step: () => Promise<ThreadPublishedPr>): P
   }
 }
 
+/** Acquire the token of `repo` — a PROJECT worktree's repository — or answer why no PR can be opened. */
+async function acquireRepo(
+  credentials: ThreadPrCredentials, row: JobRow, repo: ThreadPrRepo, isCancelled: () => boolean,
+): Promise<AcquireResult> {
+  const acquire = credentials.acquireRepo;
+  // A runner wired without repository credentials cannot ask for this repository's token: never fall back to the
+  // job's own, which is another repository's (or none at all, for a PROJECT session).
+  if (acquire === undefined) return { ok: false, reason: 'no repository credentials' };
+  return acquire.call(credentials, row, { repoId: repo.repoId, cloneUrl: repo.cloneUrl }, { wait: true, isCancelled });
+}
+
 /** Acquire job credentials, safely push the feature branch, and create/find its draft PR or MR. */
 export async function publishThreadPullRequest(input: ThreadPullRequestInput): Promise<ThreadPublishedPr> {
   let outcome: ThreadPublishedPr;
@@ -77,7 +111,9 @@ export async function publishThreadPullRequest(input: ThreadPullRequestInput): P
     // The acquire belongs inside this block: `CredentialBroker.acquire` registers token demand, opens the epoch's
     // socket and writes the job's shims BEFORE it waits for a token, so a refusal, a timeout — or an acquire that
     // throws — leaves those resources behind unless `release` below runs for it too.
-    const acquired = await input.credentials.acquire(input.row, { wait: true, isCancelled: input.isCancelled });
+    const acquired = input.repo === undefined
+      ? await input.credentials.acquire(input.row, { wait: true, isCancelled: input.isCancelled })
+      : await acquireRepo(input.credentials, input.row, input.repo, input.isCancelled);
     outcome = acquired.ok ? await pushAndOpenPr(input, acquired.credentials) : { error: 'no_credentials' };
   } catch (error) {
     if (error instanceof StoppedError) throw error;
@@ -85,7 +121,8 @@ export async function publishThreadPullRequest(input: ThreadPullRequestInput): P
   } finally {
     // Release is best-effort: it must not replace either a selected result or a stop signal.
     try {
-      await input.credentials.release(input.row);
+      if (input.repo === undefined) await input.credentials.release(input.row);
+      else await input.credentials.releaseRepo?.call(input.credentials, input.row, input.repo.repoId);
     } catch (error) {
       input.log.warn('thread PR credential release failed', { error: sanitizeDiagnostic(error instanceof Error ? error.message : String(error)) });
     }
@@ -97,7 +134,7 @@ export async function publishThreadPullRequest(input: ThreadPullRequestInput): P
 async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCredentials): Promise<ThreadPublishedPr> {
   const pushed = await pushThreadBranch({
     git: input.git, worktree: input.worktree, feature: input.feature,
-    cloneUrl: input.row.assign.repo.cloneUrl,
+    cloneUrl: input.repo?.cloneUrl ?? input.row.assign.repo.cloneUrl,
     credentialHelper: credentials.helper, timeoutMs: input.timeoutMs, sleep: input.sleep,
     isCancelled: input.isCancelled,
   });
@@ -116,8 +153,8 @@ async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCred
       return result;
     },
     provider: input.row.assign.repo.provider,
-    repoSlug: `${input.row.assign.repo.owner}/${input.row.assign.repo.name}`,
-    base: input.row.assign.ref,
+    repoSlug: input.repo?.slug ?? `${input.row.assign.repo.owner}/${input.row.assign.repo.name}`,
+    base: input.repo?.baseRef ?? input.row.assign.ref,
     head: `feat/${input.feature}`,
     title: input.title,
     body: input.prBody,

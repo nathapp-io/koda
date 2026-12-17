@@ -116,9 +116,9 @@ describe('ThreadJobRun PROJECT session (US-006)', () => {
     await ctx.finish();
   });
 
-  test('US-006 AC-13: THREAD_PUBLISH on a running PROJECT run is rejected as not_repo_thread', async () => {
+  test('US-013 AC-4: THREAD_PUBLISH on a running PROJECT run with no worktree named is rejected as no_worktree', async () => {
     const ctx = await running('PROJECT');
-    expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'rejected', detail: 'not_repo_thread' });
+    expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'rejected', detail: 'no_worktree' });
     await ctx.finish();
   });
 
