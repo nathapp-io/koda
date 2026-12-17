@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T16:20:05.187Z",
+  "updatedAt": "2026-12-17T16:51:18.932Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1158,14 +1158,17 @@
       "dependencies": [
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The new tool composes an existing HTTP client and upstream preparation seam while adding worktree-first file access; token invalidation and write-path confinement require strict security TDD."
+        "reasoning": "The new tool composes an existing HTTP client and upstream preparation seam while adding worktree-first file access; token invalidation and write-path confinement require strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/sync/http.ts",
@@ -1212,7 +1215,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c0e3beed4c1285da7e2caf525f51348522721693"
     },
     {
       "id": "US-013",
