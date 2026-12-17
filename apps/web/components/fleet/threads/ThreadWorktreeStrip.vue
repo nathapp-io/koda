@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 
