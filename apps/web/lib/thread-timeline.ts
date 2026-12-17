@@ -133,8 +133,9 @@ export function buildThreadTimeline(
     const lastWrite = worktree.lastWrite
     if (lastWrite === null) continue
     markers.push({
-      // A publish or discard job id names one worktree's write, so the marker stays keyed by it.
-      entry: { kind: 'write', key: `write:${lastWrite.jobId}`, write: lastWrite },
+      // branch fix B7: two worktrees of one thread can publish on the same turn, so they share `lastWrite.jobId`;
+      // the worktree's repository keeps their marker keys distinct and Vue from reusing one row for the other.
+      entry: { kind: 'write', key: `write:${worktree.repoId}:${lastWrite.jobId}`, write: lastWrite },
       anchor: parseTime(lastWrite.at),
       rank: 0,
     })

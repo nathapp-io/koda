@@ -461,6 +461,11 @@ export interface IFleetJobRepository {
    * 60 (`PROJECT_CODE_LIMITS.maxRepos + maxUnavailable`), for a PROJECT session's ASSIGN and the token fence.
    */
   findProjectRepos(projectId: string): Promise<FleetRepoRef[]>;
+  /**
+   * thread-grow-in-place (branch fix B5): one repository of the project by `owner/name`, with no cap — an open
+   * names any repository the project holds, not only the ones the bounded mirror listing carries.
+   */
+  findProjectRepoByName(projectId: string, owner: string, name: string): Promise<FleetRepoRef | null>;
   /** @throws DuplicateActiveJobError */
   createJob(data: NewFleetJob): Promise<FleetJobRecord>;
   findActiveJobId(repoId: string, feature: string): Promise<string | null>;

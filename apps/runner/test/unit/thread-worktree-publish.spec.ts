@@ -161,6 +161,8 @@ async function streamLines(path: string): Promise<Array<Record<string, unknown>>
 interface SessionOptions {
   readonly publish?: (input: Record<string, unknown>) => Promise<ThreadPublishResult>;
   readonly prStep?: (input: ThreadPullRequestInput) => Promise<ThreadPublishedPr>;
+  /** The ASSIGN's worktrees, when a case needs fields the fixture's default entries do not carry. */
+  readonly worktrees?: ThreadWorktreeAssign[];
 }
 
 /** A running PROJECT SESSION over the fixture's prepared worktrees, with the publish and PR seams spied on. */
@@ -168,7 +170,7 @@ async function session(f: Fixture, options: SessionOptions = {}) {
   const journal = Journal.open(':memory:');
   const jobDir = join(f.workspaceRoot, '.jobs', jobId);
   await mkdir(jobDir, { recursive: true });
-  const worktrees = worktreesOf(f.origins);
+  const worktrees = options.worktrees ?? worktreesOf(f.origins);
   journal.insertJob({
     assign: assignFor('THREAD', { jobId, thread: threadBase({ worktrees }), ref: 'main' }),
     leaseEpoch: 1, repoKey: 'acme/app', jobDir,
@@ -514,6 +516,28 @@ describe('live publish of one PROJECT worktree (US-013)', () => {
     });
     await waitFor(async () => (await ctx.lines()).some((line) => line.type === 'published'), { message: 'no published line' });
     expect((await ctx.lines()).find((line) => line.type === 'published')).toMatchObject({ repoId: 'r1', pr: CREATED });
+    await ctx.finish();
+  });
+
+  /**
+   * branch fix B4: a live publication of a worktree on another forge than the session job's anchor repository hands
+   * the PR step the target worktree's own provider and host, so the forge CLI is that repository's.
+   */
+  test('B4: a live publish of a GitLab worktree under a GitHub anchor gives the PR step the worktree\'s own forge', async () => {
+    const f = await fixture();
+    await prepareProject(f);
+    await f.write('lib', 'docs/b.md', 'r2 document\n');
+    const worktrees = worktreesOf(f.origins).map((entry) => entry.repoId === LIB.repoId
+      ? { ...entry, provider: 'gitlab' as const, host: 'https://gitlab.com' }
+      : entry);
+    const ctx = await session(f, { prStep: async () => CREATED, worktrees });
+
+    expect(ctx.run.command('THREAD_PUBLISH', { repoId: LIB.repoId, openPr: true, prBody: 'Ship lib' })).toEqual({ result: 'ok' });
+    await waitFor(() => ctx.prInputs.length === 1, { message: 'the PR step never ran' });
+
+    expect(ctx.prInputs[0]?.repo).toMatchObject({
+      repoId: LIB.repoId, slug: 'acme/lib', provider: 'gitlab', host: 'https://gitlab.com', baseRef: 'main',
+    });
     await ctx.finish();
   });
 });

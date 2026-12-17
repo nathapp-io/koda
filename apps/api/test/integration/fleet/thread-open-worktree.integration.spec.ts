@@ -149,6 +149,9 @@ describeIntegration('fleet runner open-worktree route (PG, US-009)', () => {
       cloneUrl: cloneUrlFor({ provider: 'github', owner: 'acme', name: 'app' }, vcs),
       feature: 'f',
       baseRef: 'trunk',
+      // branch fix B4: the answered worktree names its forge, so a publication of it opens its PR on that forge.
+      provider: 'github',
+      host: 'https://github.com',
     });
   });
 
@@ -279,5 +282,61 @@ describeIntegration('fleet runner open-worktree route (PG, US-009)', () => {
     const res = await open(runner.apiKey, 'no-such-job').expect(404);
 
     expect(res.body.message).toBe(sentence('fleet.jobs.404'));
+  });
+
+  /**
+   * branch fix B1: the claim locks the job row and then the thread row inside its transaction, so a requeue or
+   * archive that commits while the request waits is read from the locked rows rather than from a read taken
+   * before them. Each case holds the row in an open transaction, starts the request (it blocks on the lock),
+   * commits the change and then asserts the request judged the committed state and wrote no worktree.
+   */
+  const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('B1: a requeue that commits while the request waits on the job lock answers 409 fleet.fence and writes no row', async () => {
+    const s = await projectJob();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let taken!: () => void;
+    const locked = new Promise<void>((resolve) => { taken = resolve; });
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "FleetJob" WHERE "id" = ${s.jobId} FOR UPDATE`;
+      await tx.fleetJob.update({ where: { id: s.jobId }, data: { state: 'QUEUED', leaseEpoch: 2 } });
+      taken();
+      await held;
+    });
+    await locked;
+    const pending = open(runner.apiKey, s.jobId).then((res) => res);
+    await sleepMs(200);
+    release();
+    await holder;
+
+    const res = await pending;
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe(sentence('fleet.fence.409'));
+    expect(await worktreesOf(s.threadId)).toEqual([]);
+  });
+
+  it('B1: an archive that commits while the request waits on the thread lock answers thread_not_project and writes no row', async () => {
+    const s = await projectJob();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let taken!: () => void;
+    const locked = new Promise<void>((resolve) => { taken = resolve; });
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${s.threadId} FOR UPDATE`;
+      await tx.chatThread.update({ where: { id: s.threadId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
+      taken();
+      await held;
+    });
+    await locked;
+    const pending = open(runner.apiKey, s.jobId).then((res) => res);
+    await sleepMs(200);
+    release();
+    await holder;
+
+    const res = await pending;
+    expect(res.status).toBe(200);
+    expect(body<OpenAnswer>(res)).toEqual({ ok: false, reason: 'thread_not_project' });
+    expect(await worktreesOf(s.threadId)).toEqual([]);
   });
 });

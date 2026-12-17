@@ -1658,6 +1658,56 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     await expect(missing.threadGate('T')).resolves.toBeNull();
   });
 
+  it('B1: threadGate with lock takes the thread row FOR UPDATE before it reads the gate', async () => {
+    const queryRaw = vi.fn(async () => []);
+    const findUnique = vi.fn(async () => ({ kind: 'PROJECT', status: 'ARCHIVED' }));
+    const repo = repositoryOf({ chatThread: { findUnique }, $queryRaw: queryRaw });
+
+    await expect(repo.threadGate('T', { lock: true })).resolves.toEqual({ kind: 'PROJECT', status: 'ARCHIVED' });
+    const statement = (queryRaw.mock.calls.at(0) ?? []).join('?');
+    expect(statement).toContain('ChatThread');
+    expect(statement).toContain('FOR UPDATE');
+    expect(queryRaw.mock.invocationCallOrder[0]).toBeLessThan(findUnique.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER);
+    // Without the option the gate stays a plain read: the list and detail readers never lock the row.
+    await repo.threadGate('T');
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('M1: handoffs reads every addressed worktree\'s newest PLAN and RUN in one DISTINCT ON query', async () => {
+    const queryRaw = vi.fn(async () => [
+      { id: 'p2', repoId: 'R1', command: 'PLAN', state: 'COMPLETED', stateReason: null },
+      { id: 'r1', repoId: 'R1', command: 'RUN', state: 'RUNNING', stateReason: null },
+      { id: 'p3', repoId: 'R2', command: 'PLAN', state: 'FAILED', stateReason: 'nax_failed' },
+    ]);
+    const repo = repositoryOf({ $queryRaw: queryRaw });
+
+    const handoffs = await repo.handoffs('T', ['R1', 'R2', 'R3']);
+
+    const strings = (queryRaw.mock.calls.at(0) ?? [])[0] as unknown as string[];
+    expect(strings.join(' ')).toContain('DISTINCT ON ("repoId", "command")');
+    expect(strings.join(' ')).toContain('ORDER BY "repoId", "command", "queuedAt" DESC, "id" DESC');
+    expect(handoffs.get('R1')).toEqual({
+      plan: { jobId: 'p2', state: 'COMPLETED', stateReason: null },
+      run: { jobId: 'r1', state: 'RUNNING', stateReason: null },
+    });
+    expect(handoffs.get('R2')).toEqual({ plan: { jobId: 'p3', state: 'FAILED', stateReason: 'nax_failed' }, run: null });
+    // A repository with no job answers both sides null, and a thread with no worktree asks nothing at all.
+    expect(handoffs.get('R3')).toEqual({ plan: null, run: null });
+    await repo.handoffs('T', []);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('M1: handoffs carries the thread and the repository list into the query params', async () => {
+    const queryRaw = vi.fn(async () => []);
+    const repo = repositoryOf({ $queryRaw: queryRaw });
+
+    await repo.handoffs('T', ['R1', 'R2']);
+
+    const values = (queryRaw.mock.calls.at(0) ?? []).slice(1);
+    expect(values).toContain('T');
+    expect(values.length).toBe(2);
+  });
+
   it('insertWorktree writes the row and answers it with its repository', async () => {
     const create = vi.fn(async () => worktreeRow({ id: 'tw2', feature: 'new-feature' }));
     const repo = repositoryOf({ threadWorktree: { create } });

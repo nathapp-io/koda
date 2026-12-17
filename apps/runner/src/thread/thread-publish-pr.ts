@@ -22,6 +22,14 @@ export interface ThreadPrRepo {
   readonly cloneUrl: string;
   /** The branch the pull request is opened against. */
   readonly baseRef: string;
+  /**
+   * branch fix B4: the forge this repository lives on, so the PR step runs the target's `gh` or `glab` rather than
+   * the session job's bookkeeping anchor repository's. Absent from a worktree of an older API, where the job's own
+   * repository's provider answers as before.
+   */
+  readonly provider?: 'github' | 'gitlab';
+  /** The forge host the repository names, when it names one. */
+  readonly host?: string;
 }
 
 /**
@@ -152,7 +160,7 @@ async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCred
       raiseIfInterrupted(result);
       return result;
     },
-    provider: input.row.assign.repo.provider,
+    provider: input.repo?.provider ?? input.row.assign.repo.provider,
     repoSlug: input.repo?.slug ?? `${input.row.assign.repo.owner}/${input.row.assign.repo.name}`,
     base: input.repo?.baseRef ?? input.row.assign.ref,
     head: `feat/${input.feature}`,

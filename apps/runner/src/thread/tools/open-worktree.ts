@@ -3,7 +3,6 @@ import type { RepoCredentialProvider } from '../../credentials/broker';
 import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import { prepareProjectWorktrees, type PrepareProjectWorktreesInput, type ProjectWorktreeSet } from '../project-worktrees';
-import { readThreadWorktrees } from '../thread-worktree';
 import { fieldOf, InvalidToolInput, refused, refuseInvalidInput } from './shared';
 import type { ThreadTool, ThreadToolResult } from './types';
 
@@ -82,8 +81,8 @@ async function open(ctx: OpenWorktreeToolContext, input: unknown): Promise<Threa
       jobId: ctx.row.jobId, repoId: target.repoId, error: errorMessage(error),
     });
   }
-  // The session's earlier worktrees stay listed in `thread.json`: an open writes the file again with this one added.
-  const keep = await readThreadWorktrees(ctx.homeDir, ctx.threadId);
+  // branch fix B2: `prepareProjectWorktrees` merges into `thread.json` under the per-thread write lock, so the
+  // session's earlier worktrees (and a concurrent open's) stay listed without this call reading a stale snapshot.
   const prepared = await prepareProjectWorktrees({
     git: ctx.git,
     mutex: ctx.mutex,
@@ -94,7 +93,6 @@ async function open(ctx: OpenWorktreeToolContext, input: unknown): Promise<Threa
     threadId: ctx.threadId,
     identity: ctx.identity,
     worktrees: [target],
-    keep,
     ...(ctx.allowLocalCloneUrls === undefined ? {} : { allowLocalCloneUrls: ctx.allowLocalCloneUrls }),
     ...(ctx.isCancelled === undefined ? {} : { isCancelled: ctx.isCancelled }),
     ...(ctx.log === undefined ? {} : { log: ctx.log }),

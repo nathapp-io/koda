@@ -156,16 +156,21 @@ function cleanProjectRepos(v: unknown): ProjectRepoAssign[] | null {
 
 /**
  * US-011: a PROJECT session's worktrees, one per repository of the project. Like `projectRepos`, every field that
- * reaches a path, a git argv or a clone URL is re-validated, and only the seven validated fields are copied.
+ * reaches a path, a git argv or a clone URL is re-validated, and only the validated fields are copied.
+ *
+ * branch fix B5: no count ceiling here. The specification puts no limit on a thread's worktrees beyond one per
+ * project repository, so a list longer than any fixed number is kept whole.
+ *
+ * branch fix B4: `provider` (and `host` when given) are the target repository's forge, so a publication of that
+ * worktree opens its PR on its own forge instead of the session job's anchor repository's. Both are optional: an
+ * older API sends neither and the job's own repository answers the forge as before.
  */
-const THREAD_WORKTREES_MAX = 64;
-
 function cleanThreadWorktrees(v: unknown, allowLocalCloneUrls: boolean): ThreadWorktreeAssign[] | null {
-  if (!Array.isArray(v) || v.length > THREAD_WORKTREES_MAX) return null;
+  if (!Array.isArray(v)) return null;
   const out: ThreadWorktreeAssign[] = [];
   for (const entry of v) {
     if (!isObj(entry)) return null;
-    const { repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef } = entry;
+    const { repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef, provider, host } = entry;
     if (!text(repoId, 64) || !checked(() => assertSegment('repoId', repoId))) return null;
     if (typeof owner !== 'string' || !checked(() => assertOwner(owner))) return null;
     if (typeof name !== 'string' || !checked(() => assertSegment('repo name', name))) return null;
@@ -173,7 +178,13 @@ function cleanThreadWorktrees(v: unknown, allowLocalCloneUrls: boolean): ThreadW
     if (typeof cloneUrl !== 'string' || !checked(() => assertCloneUrl(cloneUrl, { allowLocalCloneUrls }))) return null;
     if (typeof feature !== 'string' || !checked(() => assertFeature(feature))) return null;
     if (!plain(baseRef, 255)) return null;
-    out.push({ repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef });
+    if (provider !== undefined && provider !== 'github' && provider !== 'gitlab') return null;
+    if (host !== undefined && (typeof host !== 'string' || host.length < 1 || host.length > 255)) return null;
+    out.push({
+      repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef,
+      ...(provider === undefined ? {} : { provider }),
+      ...(host === undefined ? {} : { host }),
+    });
   }
   return out;
 }

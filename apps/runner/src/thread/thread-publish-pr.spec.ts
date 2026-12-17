@@ -1,8 +1,16 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { mkdir, readFile } from 'node:fs/promises';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { assignFor } from '../../test/helpers/assign';
+import { makeTempDirs } from '../../test/helpers/tmp';
 import type { CredentialProvider } from '../credentials/broker';
+import { CredentialBroker } from '../credentials/broker';
+import { CredentialServer } from '../credentials/cred-server';
+import { socketPathFor } from '../credentials/socket-dir';
+import { TokenCache } from '../credentials/token-cache';
+import { Journal } from '../journal/journal';
 import type { JobRow } from '../journal/types';
 import { DeadlineError, StoppedError } from '../executor/config-job/types';
 import type { Git } from '../executor/git';
@@ -211,20 +219,24 @@ describe('publishThreadPullRequest for a PROJECT worktree (US-013)', () => {
   const URL_CREATED = 'https://github.com/acme/lib/pull/34';
 
   /** The same input as `setup`, for a worktree of its own repository, with the repository credential seams recorded. */
-  function projectSetup(credentialsOver: Partial<ThreadPullRequestInput['credentials']> = {}) {
+  function projectSetup(credentialsOver: Partial<ThreadPullRequestInput['credentials']> = {}, options: { job?: JobRow; url?: string } = {}) {
+    const job = options.job ?? row;
+    const url = options.url ?? URL_CREATED;
     const events: string[] = [];
     const gitCalls: string[] = [];
     const toolCalls: Array<readonly string[]> = [];
+    const toolEnvs: Array<Readonly<Record<string, string | undefined>>> = [];
     const credentials: ThreadPullRequestInput['credentials'] = {
       async acquire() { events.push('acquire'); throw new Error('the job has no repository to acquire a token for'); },
       async release() { events.push('release'); },
-      async acquireRepo(job, asked) {
+      async acquireRepo(jobAsked, asked) {
         events.push(`acquireRepo:${asked.repoId}`);
-        expect(job).toBe(row);
+        expect(jobAsked).toBe(job);
         expect(asked).toEqual({ repoId: repo.repoId, cloneUrl: repo.cloneUrl });
-        return { ok: true as const, credentials: { helper: '/repo-helper', binDir: null } };
+        // branch fix B3: a repository's credentials carry that repository's forge shim directory.
+        return { ok: true as const, credentials: { helper: '/repo-helper', binDir: '/repo-shim-bin' } };
       },
-      async releaseRepo(job, repoId) { events.push(`releaseRepo:${repoId}`); expect(job).toBe(row); },
+      async releaseRepo(jobAsked, repoId) { events.push(`releaseRepo:${repoId}`); expect(jobAsked).toBe(job); },
       ...credentialsOver,
     };
     const git: Git = {
@@ -238,19 +250,20 @@ describe('publishThreadPullRequest for a PROJECT worktree (US-013)', () => {
       async ok() { return ''; },
     };
     const input: ThreadPullRequestInput = {
-      git, credentials, row, worktree: '/work/lib', feature: 'f2', title: 'A title', prBody: 'A body',
+      git, credentials, row: job, worktree: '/work/lib', feature: 'f2', title: 'A title', prBody: 'A body',
       repo,
-      runTool: async (argv) => {
+      runTool: async (argv, env) => {
         toolCalls.push(argv);
+        toolEnvs.push(env);
         // No PR yet: the view answers nothing, the create answers the URL.
         return argv.includes('view')
           ? { code: 1, stdout: '', stderr: '', timedOut: false, stopped: false }
-          : { code: 0, stdout: `${URL_CREATED}\n`, stderr: '', timedOut: false, stopped: false };
+          : { code: 0, stdout: `${url}\n`, stderr: '', timedOut: false, stopped: false };
       },
       baseEnv: { PATH: '/usr/bin' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 1000,
       log: { info() {}, error() {}, warn() {} } as Logger,
     };
-    return { input, events, gitCalls, toolCalls };
+    return { input, events, gitCalls, toolCalls, toolEnvs };
   }
 
   test('AC-11: acquires the worktree repository\'s token and opens the PR on that repository and base', async () => {
@@ -268,6 +281,9 @@ describe('publishThreadPullRequest for a PROJECT worktree (US-013)', () => {
     expect(t.toolCalls[0]).toEqual(expect.arrayContaining([
       'create', '--repo', 'acme/lib', '--base', 'develop', '--head', 'feat/f2',
     ]));
+    // branch fix B3: the forge command runs with the repository's own shims first on PATH, so gh / glab receives
+    // that repository's token rather than falling through to the host's PATH with no token.
+    expect(t.toolEnvs[0]?.PATH?.split(':')[0]).toBe('/repo-shim-bin');
   });
 
   test('a credentials seam without repository tokens answers no_credentials without touching git', async () => {
@@ -278,6 +294,124 @@ describe('publishThreadPullRequest for a PROJECT worktree (US-013)', () => {
     expect(t.toolCalls).toEqual([]);
     expect(t.events).toEqual([]);
   });
+
+  /**
+   * branch fix B4: the forge is the target worktree's, not the SESSION job's bookkeeping anchor's. A project can
+   * hold a GitHub and a GitLab repository; the anchor is one of them whatever worktree is published.
+   */
+  const jobOn = (provider: 'github' | 'gitlab'): JobRow => ({
+    ...row,
+    assign: { ...row.assign, repo: { ...row.assign.repo, provider } },
+  }) as JobRow;
+
+  test('B4: a GitLab worktree under a GitHub anchor runs glab, not the anchor repository\'s gh', async () => {
+    const t = projectSetup({}, { job: jobOn('github'), url: 'https://gitlab.com/acme/lib/-/merge_requests/34' });
+
+    const pr = await publishThreadPullRequest({
+      ...t.input, repo: { ...repo, provider: 'gitlab' },
+    });
+
+    expect(pr).toEqual({ url: 'https://gitlab.com/acme/lib/-/merge_requests/34', number: 34, created: true });
+    expect(t.toolCalls[0]?.[0]).toBe('glab');
+    expect(t.toolCalls[0]).toEqual(expect.arrayContaining([
+      'mr', 'create', '--repo', 'acme/lib', '--source-branch', 'feat/f2', '--target-branch', 'develop',
+    ]));
+    expect(t.toolCalls.flat()).not.toContain('gh');
+  });
+
+  test('B4: a GitHub worktree under a GitLab anchor runs gh, not the anchor repository\'s glab', async () => {
+    const t = projectSetup({}, { job: jobOn('gitlab') });
+
+    const pr = await publishThreadPullRequest({ ...t.input, repo: { ...repo, provider: 'github' } });
+
+    expect(pr).toEqual({ url: URL_CREATED, number: 34, created: true });
+    expect(t.toolCalls[0]?.[0]).toBe('gh');
+    expect(t.toolCalls.flat()).not.toContain('glab');
+  });
+
+  test('B4: a worktree from an older API that names no forge falls back to the job repository\'s provider', async () => {
+    const t = projectSetup({}, { job: jobOn('gitlab'), url: 'https://gitlab.com/acme/lib/-/merge_requests/34' });
+
+    const pr = await publishThreadPullRequest({ ...t.input, repo });
+
+    expect(pr).toEqual({ url: 'https://gitlab.com/acme/lib/-/merge_requests/34', number: 34, created: true });
+    expect(t.toolCalls[0]?.[0]).toBe('glab');
+  });
 });
+
+/**
+ * branch fix B3: the production broker-to-forge path, end to end over a real `CredentialBroker`: acquiring a
+ * PROJECT worktree's repository opens that repository's socket and writes its `gh` / `glab` shims, and the PR step
+ * hands the forge command that shim directory first on `PATH`. An injected credentials double that answers a
+ * `binDir` of null — as `acquireRepo` did before the fix — would pass the injected specs and still leave a GitLab
+ * target's `gh` running from the host's own PATH with the host's login.
+ */
+describe('publishThreadPullRequest over the real repository credential broker (branch fix B3)', () => {
+  const tmp = makeTempDirs();
+  afterAll(() => tmp.cleanup());
+
+  test('B3: the PR step runs the forge with the worktree repository\'s own shims, answering its socket', async () => {
+    const base = await tmp.make('pr-broker');
+    const socketDir = join(base, 's');
+    await mkdir(socketDir, { mode: 0o700 });
+    // A transport substitute: the shims and their scripts are the production ones, the listen is not bound.
+    const listen = spyOn(CredentialServer, 'listen').mockImplementation(async (path) =>
+      ({ path, close: async () => undefined }) as CredentialServer);
+    const journal = Journal.open(':memory:');
+    const tokens = new TokenCache({ refreshMarginMs: 100, cooldownMs: 10 });
+    const broker = new CredentialBroker({
+      tokens, socketDir, runnerId: 'runner-1', selfCommand: ['koda-runner'],
+      nowMs: Date.now, sleep: async () => {}, timing: { waitMs: 1000, serveWaitMs: 1000, pollMs: 1 },
+    });
+    const repo = { repoId: 'r9', slug: 'acme/lib', cloneUrl: 'https://gitlab.example.com/acme/lib.git', baseRef: 'develop', provider: 'gitlab' as const };
+    const job = journal.insertJob({ assign: assignFor('THREAD', { jobId: 'job-9' }), leaseEpoch: 1, repoKey: 'acme/app', jobDir: join(base, 'job') }).row;
+    // The token the repository's socket answers with: the broker's own cache holds it before the acquire waits.
+    tokens.want(job.jobId, 1, repo.repoId);
+    tokens.apply([{ jobId: job.jobId, leaseEpoch: 1, repoId: repo.repoId }], [{
+      jobId: job.jobId, repoId: repo.repoId, username: 'x-access-token', token: 'glpat-repo',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }], [], Date.now());
+    const calls: Array<{ argv: readonly string[]; path: string; glab: string | null }> = [];
+    const git: Git = {
+      async run(args) {
+        if (args[0] === 'config') {
+          return args.includes('--get-all')
+            ? { code: 0, stdout: `${repo.cloneUrl}\n`, stderr: '' }
+            : { code: 1, stdout: '', stderr: '' };
+        }
+        return { code: 0, stdout: '', stderr: '' };
+      },
+      async ok() { return ''; },
+    };
+    try {
+      const pr = await publishThreadPullRequest({
+        git, credentials: broker, row: job, worktree: join(base, 'wt'), feature: 'f2', title: 'T', prBody: 'B',
+        repo,
+        runTool: async (argv, env) => {
+          const path = (env.PATH ?? '').split(':')[0] ?? '';
+          calls.push({ argv, path, glab: await readFile(join(path, 'glab'), 'utf8').catch(() => null) });
+          return argv.includes('view')
+            ? { code: 1, stdout: '', stderr: '', timedOut: false, stopped: false }
+            : { code: 0, stdout: 'https://gitlab.example.com/acme/lib/-/merge_requests/7\n', stderr: '', timedOut: false, stopped: false };
+        },
+        baseEnv: { PATH: '/usr/bin' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 5000,
+        log: { info() {}, error() {}, warn() {} } as Logger,
+      });
+
+      expect(pr).toEqual({ url: 'https://gitlab.example.com/acme/lib/-/merge_requests/7', number: 7, created: true });
+      // The target's forge is glab, and the shim it runs is the broker's repository-scoped one.
+      expect(calls[0]?.argv[0]).toBe('glab');
+      const binDir = calls[0]?.path ?? '';
+      expect(binDir).toContain(join(job.jobDir, 'repo-bin'));
+      expect(binDir).not.toBe(join(job.jobDir, 'bin'));
+      expect(calls[0]?.glab).toContain(socketPathFor(socketDir, 'runner-1', job.jobId, 1, repo.repoId));
+    } finally {
+      await broker.closeAll();
+      listen.mockRestore();
+      journal.close();
+    }
+  });
+});
+
 
 

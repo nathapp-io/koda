@@ -12,7 +12,7 @@ import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SkillsService } from '../../skills/skills.service';
 import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domain/fleet-repo.domain';
-import { CHAT_THREAD_REPOSITORY, resolveThreadWorktree, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type FlowThreadRecord, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
+import { CHAT_THREAD_REPOSITORY, resolveThreadWorktree, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadHandoff, type ChatThreadRecord, type ChatThreadRepository, type FlowThreadRecord, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateThread, type CreateThreadInput } from './thread-input';
 import { validateImageIds } from './images/attach-images';
 import { assertThreadServed } from './thread-backend-served';
@@ -119,14 +119,20 @@ export class ThreadsService {
     const scope = { kind: 'project', projectId } as const;
     const result = await this.threads.get(scope, id);
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
-    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr] = await Promise.all([
-      this.threads.sendRefusalOf(projectId, result), result.worktrees.length === 1 ? this.threads.handoff(result.id, result.worktrees[0].repoId) : Promise.resolve({ plan: null, run: null }), this.threads.pendingActions(scope, result.id),
+    // branch fix M1: every worktree's handoff comes from one bounded read, never one query per worktree.
+    const repoIds = result.worktrees.map((row) => row.repoId);
+    const [sendRefusal, worktreeHandoffs, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr] = await Promise.all([
+      this.threads.sendRefusalOf(projectId, result),
+      repoIds.length === 0 ? Promise.resolve(new Map<string, ChatThreadHandoff>()) : this.threads.handoffs(result.id, repoIds),
+      this.threads.pendingActions(scope, result.id),
       result.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(result.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
       this.threads.publishPrSupported(result), this.threads.movable(result), this.openTicketPr(result),
     ]);
-    const worktrees = await Promise.all(result.worktrees.map(async (row) => ({ ...row, handoff: result.worktrees.length === 1 ? handoff : await this.threads.handoff(result.id, row.repoId) })));
+    const worktrees = result.worktrees.map((row) => ({ ...row, handoff: worktreeHandoffs.get(row.repoId) ?? { plan: null, run: null } }));
+    // The thread-level handoff is the one worktree's for a single-worktree thread, and nothing for any other.
+    const handoff = worktrees.length === 1 ? worktrees[0].handoff : { plan: null, run: null };
     return { ...result, worktrees, sendRefusal, handoff, pendingActions, queuedTurn: await withSlotHolders(this.threads, scope, queuedTurn), publishPrSupported, movable, ticketOpenPr };
   }
 

@@ -9,7 +9,7 @@ import { repoDirFor } from '../paths/safe-segment';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import { threadProjectWorktreeDir } from './thread-paths';
 import {
-  prepareThreadWorktree, withdrawThreadWorktree, worktreeRegistered, writeThreadMeta,
+  prepareThreadWorktree, updateThreadWorktrees, withdrawThreadWorktree, worktreeRegistered,
   type PrepareThreadWorktreeInput, type ThreadMetaWorktree, type ThreadWorktreeIdentity, type ThreadWorktreeResult,
 } from './thread-worktree';
 
@@ -27,11 +27,6 @@ export interface PrepareProjectWorktreesInput {
   readonly identity: ThreadWorktreeIdentity;
   /** `thread.worktrees` of the ASSIGN, already validated by the assign parser. */
   readonly worktrees: readonly ThreadWorktreeAssign[];
-  /**
-   * US-012: worktrees `thread.json` already lists that this attempt must keep — the ones a session opened earlier, or
-   * a registration that outlived a failed attempt. Absent, `thread.json` is written with this attempt's worktrees alone.
-   */
-  readonly keep?: readonly ThreadMetaWorktree[];
   readonly allowLocalCloneUrls?: boolean;
   readonly isCancelled?: () => boolean;
   /** Operator lines only: a worktree that cannot be prepared is told to the agent through `list_repos`. */
@@ -55,6 +50,13 @@ export interface ProjectWorktreeEntry {
   readonly cloneUrl: string;
   /** US-013: the branch a published pull request of this worktree is opened against. */
   readonly baseRef: string;
+  /**
+   * branch fix B4: the forge the repository lives on, so a publication of this worktree opens its PR with the
+   * target's own `gh` or `glab` instead of the session job's anchor repository's. Absent from an older API.
+   */
+  readonly provider?: 'github' | 'gitlab';
+  /** The forge host the repository names, when it names one. */
+  readonly host?: string;
 }
 
 /**
@@ -109,6 +111,12 @@ type OneWorktree =
     readonly reason: string;
     /** A registration that outlives this attempt (it predates it, or cleaning it up failed): `thread.json` keeps it. */
     readonly kept?: ThreadMetaWorktree;
+    /**
+     * branch fix B2: this attempt confirmed the worktree is registered nowhere (there was none, or its own leftover
+     * was withdrawn), so `thread.json` drops it. Absent a credential refusal or an unusable path, which withdraw
+     * nothing and must keep whatever `thread.json` already names.
+     */
+    readonly drop?: true;
   }
 
 /** Whether `dir` is registered in the clone before this attempt, or null when git could not be asked. */
@@ -147,7 +155,7 @@ async function leftoverRegistration(
 
 /** The clone of one worktree's repository is shared with REPO jobs of the same repository, so it takes that key. */
 async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadWorktreeAssign): Promise<OneWorktree> {
-  const { repoId, owner, name, cloneUrl, feature, baseRef } = worktree;
+  const { repoId, owner, name, cloneUrl, feature, baseRef, provider, host } = worktree;
   let repoDir: string;
   let dir: string;
   try {
@@ -190,9 +198,20 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
     });
     if (!result.ok) {
       const kept = await leftoverRegistration(input, { repoId, repoDir, dir }, registered);
-      return { ok: false, reason: result.reason, ...(kept === undefined ? {} : { kept }) };
+      return {
+        ok: false, reason: result.reason,
+        ...(kept === undefined ? { drop: true as const } : { kept }),
+      };
     }
-    return { ok: true, entry: { repo: `${owner}/${name}`, repoId, repoDir, dir, feature, cloneUrl, baseRef }, stale: result.stale === true };
+    return {
+      ok: true,
+      entry: {
+        repo: `${owner}/${name}`, repoId, repoDir, dir, feature, cloneUrl, baseRef,
+        ...(provider === undefined ? {} : { provider }),
+        ...(host === undefined ? {} : { host }),
+      },
+      stale: result.stale === true,
+    };
   } finally {
     // A refused acquisition can still own a wanted token and its socket, so the release is unconditional.
     try {
@@ -211,33 +230,41 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
  * others stay usable. A cancelled session stops preparing the rest — the run ends CANCELLED, not with a list of
  * worktrees nothing will use.
  *
- * `thread.json` names every worktree the thread has registered: the ones this session prepared, and any whose
- * registration outlived a failed attempt (US-011 F1), so the archive prune can always withdraw them.
+ * `thread.json` names every worktree the thread has registered: the ones this attempt prepared, any whose
+ * registration outlived a failed attempt (US-011 F1), and every registration this attempt did not touch (branch fix
+ * B2) — the write is a merged read-modify-write, so a credential timeout or a concurrent open never drops a
+ * registration the archive prune still has to withdraw.
  */
 export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInput): Promise<PreparedProjectWorktrees> {
   const worktrees: ProjectWorktreeEntry[] = [];
   const unavailable: ProjectWorktreeFailure[] = [];
   const staleRepoIds: string[] = [];
-  const meta: ThreadMetaWorktree[] = [];
+  /** Registrations this attempt produced or found still registered: written over any older entry of the same repo. */
+  const registered: ThreadMetaWorktree[] = [];
+  /** Repositories this attempt found no registration for (nothing there, or its own leftovers withdrawn). */
+  const gone = new Set<string>();
   for (const worktree of input.worktrees) {
     if (input.isCancelled?.() === true) break;
     const result = await prepareOne(input, worktree);
     if (result.ok) {
       worktrees.push(result.entry);
       if (result.stale) staleRepoIds.push(result.entry.repoId);
-      meta.push({ repoId: result.entry.repoId, repoDir: result.entry.repoDir, dir: result.entry.dir });
+      registered.push({ repoId: result.entry.repoId, repoDir: result.entry.repoDir, dir: result.entry.dir });
       continue;
     }
-    if (result.kept !== undefined) meta.push(result.kept);
+    if (result.kept !== undefined) registered.push(result.kept);
+    else if (result.drop === true) gone.add(worktree.repoId);
     // The agent is told a sanitized reason; the operator keeps the full one.
     input.log?.warn('project worktree unavailable', {
       jobId: input.row.jobId, threadId: input.threadId, repo: `${worktree.owner}/${worktree.name}`, reason: result.reason,
     });
     unavailable.push({ repo: `${worktree.owner}/${worktree.name}`, repoId: worktree.repoId, reason: sanitizeDiagnostic(result.reason) });
   }
-  // US-012: an attempt that opens one worktree writes `thread.json` again, so the entries it was told to keep stay.
-  const own = new Set(meta.map((entry) => entry.repoId));
-  const kept = (input.keep ?? []).filter((entry) => !own.has(entry.repoId));
-  await writeThreadMeta(input.homeDir, input.threadId, { worktrees: [...kept, ...meta] });
+  await updateThreadWorktrees(input.homeDir, input.threadId, (current) => {
+    const next = new Map(current.map((entry) => [entry.repoId, entry]));
+    for (const repoId of gone) next.delete(repoId);
+    for (const entry of registered) next.set(entry.repoId, entry);
+    return [...next.values()];
+  });
   return { worktrees, unavailable, staleRepoIds };
 }

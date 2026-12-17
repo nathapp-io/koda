@@ -33,7 +33,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadHandoff, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadHandoffJob, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -345,8 +345,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * thread-grow-in-place US-009: the thread's kind and status for the runner's open-worktree route — the two fields
    * `thread_not_project` reads. A kind the column does not know reads as REPO, as `findThreadTokenScope` maps it, so
    * a legacy row can never open a worktree.
+   *
+   * branch fix B1: with `lock`, the row is taken `FOR UPDATE` first (inside the transaction that locked the job
+   * row first), so an archive that committed while the caller waited is read, and one that arrives later waits for
+   * the caller's commit.
    */
-  async threadGate(threadId: string): Promise<{ kind: ChatThreadKind; status: string } | null> {
+  async threadGate(threadId: string, options: { lock?: boolean } = {}): Promise<{ kind: ChatThreadKind; status: string } | null> {
+    if (options.lock === true) {
+      await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
+    }
     const row = await this.prisma.client.chatThread.findUnique({
       where: { id: threadId }, select: { kind: true, status: true },
     });
@@ -476,6 +483,30 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       plan: plan ? { jobId: plan.id, state: plan.state, stateReason: plan.stateReason } : null,
       run: run ? { jobId: run.id, state: run.state, stateReason: run.stateReason } : null,
     };
+  }
+
+  /**
+   * branch fix M1: the latest PLAN and RUN of every addressed worktree in one read — thread detail draws one
+   * handoff per worktree and the allowed worktree count is unbounded, so a read per row is an unbounded number of
+   * database calls. `DISTINCT ON ("repoId", "command")` keeps the newest `(queuedAt, id)` of each command per
+   * repository, so the answer is at most two rows per addressed repository, and the result always names every
+   * repoId asked for.
+   */
+  async handoffs(threadId: string, repoIds: readonly string[]): Promise<Map<string, ChatThreadHandoff>> {
+    const result = new Map<string, ChatThreadHandoff>(repoIds.map((repoId) => [repoId, { plan: null, run: null }]));
+    if (repoIds.length === 0) return result;
+    const rows = await this.prisma.client.$queryRaw<Array<{ id: string; repoId: string; command: string; state: string; stateReason: string | null }>>`
+      SELECT DISTINCT ON ("repoId", "command") "id", "repoId", "command", "state", "stateReason"
+      FROM "FleetJob"
+      WHERE "threadId" = ${threadId} AND "repoId" IN (${Prisma.join([...repoIds])}) AND "command" IN ('PLAN', 'RUN')
+      ORDER BY "repoId", "command", "queuedAt" DESC, "id" DESC`;
+    for (const row of rows) {
+      const current = result.get(row.repoId);
+      if (current === undefined) continue;
+      const job: ThreadHandoffJob = { jobId: row.id, state: row.state, stateReason: row.stateReason };
+      result.set(row.repoId, row.command === 'PLAN' ? { ...current, plan: job } : { ...current, run: job });
+    }
+    return result;
   }
 
   /**

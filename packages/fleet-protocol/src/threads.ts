@@ -106,6 +106,14 @@ export interface ThreadWorktreeAssign {
   cloneUrl: string;
   feature: string;
   baseRef: string;
+  /**
+   * thread-grow-in-place US-007 (branch fix B4): the forge hosting the repository, so a worktree's own PR step
+   * selects gh or glab from the target repository rather than the session job's anchor repository. Absent from an
+   * older API, where the job's own repository's provider is used as before.
+   */
+  provider?: 'github' | 'gitlab';
+  /** The forge host, when the repository is not on the default one; matches the host of `cloneUrl`. */
+  host?: string;
 }
 
 /** Request a PROJECT thread worktree from the runner. */

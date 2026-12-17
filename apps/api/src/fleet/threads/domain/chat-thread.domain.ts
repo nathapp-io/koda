@@ -357,6 +357,12 @@ export interface ChatThreadRepository {
   moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void>;
   handoff(threadId: string, repoId: string): Promise<ChatThreadHandoff>;
   /**
+   * branch fix M1: every addressed worktree's latest PLAN and RUN in one bounded read — thread detail draws one
+   * handoff per worktree, and the allowed worktree count is unbounded, so per-row reads would be N+1. A repository
+   * with no job of a command answers that side null; every repoId asked for has an entry.
+   */
+  handoffs(threadId: string, repoIds: readonly string[]): Promise<Map<string, ChatThreadHandoff>>;
+  /**
    * 2a-D12: the reader's own preview of the thread's open actions, fenced by `scope` in the query itself — the same
    * visibility `get` applies, so a thread outside the caller's scope answers an empty list rather than another
    * project's or user's previews, with no prior read required.
@@ -434,8 +440,11 @@ export interface ChatThreadRepository {
    * thread-grow-in-place US-009: the two fields the runner's open-worktree route judges the thread by — its kind
    * (only a PROJECT thread opens worktrees) and whether it is still ACTIVE (an archived thread opens none). Null
    * when the thread row is gone. A kind the column does not know reads as REPO, as every other read maps it.
+   *
+   * branch fix B1: with `lock`, the row is taken `FOR UPDATE` first, so the gate judges the thread as it is once a
+   * concurrent archive is accounted for — call inside the claim's transaction, after the job row lock.
    */
-  threadGate(threadId: string): Promise<{ kind: ChatThreadKind; status: string } | null>;
+  threadGate(threadId: string, options?: { lock?: boolean }): Promise<{ kind: ChatThreadKind; status: string } | null>;
   /**
    * thread-grow-in-place US-002: `SELECT … FOR UPDATE` on the repository row, inside the caller's transaction. Every
    * path that claims a feature for a repository (a REPO thread's create, US-009's open route) takes it before

@@ -97,8 +97,8 @@ describeDb('thread worktree placement and token grants (PG + HTTP)', () => {
     await worktree(thread.id, world.repoId, 'app-f', new Date('2026-01-01'));
     const res = await sync(runner.apiKey, { capabilities: CAPS });
     expect(assignedThread(res, job.id).worktrees).toEqual([
-      { repoId: world.repoId, owner: 'acme', name: 'app', defaultBranch: 'trunk', cloneUrl: `${forge.url}/acme/app.git`, feature: 'app-f', baseRef: 'trunk' },
-      { repoId: libId, owner: 'acme', name: 'lib', defaultBranch: 'develop', cloneUrl: `${forge.url}/acme/lib.git`, feature: 'lib-f', baseRef: 'develop' },
+      { repoId: world.repoId, owner: 'acme', name: 'app', defaultBranch: 'trunk', cloneUrl: `${forge.url}/acme/app.git`, feature: 'app-f', baseRef: 'trunk', provider: 'github', host: 'https://github.com' },
+      { repoId: libId, owner: 'acme', name: 'lib', defaultBranch: 'develop', cloneUrl: `${forge.url}/acme/lib.git`, feature: 'lib-f', baseRef: 'develop', provider: 'github', host: 'https://github.com' },
     ]);
   });
   it.each(['PUBLISH', 'DISCARD'] as const)('AC-7: assigns %s targetRepoId from the turn', async action => {

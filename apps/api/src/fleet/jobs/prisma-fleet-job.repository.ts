@@ -65,6 +65,33 @@ const ASSIGN_WORKTREE_SELECT = {
 } as const;
 
 /**
+ * The repository columns a `FleetRepoRef` projection reads (`findProjectRepos` and the unbounded by-name lookup,
+ * branch fix B5), so both map a repository to the same fields the token fence judges.
+ */
+const PROJECT_REPO_REF_SELECT = {
+  id: true, projectId: true, provider: true, owner: true, name: true, defaultBranch: true,
+  githubInstallationId: true, host: true,
+  gitlabCredential: { select: { writeTokenUserId: true, writeTokenUsername: true } },
+} as const;
+
+type ProjectRepoRefRow = {
+  id: string; projectId: string; provider: string; owner: string; name: string; defaultBranch: string;
+  githubInstallationId: bigint | null; host: string;
+  gitlabCredential: { writeTokenUserId: number; writeTokenUsername: string } | null;
+};
+
+function toProjectRepoRef({ gitlabCredential, ...row }: ProjectRepoRefRow): FleetRepoRef {
+  return {
+    ...row,
+    provider: row.provider as FleetRepoRef['provider'],
+    gitlabWriteUser: gitlabCredential == null ? null : {
+      id: gitlabCredential.writeTokenUserId,
+      username: gitlabCredential.writeTokenUsername,
+    },
+  };
+}
+
+/**
  * US-008 (#370): the rule files of a stored override, read defensively: a row koda did not write is not trusted,
  * so an entry that is not a `{ path, content }` pair is dropped rather than sent to a runner.
  */
@@ -227,20 +254,24 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       where: { projectId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: PROJECT_CODE_LIMITS.maxRepos + PROJECT_CODE_LIMITS.maxUnavailable,
-      select: {
-        id: true, projectId: true, provider: true, owner: true, name: true, defaultBranch: true,
-        githubInstallationId: true, host: true,
-        gitlabCredential: { select: { writeTokenUserId: true, writeTokenUsername: true } },
-      },
+      select: PROJECT_REPO_REF_SELECT,
     });
-    return rows.map(({ gitlabCredential, ...row }) => ({
-      ...row,
-      provider: row.provider as FleetRepoRef['provider'],
-      gitlabWriteUser: gitlabCredential == null ? null : {
-        id: gitlabCredential.writeTokenUserId,
-        username: gitlabCredential.writeTokenUsername,
-      },
-    }));
+    return rows.map(toProjectRepoRef);
+  }
+
+  /**
+   * thread-grow-in-place (branch fix B5): one repository of the project by `owner/name`, resolved directly so an
+   * open names any repository the project holds — `findProjectRepos` is the bounded mirror listing, and a
+   * repository past its cap is still a repository of the project. A duplicate `owner/name` (the same name on two
+   * GitLab hosts) resolves to the same row `findProjectRepos` lists first.
+   */
+  async findProjectRepoByName(projectId: string, owner: string, name: string): Promise<FleetRepoRef | null> {
+    const row = await this.db.fleetRepo.findFirst({
+      where: { projectId, owner, name },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: PROJECT_REPO_REF_SELECT,
+    });
+    return row ? toProjectRepoRef(row) : null;
   }
 
   async createJob(data: NewFleetJob): Promise<FleetJobRecord> {

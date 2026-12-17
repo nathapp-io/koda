@@ -1,4 +1,5 @@
-import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { GitIdentity } from '@nathapp/fleet-protocol';
 import { GitError, reasonFromError, type Git } from '../executor/git';
@@ -6,7 +7,7 @@ import { GIT_REF_RE } from '../executor/refs';
 import { ensureClone } from '../executor/workspace';
 import type { Logger } from '../logger';
 import { assertFeature, assertSegment } from '../paths/safe-segment';
-import type { RepoMutex } from '../supervisor/repo-mutex';
+import { RepoMutex } from '../supervisor/repo-mutex';
 import { threadDirFor, threadMetaPath, threadProjectWorktreesDir, threadWorktreeDir } from './thread-paths';
 
 /**
@@ -191,9 +192,22 @@ export interface ThreadMeta {
   readonly worktrees?: readonly ThreadMetaWorktree[];
 }
 
-export async function writeThreadMeta(homeDir: string, threadId: string, meta: ThreadMeta): Promise<void> {
+/** `thread.json` written through a temp file in the same directory and renamed, so no reader sees half a file. */
+async function writeMetaFile(homeDir: string, threadId: string, meta: Record<string, unknown>): Promise<void> {
+  const path = threadMetaPath(homeDir, threadId);
   await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
-  await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify(meta));
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, JSON.stringify(meta));
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function writeThreadMeta(homeDir: string, threadId: string, meta: ThreadMeta): Promise<void> {
+  await writeMetaFile(homeDir, threadId, meta as Record<string, unknown>);
 }
 
 /**
@@ -205,14 +219,40 @@ export async function readThreadMeta(homeDir: string, threadId: string): Promise
   return typeof meta === 'object' && meta !== null && !Array.isArray(meta) ? meta as Record<string, unknown> : null;
 }
 
-/**
- * US-012: the worktrees `thread.json` lists, parsed — an entry that is not one of `{ repoId, repoDir, dir }` is dropped,
- * exactly as the prune drops it. Absent or unreadable metadata has no worktree.
- */
-export async function readThreadWorktrees(homeDir: string, threadId: string): Promise<ThreadMetaWorktree[]> {
-  const entries = (await readThreadMeta(homeDir, threadId))?.worktrees;
+/** The worktree entries a `thread.json` object lists, parsed the way the prune parses them. */
+function metaWorktrees(meta: Record<string, unknown> | null): ThreadMetaWorktree[] {
+  const entries = meta?.['worktrees'];
   if (!Array.isArray(entries)) return [];
   return entries.map(metaWorktree).filter((entry): entry is ThreadMetaWorktree => entry !== null);
+}
+
+/**
+ * branch fix B2: a thread's `thread.json` read-modify-write, one writer at a time per (home, thread) and written
+ * atomically. Every writer merges what is on disk at its turn, so a concurrent `koda_open_worktree` and a session
+ * start (or two opens) cannot overwrite each other's registrations, and a registration this writer does not name
+ * survives — the archive prune can always withdraw what `thread.json` still names.
+ */
+const metaLocks = new RepoMutex();
+
+export async function updateThreadWorktrees(
+  homeDir: string,
+  threadId: string,
+  mutate: (current: readonly ThreadMetaWorktree[]) => readonly ThreadMetaWorktree[],
+): Promise<void> {
+  // The lock key is the file it guards: two homes or two threads never wait on each other.
+  const release = await metaLocks.acquire(`${resolve(homeDir)}\u0000${threadId}`);
+  try {
+    const meta = await readThreadMeta(homeDir, threadId);
+    const worktrees = mutate(metaWorktrees(meta));
+    const repoDir = meta?.['repoDir'];
+    await writeMetaFile(homeDir, threadId, {
+      ...(meta ?? {}),
+      ...(typeof repoDir === 'string' ? { repoDir } : {}),
+      worktrees,
+    });
+  } finally {
+    release();
+  }
 }
 
 /** `ensureClone` writes `user.name` / `user.email`; a repository identity carries no commit author. */

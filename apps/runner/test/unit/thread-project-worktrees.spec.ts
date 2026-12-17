@@ -369,3 +369,66 @@ describe('PROJECT worktree preparation failure cleanup (US-011 F1)', () => {
     expect(existsSync(threadDirFor(f.homeDir, 't6'))).toBe(false);
   });
 });
+
+/**
+ * branch fix B2: `thread.json` is a merged read-modify-write, so a session that cannot prepare a worktree right now
+ * (a temporary token timeout) and two openings running at once never lose a registration the prune still has to
+ * withdraw.
+ */
+describe('PROJECT thread.json registrations (branch fix B2)', () => {
+  const anyRepoCredentials: RepoCredentialProvider = {
+    async acquireRepo() { return { ok: true, credentials: { helper: null, binDir: null } }; },
+    async releaseRepo() {},
+    async dropRepo() {},
+  };
+
+  const prepareOneFor = (f: Awaited<ReturnType<typeof pruneFixture>>, threadId: string, worktree: ThreadWorktreeAssign, credentials: RepoCredentialProvider) =>
+    prepareProjectWorktrees({
+      git: createGit(), mutex: new RepoMutex(), credentials, row: f.row.row,
+      homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadId, identity: { owner: 'acme', repo: 'app' },
+      worktrees: [worktree], allowLocalCloneUrls: true, log: f.log,
+    });
+
+  test('B2: a credential timeout at session start keeps the registration thread.json already names, and archive withdraws it', async () => {
+    const f = await pruneFixture(['t7']);
+    const app = await originWorktree(f.root, { repoId: 'r-app', owner: 'acme', name: 'app' });
+    const dir = threadProjectWorktreeDir(f.homeDir, 't7', 'acme', 'app');
+    const cloneDir = repoDirFor(f.workspaceRoot, 'acme', 'app');
+    expect((await prepareOneFor(f, 't7', app, anyRepoCredentials)).worktrees).toHaveLength(1);
+
+    const refused: RepoCredentialProvider = {
+      async acquireRepo() { return { ok: false, reason: 'git token: timeout' }; },
+      async releaseRepo() {},
+      async dropRepo() {},
+    };
+    const resumed = await prepareOneFor(f, 't7', app, refused);
+
+    expect(resumed.worktrees).toEqual([]);
+    // The agent reads a sanitized reason; the operator log keeps the full one.
+    expect(resumed.unavailable).toHaveLength(1);
+    expect(f.log.lines.some((line) => line.message === 'project worktree unavailable'
+      && String((line.fields as { reason?: unknown } | undefined)?.reason).includes('git token: timeout'))).toBe(true);
+    // The earlier registration survives the failed attempt, so the prune can withdraw the locked worktree.
+    expect(await readFile(threadMetaPath(f.homeDir, 't7'), 'utf8')).toBe(JSON.stringify({
+      worktrees: [{ repoId: 'r-app', repoDir: cloneDir, dir }],
+    }));
+
+    await pruneArchivedThreads({ git: createGit(), homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadIds: ['t7'], activeThreadIds: [], log: f.log });
+
+    expect(await git(cloneDir, 'worktree', 'list')).not.toContain(dir);
+  });
+
+  test('B2: two concurrent openings both keep their registration in thread.json', async () => {
+    const f = await pruneFixture(['t8']);
+    const app = await originWorktree(f.root, { repoId: 'r-app', owner: 'acme', name: 'app' });
+    const lib = await originWorktree(f.root, { repoId: 'r-lib', owner: 'acme', name: 'lib' });
+
+    await Promise.all([
+      prepareOneFor(f, 't8', app, anyRepoCredentials),
+      prepareOneFor(f, 't8', lib, anyRepoCredentials),
+    ]);
+
+    const meta = JSON.parse(await readFile(threadMetaPath(f.homeDir, 't8'), 'utf8')) as { worktrees: Array<{ repoId: string }> };
+    expect(meta.worktrees.map((entry) => entry.repoId).sort()).toEqual(['r-app', 'r-lib']);
+  });
+});

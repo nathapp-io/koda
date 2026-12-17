@@ -286,6 +286,26 @@ describe('US-014 ThreadWorktreeStrip', () => {
     m.app.unmount()
   })
 
+  // branch fix B6: a PROJECT worktree row offers the PR switch its dialog was hiding, so confirming Publish posts
+  // that row's repository together with `openPr: true` instead of a local-only publish.
+  test('B6: publishing an acme/app row of a PROJECT thread with the PR switch posts its repoId with openPr true', async () => {
+    const m = mountStrip({
+      thread: thread({
+        mode: 'full',
+        publishPrSupported: true,
+        worktrees: [worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', feature: 'f', writtenPaths: ['a.md'] })],
+      }),
+    })
+    const appRow = m.row(0)
+    click(m.app.one('[data-testid="thread-action-publish"]', appRow))
+    await settle()
+    expect(m.app.one('[data-testid="thread-publish-open-pr"]', appRow)).toBeDefined()
+    click(m.app.one('[data-testid="thread-publish-confirm"]', appRow))
+    await settle()
+    expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/publish`, { repoId: 'r1', openPr: true })
+    m.app.unmount()
+  })
+
   test('a row of a thread whose creator is not the viewer offers no actions', () => {
     const m = mountStrip({ thread: twoWorktrees(), isCreator: false })
     expect(m.rows()).toHaveLength(2)

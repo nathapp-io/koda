@@ -175,7 +175,7 @@ describe('US-015 AC-8: the timeline shows one write entry per worktree', () => {
 
     const writes = entries.filter(entry => entry.kind === 'write')
     expect(writes).toHaveLength(2)
-    expect(writes.map(entry => entry.key)).toEqual(['write:w1', 'write:w2'])
+    expect(writes.map(entry => entry.key)).toEqual(['write:r1:w1', 'write:r2:w2'])
     expect(entries.map(entry => entry.kind)).toEqual(['message', 'write', 'write'])
   })
 })

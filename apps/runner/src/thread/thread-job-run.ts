@@ -693,7 +693,12 @@ export class ThreadJobRun {
       ok: true,
       target: {
         worktree: entry.dir, repoKey: entry.repo, feature: entry.feature, repoId: entry.repoId,
-        pr: { repoId: entry.repoId, slug: entry.repo, cloneUrl: entry.cloneUrl, baseRef: entry.baseRef },
+        pr: {
+          repoId: entry.repoId, slug: entry.repo, cloneUrl: entry.cloneUrl, baseRef: entry.baseRef,
+          // branch fix B4: the target worktree's own forge opens its PR, never the session's anchor repository's.
+          ...(entry.provider === undefined ? {} : { provider: entry.provider }),
+          ...(entry.host === undefined ? {} : { host: entry.host }),
+        },
       },
     };
   }

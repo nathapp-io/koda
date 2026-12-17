@@ -15,7 +15,7 @@ import { isThreadKind } from '../common/thread-jobs';
 import { cloneUrlFor } from '../git-broker/clone-url';
 import { FEATURE_RE, GIT_REF_RE } from '../jobs/dispatch-input';
 import {
-  FLEET_JOB_REPOSITORY, FleetJobRecord, FleetRepoRef, IFleetJobRepository,
+  FLEET_JOB_REPOSITORY, FleetRepoRef, IFleetJobRepository,
 } from '../jobs/domain/fleet-job.domain';
 import { fetchableProjectRepos } from '../jobs/project-repos-assign';
 import { FenceService } from '../sync/fence.service';
@@ -52,7 +52,7 @@ interface ParsedOpen {
 export class RunnerThreadWorktreeService {
   constructor(
     @Inject(FLEET_JOB_REPOSITORY) private readonly jobs: Pick<IFleetJobRepository,
-      'findById' | 'findPendingCommand' | 'findThreadTokenScope' | 'findProjectRepos'>,
+      'lockById' | 'findPendingCommand' | 'findThreadTokenScope' | 'findProjectRepoByName'>,
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository,
       'threadGate' | 'listWorktrees' | 'lockRepo' | 'findActiveWorktreeHolder' | 'insertWorktree'>,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
@@ -64,9 +64,10 @@ export class RunnerThreadWorktreeService {
   ) {}
 
   /**
-   * The route's checks in the spec's order — the tool route's fences, then the SESSION-only turn — and then the
-   * worktree claim in one transaction under the repository's row lock. The caller never queues an ABANDON: the sync
-   * path owns it.
+   * The route's checks — the tool route's fences, then the SESSION-only turn — and the worktree claim in one
+   * transaction. Every check that can go stale while the claim waits runs again inside that transaction under the
+   * job and thread row locks (branch fix B1): a cancel, requeue or archive that committed in between is seen here
+   * and refused, never acted on. The caller never queues an ABANDON: the sync path owns it.
    */
   async open(
     runnerId: string,
@@ -76,9 +77,24 @@ export class RunnerThreadWorktreeService {
   ): Promise<ThreadOpenWorktreeResponse> {
     const call = parseOpenWorktree(leaseEpochRaw, body);
     if (!this.cfg.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
-    const job = await this.jobs.findById(jobId);
+    return this.txManager.run(async () => await this.claim(runnerId, jobId, call.leaseEpoch, call.request));
+  }
+
+  /**
+   * One transaction. The job row locks first, then the thread row (`job` before `thread`, as every other thread
+   * path takes them), and the fences, job state, pending close, turn action and thread gate all read the rows under
+   * those locks. The repository is then resolved by name (unbounded, branch fix B5) and locked (`lockRepo`) before
+   * the existing-row and holder checks, so two claims of one feature serialize on the repository row.
+   */
+  private async claim(
+    runnerId: string,
+    jobId: string,
+    leaseEpoch: number,
+    request: ThreadOpenWorktreeRequest,
+  ): Promise<ThreadOpenWorktreeResponse> {
+    const job = await this.jobs.lockById(jobId);
     if (!job) throw new NotFoundAppException({}, 'fleet.jobs');
-    if (!this.fence.holds(job, runnerId, call.leaseEpoch)) throw new FleetFenceException();
+    if (!this.fence.holds(job, runnerId, leaseEpoch)) throw new FleetFenceException();
     if (!isThreadKind(job.command) || !job.threadId) throw new ConflictAppException({}, 'fleet.notThreadJob');
     if (job.state !== RUNNING_STATE) throw new ConflictAppException({ state: job.state }, 'fleet.jobState');
     const closing = await this.jobs.findPendingCommand({ jobId, type: FleetCommandType.THREAD_CLOSE, leaseEpoch: job.leaseEpoch });
@@ -86,26 +102,12 @@ export class RunnerThreadWorktreeService {
     // The open arrives on a running session turn; a PUBLISH or DISCARD turn of the same thread opens nothing.
     const turn = await this.jobs.findThreadTokenScope(jobId);
     if (turn?.action !== SESSION_ACTION) throw new ConflictAppException({}, 'threads.sessionTurn');
-    // Past the gate above the job is a THREAD job with a thread, so `job.threadId` is set.
+    // Past the checks above the job is a THREAD job with a thread, so `job.threadId` is set.
     const threadId = job.threadId as string;
-    return this.txManager.run(async () => await this.claim(job, threadId, call.request));
-  }
-
-  /**
-   * One transaction: the thread and repository gates, then the claim itself under `lockRepo`. The lock precedes the
-   * holder check so two claims of one feature serialize on the repository row and the second sees the first's row —
-   * the partial unique index only backed the REPO-to-REPO case.
-   */
-  private async claim(
-    job: FleetJobRecord,
-    threadId: string,
-    request: ThreadOpenWorktreeRequest,
-  ): Promise<ThreadOpenWorktreeResponse> {
-    const gate = await this.threads.threadGate(threadId);
+    const gate = await this.threads.threadGate(threadId, { lock: true });
     if (!gate || gate.kind !== 'PROJECT' || gate.status !== 'ACTIVE') return { ok: false, reason: 'thread_not_project' };
-    const repos = await this.jobs.findProjectRepos(job.projectId);
     const named = splitRepo(request.repo);
-    const repo = named ? repos.find((row) => row.owner === named.owner && row.name === named.name) : undefined;
+    const repo = named === null ? null : await this.jobs.findProjectRepoByName(job.projectId, named.owner, named.name);
     if (!repo) return { ok: false, reason: 'repo_unknown' };
     if (fetchableProjectRepos([repo]).length !== 1) return { ok: false, reason: 'repo_not_fetchable' };
     if (!FEATURE_RE.test(request.feature) || request.feature.includes('..')) return { ok: false, reason: 'feature_invalid' };
@@ -141,7 +143,10 @@ export class RunnerThreadWorktreeService {
   }
 }
 
-/** One worktree as the runner is answered it: `cloneUrl` built the way `withProjectRepos` builds it. */
+/**
+ * One worktree as the runner is answered it: `cloneUrl` built the way `withProjectRepos` builds it, and the forge
+ * (branch fix B4) the repository lives on so a publication of this worktree selects its own `gh` or `glab`.
+ */
 function assignOf(
   worktree: ThreadWorktreeRecord,
   repo: FleetRepoRef,
@@ -150,6 +155,8 @@ function assignOf(
   return {
     repoId: repo.id, owner: repo.owner, name: repo.name, defaultBranch: repo.defaultBranch,
     cloneUrl: cloneUrlFor(repo, vcs), feature: worktree.feature, baseRef: worktree.baseRef,
+    provider: repo.provider,
+    ...(repo.host ? { host: repo.host } : {}),
   };
 }
 

@@ -267,6 +267,9 @@ describeIntegration('fleet runner open-worktree route refusals (PG, US-010)', ()
         cloneUrl: cloneUrlFor({ provider: 'github', owner: 'acme', name: 'app' }, vcs),
         feature: 'f',
         baseRef: 'trunk',
+        // branch fix B4: the target's forge travels with the worktree, so its own PR step picks gh or glab.
+        provider: 'github',
+        host: 'https://github.com',
       },
     });
     expect(await worktreesOf(s.threadId)).toEqual([

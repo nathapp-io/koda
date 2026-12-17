@@ -390,7 +390,11 @@ export class PlacementService {
     });
   }
 
-  /** Only a worktree-capable runner receives new wire fields; provider/host stay internal. */
+  /**
+   * Only a worktree-capable runner receives new wire fields. branch fix B4: a worktree carries the forge it lives
+   * on too (`provider`, and `host` when the repository names one), so a publication of that worktree opens its PR
+   * with the target repository's forge rather than the session job's anchor repository's.
+   */
   private attachWorktrees(thread: ThreadAssignSource | undefined, capabilities: RunnerCapabilities): ThreadAssign | undefined {
     if (!thread) return undefined;
     const { worktrees, targetRepoId, ...legacy } = thread;
@@ -400,6 +404,7 @@ export class PlacementService {
       ...(worktrees ? { worktrees: worktrees.map(w => ({
         repoId: w.repoId, owner: w.owner, name: w.name, defaultBranch: w.defaultBranch,
         feature: w.feature, baseRef: w.baseRef, cloneUrl: cloneUrlFor(w, this.vcsConfig),
+        provider: w.provider, ...(w.host ? { host: w.host } : {}),
       })) } : {}),
       ...(targetRepoId !== undefined ? { targetRepoId } : {}),
     };

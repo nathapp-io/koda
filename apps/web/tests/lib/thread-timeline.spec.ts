@@ -226,7 +226,7 @@ describe('US-004 AC1-AC7: buildThreadTimeline and writeMarkerView', () => {
 })
 
 describe('buildThreadTimeline keys, anchors and order', () => {
-  test('a message keeps its id as key, a write is keyed write:<jobId>, a job is keyed job:<jobId>', () => {
+  test('a message keeps its id as key, a write is keyed write:<repoId>:<jobId>, a job is keyed job:<jobId>', () => {
     const entries = buildThreadTimeline(
       [message('m1', at('10:00'))],
       threadWithWrite(
@@ -236,7 +236,27 @@ describe('buildThreadTimeline keys, anchors and order', () => {
       { plan: job({ id: 'p1' }), run: null },
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:w9', 'job:p1'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:r1:w9', 'job:p1'])
+  })
+
+  // branch fix B7: two worktrees can publish on one turn of a SESSION, so both carry the same `lastWrite.jobId`;
+  // the worktree's repository in the key keeps their entries distinct for Vue.
+  test('B7: two worktrees whose writes share one job id get distinct keys', () => {
+    const shared: ThreadWriteResult = { kind: 'published', jobId: 'same-turn', at: at('10:02'), sha: 'abc1234', paths: ['a.md'], ignored: [] }
+    const entries = buildThreadTimeline(
+      [message('m1', at('10:00'))],
+      thread({
+        worktrees: [
+          worktree({ id: 'tw1', repoId: 'r1', lastWrite: shared }),
+          worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', lastWrite: shared }),
+        ],
+      }),
+      NO_JOBS,
+    )
+
+    const writes = entries.filter(entry => entry.kind === 'write')
+    expect(writes.map(entry => entry.key)).toEqual(['write:r1:same-turn', 'write:r2:same-turn'])
+    expect(new Set(writes.map(entry => entry.key)).size).toBe(2)
   })
 
   test('a write with no later message goes after every message', () => {
@@ -264,7 +284,7 @@ describe('buildThreadTimeline keys, anchors and order', () => {
       { plan: job({ id: 'p1', queuedAt: at('10:01') }), run: job({ id: 'r1', command: 'RUN', queuedAt: at('10:01') }) },
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:w1', 'job:p1', 'job:r1', 'm2'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:r1:w1', 'job:p1', 'job:r1', 'm2'])
   })
 
   test('a PLAN anchored earlier than the write sorts before it at the same position', () => {
@@ -277,7 +297,7 @@ describe('buildThreadTimeline keys, anchors and order', () => {
       { plan: job({ id: 'p1', queuedAt: at('10:01') }), run: null },
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'job:p1', 'write:w1', 'm2'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'job:p1', 'write:r1:w1', 'm2'])
   })
 
   test('an unanchored RUN goes after every message, even after a write anchored in the middle', () => {
@@ -290,7 +310,7 @@ describe('buildThreadTimeline keys, anchors and order', () => {
       NO_JOBS,
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:w1', 'm2', 'job:r1'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:r1:w1', 'm2', 'job:r1'])
   })
 
   test('a thread with no lastWrite and no handoff yields only the messages in their given order', () => {

@@ -123,9 +123,11 @@ const denyViaVar: ThreadAnswerPayload = viaVar;
 
 export { textWithGrant, denyWithGrant, allowWithText, denyViaVar, textAnswer, denyAnswer, allowAnswer, allowAnswerWithTrust, emptyAnswer, answerMissingRequestId, allowWithInvalidTrust };
 
-// US-001 worktree protocol contracts.
-type WorktreeKeys = Expect<Equal<keyof ThreadWorktreeAssign, 'repoId' | 'owner' | 'name' | 'defaultBranch' | 'cloneUrl' | 'feature' | 'baseRef'>>;
-type WorktreeStrings = Expect<Equal<ThreadWorktreeAssign[keyof ThreadWorktreeAssign], string>>;
+// US-001 worktree protocol contracts. branch fix B4: a worktree entry also carries the target repository's forge
+// (`provider`, and `host` when the repository names one), both optional so an older API's entry stays assignable.
+type WorktreeKeys = Expect<Equal<keyof ThreadWorktreeAssign, 'repoId' | 'owner' | 'name' | 'defaultBranch' | 'cloneUrl' | 'feature' | 'baseRef' | 'provider' | 'host'>>;
+type WorktreeStrings = Expect<Equal<ThreadWorktreeAssign[keyof Pick<ThreadWorktreeAssign, 'repoId' | 'owner' | 'name' | 'defaultBranch' | 'cloneUrl' | 'feature' | 'baseRef'>], string>>;
+type WorktreeForge = Expect<Equal<Pick<ThreadWorktreeAssign, 'provider' | 'host'>, { provider?: 'github' | 'gitlab'; host?: string }>>;
 type AssignWorktrees = Expect<Equal<ThreadAssign['worktrees'], ThreadWorktreeAssign[] | undefined>>;
 type AssignTargetRepoId = Expect<Equal<ThreadAssign['targetRepoId'], string | undefined>>;
 type PublishPayload = Expect<Equal<ThreadPublishPayload, { repoId?: string } | { repoId?: string; openPr: true; prBody: string }>>;

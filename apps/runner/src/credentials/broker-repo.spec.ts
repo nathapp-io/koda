@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from 'bun:test';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assignFor } from '../../test/helpers/assign';
 import { makeTempDirs } from '../../test/helpers/tmp';
@@ -53,7 +53,20 @@ test('project code broker transport seam: AC-11, AC-12, AC-13 and epoch isolatio
   try {
     const waiting = broker.acquireRepo(one, repo('r1'), { wait: true });
     setTimeout(() => grant('r1'), 5);
-    expect(await waiting).toEqual({ ok: true, credentials: { helper: helperValue(['runner'], sock('r1')), binDir: null } });
+    const acquired = await waiting;
+    expect(acquired.ok).toBe(true);
+    if (!acquired.ok) throw new Error('expected repository credentials');
+    expect(acquired.credentials.helper).toBe(helperValue(['runner'], sock('r1')));
+    // branch fix B3: a repository's credentials come with its own forge shims, answering that repository's socket,
+    // so gh / glab run with the worktree's token instead of the host's own login or an unrelated job token.
+    const repoBin = acquired.credentials.binDir as string;
+    expect(repoBin).toContain(join(one.jobDir, 'repo-bin'));
+    for (const tool of ['gh', 'glab']) {
+      const shim = await readFile(join(repoBin, tool), 'utf8');
+      expect(shim).toContain(`'${tool}'`);
+      expect(shim).toContain(sock('r1'));
+      expect((await stat(join(repoBin, tool))).mode & 0o777).toBe(0o700);
+    }
     expect(await get(sock('r1'))).toContain('password=r1-1');
     expect(await get(sock('r1'), 'gitlab.com')).toBe('');
     expect(await get(sock('r1'), 'github.com', 'http')).toBe('');
@@ -66,6 +79,8 @@ test('project code broker transport seam: AC-11, AC-12, AC-13 and epoch isolatio
     await broker.releaseRepo(one, 'r1');
     expect(tokens.wanted(one.jobId, 1, 'r1')).toBe(false);
     expect(await get(sock('r1'))).toBe('');
+    // The released repository's shims go with its socket; another repository's stay.
+    await expect(stat(repoBin)).rejects.toThrow();
     expect(await get(sock('r2'))).toContain('password=r2-1');
     expect(await get(sock('r1', 2))).toContain('password=r1-2');
     // Reacquire r1 so release(job) must release two repository records.
@@ -73,11 +88,13 @@ test('project code broker transport seam: AC-11, AC-12, AC-13 and epoch isolatio
     grant('r1');
     await pending;
     await broker.release(one);
-    for (const id of ['r1', 'r2']) {
-      expect(tokens.wanted(one.jobId, 1, id)).toBe(false);
-      expect(await get(sock(id))).toBe('');
-    }
+    expect(tokens.wanted(one.jobId, 1, 'r1')).toBe(false);
+    expect(await get(sock('r1'))).toBe('');
+    expect(await get(sock('r2'))).toBe('');
     expect(await get(sock('r1', 2))).toContain('password=r1-2');
+    // The epoch-2 sibling still owns its own shim directory, so the parent stays until it releases too.
+    await broker.release(two);
+    await expect(stat(join(one.jobDir, 'repo-bin'))).rejects.toThrow();
   } finally {
     await broker.closeAll();
     listen.mockRestore();

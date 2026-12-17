@@ -183,4 +183,51 @@ describe('US-011 ThreadPublishDialog', () => {
     expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.disabled).toBe(true)
     app.unmount()
   })
+
+  /**
+   * branch fix B6: a PROJECT worktree published from an `ask` or `full` turn opens a draft PR just as a REPO thread's
+   * does, so the switch is offered for it too rather than confirming `openPr: false` for every PROJECT publish.
+   */
+  test('B6: a PROJECT worktree in full mode renders the open PR switch on and confirms openPr true', () => {
+    const app = mount(thread({ kind: 'PROJECT', mode: 'full' }))
+    const toggle = app.one('[data-testid="thread-publish-open-pr"]')
+    expect(toggle).toBeDefined()
+    expect(toggle?.props.checked).toBe(true)
+    expect(toggle?.props.disabled).toBe(false)
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: true }]])
+    app.unmount()
+  })
+
+  test('B6: a PROJECT worktree in ask mode renders the switch and confirms openPr true', () => {
+    const app = mount(thread({ kind: 'PROJECT', mode: 'ask' }))
+    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: true }]])
+    app.unmount()
+  })
+
+  test('B6: a PROJECT worktree in read mode renders no switch and confirms openPr false', () => {
+    const app = mount(thread({ kind: 'PROJECT', mode: 'read' }))
+    expect(app.one('[data-testid="thread-publish-open-pr"]')).toBeUndefined()
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
+    app.unmount()
+  })
+
+  test('B6: a PROJECT worktree on a runner without the PR capability keeps the switch locked off', () => {
+    const app = mount(thread({ kind: 'PROJECT', mode: 'full', publishPrSupported: false }))
+    const toggle = app.one('[data-testid="thread-publish-open-pr"]')
+    expect(toggle?.props.checked).toBe(false)
+    expect(toggle?.props.disabled).toBe(true)
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
+    app.unmount()
+  })
+
+  test('B6: a WORKSPACE thread never offers the PR switch', () => {
+    const app = mount(thread({ kind: 'WORKSPACE', mode: 'full' }))
+    expect(app.one('[data-testid="thread-publish-open-pr"]')).toBeUndefined()
+    app.unmount()
+  })
 })

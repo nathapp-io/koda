@@ -20,7 +20,12 @@ const prHref = computed(() => safePrUrl(props.worktree.prUrl))
  */
 const supportsPr = computed(() => props.thread.publishPrSupported === true)
 const openPr = ref(supportsPr.value)
-const showOpenPr = computed(() => props.thread.kind === 'REPO' && (props.thread.mode === 'ask' || props.thread.mode === 'full'))
+/**
+ * branch fix B6: a PROJECT worktree published from an `ask` or `full` turn opens a draft PR exactly as a REPO
+ * thread's does, so the switch is offered for both kinds. Mode and runner capability still gate it below, and a
+ * WORKSPACE thread has no worktree to publish.
+ */
+const showOpenPr = computed(() => props.thread.kind !== 'WORKSPACE' && (props.thread.mode === 'ask' || props.thread.mode === 'full'))
 watch(supportsPr, (supported) => { openPr.value = supported })
 /**
  * branch fix B8: the switch is locked off for two different reasons, and they are not the same answer. `false` means

@@ -100,6 +100,7 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
       get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', repoId: null, session }),
       sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]),
       movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(true),
@@ -126,11 +127,80 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
   });
 });
 
+describe('ThreadsService.get worktree handoffs (branch fix M1)', () => {
+  const worktreeOf = (repoId: string) => ({
+    ...record.worktrees[0],
+    id: `tw-${repoId}`, repoId, feature: repoId,
+  });
+
+  const build = (worktrees: ChatThreadRecord['worktrees'], handoffs: Map<string, { plan: { jobId: string; state: string; stateReason: string | null } | null; run: { jobId: string; state: string; stateReason: string | null } | null }>) => {
+    const threads = {
+      get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', repoId: null, worktrees }),
+      sendRefusalOf: vi.fn().mockResolvedValue(null),
+      handoff: vi.fn(async () => ({ plan: null, run: null })),
+      handoffs: vi.fn().mockResolvedValue(handoffs),
+      pendingActions: vi.fn().mockResolvedValue([]),
+      movable: vi.fn().mockResolvedValue(false),
+      publishPrSupported: vi.fn().mockResolvedValue(null),
+    } as unknown as ChatThreadRepository;
+    const service = new ThreadsService(
+      threads,
+      {} as unknown as IFleetRepoRepository,
+      {} as unknown as SkillsService,
+      { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
+      {} as unknown as FleetJobsService,
+      briefStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
+    );
+    return { service, threads };
+  };
+
+  it('M1: one batched read answers every worktree\'s handoff, never one handoff() call per row', async () => {
+    const plan = { jobId: 'p2', state: 'COMPLETED', stateReason: null };
+    const run = { jobId: 'r2', state: 'RUNNING', stateReason: null };
+    const { service, threads } = build(
+      [worktreeOf('r1'), worktreeOf('r2'), worktreeOf('r3')],
+      new Map([['r1', { plan, run: null }], ['r2', { plan: null, run }]]),
+    );
+
+    const thread = await service.get('p1', 't1');
+
+    expect(threads.handoffs).toHaveBeenCalledExactlyOnceWith('t1', ['r1', 'r2', 'r3']);
+    expect(threads.handoff).not.toHaveBeenCalled();
+    expect(thread.worktrees.map((row) => row.handoff)).toEqual([
+      { plan, run: null }, { plan: null, run }, { plan: null, run: null },
+    ]);
+    // A thread with several worktrees carries no single thread-level handoff.
+    expect(thread.handoff).toEqual({ plan: null, run: null });
+  });
+
+  it('M1: a single worktree\'s handoff is both the row\'s and the thread\'s, from the one batched read', async () => {
+    const plan = { jobId: 'p2', state: 'COMPLETED', stateReason: null };
+    const { service, threads } = build([worktreeOf('r1')], new Map([['r1', { plan, run: null }]]));
+
+    const thread = await service.get('p1', 't1');
+
+    expect(threads.handoffs).toHaveBeenCalledExactlyOnceWith('t1', ['r1']);
+    expect(thread.handoff).toEqual({ plan, run: null });
+    expect(thread.worktrees[0]?.handoff).toEqual({ plan, run: null });
+  });
+
+  it('M1: a thread with no worktree reads no handoff at all', async () => {
+    const { service, threads } = build([], new Map());
+
+    const thread = await service.get('p1', 't1');
+
+    expect(threads.handoffs).not.toHaveBeenCalled();
+    expect(thread.handoff).toEqual({ plan: null, run: null });
+  });
+});
+
 describe('ThreadsService.get queued turn', () => {
   const make = (activeJob: { id: string; state: string } | null, verdict = { jobId: 'j1', queuedAt: new Date('2026-10-15T12:00:00.000Z'), verdict: 'no_fit' as const, reasons: [] }) => {
     const threads = {
       get: vi.fn().mockResolvedValue({ ...record, activeJob }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]),
       movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
@@ -163,6 +233,7 @@ describe('ThreadsService.get queued turn', () => {
     const threads = {
       get: vi.fn().mockResolvedValue({ ...record, activeJob: { id: 'j1', state: 'QUEUED' } }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]), movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
       slotHolders: vi.fn().mockResolvedValue([{ runnerId: 'r1', id: 'holder', title: 'Visible', jobId: 'j2', createdById: 'u2' }]),
@@ -192,6 +263,7 @@ describe('ThreadsService.get pending actions (S5b US-004)', () => {
     const threads = {
       get: vi.fn().mockResolvedValue(record), sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }), pendingActions,
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(false),
     } as unknown as ChatThreadRepository;
@@ -224,6 +296,7 @@ describe('ThreadsService.get ticket open PR (ticket-spec-step US-002)', () => {
     const threads = {
       get: vi.fn().mockResolvedValue({ ...record, id: 'th-1', ticket: threadTicket }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]), movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
     } as unknown as ChatThreadRepository;
