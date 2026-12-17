@@ -8,6 +8,7 @@ import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { ChatThreadHandoff } from '../domain/chat-thread.domain';
 import { UNPLACEABLE_VERDICTS } from '../../jobs/unplaceable-verdict';
 import type { MisfitReason } from '../../jobs/placement-rules';
+import { ThreadWorktreeDto } from './thread-worktree.dto';
 
 /**
  * B3: the runner's outcome for the last decision sent for one pending request. The decision route answers `200` as soon
@@ -150,6 +151,10 @@ export class ThreadDto {
   @ApiProperty({ nullable: true, type: String }) prError: string | null;
   @ApiProperty({ nullable: true, type: String }) prReviewJobId: string | null;
   @ApiProperty({ nullable: true, type: String }) prReviewError: string | null;
+  @ApiProperty({
+    type: [ThreadWorktreeDto],
+    description: 'The thread\'s worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)',
+  }) worktrees: ThreadWorktreeDto[];
 }
 
 /**

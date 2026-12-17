@@ -49,6 +49,7 @@ import { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
+import { mapThreadWorktree, THREAD_WITH_WORKTREES, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
@@ -156,10 +157,11 @@ const ticketInclude = { ticket: { select: {
 type ThreadTicketRow = { id: string; number: number; title: string; status: string; deletedAt: Date | null; project: { key: string } };
 
 /**
- * The include a query whose row reaches `mapThread` passes: the ticket columns always, plus whatever else the read
- * needs. Merging here is what keeps a write response from dropping the thread's ticket.
+ * The include a query whose row reaches `mapThread` passes: the ticket columns and the worktrees always, plus whatever
+ * else the read needs. Merging here is what keeps a write response from dropping the thread's ticket or its
+ * worktrees, and it is why no read reaching `mapThread` may pass `ticketInclude` alone.
  */
-const threadInclude = <T extends object>(extra?: T) => ({ ...extra, ...ticketInclude });
+const threadInclude = <T extends object>(extra?: T) => ({ ...THREAD_WITH_WORKTREES, ...extra, ...ticketInclude });
 
 /** A close remains effective until acknowledged; rejected closes can be retried on that exact lease. */
 const effectiveCloseWhere = (jobId: string, leaseEpoch: number) => ({
@@ -270,29 +272,51 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return (runner?.capabilities as unknown as RunnerCapabilities | null)?.threadPublishPr === true;
   }
 
+  /**
+   * thread-grow-in-place US-002: a REPO thread's create claims its feature branch in the same transaction as the row.
+   * The repository row is locked first, so two creates of the same feature serialize; the holder lookup then refuses
+   * `threads.featureTaken` when another ACTIVE thread's worktree already holds that repository and feature. The
+   * worktree is a nested create, so the create response already carries it. A PROJECT thread has no worktree, and a
+   * WORKSPACE thread never has one.
+   */
   async create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string; ticketId: string | null }): Promise<ChatThreadRecord> {
+    const specPath = input.kind === 'PROJECT' || input.feature === null ? null : `.nax/features/${input.feature}/spec.md`;
     const row = await this.audit.audited(
-      () => this.prisma.client.chatThread.create({ data: {
-      kind: input.kind,
-      mode: input.mode ?? 'read',
-      projectId: input.projectId,
-      repoId: input.repoId,
-      baseRef: input.baseRef,
-      feature: input.feature,
-      title: input.title,
-      createdById: input.createdById,
-      // Permissions P1 US-001: the creator's type comes from the action context, so an agent's request (whose context
-      // the global interceptor set) creates an AGENT thread; anything else is a user's.
-      createdByType: actorTypeFor(input.createdById),
-      // ticket-spec-step US-001: the ticket resolved before this write, or null for a thread created without one.
-      ticketId: input.ticketId,
-      backend: input.backend as Prisma.InputJsonValue,
-      skills: input.skills as unknown as Prisma.InputJsonValue,
-      // 1a-R4: a REPO thread's spec lives at .nax/features/<feature>/spec.md; a PROJECT thread has no repo, no feature
-      // and no spec.
-      specPath: input.kind === 'PROJECT' || input.feature === null ? null : `.nax/features/${input.feature}/spec.md`,
-      maxCostUsd: input.maxCostUsd,
-      }, include: ticketInclude }),
+      async () => {
+        const worktree = input.kind === 'REPO' && input.repoId !== null && input.feature !== null && input.baseRef !== null && specPath !== null
+          ? { repoId: input.repoId, feature: input.feature, baseRef: input.baseRef, specPath }
+          : null;
+        if (worktree) {
+          await this.lockRepo(worktree.repoId);
+          if (await this.findActiveWorktreeHolder(worktree.repoId, worktree.feature, null) !== null) {
+            throw new ConflictAppException({ feature: worktree.feature }, 'threads.featureTaken');
+          }
+        }
+        return this.prisma.client.chatThread.create({ data: {
+        kind: input.kind,
+        mode: input.mode ?? 'read',
+        projectId: input.projectId,
+        repoId: input.repoId,
+        baseRef: input.baseRef,
+        feature: input.feature,
+        title: input.title,
+        createdById: input.createdById,
+        // Permissions P1 US-001: the creator's type comes from the action context, so an agent's request (whose context
+        // the global interceptor set) creates an AGENT thread; anything else is a user's.
+        createdByType: actorTypeFor(input.createdById),
+        // ticket-spec-step US-001: the ticket resolved before this write, or null for a thread created without one.
+        ticketId: input.ticketId,
+        backend: input.backend as Prisma.InputJsonValue,
+        skills: input.skills as unknown as Prisma.InputJsonValue,
+        // 1a-R4: a REPO thread's spec lives at .nax/features/<feature>/spec.md; a PROJECT thread has no repo, no
+        // feature and no spec.
+        specPath,
+        maxCostUsd: input.maxCostUsd,
+        // thread-grow-in-place US-002: the REPO thread's one worktree, created with the thread so the response carries
+        // it and a refused create writes neither row.
+        ...(worktree ? { worktrees: { create: worktree } } : {}),
+        }, include: threadInclude() });
+      },
       (created) => ({
         key: threadAuditKey('create', input.kind === 'WORKSPACE'),
         resourceType: 'thread',
@@ -302,6 +326,50 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       }),
     );
     return this.mapThread(row, null);
+  }
+
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees on their own, oldest first with their repositories — the same
+   * rows `THREAD_WITH_WORKTREES` loads for every thread read.
+   */
+  async listWorktrees(threadId: string): Promise<ThreadWorktreeRecord[]> {
+    const rows = await this.prisma.client.threadWorktree.findMany({
+      where: { threadId }, ...THREAD_WITH_WORKTREES.worktrees,
+    });
+    return rows.map(mapThreadWorktree);
+  }
+
+  /**
+   * thread-grow-in-place US-002: the repository row lock every feature claim takes before it looks for a holder. It
+   * must run inside a transaction to mean anything, and every caller (`create`, US-009's open route) is one.
+   */
+  async lockRepo(repoId: string): Promise<void> {
+    await this.prisma.client.$queryRaw`SELECT "id" FROM "FleetRepo" WHERE "id" = ${repoId} FOR UPDATE`;
+  }
+
+  /**
+   * thread-grow-in-place US-002: the ACTIVE thread whose worktree already holds this repository and feature. The
+   * `(repoId, feature)` index serves the lookup, and `exceptThreadId` leaves the opener's own row out so a retried
+   * open is idempotent. A PROJECT thread's row counts: it is the one an open or a REPO create may collide with.
+   */
+  async findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null> {
+    const row = await this.prisma.client.threadWorktree.findFirst({
+      where: {
+        repoId, feature, thread: { status: 'ACTIVE' },
+        ...(exceptThreadId === null ? {} : { threadId: { not: exceptThreadId } }),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { threadId: true },
+    });
+    return row?.threadId ?? null;
+  }
+
+  /** thread-grow-in-place US-002: one new worktree row — US-009's open route adds a PROJECT thread's later ones. */
+  async insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord> {
+    const row = await this.prisma.client.threadWorktree.create({
+      data: input, include: THREAD_WITH_WORKTREES.worktrees.include,
+    });
+    return mapThreadWorktree(row);
   }
 
   async slotHolders(scope: ThreadScope, runnerIds: string[]) {
@@ -458,7 +526,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-    const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: ticketInclude });
+    const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: threadInclude() });
     return row ? this.mapThread(row, null) : null;
   }
 
@@ -468,7 +536,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       if (before.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
-      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { preApproval: preApproval as unknown as Prisma.InputJsonValue }, include: ticketInclude });
+      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { preApproval: preApproval as unknown as Prisma.InputJsonValue }, include: threadInclude() });
       await this.audit.record({ key: 'fleet.thread.preapprove', resourceType: 'thread', resourceId: row.id, projectId, summary: 'pre-approval set' });
       return this.mapThread(row, null);
     });
@@ -503,7 +571,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
-      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { maxCostUsd }, include: ticketInclude });
+      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { maxCostUsd }, include: threadInclude() });
       await this.audit.record({ key: threadAuditKey('cap', scope.kind === 'workspace'), resourceType: 'thread', resourceId: row.id, projectId: row.projectId, summary: 'fields: maxCostUsd' });
       return this.mapThread(row, job);
     });
@@ -526,7 +594,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const current = await this.activeThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-      const thread = await this.prisma.client.chatThread.findFirst({ where, include: ticketInclude });
+      const thread = await this.prisma.client.chatThread.findFirst({ where, include: threadInclude() });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       assertOwner(thread);
       if (mapThreadKind(thread.kind) !== 'REPO' && mode !== 'read') throw new ValidationAppException({ reason: 'mode' }, 'threads.input');
@@ -552,7 +620,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         runnerId = active.runnerId;
       }
       const from = thread.mode;
-      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { mode, lastActivityAt: new Date() }, include: ticketInclude });
+      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { mode, lastActivityAt: new Date() }, include: threadInclude() });
       const displayName = actor.type === 'AGENT'
         ? (await this.prisma.client.agent.findUnique({ where: { id: actor.id }, select: { name: true, slug: true } }))
         : (await this.prisma.client.user.findUnique({ where: { id: actor.id }, select: { name: true, email: true } }));
@@ -677,7 +745,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private async moveCandidate(scope: ThreadScope, threadId: string, userId: string, canOperate: boolean) {
     // Unlike workspace reads (404), Move explicitly refuses a non-creator with 403, even with an any-row grant.
     const where = scope.kind === 'project' ? scopeWhere(scope) : { kind: 'WORKSPACE' };
-    const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...where }, include: ticketInclude });
+    const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...where }, include: threadInclude() });
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     const owns = thread.createdById === userId && thread.createdByType === actorTypeFor(userId);
     if ((scope.kind === 'workspace' && (scope.userId !== userId || !owns)) || (!canOperate && !owns)) {
@@ -1748,7 +1816,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   private mapThread(
-    row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string }; ticket: ThreadTicketRow | null },
+    row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string }; ticket: ThreadTicketRow | null; worktrees?: ThreadWorktreeRow[] },
     activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
     options: { omitMcpCatalog?: boolean } = {},
   ): ChatThreadRecord {
@@ -1783,6 +1851,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       lastWrite: (row.lastWrite as unknown as ThreadWriteResult | null) ?? null,
       prUrl: row.prUrl, prNumber: row.prNumber, prError: row.prError,
       prReviewJobId: row.prReviewJobId, prReviewError: row.prReviewError,
+      // thread-grow-in-place US-002: every thread read loads its worktrees in the same query (`THREAD_WITH_WORKTREES`),
+      // so this stays synchronous; a row read without the include maps to no worktrees rather than failing.
+      worktrees: (row.worktrees ?? []).map(mapThreadWorktree),
     };
   }
 }

@@ -29365,6 +29365,115 @@
           "expiresAt"
         ]
       },
+      "ThreadWorktreeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The worktree id"
+          },
+          "threadId": {
+            "type": "string",
+            "description": "The thread this worktree belongs to"
+          },
+          "repoId": {
+            "type": "string",
+            "description": "The repository of the worktree"
+          },
+          "repo": {
+            "type": "string",
+            "nullable": true,
+            "description": "The repository as `owner/name`; null only for a row read without its repository"
+          },
+          "feature": {
+            "type": "string",
+            "description": "The nax feature; the branch is `feat/<feature>`"
+          },
+          "baseRef": {
+            "type": "string",
+            "description": "The branch the worktree was opened from"
+          },
+          "specPath": {
+            "type": "string",
+            "description": "Where the feature spec lives, `.nax/features/<feature>/spec.md`"
+          },
+          "writtenPaths": {
+            "description": "Distinct paths write_doc touched since the last publish",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publishedSha": {
+            "type": "string",
+            "nullable": true,
+            "description": "The sha of the last publish"
+          },
+          "specPublished": {
+            "type": "boolean",
+            "description": "A publish has carried this worktree's feature spec"
+          },
+          "lastWrite": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "The last Publish or Discard result"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "The runner reported this checkout stale"
+          },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prError": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewError": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "threadId",
+          "repoId",
+          "repo",
+          "feature",
+          "baseRef",
+          "specPath",
+          "writtenPaths",
+          "publishedSha",
+          "specPublished",
+          "lastWrite",
+          "stale",
+          "prUrl",
+          "prNumber",
+          "prError",
+          "prReviewJobId",
+          "prReviewError",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
       "WorkspaceThreadDto": {
         "type": "object",
         "properties": {
@@ -29804,6 +29913,13 @@
             "type": "string",
             "nullable": true
           },
+          "worktrees": {
+            "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadWorktreeDto"
+            }
+          },
           "homeProject": {
             "required": [
               "slug",
@@ -29859,7 +29975,8 @@
           "prNumber",
           "prError",
           "prReviewJobId",
-          "prReviewError"
+          "prReviewError",
+          "worktrees"
         ]
       },
       "WorkspaceThreadListDto": {
@@ -30334,6 +30451,13 @@
             "type": "string",
             "nullable": true
           },
+          "worktrees": {
+            "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadWorktreeDto"
+            }
+          },
           "projectSlug": {
             "type": "string",
             "nullable": true
@@ -30398,6 +30522,7 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "worktrees",
           "projectSlug",
           "projectName"
         ]
@@ -31023,6 +31148,13 @@
             "type": "string",
             "nullable": true
           },
+          "worktrees": {
+            "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadWorktreeDto"
+            }
+          },
           "movable": {
             "type": "boolean",
             "description": "The pinned runner is unavailable and no turn is active except an unstarted SESSION"
@@ -31138,6 +31270,7 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "worktrees",
           "movable",
           "sendRefusal",
           "handoff",
@@ -31932,6 +32065,13 @@
           "prReviewError": {
             "type": "string",
             "nullable": true
+          },
+          "worktrees": {
+            "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadWorktreeDto"
+            }
           }
         },
         "required": [
@@ -31973,7 +32113,8 @@
           "prNumber",
           "prError",
           "prReviewJobId",
-          "prReviewError"
+          "prReviewError",
+          "worktrees"
         ]
       },
       "ThreadListDto": {
@@ -32433,6 +32574,13 @@
             "type": "string",
             "nullable": true
           },
+          "worktrees": {
+            "description": "The thread's worktrees, oldest first: one for a REPO thread, none to many for a PROJECT thread, never any for a WORKSPACE thread (thread-grow-in-place US-002)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadWorktreeDto"
+            }
+          },
           "movable": {
             "type": "boolean",
             "description": "The pinned runner is unavailable and no turn is active except an unstarted SESSION"
@@ -32533,6 +32681,7 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "worktrees",
           "movable",
           "sendRefusal",
           "handoff",

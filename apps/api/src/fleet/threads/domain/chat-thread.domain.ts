@@ -7,6 +7,7 @@ import type { McpStatusThreadServerEntry, McpStatusThreadWithheldEntry } from '.
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
+import type { ThreadWorktreeRecord } from './thread-worktree.domain';
 
 /** #428: the thread's current SESSION turn while no runner has started it: its job and the job's project. */
 export interface UnstartedTurn {
@@ -190,6 +191,12 @@ export interface ChatThreadRecord {
   prError: string | null;
   prReviewJobId: string | null;
   prReviewError: string | null;
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees, oldest first. A REPO thread has exactly one (its creation
+   * repository); a PROJECT thread starts with none; a WORKSPACE thread never has one. Always an array — a row read
+   * without `THREAD_WITH_WORKTREES` maps to an empty list.
+   */
+  worktrees: ThreadWorktreeRecord[];
   /** Fleet S5b 1d: set on workspace reads. History maps this join to the project name and slug for shared threads. */
   homeProject?: { slug: string; name: string };
 }
@@ -434,5 +441,29 @@ export interface ChatThreadRepository {
    * re-checks the state, and whether the ASSIGN was acked, under the job lock.
    */
   unstartedTurnJob(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<UnstartedTurn | null>;
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees, oldest first, each with its repository. The same rows
+   * `create`, `get` and `list` already carry; this reads them on their own for a caller that has only the id.
+   */
+  listWorktrees(threadId: string): Promise<ThreadWorktreeRecord[]>;
+  /**
+   * thread-grow-in-place US-002: `SELECT … FOR UPDATE` on the repository row, inside the caller's transaction. Every
+   * path that claims a feature for a repository (a REPO thread's create, US-009's open route) takes it before
+   * `findActiveWorktreeHolder`, so two claims of the same feature serialize on the repository and the second sees the
+   * first's row.
+   */
+  lockRepo(repoId: string): Promise<void>;
+  /**
+   * thread-grow-in-place US-002: the id of another ACTIVE thread holding a worktree of this repository and feature, or
+   * null when none does. `exceptThreadId` excludes one thread (the opener's own, so a retried open is idempotent);
+   * pass null to check every thread (a create has no id yet). Run inside the transaction that took `lockRepo`.
+   */
+  findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null>;
+  /**
+   * thread-grow-in-place US-002: inserts one worktree row — US-009's open route adds a PROJECT thread's second and
+   * later worktrees this way. The caller holds `lockRepo` and has already refused a feature another active thread
+   * holds; the (threadId, repoId) unique index answers a second row for the same repository.
+   */
+  insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord>;
   archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null>;
 }

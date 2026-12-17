@@ -1117,6 +1117,7 @@ model FleetRepo {
 
   jobs           FleetJob[]
   chatThreads    ChatThread[]
+  threadWorktrees ThreadWorktree[]
   knowledgeIndex KnowledgeRepoIndex?
   knowledgeFiles KnowledgeRepoFile[]
   prReviews      FleetPrReview[]
@@ -1721,11 +1722,52 @@ model ChatThread {
   jobs           FleetJob[]
   assistantActionRequests AssistantActionRequest[]
   outcomes       ThreadOutcome[]
+  worktrees      ThreadWorktree[]
 
   @@index([projectId, lastActivityAt])
   @@index([runnerId, status])
   @@index([createdById, kind, lastActivityAt])
   @@index([ticketId])
+}
+
+/// thread-grow-in-place US-002: one checkout of a thread — `feat/<feature>` of one repository of the thread's
+/// project. A REPO thread keeps exactly one (its creation repository, backfilled by migration
+/// `20270120090000_thread_worktrees` and inserted by its create); a PROJECT thread starts with none and grows one
+/// per repository its agent opens; a WORKSPACE thread never has one.
+///
+/// The eleven per-worktree columns the thread row still carries (`writtenPaths` … `prReviewError`) are mirrored
+/// here by US-003, stop being read in US-004/US-005, and are dropped from the thread by the terminal migration.
+/// `stale` is this row's own: the thread's `session.stale` cannot say which checkout went stale once a thread has
+/// more than one.
+model ThreadWorktree {
+  id                String   @id @default(cuid())
+  threadId          String
+  repoId            String
+  feature           String
+  baseRef           String
+  specPath          String
+  writtenPaths      String[] @default([])
+  publishedSha      String?
+  specPublished     Boolean  @default(false)
+  lastWrite         Json?
+  stale             Boolean  @default(false)
+  prUrl             String?
+  prNumber          Int?
+  prError           String?
+  prRequestedById   String?
+  prRequestedByType String?
+  prReviewJobId     String?
+  prReviewError     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  repo   FleetRepo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  /// One worktree per repository per thread.
+  @@unique([threadId, repoId])
+  /// The active-holder lookup the feature-uniqueness rule makes under the FleetRepo row lock.
+  @@index([repoId, feature])
 }
 
 /// Fleet S5a §1: one message in a chat thread. seq orders the transcript; clientMessageId dedups a retried send.
@@ -1846,6 +1888,9 @@ model FleetThreadTurn {
   mode             String  @default("read")
   openPr           Boolean @default(false)
   prBody           String? @db.Text
+  /// thread-grow-in-place US-002: the repository this PUBLISH or DISCARD turn works on, named by the worktree the
+  /// caller addressed; null for a SESSION turn and for a turn that predates the column (its thread's only worktree).
+  repoId           String?
 
   job    FleetJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
   thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)

@@ -39,6 +39,8 @@ const record: ChatThreadRecord = {
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: '.nax/features/auth/spec.md', pendingQuestion: null,
   session: null, lastActivityAt: new Date('2026-10-01T00:00:00.000Z'), createdAt: new Date('2026-10-01T00:00:00.000Z'),
   activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, preApproval: null, lastWrite: null,
+  // thread-grow-in-place US-002: a thread read carries its worktrees; this fixture is a REPO thread with none seeded.
+  worktrees: [],
 };
 
 describe('ThreadsService.prepareSendMessage', () => {
