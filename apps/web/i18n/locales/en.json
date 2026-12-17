@@ -566,6 +566,7 @@
     "newProject": "New Project",
     "noProjects": "No projects yet",
     "noProjectsHint": "Create your first project to get started",
+    "noProjectsReadOnlyHint": "No projects yet. Ask an administrator to add you to a project.",
     "form": {
       "title": "Create Project",
       "name": "Name",
@@ -3920,6 +3921,7 @@
       "forbidden": "You do not have access to this project.",
       "updated": "Updated",
       "staleSince": "Could not refresh. Showing data from {time}.",
+      "activeListHint": "Listed under Active jobs",
       "severity": {
         "error": "Error",
         "warning": "Warning"
@@ -3932,7 +3934,7 @@
       },
       "sections": {
         "attention": "Needs attention",
-        "active": "Active jobs",
+        "active": "Active jobs (queued and running)",
         "runners": "Runners",
         "recent": "Finished in the last 24 hours",
         "attentionHelpGlobal": "Jobs and runners in every project that need attention, errors first.",

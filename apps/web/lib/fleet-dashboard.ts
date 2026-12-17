@@ -90,14 +90,15 @@ export interface DashboardTile {
   value: string
   href: string
   tone: 'ok' | 'warn' | 'bad'
+  hint?: string
 }
 
 /** D423: the four count tiles, each linking to its section. */
 export function dashboardTiles(c: DashboardCounts): DashboardTile[] {
   return [
     { id: 'runners', value: `${c.runnersOnline}/${c.runnersTotal}`, href: `#${SECTION_IDS.runners}`, tone: c.runnersOnline < c.runnersTotal ? 'warn' : 'ok' },
-    { id: 'queued', value: String(c.queued), href: `#${SECTION_IDS.active}`, tone: 'ok' },
-    { id: 'running', value: String(c.running), href: `#${SECTION_IDS.active}`, tone: 'ok' },
+    { id: 'queued', value: String(c.queued), href: `#${SECTION_IDS.active}`, tone: 'ok', hint: 'fleet.dashboard.activeListHint' },
+    { id: 'running', value: String(c.running), href: `#${SECTION_IDS.active}`, tone: 'ok', hint: 'fleet.dashboard.activeListHint' },
     { id: 'attention', value: String(c.attention), href: `#${SECTION_IDS.attention}`, tone: c.attention > 0 ? 'bad' : 'ok' },
   ]
 }

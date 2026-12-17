@@ -90,8 +90,8 @@ describe('dashboardTiles (D423)', () => {
   test('four tiles linking to their sections, with tones from the counts', () => {
     expect(dashboardTiles({ runnersOnline: 1, runnersTotal: 2, queued: 3, running: 4, attention: 2 })).toEqual([
       { id: 'runners', value: '1/2', href: '#fleet-dashboard-runners', tone: 'warn' },
-      { id: 'queued', value: '3', href: '#fleet-dashboard-active', tone: 'ok' },
-      { id: 'running', value: '4', href: '#fleet-dashboard-active', tone: 'ok' },
+      { id: 'queued', value: '3', href: '#fleet-dashboard-active', tone: 'ok', hint: 'fleet.dashboard.activeListHint' },
+      { id: 'running', value: '4', href: '#fleet-dashboard-active', tone: 'ok', hint: 'fleet.dashboard.activeListHint' },
       { id: 'attention', value: '2', href: '#fleet-dashboard-attention', tone: 'bad' },
     ])
   })

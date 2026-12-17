@@ -63,6 +63,7 @@ function mountPage(getResult: Promise<HomeSnapshot>, canCreate = true) {
   const app = mountSfc(indexPage, {
     components: {
       ...uiStubs,
+      EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('x-stub-stub', { 'data-stub': 'empty-state', message: props.message }, [props.message, ...(slots.action?.() as never[] ?? [])]) },
       HomeNeedsYou: sectionStub('home-needs-you', 'needsYou', seen),
       HomeProjectList: sectionStub('home-projects', 'projects', seen),
       HomeActivityList: sectionStub('home-activity', 'activity', seen),
