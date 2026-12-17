@@ -8,7 +8,10 @@ import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { FLEET_CAPS, insertRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
-import { fixtureDb } from '../../helpers/action-context';
+import { fixtureDb, withTestActor } from '../../helpers/action-context';
+import { seedThreadJobFor, type ThreadJobSeed } from '../../helpers/thread-fixtures';
+import { PrismaThreadIngestRepository } from '../../../src/fleet/threads/ingest/prisma-thread-ingest.repository';
+import { isIgnoredLine, parseThreadLine, type ThreadLine } from '../../../src/fleet/threads/ingest/thread-line';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
@@ -17,21 +20,28 @@ describeIntegration('thread turn timing message listings (PG, US-001)', () => {
   let server: ReturnType<NathApplication['getHttpServer']>;
   let prisma: PrismaClient;
   let world: FleetHttpWorld;
+  let runner: { runnerId: string; apiKey: string };
   let artifactDir: string;
   let sequence = 0;
   const oldArtifactDir = process.env['FLEET_ARTIFACT_DIR'];
   const oldThreadsEnabled = process.env['FLEET_THREADS_ENABLED'];
   const auth = () => ({ Authorization: `Bearer ${world.tokens.dev}` });
-  const projectThread = async () => data<{ id: string }>(await request(server)
-    .post('/api/projects/web/threads').set(auth()).send({ repoId: world.repoId, feature: `timing-${++sequence}`, title: 'Timing', backend: { kind: 'native', model: 'm1' } }).expect(201));
-  const workspaceThread = async () => data<{ id: string }>(await request(server)
-    .post('/api/threads').set(auth()).send({ title: `Timing ${++sequence}`, backend: { kind: 'native', model: 'm1' } }).expect(201));
-  const insertMessages = async (threadId: string) => {
-    const firstTextAt = new Date('2026-12-17T10:00:03.200Z');
-    const turnEndedAt = new Date('2026-12-17T10:00:41.000Z');
+  const projectThread = () => seedThreadJobFor(prisma, world, runner, { kind: 'PROJECT', feature: `timing-${++sequence}` });
+  const workspaceThread = () => seedThreadJobFor(prisma, world, runner, { kind: 'WORKSPACE', feature: `timing-${++sequence}` });
+  const foldLines = (seed: ThreadJobSeed, lines: object[]) => {
+    const parsed: ThreadLine[] = lines.map((raw) => {
+      const line = parseThreadLine(JSON.stringify(raw));
+      if ('bad' in line || isIgnoredLine(line)) throw new Error(`invalid timing line: ${JSON.stringify(raw)}`);
+      return line;
+    });
+    return withTestActor({ type: 'SYSTEM', id: 'thread' }, () => app.get(PrismaThreadIngestRepository, { strict: false }).fold({
+      jobId: seed.jobId, leaseEpoch: 1, badLines: 0, endOffset: 100,
+      lines: parsed.map((line, i) => ({ line, endOffset: (i + 1) * 10 })),
+    }));
+  };
+  const addUserMessage = async (threadId: string) => {
     await prisma.chatMessage.create({ data: { threadId, seq: 1, role: 'user', authorUserId: world.ids.dev, content: 'question', status: 'complete' } });
-    await prisma.chatMessage.create({ data: { threadId, seq: 2, role: 'assistant', content: 'answer', status: 'complete', firstTextAt, turnEndedAt, createdAt: new Date('2026-12-17T10:00:00.000Z') } });
-    await prisma.chatMessage.create({ data: { threadId, seq: 3, role: 'assistant', content: 'tool only', status: 'complete', firstTextAt: null, turnEndedAt: null } });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { nextSeq: 2 } });
   };
 
   beforeAll(async () => {
@@ -43,7 +53,7 @@ describeIntegration('thread turn timing message listings (PG, US-001)', () => {
     server = app.getHttpServer();
     prisma = fixtureDb(app);
     world = await seedFleetHttpWorld(server, prisma);
-    await insertRunner(prisma, { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: ['m1'], acp: [] } }, protocolVersion: 4 });
+    runner = await insertRunner(prisma, { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: ['m1'], acp: [] } }, protocolVersion: 4 });
   }, 120_000);
 
   afterAll(async () => {
@@ -56,25 +66,42 @@ describeIntegration('thread turn timing message listings (PG, US-001)', () => {
 
   it('AC-9: project listing returns ISO timing values and nulls for untimed assistant and user messages', async () => {
     const thread = await projectThread();
-    await insertMessages(thread.id);
+    await addUserMessage(thread.threadId);
+    await foldLines(thread, [
+      { type: 'turn_start', turnId: 'timed' },
+      { type: 'text_delta', turnId: 'timed', round: 1, text: 'answer' },
+      { type: 'turn_end', turnId: 'timed', status: 'completed', output: 'answer', usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0 },
+      { type: 'turn_start', turnId: 'untimed' },
+    ]);
     const response = data<{ items: Array<{ role: string; firstTextAt: string | null; turnEndedAt: string | null }> }>(
-      await request(server).get(`/api/projects/web/threads/${thread.id}/messages`).set(auth()).expect(200),
+      await request(server).get(`/api/projects/web/threads/${thread.threadId}/messages`).set(auth()).expect(200),
     );
-    expect(response.items.map(({ role, firstTextAt, turnEndedAt }) => ({ role, firstTextAt, turnEndedAt }))).toEqual([
+    expect(response.items.map(({ role, firstTextAt, turnEndedAt }) => ({ role, firstTextAt, turnEndedAt }))).toMatchObject([
       { role: 'user', firstTextAt: null, turnEndedAt: null },
-      { role: 'assistant', firstTextAt: '2026-12-17T10:00:03.200Z', turnEndedAt: '2026-12-17T10:00:41.000Z' },
+      { role: 'assistant', firstTextAt: expect.any(String), turnEndedAt: expect.any(String) },
       { role: 'assistant', firstTextAt: null, turnEndedAt: null },
     ]);
+    const timed = response.items[1];
+    expect(new Date(timed!.firstTextAt!).toISOString()).toBe(timed!.firstTextAt);
+    expect(new Date(timed!.turnEndedAt!).toISOString()).toBe(timed!.turnEndedAt);
+    expect(Date.parse(timed!.firstTextAt!)).toBeLessThanOrEqual(Date.parse(timed!.turnEndedAt!));
   });
 
   it('AC-10: workspace listing returns ISO timing values', async () => {
     const thread = await workspaceThread();
-    await insertMessages(thread.id);
+    await addUserMessage(thread.threadId);
+    await foldLines(thread, [
+      { type: 'turn_start', turnId: 'workspace-timed' },
+      { type: 'text_delta', turnId: 'workspace-timed', round: 1, text: 'answer' },
+      { type: 'turn_end', turnId: 'workspace-timed', status: 'completed', output: 'answer', usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0 },
+    ]);
     const response = data<{ items: Array<{ role: string; firstTextAt: string | null; turnEndedAt: string | null }> }>(
-      await request(server).get(`/api/threads/${thread.id}/messages`).set(auth()).expect(200),
+      await request(server).get(`/api/threads/${thread.threadId}/messages`).set(auth()).expect(200),
     );
-    expect(response.items.find(({ role }) => role === 'assistant')).toMatchObject({
-      firstTextAt: '2026-12-17T10:00:03.200Z', turnEndedAt: '2026-12-17T10:00:41.000Z',
-    });
+    const assistant = response.items.find(({ role }) => role === 'assistant');
+    expect(assistant).toBeDefined();
+    expect(assistant).toMatchObject({ firstTextAt: expect.any(String), turnEndedAt: expect.any(String) });
+    expect(new Date(assistant!.firstTextAt!).toISOString()).toBe(assistant!.firstTextAt);
+    expect(new Date(assistant!.turnEndedAt!).toISOString()).toBe(assistant!.turnEndedAt);
   });
 });
