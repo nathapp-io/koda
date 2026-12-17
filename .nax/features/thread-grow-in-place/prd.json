@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T15:30:56.812Z",
+  "updatedAt": "2026-12-17T15:44:35.125Z",
   "userStories": [
     {
       "id": "US-001",
@@ -989,14 +989,17 @@
       "dependencies": [
         "US-009"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Requester role checks, cross-project isolation and untrusted branch/ref validation are security-critical."
+        "reasoning": "Requester role checks, cross-project isolation and untrusted branch/ref validation are security-critical.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
@@ -1012,7 +1015,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "1c9bee46498e5492392b6e2adad11574b62eb701"
     },
     {
       "id": "US-011",
