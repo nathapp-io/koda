@@ -3,7 +3,7 @@ import * as Vue from 'vue'
 import { createRequire } from 'node:module'
 import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
-import { uiStubs, i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { uiStubs, i18nStub, enI18n, toastRecorder } from '../helpers/fleet-harness'
 import type {
   ChatMessageDto,
   ThreadDetailDto,
@@ -299,11 +299,13 @@ function mountTimeline(
      * a test that is not about the gate sees the control a permitted viewer sees.
      */
     discardAuthority?: { userId: string | null; anyRow: boolean; ownRow: boolean }
+    english?: boolean
   } = {},
 ): Mounted {
   // The timeline's children resolve under either the contract names (explicit imports) or the
   // Nuxt auto-import names a sub-directory component receives; register the real files for both.
-  const realMessage = loadSfc(messageFile, { useI18n: () => i18nStub() })
+  const translator = extra.english ? enI18n : i18nStub
+  const realMessage = loadSfc(messageFile, { useI18n: () => translator() })
   const realCard = loadSfc(questionCardFile, { useI18n: () => i18nStub() })
   const realWrite = loadSfc(writeMarkerFile, { useI18n: () => i18nStub() })
   const realJob = loadSfc(jobCardFile, { useI18n: () => i18nStub() })
@@ -338,7 +340,7 @@ function mountTimeline(
     },
     // D292: the timeline owns the clock its action cards count down on; a fixed one keeps the assertions stable.
     alias: { '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: Vue.ref(ACTION_NOW) }) } },
-    globals: { useI18n: () => i18nStub() },
+    globals: { useI18n: () => translator() },
   })
 }
 
@@ -802,5 +804,26 @@ describe('B5: the transcript only offers Discard to the viewers who may use it',
 
     expect(app.one('[data-testid="thread-message-discard"]')).toBeDefined()
     app.unmount()
+  })
+})
+
+describe('US-002 ThreadTimeline activity', () => {
+  test('AC-12: starting activity is accessible and the transcript last child', () => {
+    const app = mountTimeline(threadDetail(), [message({ role: 'user', status: 'pending' })], { english: true })
+    const activity = app.one('[data-testid="thread-activity"]')
+    expect(activity?.props.role).toBe('status')
+    expect(app.text()).toContain('Starting agent…')
+    const viewport = app.one('[data-testid="thread-timeline"]')
+    const transcript = viewport?.children[0]
+    expect(transcript?.children.at(-1)?.props['data-testid']).toBe('thread-activity')
+    app.unmount()
+  })
+  test('AC-13: working activity renders and completed messages have no activity', () => {
+    const working = mountTimeline(threadDetail(), [message({ status: 'streaming', content: '' })], { english: true })
+    expect(working.text()).toContain('Working…')
+    working.unmount()
+    const complete = mountTimeline(threadDetail(), [message({ role: 'user', status: 'complete' })])
+    expect(complete.one('[data-testid="thread-activity"]')).toBeUndefined()
+    complete.unmount()
   })
 })

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
 import type { ChatMessageDto, ChatMessageImage } from '~/lib/thread-types'
 import { renderThreadMarkdown } from '~/lib/thread-markdown'
+import { formatTurnSeconds, turnTiming } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
 
@@ -88,6 +89,18 @@ function imageSrc(image: ChatMessageImage): string | null {
   const normalizedBase = base.endsWith('/') ? base.slice(0, -1) : base
   return `/api${normalizedBase}/${encodeURIComponent(image.id)}`
 }
+const timing = computed(() => turnTiming(props.message))
+const timingKey = computed(() => {
+  if (!timing.value) return null
+  if (timing.value.firstTextSeconds !== null && timing.value.totalSeconds !== null) return 'fleet.threads.message.timing.both'
+  return timing.value.firstTextSeconds !== null
+    ? 'fleet.threads.message.timing.firstOnly'
+    : 'fleet.threads.message.timing.totalOnly'
+})
+const timingParams = computed(() => ({
+  first: timing.value?.firstTextSeconds === null || timing.value?.firstTextSeconds === undefined ? undefined : formatTurnSeconds(timing.value.firstTextSeconds),
+  total: timing.value?.totalSeconds === null || timing.value?.totalSeconds === undefined ? undefined : formatTurnSeconds(timing.value.totalSeconds),
+}))
 const calls = computed(() => props.message.toolSummary ?? [])
 const problems = computed(() => calls.value.filter(call => call.decision === 'deny' || call.isError
   || (call.isError === null && props.message.status !== 'streaming')).length)
@@ -109,6 +122,10 @@ const problems = computed(() => calls.value.filter(call => call.decision === 'de
       v-html="renderThreadMarkdown(props.message.content, props.slug)"
     />
     <div v-else class="whitespace-pre-wrap break-words">{{ props.message.content }}</div>
+
+    <div v-if="timing && timingKey" class="mt-1 text-xs text-muted-foreground" data-testid="thread-turn-timing">
+      {{ t(timingKey, timingParams) }}
+    </div>
 
     <div v-if="isUser && props.message.inputExpansion" class="mt-2 space-y-1 text-xs text-muted-foreground" data-testid="thread-message-expansion">
       <div v-if="props.message.inputExpansion.prompt">/{{ props.message.inputExpansion.prompt.serverId }}:{{ props.message.inputExpansion.prompt.name }}</div>
