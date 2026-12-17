@@ -40,7 +40,7 @@ const record: ChatThreadRecord = {
   session: null, lastActivityAt: new Date('2026-10-01T00:00:00.000Z'), createdAt: new Date('2026-10-01T00:00:00.000Z'),
   activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, preApproval: null, lastWrite: null,
   // thread-grow-in-place US-002: a thread read carries its worktrees; this fixture is a REPO thread with none seeded.
-  worktrees: [],
+  worktrees: [{ id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'auth', baseRef: 'main', specPath: '.nax/features/auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null, createdAt: new Date('2026-10-01T00:00:00.000Z'), updatedAt: new Date('2026-10-01T00:00:00.000Z') }],
 };
 
 describe('ThreadsService.prepareSendMessage', () => {
@@ -298,9 +298,9 @@ describe('ThreadsService.plan (US-006)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('refuses before dispatch when the thread spec is unpublished', async () => {
+  it('refuses before dispatch when the worktree spec is unpublished', async () => {
     const dispatch = vi.fn();
-    const threads = { get: vi.fn().mockResolvedValue(record) } as unknown as ChatThreadRepository;
+    const threads = { get: vi.fn().mockResolvedValue({ ...record, specPublished: true, worktrees: [{ ...record.worktrees[0]!, specPublished: false }] }) } as unknown as ChatThreadRepository;
     const service = new ThreadsService(
       threads,
       {} as unknown as IFleetRepoRepository,

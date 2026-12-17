@@ -832,10 +832,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     let notifyRunnerId: string | null = null;
     let placeJobId: string | null = null;
     const result = await this.txManager.run(async () => {
-      const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
+      const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       // 1a-R3: Publish is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
       const repoFields = repoThreadFields(before);
+      const worktree = before.worktrees[0];
+      if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
       // Permissions P1 US-002: the any-row `thread.publish` holder publishes another creator's thread as itself.
       if (!canOperate && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.activeThreadJob(threadId);
@@ -880,7 +882,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // thread-agents-modes (branch fix B1): `writtenPaths` counts write_doc only, and an `ask`/`full` turn edits the
       // worktree through native Write/Edit/Bash or the ACP agent's own tools, so those modes publish the runner's own
       // diff and the API has nothing to count in advance. `read` keeps the guard: there is nothing else to publish.
-      if (thread.mode === 'read' && thread.writtenPaths.length === 0) throw new ConflictAppException({}, 'threads.nothingToPublish');
+      if (thread.mode === 'read' && worktree.writtenPaths.length === 0) throw new ConflictAppException({}, 'threads.nothingToPublish');
       // branch fix B3: with no active job, queued input is still in flight — the waiting start owns the next turn, and a
       // PUBLISH job created now would run ahead of it. `nothingToPublish` keeps its precedence: it is the stronger
       // answer, and a thread with no changes has nothing for a queued follow-up to overtake.
@@ -917,20 +919,24 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   async prContext(threadId: string): Promise<ThreadPrContext | null> {
     const thread = await this.prisma.client.chatThread.findUnique({
       where: { id: threadId },
-      select: { projectId: true, repoId: true, prRequestedById: true, prRequestedByType: true },
+      select: { projectId: true, repoId: true, worktrees: { select: { repoId: true, prRequestedById: true, prRequestedByType: true } } },
     });
     if (!thread) return null;
-    const repo = thread.repoId === null ? null : await this.prisma.client.fleetRepo.findUnique({
-      where: { id: thread.repoId },
+    const worktree = thread.worktrees[0];
+    const repoId = worktree?.repoId ?? thread.repoId;
+    const repo = repoId === null ? null : await this.prisma.client.fleetRepo.findUnique({
+      where: { id: repoId },
       select: { autoReviewProfiles: true, autoReviewMaxCostUsd: true },
     });
-    const requestedByType = thread.prRequestedByType === 'AGENT' ? 'AGENT' : 'USER';
+    const requestedById = worktree?.prRequestedById ?? null;
+    const requestedByTypeValue = worktree?.prRequestedByType ?? null;
+    const requestedByType = requestedByTypeValue === 'AGENT' ? 'AGENT' : 'USER';
     return {
       projectId: thread.projectId,
-      repoId: repo === null ? null : thread.repoId,
+      repoId: repo === null ? null : repoId,
       autoReviewProfiles: repo === null ? [] : [...repo.autoReviewProfiles],
       autoReviewMaxCostUsd: repo === null ? NO_REPO_CAP : repo.autoReviewMaxCostUsd.toFixed(4),
-      requestedBy: thread.prRequestedById === null ? null : { id: thread.prRequestedById, type: requestedByType },
+      requestedBy: requestedById === null ? null : { id: requestedById, type: requestedByType },
     };
   }
 

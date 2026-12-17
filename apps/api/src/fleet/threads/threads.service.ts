@@ -153,10 +153,10 @@ export class ThreadsService {
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord> {
     const thread = await this.threads.lockForFlow(projectId, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    repoThreadFields(thread);
+    if (thread.kind !== 'REPO' || thread.worktrees.length === 0) throw new ConflictAppException({}, 'threads.notRepoThread');
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
-    if (!thread.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
+    if (!thread.worktrees[0]!.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
     return thread;
   }
@@ -255,13 +255,15 @@ export class ThreadsService {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     // 1a-R3: Plan is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
-    const { repoId, feature, specPath } = repoThreadFields(thread);
+    const worktree = thread.worktrees[0];
+    if (!worktree) throw new ConflictAppException({}, 'threads.notRepoThread');
+    const { repoId, feature, specPath } = worktree;
     // Permissions P1 US-002: ownership comes from the keys — an any-row `thread.plan` holder plans another creator's
     // thread, and its own dispatch is the job's requester. A `.own` holder keeps the creator compare.
     if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
-    if (!thread.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
+    if (!worktree.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
     const ticket = thread.ticket;
     const linkableTicket = ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket : null;

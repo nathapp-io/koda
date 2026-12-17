@@ -19,6 +19,7 @@ interface Opts {
     id: string; projectId: string; kind: string; repoId: string; baseRef: string; feature: string; title: string;
     createdById: string; runnerId: string | null; status: string; mode: string; maxCostUsd: Prisma.Decimal;
     costUsd: Prisma.Decimal; specPath: string; skills: unknown[]; backend: unknown; writtenPaths: string[];
+    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean }>;
   }>;
   threadsEnabled?: boolean;
   runner?: { lastSeenAt: Date; protocolVersion: number; capabilities: unknown } | null;
@@ -34,6 +35,7 @@ function publishRepo(opts: Opts = {}) {
     createdById: 'U', runnerId: 'RN', status: 'ACTIVE', mode: 'read', maxCostUsd: new Prisma.Decimal('5'),
     costUsd: new Prisma.Decimal('0'), specPath: '.nax/features/f/spec.md', skills: [],
     backend: { kind: 'native', model: 'm1' }, writtenPaths: [],
+    worktrees: [{ repoId: 'R', writtenPaths: opts.thread?.writtenPaths ?? [], specPublished: true }],
     ...opts.thread,
   };
   const runner = opts.runner === undefined
@@ -106,6 +108,18 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     client.chatThread.update.mockClear();
     await repo.publish('P', 'T', 'U', false, false);
     expect(client.chatThread.update).not.toHaveBeenCalled();
+  });
+
+  it('US-004 AC-1: publish guard reads worktree writtenPaths, not the thread mirror', async () => {
+    const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: ['x.md'], worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true }] } });
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  it('US-004 AC-2: publish guard accepts worktree writtenPaths despite an empty thread mirror', async () => {
+    const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [], worktrees: [{ repoId: 'R', writtenPaths: ['x.md'], specPublished: true }] } });
+    await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
+    expect(jobs.createJob).toHaveBeenCalledTimes(1);
   });
 
   it('B1: a read thread with no written path still refuses as nothingToPublish and creates no job', async () => {
