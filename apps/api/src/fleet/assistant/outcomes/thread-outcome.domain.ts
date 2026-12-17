@@ -1,3 +1,6 @@
+import type { ThreadOutcomeRequester } from '../../common/thread-outcome-events';
+import { THREAD_QUEUED_INPUT_LIMIT } from '../../threads/thread-send-rules';
+
 /**
  * thread-pipeline-awareness US-005: the ledger a thread outcome event writes into (`ThreadOutcome`) and the token
  * behind which the repository that writes it is provided. Module-private, like `AssistantActionRequestRepository`:
@@ -27,6 +30,42 @@ export interface NewThreadOutcome {
   noteMessageId: string;
 }
 
+/**
+ * thread-pipeline-awareness US-007: what a wake is judged on, read under the thread row lock the caller holds. The
+ * note and the ledger row are written either way — this only decides whether the event also asks for a turn.
+ */
+export interface ThreadWakeState {
+  /** The thread's status: an ARCHIVED thread is told nothing new, so nothing wakes it. */
+  status: string;
+  /** A `waiting` message with `origin: 'wake'` already asks for the turn this event would ask for again. */
+  wakePending: boolean;
+  /** How many queued messages (`waiting` or `steering`) the thread holds, against `THREAD_QUEUED_INPUT_LIMIT`. */
+  queuedInput: number;
+}
+
+/**
+ * US-007: whether a thread may take the wake message an outcome event asks for. An archived thread is not woken, a
+ * pending wake already asks for the turn, and a thread at its queued-input limit leaves the wake to the next message
+ * a person or an agent sends — the note and the ledger row are stored either way, so nothing is lost.
+ */
+export function threadMayWake(state: ThreadWakeState | null): boolean {
+  return state !== null && state.status === 'ACTIVE' && !state.wakePending && state.queuedInput < THREAD_QUEUED_INPUT_LIMIT;
+}
+
+/**
+ * US-007: the `origin: 'wake'` waiting message one woken event inserts. It is a `user` message the thread's turn
+ * starts from, so it needs an author: the event's requester, never the system component that wrote it. Its
+ * `clientMessageId` names the ledger row (`wake-<ledgerId>`) — the thread's own client id key, so a wake cannot
+ * double-insert.
+ */
+export interface NewThreadWakeMessage {
+  threadId: string;
+  clientMessageId: string;
+  content: string;
+  authorUserId: string;
+  authorType: ThreadOutcomeRequester['type'];
+}
+
 export interface ThreadOutcomeRepository {
   /**
    * Locks the thread row (`FOR UPDATE`), matching the transcript writer's lock order, and answers false when the
@@ -39,4 +78,8 @@ export interface ThreadOutcomeRepository {
   insertSystemNote(threadId: string, content: string): Promise<string>;
   /** Inserts the ledger row in the caller's transaction. */
   insertOutcome(outcome: NewThreadOutcome): Promise<ThreadOutcomeRecord>;
+  /** US-007: the facts a wake is judged on, or null when the thread row is gone. Reads only. */
+  wakeState(threadId: string): Promise<ThreadWakeState | null>;
+  /** US-007: inserts the `origin: 'wake'` waiting message in the caller's transaction and answers its id. */
+  insertWakeMessage(message: NewThreadWakeMessage): Promise<string>;
 }
