@@ -1,0 +1,1641 @@
+{
+  "project": "koda",
+  "feature": "thread-grow-in-place",
+  "branchName": "feat/thread-grow-in-place",
+  "createdAt": "2026-12-17T12:56:52.203Z",
+  "updatedAt": "2026-12-17T12:56:52.203Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol types for worktrees",
+      "description": "**Goal** \u2014 Add the additive wire contracts shared by API and runner.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 Add `ThreadWorktreeAssign`, `ThreadAssign.worktrees` and `targetRepoId`, the optional `repoId` on the five write lines, `session_started.staleRepoIds`, the `repoId` on both `ThreadPublishPayload` forms, the open-worktree request, response and refusal types, and the `threadWorktrees` runner capability.\n\n**Interface** \u2014 `ThreadWorktreeAssign { repoId; owner; name; defaultBranch; cloneUrl; feature; baseRef }`, `ThreadAssign.worktrees?: ThreadWorktreeAssign[]` and `ThreadAssign.targetRepoId?: string`, and the runner capability `threadWorktrees?: true`. `ThreadPublishPayload` is `{ repoId?: string } | { repoId?: string; openPr: true; prBody: string }`. Define `ThreadOpenWorktreeRequest` (`repo`, `feature`, optional `baseRef`), `ThreadOpenWorktreeRefusal` as the literal union `thread_not_project`, `repo_unknown`, `repo_not_fetchable`, `feature_invalid`, `baseRef_invalid`, `forbidden`, `worktree_exists`, `feature_taken`, and `ThreadOpenWorktreeResponse` as `{ ok: true; worktree: ThreadWorktreeAssign; created: boolean } | { ok: false; reason: ThreadOpenWorktreeRefusal }`.\n\n**Scope** \u2014 In: type declarations in threads.ts and capability/re-exports in index.ts. Out: runtime parsing, routing, placement, persistence and runner behavior, implemented by downstream stories. All additions are optional on existing wire shapes for backward compatibility. No-test: type declarations only; the package has a type-check script and no tests.",
+      "acceptanceCriteria": [
+        "[review] packages/fleet-protocol/src/threads.ts defines ThreadWorktreeAssign with string fields repoId, owner, name, defaultBranch, cloneUrl, feature and baseRef.",
+        "[review] packages/fleet-protocol/src/threads.ts gives ThreadAssign an optional worktrees: ThreadWorktreeAssign[] and an optional string targetRepoId.",
+        "[review] packages/fleet-protocol/src/threads.ts gives each of the write_doc, published, publish_failed, discarded and discard_failed members of ThreadRunnerLine an optional string repoId, and the session_started member an optional staleRepoIds: string[].",
+        "[review] packages/fleet-protocol/src/threads.ts defines ThreadPublishPayload as { repoId?: string } | { repoId?: string; openPr: true; prBody: string }.",
+        "[review] packages/fleet-protocol/src/threads.ts defines ThreadOpenWorktreeRequest (repo, feature, optional baseRef), ThreadOpenWorktreeRefusal as the literal union thread_not_project, repo_unknown, repo_not_fetchable, feature_invalid, baseRef_invalid, forbidden, worktree_exists, feature_taken, and ThreadOpenWorktreeResponse as { ok: true; worktree: ThreadWorktreeAssign; created: boolean } | { ok: false; reason: ThreadOpenWorktreeRefusal }.",
+        "[review] packages/fleet-protocol/src/index.ts gives RunnerCapabilities an optional threadWorktrees: true and re-exports the new types.",
+        "[review] A failure response literal { ok: false, reason: 'unknown' } is not assignable to ThreadOpenWorktreeResponse because 'unknown' is excluded from ThreadOpenWorktreeRefusal.",
+        "[review] A legacy ThreadAssign value omitting worktrees and targetRepoId remains assignable to ThreadAssign."
+      ],
+      "tags": [
+        "protocol",
+        "thread-grow-in-place",
+        "types"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "no-test",
+        "reasoning": "Additive contracts across two files; optional fields retain old wire shapes.",
+        "noTestJustification": "Type declarations and type re-exports only; no runtime behavior changes, and fleet-protocol has a type-check script but no tests."
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "packages/fleet-protocol/src/index.ts",
+        "packages/fleet-protocol/package.json"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "adds `ThreadWorktreeAssign`, `ThreadAssign.worktrees?` and `targetRepoId?`, optional `repoId` on the five write lines, `session_started.staleRepoIds?`, optional `repoId` on both `ThreadPublishPayload` forms, `ThreadOpenWorktreeRequest`, `ThreadOpenWorktreeResponse` and `ThreadOpenWorktreeRefusal`."
+        },
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "`RunnerCapabilities` gains `threadWorktrees?: true` and the new types are re-exported."
+        }
+      ],
+      "workdir": "packages/fleet-protocol",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Worktree table, migration and the thread DTO",
+      "description": "**Goal** \u2014 Persist and expose worktrees while retaining all legacy state readers.\n\n**Motivation** \u2014 A REPO thread can write, but only in the one repository and feature fixed at creation, so a conversation that starts at the project level has to be abandoned and restarted in a new thread once the repository is known.\n\n**Approach** \u2014 **Data model.** A new table `ThreadWorktree` holds everything that today describes \"the\" checkout of a thread: `id`, `threadId` (FK to `ChatThread`, on delete cascade), `repoId` (FK to `FleetRepo`, on delete cascade), `feature`, `baseRef`, `specPath`, `writtenPaths String[]`, `publishedSha String?`, `specPublished Boolean`, `lastWrite Json?`, `stale Boolean @default(false)`, `prUrl`, `prNumber Int?`, `prError`, `prRequestedById`, `prRequestedByType`, `prReviewJobId`, `prReviewError`, `createdAt`, `updatedAt`; `@@unique([threadId, repoId])` and `@@index([repoId, feature])`. Migration `20270120090000_thread_worktrees` creates it and inserts one row for every `ChatThread` with `kind = 'REPO'`, a non-null `repoId` and a non-null `feature`, with id `'tw' || \"id\"`, copying `feature`, `baseRef`, `specPath` and the eleven per-worktree columns, and `stale` true exactly when `session->>'stale' = 'true'`. `ChatThread.repoId`, `baseRef`, `feature` and `specPath` stay as the REPO thread's creation inputs (the partial unique index `ChatThread_active_repo_feature_key` stays). The eleven per-worktree `ChatThread` columns (`writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, `prUrl`, `prNumber`, `prError`, `prRequestedById`, `prRequestedByType`, `prReviewJobId`, `prReviewError`) are mirrored onto the worktree row by US-003, stop being read in US-004/US-005 (API) and US-014/US-015 (web), and stop being written and are dropped by the terminal migration `20270121090000_drop_thread_worktree_columns` (US-016); `ThreadSession.stale` likewise stops being written in US-016 and leaves the type in US-016.\n\nEvery thread read that maps to a `ChatThreadRecord` loads its worktrees in the same query through one shared Prisma include constant, `THREAD_WITH_WORKTREES` (`{ worktrees: { include: { repo: { select: { owner, name } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } }`), so `mapThread` stays synchronous and the thread list is not N+1 (`mapThread` maps `row.worktrees ?? []`, so a row read without the include maps to no worktrees); `ChatThreadRecord` gains `worktrees: ThreadWorktreeRecord[]`. The repository interface gains `listWorktrees(threadId)`, `lockRepo(repoId)` (`SELECT ... FOR UPDATE` on `FleetRepo`), `findActiveWorktreeHolder(repoId, feature, exceptThreadId)` and `insertWorktree(input)`; services never query Prisma directly.\n\nA REPO thread's create inserts its `ThreadWorktree` row in the same transaction as the thread, as a nested `worktrees: { create }` so the create response already carries it, after `lockRepo` and the holder check below. A PROJECT thread starts with none; a row is added by `koda_open_worktree` (US-009). WORKSPACE threads never have one.\n\n**Feature uniqueness.** A feature branch belongs to one active thread per repository. Opening a worktree and creating a REPO thread both lock the `FleetRepo` row (`lockRepo`) and refuse with `threads.featureTaken` (the existing 409, `{ feature }`) when another thread whose `status` is `ACTIVE` already has a `ThreadWorktree` with the same `repoId` and `feature`; the check (`findActiveWorktreeHolder`) runs inside the repository's transaction after `lockRepo`, never in the service before it. The existing partial unique index still backs the REPO-to-REPO case.\n\n**Interface** \u2014 `ChatThreadRecord` gains `worktrees: ThreadWorktreeRecord[]`; `ThreadDto` gains `worktrees: ThreadWorktreeDto[]`; `FleetThreadTurn` gains `repoId String?`. Expose repository, feature, baseRef, specPath, paths, publication, lastWrite, stale and PR/review state in ThreadWorktreeDto; per-repo handoff is added by US-006.\n\n**Scope** \u2014 In: schema/back-relations, migration/backfill, domain mapper/include, repository methods, nested REPO create, DTO, fixture updates and generated OpenAPI/CLI output. Out: moving action/flow readers (US-004/005), dual writes (US-003), open route (US-009), column removal (US-016). Nothing reads the new rows yet besides the DTO. Adapt existing exact-create mocks to the merged include, nested create, lock query and holder lookup; do not weaken their other assertions. Regenerate with bun run generate, never hand-edit generated clients.",
+      "acceptanceCriteria": [
+        "[integration] Running the backfill of migration 20270120090000_thread_worktrees over a REPO thread with repoId r1, feature f, baseRef main, writtenPaths ['a.md'], publishedSha s1, specPublished true, prNumber 7 and session {\"stale\":true} inserts one ThreadWorktree with id tw followed by the thread id, those values, and stale true.",
+        "[integration] The same backfill inserts no ThreadWorktree for a PROJECT thread.",
+        "[integration] The same backfill inserts no ThreadWorktree for a REPO thread whose feature is null.",
+        "[integration] POST /api/projects/:slug/threads creating a REPO thread on repository acme/app with feature f answers, in its own response body, worktrees with one entry whose repo is acme/app, feature is f, writtenPaths is [], specPublished is false and stale is false.",
+        "[integration] POST /api/projects/:slug/threads creating a PROJECT thread, followed by GET of it, answers worktrees: [].",
+        "[integration] GET /api/projects/:slug/threads for a project with three REPO threads answers each thread with its one worktrees entry.",
+        "[integration] Creating a REPO thread with feature f on repository r1 while an ACTIVE PROJECT thread holds a ThreadWorktree on r1 with feature f answers 409 threads.featureTaken with { feature: 'f' } and creates no thread.",
+        "[integration] The same create answers 201 when that PROJECT thread is ARCHIVED.",
+        "[integration] Inserting a second ThreadWorktree with the same threadId and repoId fails with a unique-constraint violation.",
+        "[integration] Deleting a thread deletes its ThreadWorktree rows.",
+        "[integration] findActiveWorktreeHolder(r1, 'f', t1) answers the id of another ACTIVE thread holding r1/f, and null when only t1 holds it.",
+        "[integration] A FleetThreadTurn row can be written with repoId set to a repository id and read back with it."
+      ],
+      "tags": [
+        "api",
+        "prisma",
+        "migration",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "A standard Prisma expansion spans a data backfill, serialized repository ownership and shared record loading; real migration/transaction tests are needed, but no authentication or credential boundary changes here."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270120090000_thread_worktrees/migration.sql",
+        "apps/api/src/fleet/threads/domain/thread-worktree.domain.ts",
+        "apps/api/src/fleet/threads/dto/thread-worktree.dto.ts",
+        "apps/api/test/integration/fleet/thread-worktrees.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "Deleting a FleetRepo deletes its ThreadWorktree rows.",
+        "A backfilled REPO thread whose session has no stale field has worktree.stale false."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "new model `ThreadWorktree` with back-relation lists on `ChatThread` and `FleetRepo`; `FleetThreadTurn` gains `repoId String?` (same migration)."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "every thread read that feeds `mapThread` uses `THREAD_WITH_WORKTREES`; `mapThread` maps `row.worktrees ?? []`; REPO `create` locks the repository, refuses `threads.featureTaken` on a worktree holder and nests the worktree create; implements `listWorktrees`, `lockRepo`, `findActiveWorktreeHolder`, `insertWorktree`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`ChatThreadRecord` gains `worktrees`; `ChatThreadRepository` gains the four worktree methods."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "`ThreadDto` gains `worktrees: ThreadWorktreeDto[]`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "expected thread records gain `worktrees: []`; the REPO `create` cases (558, 561) that expect `chatThread.create` with exactly `{ data, include: ticketInclude }` expect the include merged with `THREAD_WITH_WORKTREES` and, for REPO, `data.worktrees.create`, with a double that also answers the `lockRepo` query and `threadWorktree.findFirst` (`null`); other expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-estimate-map.spec.ts",
+          "reason": "its thread fixture gains `worktrees: []`; expectations are unchanged."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for `ThreadDto.worktrees` and `ThreadWorktreeDto`."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Write state is mirrored onto the worktree row",
+      "description": "**Goal** \u2014 Dual-write checkout state so the branch remains consistent before readers migrate.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 **State move (US-003 to US-005, then US-016).** The move never leaves the branch half-moved. US-003 makes every API writer of the eleven columns and `session.stale` also write the thread's only worktree row (a dual write; the thread columns keep being written for REPO threads): the ingest fold, `ThreadJobEffects.onPublishAck` (`thread-job-effects.ts:240`, which records a rejected live publish as `lastWrite`), `prRequestedById`/`prRequestedByType` in `publish`, and `recordPrReview`.\n\n**Interface** \u2014 `writeLinePatch` / `foldWriteLine` / `writePatchData`: `foldWriteLine` and `foldSessionLine` also write the thread's only worktree row (the write patch without its `session` key; `stale` from `session_started`, false on `discarded`); the thread-column writes are unchanged. `onPublishAck` also writes `lastWrite` on the thread's only worktree. `publish` also writes `prRequestedById`/`prRequestedByType` on the worktree, and `recordPrReview` also writes the worktree.\n\n**Scope** \u2014 In: ingest writes/publication/PR outcomes, stale set/replace/clear, rejected live-publish ack, PR requester/review bookkeeping and real DB mirror tests. `seedThreadJobFor` also inserts the REPO thread's ThreadWorktree using its repository, feature, baseRef and specPath. Extend Prisma doubles with threadWorktree.updateMany returning {count:1}; preserve existing thread-write assertions. Out: switching action/flow readers (US-004/005), multi-repo addressing (US-006), dropping legacy writes or ThreadSession.stale (US-016). The API continues writing both representations through the later reader cutover.",
+      "acceptanceCriteria": [
+        "[integration] Ingesting a write_doc line for a REPO thread appends its path to that thread's worktree's writtenPaths, and the thread row's writtenPaths gains it too.",
+        "[integration] Ingesting a published line with sha s1 and specPresent true for a REPO thread sets its worktree's publishedSha to s1, specPublished to true and writtenPaths to [].",
+        "[integration] Ingesting a published line with pr { url, number: 7, created: true } sets the worktree's prUrl to that url, prNumber to 7 and prError to null.",
+        "[integration] Ingesting session_started with stale: true for a REPO thread sets its worktree's stale to true.",
+        "[integration] Ingesting a later session_started without stale for the same REPO thread sets its worktree's stale to false.",
+        "[integration] Ingesting a discarded line sets the worktree's stale to false and its writtenPaths to [].",
+        "[integration] Ingesting a publish_failed line sets the worktree's lastWrite to kind publish_failed with the line's reason.",
+        "[integration] ThreadJobEffects.onPublishAck for a rejected THREAD_PUBLISH with detail branch_moved sets the thread's worktree's lastWrite to kind publish_failed with reason branch_moved.",
+        "[integration] POST /api/projects/:slug/threads/:id/publish with openPr: true on a full-mode REPO thread whose SESSION is RUNNING sets prRequestedById to the caller on its worktree.",
+        "[integration] recordPrReview with a job id sets that id on the thread's worktree's prReviewJobId and clears its prReviewError."
+      ],
+      "tags": [
+        "api",
+        "ingest",
+        "migration",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Multiple state writers must stay atomic and compatible; session stale folding and PR requester attribution trigger the session/access-control security override."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-write-fold.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/thread-job-effects.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/test/helpers/thread-fixtures.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-worktree-mirror.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "`foldWriteLine` and `foldSessionLine` also write the thread's only worktree row (the write patch without its `session` key; `stale` from `session_started`, false on `discarded`); the thread-column writes are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+          "reason": "its Prisma double gains `threadWorktree.updateMany` answering `{ count: 1 }`; every expectation on the thread writes is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-job-effects.ts",
+          "reason": "`onPublishAck` also writes `lastWrite` on the thread's only worktree."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-job-effects.spec.ts",
+          "reason": "its Prisma double gains `threadWorktree.updateMany`; the `chatThread.update` expectation with `lastWrite` (179-188) is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`publish` also writes `prRequestedById`/`prRequestedByType` on the worktree, and `recordPrReview` also writes the worktree."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts",
+          "reason": "its Prisma double gains `threadWorktree.updateMany`; expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "Prisma doubles used by `recordPrReview` and `publish` gain `threadWorktree.updateMany`; expectations are unchanged."
+        },
+        {
+          "path": "apps/api/test/helpers/thread-fixtures.ts",
+          "reason": "`seedThreadJobFor` also inserts the REPO thread's `ThreadWorktree` row (repository, feature, `baseRef` and `specPath` of the seeded thread), so every spec seeding through it has the row the later stories read."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Thread actions read the worktree row",
+      "description": "**Goal** \u2014 Make checkout state authoritative for existing thread-action guards and PR context.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 US-004 moves the thread-action readers to the worktree row: the publish guard, `plan` and `ThreadsService.lockForFlow` (`specPublished`) and `prContext`.\n\n**Interface** \u2014 The publish guard reads the worktree's `writtenPaths`; `prContext` reads the worktree's PR requester. `plan` and `lockForFlow` read `specPublished` from the worktree. Preserve the existing `prContext(threadId)` interface in this stage; repository addressing follows in US-006.\n\n**Scope** \u2014 In: these reader changes and seeding the worktree for affected tests, with contradictory thread/worktree values proving the source. Move seeds in thread-publish, gated-thread-handoff/publish-discard, thread-ticket-handoff, permissions-project-threads, audit thread commands/send, assistant-runner-tool-route, thread-message-discard and endpoint e2e suites; move plan fixtures in threads.service.spec and requester fixtures in repository/PR-review/follow-up suites. Keep permission, audit and other response assertions unchanged. Out: publishedSha flow-reader changes (US-005), optional repoId action targeting (US-006), removing dual writes/columns (US-016). The old columns continue to be written until all consumers migrate.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/threads/:id/publish on a read-mode REPO thread whose worktree has writtenPaths [] while the thread row has ['x.md'] answers 409 threads.nothingToPublish.",
+        "[integration] The same publish where the worktree has ['x.md'] and the thread row has [] creates the PUBLISH job.",
+        "[integration] POST /api/projects/:slug/threads/:id/plan on a REPO thread whose worktree has specPublished false while the thread row has true answers 409 threads.notPublished.",
+        "[integration] ThreadsService.lockForFlow for a REPO thread whose worktree has specPublished false while the thread row has true throws threads.notPublished.",
+        "[integration] prContext(threadId) answers requestedBy from the worktree's prRequestedById and prRequestedByType, not the thread row's."
+      ],
+      "tags": [
+        "api",
+        "threads",
+        "migration",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The implementation substitutes worktree reads in two existing modules without changing the action architecture; requester identity feeds authorized PR-review dispatch, so the security override still requires strict TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/thread-pr-review.listener.ts",
+        "apps/api/src/fleet/threads/domain/thread-worktree.domain.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-worktree-reads.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "the `publish` guard reads the worktree's `writtenPaths`; `prContext` reads the worktree's PR requester."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`plan` and `lockForFlow` read `specPublished` from the worktree."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-publish.integration.spec.ts",
+          "reason": "seeds of `writtenPaths` move to the worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/gated-thread-handoff-routes.integration.spec.ts",
+          "reason": "seeds of `specPublished` (33, 82) move to the thread's worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/gated-thread-publish-discard-routes.integration.spec.ts",
+          "reason": "seeds of `writtenPaths` move to the worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/thread-ticket-handoff.integration.spec.ts",
+          "reason": "the `specPublished` seed (40) moves to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/permissions-project-threads.integration.spec.ts",
+          "reason": "`specPublished`/`writtenPaths` seeds (350, 365, 405) move to the worktree row; permission assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-fleet-threads-commands.integration.spec.ts",
+          "reason": "the seed at 118 moves to the worktree row; audit assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-fleet-threads-send.integration.spec.ts",
+          "reason": "the seeds at 118 and 128 move to the worktree row; audit assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/assistant-runner-tool-route.integration.spec.ts",
+          "reason": "the seed at 348 moves to the worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-message-discard.integration.spec.ts",
+          "reason": "the seed at 243 moves to the worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the thread seeds of `specPublished`/`writtenPaths` (4962-5012) move to the worktree row; responses are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts",
+          "reason": "the thread rows seeding `writtenPaths` (around 85) carry them on `worktrees[0]`; expectations are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-follow-ups.integration.spec.ts",
+          "reason": "seeds of `prRequestedById`/`prRequestedByType` on the thread row also set them on its worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.spec.ts",
+          "reason": "the plan fixtures seeding `specPublished: true` (272, 292, 320, 501, 880, 897) carry it on `worktrees[0]` instead; expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "the `prContext` cases (1433, 1444) feed `prRequestedById`/`prRequestedByType` on the row's worktree (`threadWorktree.findFirst` double) instead of the thread row; expectations are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-review.integration.spec.ts",
+          "reason": "the `chatThread.update` seeds of `prRequestedById` (96, 146) also set them on the thread's worktree row; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-review-skip.integration.spec.ts",
+          "reason": "the `prRequestedById` seed (59) also sets it on the worktree row; assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Flows read the worktree row",
+      "description": "**Goal** \u2014 Read a flow's published spec SHA from its repository's worktree without widening flow eligibility.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 US-005 moves the flow readers of `publishedSha` without changing what they read: `ThreadsService.lockForFlowTransition(projectId, threadId, repoId)` and `lockForFlow(projectId, threadId)` answer a `FlowThreadRecord` (`ChatThreadRecord` plus `publishedSha: string | null`) whose `publishedSha` is the worktree's on that repository (for `lockForFlow`, the REPO thread's own), and `FleetFlowsService` start and `respec` and `FleetFlowAdvanceService.lockParent` pass the flow's `repoId`.\n\n**Flows.** A flow has one `repoId` and an optional `threadId`. Everything a flow reads from its thread's published spec (`FleetFlowsService` start at `fleet-flows.service.ts:318-329` and `respec` at `:186`, `FleetFlowAdvanceService` `lockParent` and the head choice at `fleet-flow-advance.service.ts:788,852`) reads the thread's worktree for the flow's `repoId`. Starting a flow from a thread stays REPO-only in this feature (the route still refuses a PROJECT thread); feature 4 widens it.\n\n**Interface** \u2014 `ThreadsService.lockForFlowTransition(projectId, threadId, repoId)` and `lockForFlow(projectId, threadId)` answer a `FlowThreadRecord` (`ChatThreadRecord` plus `publishedSha: string | null`). Preserve transition parent-row locks and absence of create-only eligibility guards so existing flows can stop after archive/disable/runner loss. Update every transition caller, including answer/stop, to supply repoId.\n\n**Scope** \u2014 In: FlowThreadRecord, repository-specific SHA projection, flow start/respec/head reads and fixtures for create/respec/advance/failure-stop/read-stop/schema/thread-flow-entry/preapproval suites. Existing flow-advance and flow-read-stop unit expectations gain the third repoId argument. Out: event repo filtering (US-006), PROJECT flow entry/spec panel/one-approval flow start (deferred feature 4), final removal of old fields (US-016). No flow consumes a different spec than before; only storage location changes.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/threads/:id/flows on a REPO thread whose worktree has publishedSha s1 while the thread row has s0 creates a flow with specSha s1.",
+        "[integration] The same route on a REPO thread whose worktree has publishedSha null while the thread row has s0 answers 409 threads.notPublished.",
+        "[integration] A ThreadSpecPublishedEvent whose sha equals the thread worktree's new publishedSha (different from the flow's specSha) makes respec record that specSha on the flow, while the thread row still holds the old sha.",
+        "[unit] FleetFlowAdvanceService choosing the head for a flow with a non-null threadId calls threads.lockForFlowTransition with the flow's projectId, threadId and repoId, and uses the publishedSha it answers.",
+        "[integration] ThreadsService.lockForFlowTransition(projectId, threadId, r2) for a thread whose r2 worktree has publishedSha s2 answers publishedSha s2."
+      ],
+      "tags": [
+        "api",
+        "flows",
+        "migration",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A typed SHA projection and repoId argument propagation modify four existing source modules using established flow locks; focused failing tests cover the read-source change without introducing new concurrency or security mechanisms."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/fleet/flows/fleet-flows.service.ts",
+        "apps/api/src/fleet/flows/fleet-flow-advance.service.ts",
+        "apps/api/src/fleet/flows/fleet-flow-read-stop.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/flow-thread-worktree.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`lockForFlowTransition(projectId, threadId, repoId)` and `lockForFlow` answer a `FlowThreadRecord` with `publishedSha` from the worktree."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "adds `FlowThreadRecord`."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flows.service.ts",
+          "reason": "`respec` passes the flow's `repoId` to `lockForFlowTransition`."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-advance.service.ts",
+          "reason": "`lockParent` passes the flow's `repoId` to `lockForFlowTransition`."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts",
+          "reason": "the expectation `lockForFlowTransition` toHaveBeenCalledWith `('p1', 'thread-1')` (300) gains the flow's `repoId` as a third argument; other expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-read-stop.spec.ts",
+          "reason": "the expectation `lockForFlowTransition` toHaveBeenCalledWith `('project', 'thread')` (117) gains the flow's `repoId` as a third argument."
+        },
+        {
+          "path": "apps/api/test/integration/fleet-flow-create.integration.spec.ts",
+          "reason": "the thread `publishedSha` seed moves to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet-flow-respec.integration.spec.ts",
+          "reason": "the `publishedSha` seeds (60, 102, 143) move to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-flow-advance.integration.spec.ts",
+          "reason": "the `publishedSha` seed moves to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-flow-failure-stop.integration.spec.ts",
+          "reason": "the `publishedSha` seed moves to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet-flow-read-stop.integration.spec.ts",
+          "reason": "the seed at 188 moves to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet-flow-schema.integration.spec.ts",
+          "reason": "the raw SQL writing `ChatThread.publishedSha` (75-85) writes the worktree row's `publishedSha`."
+        },
+        {
+          "path": "apps/api/test/integration/thread-flow-entry.integration.spec.ts",
+          "reason": "the published-spec seed moves to the worktree row; AC-4 still expects `threads.notRepoThread.409` for a PROJECT thread."
+        },
+        {
+          "path": "apps/api/test/integration/thread-flow-preapproval.integration.spec.ts",
+          "reason": "the published-spec seed moves to the worktree row; the `lockForFlow` refusals for a PROJECT thread still answer `threads.notRepoThread`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Address a worktree by repository",
+      "description": "**Goal** \u2014 Target actions, ingest, handoffs and publication events by repository for either PROJECT or REPO threads.\n\n**Motivation** \u2014 A REPO thread can write, but only in the one repository and feature fixed at creation, so a conversation that starts at the project level has to be abandoned and restarted in a new thread once the repository is known.\n\n**Approach** \u2014 **Addressing a worktree (US-006).** `repoThreadFields` (`chat-thread.domain.ts:31`) is replaced by `resolveThreadWorktree(worktrees: ThreadWorktreeRecord[], repoId?: string): ThreadWorktreeRecord`: with a `repoId` it answers that repository's row or throws `ConflictAppException({ repoId }, 'threads.noWorktree')`; without one it answers the only row, throws `ValidationAppException({ reason: 'repoId' }, 'threads.worktreeRequired')` when there are two or more, and `ConflictAppException({}, 'threads.noWorktree')` when there are none. Plan, Run, Publish and Discard take an optional `repoId` in their bodies (`PlanThreadDto`, `RunThreadDto`, `PublishThreadDto`, new `DiscardThreadDto`) and resolve their worktree this way, for PROJECT and REPO threads alike. Every other caller of `repoThreadFields` moves too: `jobTargetFor`'s REPO branch (to the thread's creation columns, which every REPO thread has), `FleetFlowsService.lockThreadEntry` (`fleet-flows.service.ts:322`) and `ThreadsService.lockForFlow` (`threads.service.ts:156`), which keeps refusing a PROJECT or WORKSPACE thread with `threads.notRepoThread` by an explicit kind check because flows stay REPO-only in this feature (a PROJECT thread with a worktree may now plan, run, publish and discard; with none it answers `threads.noWorktree`). The PUBLISH and DISCARD jobs are created on the worktree's repository (`repoId` = the worktree's, `ref` = its `baseRef`), and `FleetThreadTurn` gains `repoId String?`, set on PUBLISH and DISCARD turns to that repository. A live publish (`THREAD_PUBLISH` into a running session) of a PROJECT thread carries the repository in its payload: `{ repoId }` or `{ repoId, openPr: true, prBody }`; a REPO thread's payload stays `{}` or `{ openPr: true, prBody }`, because an older runner's `readPublishRequest` rejects any other key. `ChatThreadRepository.handoff(threadId, repoId)` reads the latest PLAN and RUN job of that repository only, `run` requires a completed PLAN on the same repository, and `ThreadWorktreeDto` carries its own `handoff`.\n\n**Ingest.** The runner's write lines (`write_doc`, `published`, `publish_failed`, `discarded`, `discard_failed`) gain an optional `repoId`. The fold writes the worktree row of `(threadId, repoId)`; a line without `repoId` (every line of an older runner, and every REPO-thread line) folds into the thread's only worktree; a line without `repoId` on a thread with two or more worktrees, or naming a `repoId` the thread has no worktree for, is skipped and logged as `thread ingest: write line has no worktree`. `session_started` gains `staleRepoIds?: string[]`: each named worktree is marked `stale` and every other worktree of the thread is set not stale; the legacy `stale: true` marks the thread's only worktree (on a thread with two or more it is skipped and logged `thread ingest: stale without worktree`), and a `session_started` with neither field sets every worktree of the thread not stale, as today's whole-session replace does. A rejected `THREAD_PUBLISH` ack records `lastWrite` on the worktree its command payload's `repoId` names, else the thread's only worktree. A `discarded` line clears its worktree's `stale`. `ThreadSpecPublishedEvent` gains `repoId`, and the PR review path (`ThreadPrReviewListener`, `prContext`, `recordPrReview`) reads and writes the worktree of that repository.\n\n**Interface** \u2014 `resolveThreadWorktree(worktrees: ThreadWorktreeRecord[], repoId?: string): ThreadWorktreeRecord`; `ChatThreadRepository.handoff(threadId, repoId)`; `DiscardThreadDto { repoId? }`. The publish repository method gains `repoId?: string` after canOperate/openPr and discard after canOperate. Pass the same target through thread-route.commands and service methods.\n\n**Scope** \u2014 In: resolver and all caller replacements, four request bodies, per-repo job/turn/live-command targeting, handoff DTO, line parsing/folding/stale replacement, ack targeting, repo-scoped PR review and flow respec filtering, en/zh noWorktree/worktreeRequired and generated OpenAPI/CLI. Keep dual writes for legacy REPO fields until US-016. Update old PROJECT action refusals from notRepoThread to noWorktree, while preserving REPO live payloads with no repoId even where broad baseline test notes suggest otherwise. Seed real worktree rows for direct-create discard/scope fixtures. Out: placement/tokens (US-007), runner execution (US-013), PROJECT flow entry (feature 4), web rendering (US-014), column deletion (US-016). Security-sensitive gates and live-session ownership/busy/queued-input/approval behavior must remain intact.",
+      "acceptanceCriteria": [
+        "[unit] resolveThreadWorktree([]) throws a ConflictAppException with prefix threads.noWorktree.",
+        "[unit] resolveThreadWorktree([a], 'other') throws a ConflictAppException with prefix threads.noWorktree and args { repoId: 'other' }.",
+        "[integration] POST /api/projects/:slug/threads/:id/publish with { repoId: r1 } on a read-mode PROJECT thread with no active job, whose runner is online with threadWrite and threadWorktrees and whose r1 worktree has one written path, creates a THREAD job with repoId r1 and ref equal to that worktree's baseRef, and a FleetThreadTurn with action PUBLISH and repoId r1.",
+        "[integration] POST /api/projects/:slug/threads/:id/publish with no repoId on a thread with worktrees on r1 and r2 answers 400 threads.worktreeRequired and creates no job.",
+        "[integration] POST /api/projects/:slug/threads/:id/discard with { repoId: r2 } on a thread with no active job creates a THREAD job with repoId r2 and a FleetThreadTurn with action DISCARD and repoId r2.",
+        "[integration] POST /api/projects/:slug/threads/:id/plan with { repoId: r1 } on a PROJECT thread whose r1 worktree has feature f, specPath .nax/features/f/spec.md and specPublished true dispatches a PLAN job on r1 with ref feat/f and planFrom .nax/features/f/spec.md.",
+        "[integration] POST /api/projects/:slug/threads/:id/publish on a REPO thread whose SESSION is RUNNING creates a THREAD_PUBLISH command whose payload is {}, with no repoId key.",
+        "[integration] POST /api/projects/:slug/threads/:id/run with { repoId: r2 } on a thread whose only COMPLETED PLAN job is on r1 answers the refusal run gives today for a thread with no completed plan (threads.notPlanned).",
+        "[integration] POST /api/projects/:slug/threads/:id/publish with { repoId: r1 } on a PROJECT thread whose SESSION is RUNNING creates a THREAD_PUBLISH command whose payload is { repoId: r1 }.",
+        "[integration] Ingesting a published line with repoId r1 for a thread with worktrees on r1 and r2 sets the r1 worktree's publishedSha and leaves the r2 worktree unchanged.",
+        "[integration] Ingesting a write_doc line with no repoId, or with a repoId naming no worktree, for a thread with two worktrees changes neither worktree and logs thread ingest: write line has no worktree; ingesting legacy session_started with stale: true on a thread with two or more worktrees changes neither worktree's stale and logs thread ingest: stale without worktree.",
+        "[integration] Ingesting session_started with staleRepoIds [r2] sets the r2 worktree's stale to true and the r1 worktree's stale to false.",
+        "[integration] Ingesting a published line with repoId r1 emits one ThreadSpecPublishedEvent whose repoId is r1.",
+        "[integration] A ThreadSpecPublishedEvent whose repoId is not the flow's repository leaves the flow's specSha unchanged.",
+        "[integration] POST /api/projects/:slug/threads/:id/flows on a PROJECT thread still answers 409 threads.notRepoThread."
+      ],
+      "tags": [
+        "api",
+        "ingest",
+        "flows",
+        "security",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-cutting action/session targeting, backwards-compatible live payloads, per-repo ingest and authorized PR review require architectural and security isolation."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/dto/thread-worktree.dto.ts",
+        "apps/api/src/fleet/threads/thread-route.commands.ts",
+        "apps/api/src/fleet/threads/dto/thread-handoff.dto.ts",
+        "apps/api/src/fleet/threads/dto/publish-thread.dto.ts",
+        "apps/api/src/fleet/threads/ingest/thread-line.ts",
+        "apps/api/src/fleet/threads/ingest/thread-spec-published.event.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/dto/discard-thread.dto.ts",
+        "apps/api/test/integration/fleet/thread-worktree-actions.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A rejected THREAD_PUBLISH ack whose payload names r2 records lastWrite.kind publish_failed only on the r2 worktree, leaving r1 unchanged.",
+        "ChatThreadRepository.handoff(threadId, r2) returns only the latest PLAN and RUN jobs on r2.",
+        "A REPO live publish requesting a PR emits exactly { openPr: true, prBody }, with no repoId key."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`repoThreadFields` is replaced by `resolveThreadWorktree(worktrees, repoId?)`. `ChatThreadRepository.handoff(threadId, repoId)`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.spec.ts",
+          "reason": "the `repoThreadFields` cases (each null field, PROJECT and WORKSPACE answering `threads.notRepoThread`) are replaced by `resolveThreadWorktree` cases."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`plan` and `run` resolve the worktree from `input.repoId` and `run` requires a completed PLAN on that repository; `publish` and `discard` pass `repoId` through; `lockForFlow` refuses non-REPO threads with `threads.notRepoThread` by a kind check."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`publish` and `discard` take `repoId`, resolve the worktree, create the job on its repository with `FleetThreadTurn.repoId`, and put `repoId` in a PROJECT thread's `THREAD_PUBLISH` payload; `handoff` filters by repository; `mapThread` gives each worktree its `handoff`."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flows.service.ts",
+          "reason": "`lockThreadEntry` takes repository and feature from the REPO thread's worktree; `respec` ignores an event whose `repoId` is not the flow's."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-job-effects.ts",
+          "reason": "`onPublishAck` addresses the worktree named by the command payload's `repoId`, else the only one."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-line.ts",
+          "reason": "the five write-line parsers accept an optional string `repoId`; `session_started` accepts `staleRepoIds` when it is a string list."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "write lines and stale markers address the worktree by `repoId`, with the skips the Design states."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-spec-published.event.ts",
+          "reason": "`ThreadSpecPublishedEvent` gains `repoId`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-pr-review.listener.ts",
+          "reason": "passes the event's `repoId` to `prContext` and `recordPrReview`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-route.commands.ts",
+          "reason": "the plan, run, publish and discard commands pass the body's `repoId`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.ts",
+          "reason": "the discard route reads a `DiscardThreadDto` body."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread-handoff.dto.ts",
+          "reason": "`PlanThreadDto` and `RunThreadDto` gain optional `repoId`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/publish-thread.dto.ts",
+          "reason": "`PublishThreadDto` gains optional `repoId`."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds `worktreeRequired` (400) and `noWorktree` (409)."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds the same two keys."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "the expected `THREAD_PUBLISH` payloads gain `repoId`; the `threads.notRepoThread` expectations for a PROJECT publish or discard become `threads.noWorktree`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.discard.spec.ts",
+          "reason": "the thread row (around 26) carries `worktrees` with one entry; expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.spec.ts",
+          "reason": "`plan`/`run` fixtures carry a worktree; PROJECT refusal expectations become `threads.noWorktree`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-thread-kind.integration.spec.ts",
+          "reason": "AC-11 to AC-14 (plan, run, publish, discard on a PROJECT thread) expect 409 `threads.noWorktree` instead of `threads.notRepoThread`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-publish.integration.spec.ts",
+          "reason": "the expected `THREAD_PUBLISH` payloads gain `repoId` of the thread's repository."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/gated-thread-publish-discard-routes.integration.spec.ts",
+          "reason": "the discard route is posted with a JSON body `{}` where it posted none; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-review.integration.spec.ts",
+          "reason": "published event fixtures carry `repoId`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-review-skip.integration.spec.ts",
+          "reason": "published event fixtures carry `repoId`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet-flow-respec.integration.spec.ts",
+          "reason": "published event fixtures carry the flow's `repoId`."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-publish.listener.spec.ts",
+          "reason": "published events carry the flow's `repoId`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the four request bodies."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-discard.integration.spec.ts",
+          "reason": "the REPO thread seeded with `chatThread.create` (44-50) also gets its `ThreadWorktree` row before the discard request; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-scope.integration.spec.ts",
+          "reason": "REPO threads seeded with `chatThread.create` that reach plan, run, publish or discard also get their `ThreadWorktree` row; assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Assign, placement and credentials carry worktrees",
+      "description": "**Goal** \u2014 Place worktree-capable PROJECT turns safely and mint repository-scoped worktree credentials.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 **Assign, placement, credentials.** The protocol gains `ThreadWorktreeAssign { repoId; owner; name; defaultBranch; cloneUrl; feature; baseRef }`, `ThreadAssign.worktrees?: ThreadWorktreeAssign[]` and `ThreadAssign.targetRepoId?: string`, and the runner capability `threadWorktrees?: true`. Placement attaches `worktrees` (every row of the thread, oldest first; `findThreadAssign` answers the rows' repository data and the attach step builds each `cloneUrl` with `cloneUrlFor` and its VCS config) to a PROJECT SESSION, and `targetRepoId` (the turn's `repoId`) to every PUBLISH and DISCARD, only on a runner advertising `threadWorktrees`. `threadCapabilityMisfit` answers the new misfit `thread_worktrees` (rank 2 in `THREAD_MISFIT_ORDER`, shared with `thread_modes`, which is checked first; it is added to every `MisfitReason` list: `dashboard.types.ts:126`, the `fleet-job.dto.ts:170` `@ApiProperty` enum, and the web `fleet` misfit strings in `en.json`/`zh.json`) when a runner without `threadWorktrees` is offered a PROJECT SESSION whose mode is not `read` or whose thread has a worktree, or a PROJECT PUBLISH or DISCARD. `PlacementThread` gains optional `worktreeCount?: number` (absent means 0): `findThreadAssign` returns `worktrees` for every PROJECT SESSION, `placementThreadOf` sets the count from it, and the attach step removes `worktrees` again for a runner without `threadWorktrees`; `threadServeMisfit` counts the thread's rows on the `modesOnly` path (create and mode change); the send path keeps judging without a count, and placement's misfit is the backstop there. Git credentials (`SyncService.grantTokens`): a token request naming a `repoId` for a THREAD job is granted write-capable (the same mint as the job's own repository) when the job's thread has a `ThreadWorktree` on that repository, whatever its kind and action; otherwise the existing PROJECT SESSION read-only rule applies unchanged. A PROJECT thread's PUBLISH and DISCARD jobs get their own repository's default token (today every PROJECT thread job is refused `repo_not_assigned`; the refusal now applies to PROJECT SESSION and WORKSPACE only). The PROJECT session instructions (`buildProjectThreadInstructions`) list each open worktree as `owner/name on feat/<feature> at worktrees/<owner>/<name>` and say that `koda_open_worktree` opens one.\n\n**Interface** \u2014 `PlacementThread` gains optional `worktreeCount?: number`; `placementThreadOf` sets it from assigned worktrees; `findThreadTokenScope` also answers the thread id. Parse `threadWorktrees` strictly as `true`.\n\n**Scope** \u2014 In: assign data and VCS URL attachment, capability parser/misfit ranking and all API reason enums, token grants, PROJECT instructions, test fixtures and generated OpenAPI/CLI. Web misfit localization belongs to US-015. The modesOnly serving integration is completed with PROJECT mode changes in US-008. Out: runner advertisement/preparation (US-011), open route (US-009), narrowing worktree write tokens or counting worktrees in serveNeedOf/waitingServeNeed. Preserve all lease/state/enabled/project/fetchability fences and mint outside database locks.",
+      "acceptanceCriteria": [
+        "[unit] threadCapabilityMisfit for a PROJECT SESSION in mode ask with worktreeCount 0 on a runner with threadModes and without threadWorktrees returns 'thread_worktrees'.",
+        "[unit] threadCapabilityMisfit for a PROJECT SESSION in mode read with worktreeCount 1 on a runner without threadWorktrees returns 'thread_worktrees'.",
+        "[unit] threadCapabilityMisfit for a PROJECT PUBLISH on a runner with threadWrite and without threadWorktrees returns 'thread_worktrees'.",
+        "[unit] threadCapabilityMisfit for a PROJECT SESSION in mode ask on a runner with neither threadModes nor threadWorktrees returns 'thread_modes'.",
+        "[unit] threadCapabilityMisfit for a PROJECT SESSION in mode read with no worktreeCount on a runner without threadWorktrees returns the unchanged legacy result for the same capabilities: project_threads when projectThreads is absent; thread_backend when projectThreads is true but the requested backend is unserved; thread_images when scope and backend are served but required images are unsupported; null when those pre-existing SESSION rules are all satisfied.",
+        "[integration] Placing a PROJECT SESSION job of a thread with worktrees on acme/app (created first) and acme/lib on a runner advertising threadWorktrees produces an assign whose thread.worktrees lists acme/app then acme/lib, each with repoId, owner, name, defaultBranch, cloneUrl, feature and baseRef.",
+        "[integration] Placing a PUBLISH job whose turn has repoId r1 on a runner advertising threadWorktrees produces an assign with thread.targetRepoId r1.",
+        "[integration] Placing a REPO thread's PUBLISH job on a runner without threadWorktrees produces an assign with neither targetRepoId nor worktrees keys.",
+        "[unit] Parsing capabilities { threadWorktrees: true } yields threadWorktrees: true, and { threadWorktrees: 'yes' } yields no threadWorktrees key.",
+        "[integration] A runner sync token request naming repoId r2 for a running PROJECT SESSION job whose thread has a worktree on r2 answers a git token for r2 that is not marked readOnly.",
+        "[integration] A token request naming a fetchable project repository on which the thread has no worktree answers a readOnly token, as before.",
+        "[integration] A default token request (no repoId) for a PROJECT thread's PUBLISH job answers a token for the job's repository.",
+        "[integration] A default token request (no repoId) for a PROJECT thread's SESSION job answers repo_not_assigned, as before.",
+        "[unit] buildProjectThreadInstructions with worktrees [{ owner: 'acme', name: 'app', feature: 'f' }] returns text containing acme/app on feat/f at worktrees/acme/app and koda_open_worktree."
+      ],
+      "tags": [
+        "api",
+        "placement",
+        "credentials",
+        "security",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Changes credential scope and privilege plus mixed-version placement, so security-critical strict TDD is mandatory."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/placement-rules.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/threads/thread-instructions.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-worktree-tokens.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A PROJECT DISCARD on a runner without threadWorktrees yields thread_worktrees.",
+        "A named repoId token request for a REPO THREAD action with a worktree on that repository returns a write-capable token.",
+        "A token request for another project's repository still returns repo_not_assigned."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/placement-rules.ts",
+          "reason": "`MisfitReason` (line 13) and `ThreadCapabilityMisfit` (197) gain `thread_worktrees` (rank 2 in `THREAD_MISFIT_ORDER`); `PlacementThread` gains optional `worktreeCount`; `placementThreadOf` sets it; `threadCapabilityMisfit` checks it after the mode rule."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.ts",
+          "reason": "attaches `worktrees` and `targetRepoId` only on a `threadWorktrees` runner."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "`findThreadAssign` answers `targetRepoId` from the turn and the worktree rows' repository data for a PROJECT SESSION (placement builds `cloneUrl`); `findThreadTokenScope` also answers the thread id."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.find-thread-assign.spec.ts",
+          "reason": "the client double answers `threadWorktree.findMany` (`[]` by default); existing assign expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "parses `threadWorktrees` strictly as `true`."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync.service.ts",
+          "reason": "the worktree grant and the narrowed PROJECT refusal."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync-token-fence.spec.ts",
+          "reason": "the cases expecting `repo_not_assigned` for a PROJECT thread job without a `repoId` (104-133) are limited to SESSION; a PROJECT PUBLISH case expects a minted token."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-project-code-token-fence.integration.spec.ts",
+          "reason": "the case at 190 (a request for the thread's own job repository answering `repo_not_assigned`) expects a write-capable token when the thread has a worktree on that repository; the foreign-project, GitLab and no-installation cases are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-instructions.ts",
+          "reason": "`buildProjectThreadInstructions` takes `worktrees` and lists them with the `koda_open_worktree` line."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`jobTargetFor` passes the PROJECT thread's worktrees (read with `listWorktrees`) to `buildProjectThreadInstructions`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.types.ts",
+          "reason": "`MisfitReason` gains `thread_worktrees`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/dto/fleet-job.dto.ts",
+          "reason": "the misfit `@ApiProperty` enum gains `thread_worktrees`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the misfit enum."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "PROJECT threads may use ask and full",
+      "description": "**Goal** \u2014 Enable authorized PROJECT modes and reject runner-incompatible choices before queueing or approval.\n\n**Motivation** \u2014 On 2026-12-16 the owner asked a PROJECT thread to bundle tickets into one nax run.\n\n**Approach** \u2014 **PROJECT modes.** `ThreadsController.create` (`threads.controller.ts:55-61`) runs `assertModeAllowed`, the approval `alsoKeys` and `assertThreadServed` with the PROJECT mode as it does for REPO. `validateCreateThread` accepts `ask` and `full` for PROJECT (WORKSPACE stays read-only), and the normalised PROJECT shape now carries `mode`; `ThreadsService.create` runs `assertModeAllowed` for PROJECT too; `changeMode` accepts any mode for PROJECT; `assertModeServed` no longer returns early for PROJECT, and PROJECT create judges `normalized.mode` instead of a hard-coded `read`. The `modesOnly` path of `threadServeMisfit` also judges `thread_worktrees` for a PROJECT thread, and `assertThreadServed` maps it to 409 `threads.worktreesUnavailable` (new en/zh keys) instead of falling into its `unexpected thread misfit` default.\n\n**Interface** \u2014 `validateCreateThread` returns the PROJECT shape with `mode`; `ThreadServeNeed` carries the PROJECT kind and worktree count the check needs. Existing `thread.mode.ask` / `thread.mode.full` keys apply; no new permission keys.\n\n**Scope** \u2014 In: input normalization/storage, controller and execution-time permission/approval/served checks, changeMode, modesOnly worktree counting, error mapping, both API translations and changed unit/integration fixtures. Split PROJECT/WORKSPACE parameterized regressions: PROJECT succeeds with the mode key and fails without it, WORKSPACE still refuses elevated modes. Out: opening worktrees (US-009/010), runner tools (US-012), web mode controls (US-015), changing WORKSPACE behavior. Preserve runner pinning and existing mode authorization semantics.",
+      "acceptanceCriteria": [
+        "[unit] validateCreateThread({ kind: 'PROJECT', mode: 'ask', ... }) returns a PROJECT shape with mode: 'ask'.",
+        "[unit] validateCreateThread for a PROJECT thread with no mode returns mode: 'read'.",
+        "[unit] validateCreateThread for a PROJECT thread with mode bogus throws threads.input with { reason: 'mode' }.",
+        "[unit] validateCreateWorkspaceThread with mode ask still throws threads.input with { reason: 'mode' }.",
+        "[integration] POST /api/projects/:slug/threads creating a PROJECT thread in mode ask as a Developer, with an online runner advertising threadModes and threadWorktrees, answers 201 with mode ask.",
+        "[integration] POST /api/projects/:slug/threads creating a PROJECT thread in mode full as a principal without thread.mode.full answers the same 403 a REPO create in mode full answers for that principal.",
+        "[integration] POST /api/projects/:slug/threads creating a PROJECT thread in mode ask when the only online runner lacks threadWorktrees answers 409 threads.worktreesUnavailable and creates no thread.",
+        "[integration] PATCH /api/projects/:slug/threads/:id/mode with { mode: 'ask' } on a PROJECT thread whose runner advertises threadModes and threadWorktrees answers 200 and the thread's mode is ask.",
+        "[integration] The same PATCH on a PROJECT thread whose runner lacks threadWorktrees answers 409 threads.worktreesUnavailable and the mode stays read.",
+        "[unit] assertThreadServed given a judgement of thread_worktrees throws ConflictAppException with prefix threads.worktreesUnavailable.",
+        "[unit] ThreadsService.changeMode with mode ask for a WORKSPACE thread still throws threads.input with { reason: 'mode' }."
+      ],
+      "tags": [
+        "api",
+        "permissions",
+        "security",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Elevated execution modes, RBAC and approval keys change an access-control boundary."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/thread-input.ts",
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/thread-backend-served.ts",
+        "apps/api/src/fleet/threads/thread-mode.ts",
+        "apps/api/src/fleet/threads/threads.controller.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/thread-input.ts",
+          "reason": "PROJECT accepts and returns `mode`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-input.spec.ts",
+          "reason": "the normalised PROJECT shape (around 31) gains `mode: 'read'`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-modes-input.spec.ts",
+          "reason": "\"PROJECT and WORKSPACE omit read but reject elevated or invalid mode\" splits: PROJECT returns `mode` for `read`, `ask` and `full` and rejects `bogus`, `false` and `''`; WORKSPACE keeps its expectations."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`create` runs `assertModeAllowed` and judges `normalized.mode` for PROJECT; `changeMode` and `assertModeServed` treat PROJECT like REPO."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-mode-change.spec.ts",
+          "reason": "`it.each(['PROJECT', 'WORKSPACE'])('refuses non-read on %s ...')` keeps only WORKSPACE; a PROJECT case expects the change to succeed."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "PROJECT `create` stores the normalised `mode`; `threadServeMisfit`'s `modesOnly` path also judges `thread_worktrees` for a PROJECT thread."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-backend-served.ts",
+          "reason": "`assertThreadServed` maps `thread_worktrees` to 409 `threads.worktreesUnavailable`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`ThreadServeNeed` carries the PROJECT kind and worktree count the check needs."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds `worktreesUnavailable` (409)."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds `worktreesUnavailable`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-modes.integration.spec.ts",
+          "reason": "the `it.each(['PROJECT','WORKSPACE'])` cases at 114 and 121 split: the PROJECT half expects 201 for a principal holding the key and 403 for one without it; the WORKSPACE half keeps expecting 400; REPO cases are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.ts",
+          "reason": "`create` runs `assertModeAllowed`, the `alsoKeys` and `assertThreadServed` with a PROJECT thread's mode as for REPO; the `changeMode` `@ApiResponse` text no longer says ask and full require a REPO thread."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "The open-worktree runner route",
+      "description": "**Goal** \u2014 Add the fenced open-worktree endpoint with transactional creation, idempotency and branch ownership serialization.\n\n**Motivation** \u2014 On 2026-12-16 the owner asked a PROJECT thread to bundle tickets into one nax run.\n\n**Approach** \u2014 **Opening a worktree.** A new runner route `POST /fleet/runner/jobs/:jobId/thread-worktrees?leaseEpoch=<n>` (new `RunnerThreadWorktreeController`, `@RunnerRoute()`, `@Requires('runner.tool.call')`) takes `{ repo: 'owner/name', feature, baseRef? }` through `ServerClient.openThreadWorktree` on the runner and answers `{ ok: true, worktree: ThreadWorktreeAssign, created: boolean }` or `{ ok: false, reason }`. It fences like `RunnerToolService.call` (threads disabled 409, stale lease 409, job not a RUNNING THREAD job 409, a pending `THREAD_CLOSE` 409) and additionally answers 409 for a THREAD job whose turn action is not `SESSION`, then, in one transaction under the `FleetRepo` row lock: refuses `thread_not_project` unless the job's thread is an ACTIVE PROJECT thread; `repo_unknown` unless `repo` names a repository of the thread's project; `repo_not_fetchable` unless `fetchableProjectRepos` keeps it; `feature_invalid` unless the feature passes the dispatch `FEATURE_RE`; `baseRef_invalid` unless a given `baseRef` passes `GIT_REF_RE` and has no `..` (the rule `validateCreateThread` applies); `forbidden` unless the job's requester holds `thread.create` in the project; answers the existing row with `created: false` when the thread already has a worktree on that repository with the same feature; refuses `worktree_exists` when it has one with another feature; refuses `feature_taken` under the uniqueness rule above; otherwise inserts the row (`baseRef` defaulting to the repository's `defaultBranch`, `specPath` `.nax/features/<feature>/spec.md`) and answers `created: true`. `cloneUrl` is built the way `withProjectRepos` builds it.\n\n**Interface** \u2014 `RunnerThreadWorktreeService.open`; `POST /fleet/runner/jobs/:jobId/thread-worktrees?leaseEpoch=<n>` takes `{ repo: 'owner/name', feature, baseRef? }` and answers `{ ok: true, worktree: ThreadWorktreeAssign, created: boolean }` or `{ ok: false, reason }`. Use the shared US-001 response type and US-002 repository methods, never direct Prisma in the service.\n\n**Scope** \u2014 In: controller/service, runner decorators and module registration, route fences, happy/default/explicit-baseRef creation, idempotent reopen, concurrent feature ownership, generated OpenAPI/CLI and DB-backed route tests. US-010 completes the eight domain-refusal paths described above, while this story pins the success/fence/serialization seam. The lock precedes the holder check inside the repository transaction; do not rely solely on the old REPO partial unique index. Out: rate limiting, new permission keys, approvals or opening a checkout on disk (US-011/012). Opening is free and requires no approval; no nax job is dispatched. Preserve FenceService and the existing runner-principal boundary.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/fleet/runner/jobs/:jobId/thread-worktrees?leaseEpoch=<n> from the runner holding a RUNNING PROJECT SESSION job, with { repo: 'acme/app', feature: 'f' }, answers { ok: true, created: true, worktree }, and the worktree has owner acme, name app and feature f.",
+        "[integration] In that answer the worktree carries the repository's repoId, defaultBranch and cloneUrl, and baseRef equal to the default branch.",
+        "[integration] After that request a ThreadWorktree row exists for the thread with specPath .nax/features/f/spec.md.",
+        "[integration] Repeating the same request answers { ok: true, created: false } with the same worktree, and the thread still has one ThreadWorktree.",
+        "[integration] A request with baseRef develop stores and answers baseRef develop.",
+        "[integration] A request with a stale leaseEpoch answers 409 and writes no row.",
+        "[integration] A request for a THREAD job that is ASSIGNED, not RUNNING, answers 409 and writes no row.",
+        "[integration] A request for a THREAD job whose turn action is PUBLISH answers 409 and writes no row.",
+        "[integration] A request for a PLAN job answers 409 and writes no row.",
+        "[integration] A request while the job has a pending THREAD_CLOSE command answers 409 and writes no row.",
+        "[integration] Two concurrent requests from two PROJECT threads' running jobs for acme/app feature f end with exactly one created: true and one { ok: false, reason: 'feature_taken' }.",
+        "[integration] A request while threads are disabled in the API config answers 409 and writes no row."
+      ],
+      "tags": [
+        "api",
+        "runner-route",
+        "security",
+        "concurrency",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The new route reuses RunnerToolService fencing and the upstream repository lock/insert primitives, but runner authentication, lease checks and concurrent allocation require security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/assistant/runner-tool.controller.ts",
+        "apps/api/src/fleet/assistant/runner-tool.service.ts",
+        "apps/api/src/fleet/jobs/project-repos-assign.ts",
+        "apps/api/src/fleet/threads/thread-input.ts",
+        "apps/api/src/fleet/threads/threads.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/runner-thread-worktree.controller.ts",
+        "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
+        "apps/api/test/integration/fleet/thread-open-worktree.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "registers `RunnerThreadWorktreeController` and `RunnerThreadWorktreeService`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the new runner route."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "The open-worktree route's refusals",
+      "description": "**Goal** \u2014 Complete open-worktree domain validation and requester authorization without writing on refusal.\n\n**Motivation** \u2014 On 2026-12-16 the owner asked a PROJECT thread to bundle tickets into one nax run.\n\n**Approach** \u2014 In one transaction under the `FleetRepo` row lock: refuses `thread_not_project` unless the job's thread is an ACTIVE PROJECT thread; `repo_unknown` unless `repo` names a repository of the thread's project; `repo_not_fetchable` unless `fetchableProjectRepos` keeps it; `feature_invalid` unless the feature passes the dispatch `FEATURE_RE`; `baseRef_invalid` unless a given `baseRef` passes `GIT_REF_RE` and has no `..` (the rule `validateCreateThread` applies); `forbidden` unless the job's requester holds `thread.create` in the project; answers the existing row with `created: false` when the thread already has a worktree on that repository with the same feature; refuses `worktree_exists` when it has one with another feature; refuses `feature_taken` under the uniqueness rule above; otherwise inserts the row (`baseRef` defaulting to the repository's `defaultBranch`, `specPath` `.nax/features/<feature>/spec.md`) and answers `created: true`. `cloneUrl` is built the way `withProjectRepos` builds it.\n\n**Interface** \u2014 `ThreadOpenWorktreeRefusal` is the literal union `thread_not_project`, `repo_unknown`, `repo_not_fetchable`, `feature_invalid`, `baseRef_invalid`, `forbidden`, `worktree_exists`, `feature_taken`. Domain refusals answer `{ ok: false, reason }`; US-009's fence/state gates remain HTTP 409.\n\n**Scope** \u2014 In: production validation/refusal branches in the service created by US-009, using dispatch feature validation, fetchableProjectRepos and existing permissions for the stored job requester. Check project/kind/status and fetchability before insert or idempotent success; one repository per thread and one active holder per feature remain serialized. Regression validation of the existing authorized same-feature reopen is in scope; its idempotent success must survive the added refusals. Out: changing or reimplementing route fencing or successful creation semantics (US-009), runner tool/UI (US-012/014), REPO second worktrees, WORKSPACE worktrees, new permission keys or approvals. This is a behavior implementation, not a test-only story.",
+      "acceptanceCriteria": [
+        "[integration] A request for acme/app with feature g on a thread that already has acme/app on feature f answers { ok: false, reason: 'worktree_exists' }.",
+        "[integration] A request whose repository and feature are held by another ACTIVE thread's worktree answers { ok: false, reason: 'feature_taken' }.",
+        "[integration] A request for a repository of another project answers { ok: false, reason: 'repo_unknown' }.",
+        "[integration] A request for a GitHub repository of the project with no installation answers { ok: false, reason: 'repo_not_fetchable' }.",
+        "[integration] A request with feature Bad Feature answers { ok: false, reason: 'feature_invalid' }.",
+        "[integration] A request with baseRef main..evil answers { ok: false, reason: 'baseRef_invalid' }.",
+        "[integration] A request whose job was requested by a principal without thread.create in the project answers { ok: false, reason: 'forbidden' }.",
+        "[integration] A request from a REPO thread's SESSION job answers { ok: false, reason: 'thread_not_project' }.",
+        "[integration] A request from an ARCHIVED PROJECT thread's job answers { ok: false, reason: 'thread_not_project' }.",
+        "[integration] A request from a WORKSPACE thread's SESSION job answers { ok: false, reason: 'thread_not_project' }.",
+        "[integration] No refusal writes a ThreadWorktree row.",
+        "[integration] An authorized ACTIVE PROJECT thread reopening its existing repository with the same feature still answers { ok: true, created: false } with the same worktree, preserving US-009's idempotent success after the refusal checks are added."
+      ],
+      "tags": [
+        "api",
+        "permissions",
+        "security",
+        "validation",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Requester role checks, cross-project isolation and untrusted branch/ref validation are security-critical."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
+        "apps/api/src/fleet/jobs/dispatch-input.ts",
+        "apps/api/src/fleet/threads/thread-input.ts",
+        "apps/api/src/permissions/system-roles.ts",
+        "apps/api/src/fleet/jobs/project-repos-assign.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-open-worktree-refusals.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "PROJECT sessions prepare their worktrees",
+      "description": "**Goal** \u2014 Open PROJECT sessions in their own safe directory and prepare/prune every assigned worktree independently.\n\n**Motivation** \u2014 A REPO thread can write, but only in the one repository and feature fixed at creation, so a conversation that starts at the project level has to be abandoned and restarted in a new thread once the repository is known.\n\n**Approach** \u2014 **Runner layout and tools (US-011 to US-013).** A REPO thread is unchanged on the runner: one worktree at `threads/<id>/wt`, session working directory = that worktree. A PROJECT thread's session working directory becomes `threads/<id>/project/` (`threadProjectDir(homeDir, threadId)`; today `threads/<id>/scratch`, which stays for the web and MCP inputs). It is a subdirectory on purpose: `thread.json` and `transcript/` stay outside what an `ask` or `full` agent can write. Its worktrees live at `threads/<id>/project/worktrees/<owner>/<name>/` (`threadProjectWorktreeDir(homeDir, threadId, owner, name)`, both segments checked by `assertSegment`), so the agent sees them as `worktrees/<owner>/<name>`. A WORKSPACE session keeps `threads/<id>/scratch`. The runner's assign parser (`apps/runner/src/supervisor/assign-parser.ts`) accepts `worktrees` (each entry's seven fields must be strings, else the assign is rejected as malformed) and `targetRepoId` (a string). Each worktree is prepared each prepared with the existing `prepareThreadWorktree` steps (shared clone `repoDirFor(workspaceRoot, owner, name)`, tip `feat/<feature>` else `origin/<baseRef>`, `git worktree add --detach --lock`). At session start every entry of `thread.worktrees` is prepared, each with the credential `acquireRepo(row, { repoId, cloneUrl })` returns; a worktree that fails to prepare does not fail the session: `list_repos` reports it as `owner/name: worktree unavailable: <reason>` and the other worktrees stay usable. `thread.json` keeps `repoDir` (REPO) and gains `worktrees: [{ repoId, repoDir, dir }]` (PROJECT); `pruneArchivedThreads` withdraws every registered worktree of an archived thread (each with `git worktree remove --force --force` in its own clone) before removing the thread directory, and skips (logging) an entry whose `repoDir` is not under the workspace root or whose `dir` is not under `threads/<id>/project/worktrees`. The runner advertises `threadWorktrees: true`.\n\n**Interface** \u2014 `threadProjectDir(homeDir, threadId)`; `threadProjectWorktreeDir(homeDir, threadId, owner, name)`; `prepareProjectWorktrees`; `prepareThreadWorktree` gains an optional target directory; `writeThreadMeta` keeps `repoDir` and gains `worktrees`. Reuse module-internal resolveTip/placeWorktree instead of duplicating git preparation.\n\n**Scope** \u2014 In: assign parser, paths, PROJECT setup/independent preparation, unavailable list reporting, metadata, archive prune path checks and capability advertisement. Update project session and project-code cwd fixtures, parser/nax-probe exact object expectations, worktree/meta/prune regressions. Use real temp git repos with isolateGit and injected credential acquisition. Out: open-worktree HTTP/tool (US-012), worktree-aware publication (US-013), moving existing REPO files or git worktree move, close-worktree route, merged/closed/idle cleanup, remote branch deletion. Daily archived-thread prune only. Sanitize diagnostic reasons sent to the agent while retaining local log detail.",
+      "acceptanceCriteria": [
+        "[unit] The assign parser keeps thread.worktrees from a raw assign whose entries carry the seven string fields, and thread.targetRepoId when it is a string.",
+        "[unit] The assign parser rejects a raw assign whose thread.worktrees entry has a numeric repoId.",
+        "[unit] A PROJECT SESSION opens its session on threadProjectDir(homeDir, threadId), and a WORKSPACE SESSION still opens on threadScratchDir(homeDir, threadId).",
+        "[unit] A PROJECT SESSION whose assign carries worktrees [{ owner: 'acme', name: 'app', feature: 'f', baseRef: 'main', ... }] over a temporary origin repository leaves a registered git worktree at threads/<id>/project/worktrees/acme/app whose HEAD is the origin's main tip.",
+        "[unit] When the clone has a local branch feat/f, the prepared worktree's HEAD is that branch's tip.",
+        "[unit] Preparing the worktrees calls acquireRepo once per worktree with that worktree's repoId and cloneUrl.",
+        "[unit] When one worktree's fetch fails, the session still opens and list_repos reports acme/broken: worktree unavailable: followed by the reason.",
+        "[unit] After preparation, the thread's thread.json holds worktrees with one { repoId, repoDir, dir } entry per prepared worktree.",
+        "[unit] pruneArchivedThreads for an archived thread whose thread.json lists two worktrees removes both from their clones' git worktree list and deletes the thread directory.",
+        "[unit] pruneArchivedThreads for an archived REPO thread whose thread.json holds only repoDir withdraws its wt worktree as before.",
+        "[unit] pruneArchivedThreads skips, without running git, and logs a thread.json entry whose dir is outside threads/<id>/project/worktrees.",
+        "[unit] threadProjectWorktreeDir(homeDir, threadId, '..', 'app') throws.",
+        "[unit] The runner's advertised capabilities include threadWorktrees: true.",
+        "[unit] pruneArchivedThreads skips, without running git, and logs a thread.json entry whose repoDir is not under the workspace root."
+      ],
+      "tags": [
+        "runner",
+        "git",
+        "sessions",
+        "security",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Existing git preparation and prune routines extend to multiple checkouts across parser/session/path modules; session isolation, per-repo credentials and hostile metadata containment mandate strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/thread-worktree.ts",
+        "apps/runner/src/thread/thread-paths.ts",
+        "apps/runner/src/supervisor/assign-parser.ts",
+        "apps/runner/test/unit/thread-job-run-project.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/project-worktrees.ts",
+        "apps/runner/test/unit/thread-project-worktrees.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.ts",
+          "reason": "accepts `worktrees` (rejecting an entry with a non-string field) and `targetRepoId`."
+        },
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.spec.ts",
+          "reason": "closed-world expectations of a parsed thread block allow the absent `worktrees`/`targetRepoId` keys; existing cases are unchanged."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "the PROJECT session opens on `threadProjectDir`, prepares the assigned worktrees and passes the unavailable ones to `list_repos`."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-paths.ts",
+          "reason": "adds `threadProjectDir` and `threadProjectWorktreeDir`."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-worktree.ts",
+          "reason": "`prepareThreadWorktree` takes an optional target directory; `writeThreadMeta` keeps `repoDir` and gains `worktrees`; `pruneArchivedThreads` withdraws every registered worktree with the path checks."
+        },
+        {
+          "path": "apps/runner/src/thread/project-code/code-tools.ts",
+          "reason": "`list_repos` lists unavailable worktrees."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "advertises `threadWorktrees: true`."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "the advertised capability object gains `threadWorktrees: true`."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-job-run-project.spec.ts",
+          "reason": "US-008 AC-8 (\"the session opens on the scratch directory\") expects `threadProjectDir(homeDir, threadId)`; AC-12 (scratch exists before open) is unchanged."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-job-run-project-code.spec.ts",
+          "reason": "where it pins the session's `worktree` to the scratch directory, it expects `threadProjectDir`."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-prune.spec.ts",
+          "reason": "fixtures whose thread meta file carries `worktrees` expect each worktree withdrawn; legacy fixtures are unchanged."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-worktree.spec.ts",
+          "reason": "`writeThreadMeta` expectations allow the added `worktrees` key."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "The koda_open_worktree tool and worktree-aware PROJECT tools",
+      "description": "**Goal** \u2014 Let a PROJECT agent open a checkout in place and read/write its live files through repository-aware tools.\n\n**Motivation** \u2014 On 2026-12-16 the owner asked a PROJECT thread to bundle tickets into one nax run.\n\n**Approach** \u2014 `koda_open_worktree` is a runner-local tool (built beside `buildProjectThreadTools`, offered only to PROJECT sessions on this runner): it calls the route above through the new `ServerClient.openThreadWorktree(args: { jobId, leaseEpoch, repo, feature, baseRef? }): Promise<ThreadOpenWorktreeResponse>` (`apps/runner/src/sync/http.ts`), and on `ok` drops any token the session cached for that repository (`TokenCache.drop(jobId, leaseEpoch, repoId)` through a new `RepoCredentialProvider.dropRepo(job, repoId)`, because a token minted before the worktree existed is read-only) and acquires the credential, prepares the worktree, records it in `thread.json` and replaces the session's worktree set with a new set that includes it (never mutated in place), and answers `Opened owner/name on feat/<feature> at worktrees/<owner>/<name>.`; on a refusal or a failed preparation it answers an error result naming the reason (the row stays; the next session start prepares it again). In a PROJECT session the code tools (`list_files`, `search_repo`, `read_file`) read a repository that has a worktree from that worktree's files instead of its pinned mirror, and `write_doc` is offered with a required `repo` argument, writing only to a worktree of that repository and only to the paths `isAllowedThreadDocPath(path, <that worktree's feature>)` admits.\n\n**Interface** \u2014 `ServerClient.openThreadWorktree(args: { jobId, leaseEpoch, repo, feature, baseRef? }): Promise<ThreadOpenWorktreeResponse>`; `RepoCredentialProvider.dropRepo(job, repoId)` calls `TokenCache.drop(jobId, leaseEpoch, repoId)`; `openWorktreeTool` is added beside `buildProjectThreadTools`. Wire context through ThreadJobRun and the sync client rather than networking directly in tools.\n\n**Scope** \u2014 In: real ServerClient POST transport, local open tool, immutable current worktree set shared with tools, credential invalidation/reacquisition, preparation/meta reuse from US-011, mirror fallback and worktree-first list/search/read, repo-required PROJECT write_doc with feature-scoped allowed paths. Keep the exact skill-only tool array when no worktree set is supplied. Out: API route implementation/refusals (US-009/010), publishing/PR actions (US-013), REPO extra worktrees, worktree removal. Retain existing symlink/path/size/search limits, sanitize outward diagnostics and never expose tokens. A failed preparation must not retry the HTTP creation or remove the API row.",
+      "acceptanceCriteria": [
+        "[unit] koda_open_worktree with { repo: 'acme/app', feature: 'f' }, against a stub HTTP server answering { ok: true, created: true, worktree }, sends POST /fleet/runner/jobs/<jobId>/thread-worktrees?leaseEpoch=<n> with body { repo: 'acme/app', feature: 'f' } through ServerClient.openThreadWorktree, leaves a git worktree at threads/<id>/project/worktrees/acme/app, and answers Opened acme/app on feat/f at worktrees/acme/app.",
+        "[unit] When the route answers { ok: false, reason: 'feature_taken' }, koda_open_worktree answers an error result containing feature_taken and creates no directory.",
+        "[unit] When preparing the worktree fails, koda_open_worktree answers an error result containing the failure reason and calls the route only once.",
+        "[unit] After a successful open, the thread's thread.json lists the new worktree.",
+        "[unit] When the route answers created: false for a worktree already prepared in this session, koda_open_worktree answers Opened ... without adding a second git worktree.",
+        "[unit] After acme/app is opened, list_files with repo acme/app lists a file that exists only in the worktree, not in the pinned mirror.",
+        "[unit] read_file for acme/app answers the worktree's edited content of a file whose mirror content differs.",
+        "[unit] search_repo for acme/app finds text present only in the worktree.",
+        "[unit] list_files for a repository without a worktree reads the pinned mirror as before.",
+        "[unit] write_doc with { repo: 'acme/app', path: '.nax/features/f/spec.md', content } writes that file in the acme/app worktree and reports the write with the repoId of acme/app.",
+        "[unit] write_doc with a repo that has no worktree answers an error result containing no worktree for acme/other.",
+        "[unit] write_doc with a path rejected by isAllowedThreadDocPath for the selected worktree's feature returns an isError result containing path not allowed: <path>, the same refusal as before this feature.",
+        "[unit] buildProjectThreadTools given a context with a worktree set returns tool names including koda_open_worktree and write_doc; given none it returns ['load_skill', 'read_skill_file'].",
+        "[unit] After a successful open of acme/app, koda_open_worktree calls dropRepo for that repository's repoId before acquireRepo, so a read-only token cached earlier in the session is not reused."
+      ],
+      "tags": [
+        "runner",
+        "tools",
+        "credentials",
+        "security",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The new tool composes an existing HTTP client and upstream preparation seam while adding worktree-first file access; token invalidation and write-path confinement require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/sync/http.ts",
+        "apps/runner/src/thread/project-code/code-tools.ts",
+        "apps/runner/src/thread/tools/write-doc.ts",
+        "apps/runner/src/thread/tools/index.ts",
+        "apps/runner/src/thread/project-worktrees.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/tools/open-worktree.ts",
+        "apps/runner/test/unit/thread-open-worktree-tool.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/sync/http.ts",
+          "reason": "adds `ServerClient.openThreadWorktree`."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "builds the PROJECT tools with the session's worktree set and the client."
+        },
+        {
+          "path": "apps/runner/src/thread/tools/index.ts",
+          "reason": "`buildProjectThreadTools` adds `koda_open_worktree` and the `repo`-taking `write_doc` when its context carries a worktree set."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-project-kit.spec.ts",
+          "reason": "US-008 AC-7 (\"returns only the two skill tools\") keeps that expectation for a context without a worktree set; a new case pins the four tools with one."
+        },
+        {
+          "path": "apps/runner/src/thread/project-code/code-tools.ts",
+          "reason": "reads a repository with a worktree from the worktree."
+        },
+        {
+          "path": "apps/runner/src/thread/tools/write-doc.ts",
+          "reason": "accepts an optional `repo` argument and resolves it against the worktree set."
+        },
+        {
+          "path": "apps/runner/src/credentials/broker.ts",
+          "reason": "`RepoCredentialProvider` gains `dropRepo(job, repoId)`, which calls `TokenCache.drop(jobId, leaseEpoch, repoId)`."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Publish, live publish and Discard per worktree on the runner",
+      "description": "**Goal** \u2014 Execute publication/discard against the selected repository and emit repository-addressed PROJECT outcomes.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 Publish, live publish and Discard on the runner address the worktree named by `targetRepoId` (a PUBLISH or DISCARD job) or by the live-publish payload's `repoId`; with neither, the REPO thread's single worktree as today. Publishing uses that repository's credential, mutex key and PR step. Every write line a PROJECT worktree produces carries its `repoId`; `session_started` lists `staleRepoIds` for PROJECT worktrees whose preparation reported `stale`. A live publish into a PROJECT session is no longer rejected `not_repo_thread`; it is rejected `no_worktree` when the payload names no worktree of the session.\n\n**Interface** \u2014 `ThreadLivePublish.command` accepts `{ repoId }` and `{ repoId, openPr: true, prBody }` for PROJECT; `runThreadAction` resolves `targetRepoId`; `publishThreadDocs` and `discardThreadChanges` act on that target. REPO `{}` and `{ openPr: true, prBody }` remain accepted, using threads/<id>/wt.\n\n**Scope** \u2014 In: thread-action-run, ThreadJobRun action/live handler, publication/discard/PR inputs, event writer and all five PROJECT write variants' repoId plus session_started.staleRepoIds. Preserve single in-flight publication, turn/close/cancel timing, credential safety and per-repo mutex discipline. Test target r2 while r1 has uncommitted work, PR ownership, exact live payload seam and old REPO fallback. Out: API targeting/event fold (US-006), assignment/credential grants (US-007), opening tool (US-012), WORKSPACE publication or REPO extra worktrees. Failed live targeting returns no_worktree, not the old PROJECT not_repo_thread; WORKSPACE keeps not_repo_thread.",
+      "acceptanceCriteria": [
+        "[unit] A PUBLISH job whose assign has targetRepoId r2 commits the r2 worktree's changes and pushes feat/<f2> to the r2 origin, using the credential acquired for r2.",
+        "[unit] A DISCARD job whose assign has targetRepoId r2 resets the r2 worktree and leaves an uncommitted file in the r1 worktree in place.",
+        "[unit] THREAD_PUBLISH with payload { repoId: r1 } on a running PROJECT session is accepted and publishes the r1 worktree.",
+        "[unit] THREAD_PUBLISH with a payload whose repoId names no worktree of the PROJECT session is rejected with detail no_worktree.",
+        "[unit] THREAD_PUBLISH on a running WORKSPACE session is still rejected with detail not_repo_thread.",
+        "[unit] The published line written for a PROJECT worktree publish carries that worktree's repoId.",
+        "[unit] The write_doc line written for a PROJECT worktree write carries that worktree's repoId.",
+        "[unit] The discarded line written for a PROJECT worktree discard carries that worktree's repoId.",
+        "[unit] session_started for a PROJECT session where the r2 worktree's preparation reported stale carries staleRepoIds: [r2].",
+        "[unit] A REPO thread's PUBLISH job with no targetRepoId publishes threads/<id>/wt and writes a published line, as before this feature.",
+        "[unit] THREAD_PUBLISH with { repoId: r1, openPr: true, prBody } runs the PR step for r1's owner and name."
+      ],
+      "tags": [
+        "runner",
+        "publish",
+        "git",
+        "security",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Target selection extends the existing publication/discard/PR state machine rather than replacing it; repository credentials, live-session commands and cancellation races require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-live-publish.ts",
+        "apps/runner/src/thread/thread-publish.ts",
+        "apps/runner/src/thread/thread-discard.ts",
+        "apps/runner/src/thread/thread-action-run.ts",
+        "apps/runner/src/thread/thread-job-run.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-worktree-publish.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A failed PROJECT publish emits publish_failed with that worktree's repoId.",
+        "A failed PROJECT discard emits discard_failed with that worktree's repoId."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-live-publish.ts",
+          "reason": "`command` reads the payload's `repoId` and publishes that worktree."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "the `THREAD_PUBLISH` handler no longer rejects PROJECT with `not_repo_thread`; PUBLISH and DISCARD jobs address `targetRepoId`; write lines of PROJECT worktrees carry `repoId`; `session_started` carries `staleRepoIds`."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-action-run.ts",
+          "reason": "`runThreadAction` resolves the worktree from `targetRepoId`."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-job-run-project.spec.ts",
+          "reason": "the expectation that `THREAD_PUBLISH` on a PROJECT run is rejected `not_repo_thread` becomes `no_worktree` for a payload naming no worktree of the session."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-014",
+      "title": "The worktree strip on the thread page",
+      "description": "**Goal** \u2014 Render and operate a separate worktree row for every checkout on a thread.\n\n**Motivation** \u2014 A REPO thread can write, but only in the one repository and feature fixed at creation, so a conversation that starts at the project level has to be abandoned and restarted in a new thread once the repository is known.\n\n**Approach** \u2014 **Web.** `ThreadDto` gains `worktrees: ThreadWorktreeDto[]` (`repoId`, `repo` as `owner/name`, `feature`, `baseRef`, `specPath`, `writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, `stale`, `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError`). The thread page renders `ThreadWorktreeStrip.vue`: one `ThreadWorktreeRow.vue` per worktree with its repository, `feat/<feature>`, written-file count, `ThreadPrStatus`, the stale banner and its own Publish, Discard, Plan and Run, each posting `repoId` (the controller's `publish`, `discard`, `plan` and `run` take a `repoId`). `handoffActionState` and `showStaleBanner` take the worktree.\n\n**Interface** \u2014 `publish(repoId, openPr?)`, `discard(repoId)`, `plan(repoId, body)`, `run(repoId, body)` send `repoId` in the body. This is the FleetRepo id, not the ThreadWorktree row id. Controller API-client paths remain `/projects/:slug/threads/:id/<action>`; useApi supplies the browser `/api` prefix, so do not double-prefix client calls. `handoffActionState(thread, worktree, messages, action)` reads `worktree.handoff`; `showStaleBanner(worktree)` reads worktree.stale. `ThreadActionBar`, `ThreadStaleBanner` and `ThreadPublishDialog` take a worktree prop; action events carry that row's repoId.\n\n**Scope** \u2014 In: handwritten ThreadWorktreeDto including per-row handoff, strip/row components, per-row PR/stale/written counts/actions/dialog, controller signatures/bodies, PROJECT showActionBar eligibility for its creator, both locales' fleet.threads.worktrees.* strings and component/page/lib fixtures. Preserve existing permission/approval/active-session/input blockers; availability UI does not replace API authority. Use Nuxt/Vue, existing HSL tokens, interpolation for untrusted paths/reasons and useConfirm, not native confirm. Read the UX master plan before thread layout edits, preserving full-height conversation-first layout and SSR/live refresh. Out: PROJECT mode switch/new-form choices and remaining flow/ticket/timeline/move reads or field deletion (US-015), API contract (US-002/006). Keep legacy web fields until US-015 so that intermediate consumers remain consistent.",
+      "acceptanceCriteria": [
+        "[unit] ThreadWorktreeStrip with two worktrees renders two ThreadWorktreeRows showing acme/app with feat/f and acme/lib with feat/g.",
+        "[unit] ThreadWorktreeRow shows the worktree's written-file count.",
+        "[unit] Clicking Publish in the acme/lib row calls the controller's API client POST /projects/:slug/threads/:id/publish with body { repoId: r2 }, where r2 is acme/lib's repository id, not its ThreadWorktree row id.",
+        "[unit] Clicking Discard in the stale acme/lib row calls the controller's API client POST /projects/:slug/threads/:id/discard with body { repoId: r2 }, where r2 is acme/lib's repository id, not its ThreadWorktree row id.",
+        "[unit] Submitting Plan in the acme/app row calls the controller's API client POST /projects/:slug/threads/:id/plan with the handoff body plus repoId of acme/app.",
+        "[unit] Submitting Run in the acme/app row calls the controller's API client POST /projects/:slug/threads/:id/run with the handoff body plus repoId of acme/app.",
+        "[unit] The stale banner renders in the row whose worktree has stale true and not in the other row.",
+        "[unit] Each row's PR status shows that worktree's prUrl and prNumber.",
+        "[unit] handoffActionState(thread, worktree, messages, 'publish') for a read-mode thread whose worktree has writtenPaths [] reports the nothingToPublish block.",
+        "[unit] The publish dialog opened from a row whose worktree has a prUrl shows that PR link.",
+        "[unit] The thread page renders no worktree row for a PROJECT thread with worktrees: [].",
+        "[unit] The thread page renders one worktree row for a REPO thread with one worktree.",
+        "[unit] The thread page shows Publish in the row of a PROJECT thread's worktree for its creator.",
+        "[unit] Every fleet.threads.worktrees.* key in en.json also exists in zh.json."
+      ],
+      "tags": [
+        "web",
+        "nuxt",
+        "threads",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Component/controller/availability migration spans multiple surfaces and preserves permission/session-sensitive action gating, triggering the security override."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/components/fleet/threads/ThreadActionBar.vue",
+        "apps/web/lib/thread-controller.ts",
+        "apps/web/lib/thread-handoff.ts",
+        "apps/web/lib/thread-types.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/threads/ThreadWorktreeStrip.vue",
+        "apps/web/components/fleet/threads/ThreadWorktreeRow.vue",
+        "apps/web/tests/components/thread-worktree-strip.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "adds `ThreadWorktreeDto` and `ThreadDto.worktrees`."
+        },
+        {
+          "path": "apps/web/lib/thread-controller.ts",
+          "reason": "`publish(repoId, openPr?)`, `discard(repoId)`, `plan(repoId, body)`, `run(repoId, body)` send `repoId` in the body."
+        },
+        {
+          "path": "apps/web/tests/lib/thread-controller-handoff.spec.ts",
+          "reason": "calls `publish()`/`publish(true)` (64-120) become `publish('r1')`/`publish('r1', true)`, and the expected bodies gain `repoId: 'r1'`."
+        },
+        {
+          "path": "apps/web/lib/thread-handoff.ts",
+          "reason": "`handoffActionState(thread, worktree, messages, action)` and `showStaleBanner(worktree)`. `showActionBar` answers true for a PROJECT thread (the strip only renders rows for its worktrees)."
+        },
+        {
+          "path": "apps/web/tests/lib/thread-handoff.spec.ts",
+          "reason": "calls pass a worktree built from the old thread fixture fields; expected states are unchanged. The case pinning `showActionBar` false for PROJECT (204-214) expects true for a creator; `handoffActionState` reads `worktree.handoff`."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "renders `ThreadWorktreeStrip` in place of the single action bar, stale banner and PR status."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadActionBar.vue",
+          "reason": "takes a `worktree` prop (paths from `worktree.writtenPaths`) and emits with its `repoId`."
+        },
+        {
+          "path": "apps/web/tests/components/thread-action-bar.spec.ts",
+          "reason": "mounts pass a `worktree` prop built from the old thread fixture fields; emitted payloads gain `repoId`."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadStaleBanner.vue",
+          "reason": "takes a `worktree` prop."
+        },
+        {
+          "path": "apps/web/tests/components/thread-stale-banner.spec.ts",
+          "reason": "mounts pass a `worktree` prop with `stale`; expectations are unchanged."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadPublishDialog.vue",
+          "reason": "reads `prUrl` from a `worktree` prop instead of `thread.prUrl`."
+        },
+        {
+          "path": "apps/web/tests/components/thread-publish-dialog.spec.ts",
+          "reason": "mounts pass the `worktree` prop carrying `prUrl`; expectations are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "fixtures gain `worktrees` (one row for a REPO thread built from its old fields, none for PROJECT) and the action assertions find the buttons inside the strip; posted bodies gain `repoId`."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `fleet.threads.worktrees.*` strings."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same `fleet.threads.worktrees.*` keys."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-actions-page.spec.ts",
+          "reason": "the stubbed action bar is found inside the strip and its `publish` emit is asserted as `publish('<repo id>', true)` instead of `publish(true)` (310-317)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-015",
+      "title": "PROJECT mode switch and worktree reads in the web",
+      "description": "**Goal** \u2014 Expose authorized PROJECT modes and eliminate remaining web reads of thread-level checkout state.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 A PROJECT thread shows `ThreadModeControl`, and the new-thread form offers the modes the viewer holds for PROJECT as for REPO. The flow-start, ticket next-step, ticket page, timeline and move-warning reads (`fleet-flow-start.ts`, `ticket-next-step.ts`, `pages/[project]/tickets/[ref].vue`, `thread-timeline.ts`, `thread-move.ts`) read the worktree instead of the thread row.\n\n**Interface** \u2014 `toCreateThreadBody` includes PROJECT `mode`; `flowStartState` reads the REPO thread's worktree; `thread-timeline.ts` produces one `write` entry per worktree `lastWrite`; `leavesChangesOnOldRunner` is true for a PROJECT thread with a worktree in `ask` or `full`. Drop `writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` from web `ThreadDto` and `stale` from the session type.\n\n**Scope** \u2014 In: PROJECT detail/form mode eligibility and body, REPO-only flow-start/defaults/dialog reads, ticket next-step and published label, per-worktree timeline and move warning, final web field removal, thread_worktrees misfit strings and locale-parity pin. Update fixtures throughout thread-create agents/project, detail/new page, flow-start and thread-start-flow variants, next-step composables/pages and timeline components/libs rather than leaving obsolete top-level properties. Mode choices follow existing viewer keys; WORKSPACE keeps no mode control. Out: API mode enforcement (US-008), strip/actions (US-014), API columns/types removal (US-016), starting a PROJECT flow or transferring unpublished work on runner move. Preserve existing REPO flow behavior and warn that local unpublished changes stay on the old runner.",
+      "acceptanceCriteria": [
+        "[unit] The thread page renders ThreadModeControl for a PROJECT thread when the viewer holds a mode key.",
+        "[unit] The thread page renders no ThreadModeControl for a WORKSPACE thread.",
+        "[unit] toCreateThreadBody for PROJECT values with mode ask returns a body with mode: 'ask'.",
+        "[unit] ProjectThreadForm with kind PROJECT shows the mode choices the viewer is allowed.",
+        "[unit] flowStartState for an unarchived REPO thread whose worktrees[0] has specPublished true and publishedSha s1, with { canCreate: true, liveFlow: false }, answers enabled: true.",
+        "[unit] flowStartState for an unarchived REPO thread whose worktrees[0] has specPublished false, with { canCreate: true, liveFlow: false }, answers reason notPublished.",
+        "[unit] The ticket next step for a thread whose worktrees[0].specPublished is true is the plan step.",
+        "[unit] The timeline of a thread with two worktrees that each have a lastWrite contains two write entries.",
+        "[unit] leavesChangesOnOldRunner for a PROJECT thread in mode ask with one worktree answers true.",
+        "[unit] leavesChangesOnOldRunner for a PROJECT thread in mode read with no worktree answers false.",
+        "[unit] The ticket page shows the published label for a linked thread whose worktrees[0].specPublished is true.",
+        "[unit] The placement misfit string for thread_worktrees exists in both en.json and zh.json."
+      ],
+      "tags": [
+        "web",
+        "permissions",
+        "threads",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-014"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Permission-filtered elevated-mode UI plus session/flow/ticket read migration requires security-isolated testing and broad regression coverage."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ProjectThreadForm.vue",
+        "apps/web/lib/thread-create.ts",
+        "apps/web/lib/fleet-flow-start.ts",
+        "apps/web/lib/ticket-next-step.ts",
+        "apps/web/lib/thread-move.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/thread-worktree-reads.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "`showModeControl` is true for PROJECT as for REPO."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "AC-5 (around 784, a PROJECT thread renders no `ThreadModeControl`) expects the control when the viewer holds a mode key."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ProjectThreadForm.vue",
+          "reason": "shows the mode choice for PROJECT."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-new-page.spec.ts",
+          "reason": "AC-8 (463-475, the PROJECT scope shows no mode select) expects the select for a viewer holding a mode key."
+        },
+        {
+          "path": "apps/web/lib/thread-create.ts",
+          "reason": "the PROJECT body carries `mode`."
+        },
+        {
+          "path": "apps/web/tests/lib/thread-create-agents.spec.ts",
+          "reason": "\"AC-11 support: a PROJECT body carries an acp backend and never a mode\" expects `mode: 'ask'` in the PROJECT body."
+        },
+        {
+          "path": "apps/web/tests/lib/thread-create-project.spec.ts",
+          "reason": "the PROJECT body `toEqual` expectations (119-130, 158) gain `mode: 'read'`."
+        },
+        {
+          "path": "apps/web/lib/fleet-flow-start.ts",
+          "reason": "reads the REPO thread's worktree."
+        },
+        {
+          "path": "apps/web/tests/lib/fleet-flow-start.spec.ts",
+          "reason": "thread fixtures carry the published state on `worktrees[0]`; expected states are unchanged."
+        },
+        {
+          "path": "apps/web/lib/ticket-next-step.ts",
+          "reason": "reads `specPublished` from the thread's worktree."
+        },
+        {
+          "path": "apps/web/tests/lib/ticket-next-step.spec.ts",
+          "reason": "same move of `specPublished` into `worktrees[0]`."
+        },
+        {
+          "path": "apps/web/pages/[project]/tickets/[ref].vue",
+          "reason": "the \"published\" label reads the worktree."
+        },
+        {
+          "path": "apps/web/lib/thread-timeline.ts",
+          "reason": "one `write` entry per worktree `lastWrite`."
+        },
+        {
+          "path": "apps/web/lib/thread-move.ts",
+          "reason": "`leavesChangesOnOldRunner` is true for a PROJECT thread with a worktree in `ask` or `full`."
+        },
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "drops `writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` from `ThreadDto` and `stale` from the session type."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the `thread_worktrees` misfit string beside the other misfit reasons."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the `thread_worktrees` misfit string."
+        },
+        {
+          "path": "apps/web/tests/i18n/fleet-locale-parity.spec.ts",
+          "reason": "the `ENUMS['fleet.misfit']` list (23) gains `thread_worktrees`."
+        },
+        {
+          "path": "apps/web/tests/lib/thread-timeline.spec.ts",
+          "reason": "fixtures seeding `thread.lastWrite` (127-259) seed `worktrees[0].lastWrite`; expected entries are unchanged."
+        },
+        {
+          "path": "apps/web/tests/components/thread-timeline.spec.ts",
+          "reason": "the `lastWrite` fixture (566) moves to `worktrees[0]`; expectations are unchanged."
+        },
+        {
+          "path": "apps/web/tests/components/thread-start-flow.spec.ts",
+          "reason": "fixtures seeding `specPublished`/`publishedSha` (13, 56) seed `worktrees[0]`; expectations are unchanged."
+        },
+        {
+          "path": "apps/web/tests/lib/fleet-flow-start-defaults.spec.ts",
+          "reason": "the `specPublished` fixture (10) moves to `worktrees[0]`."
+        },
+        {
+          "path": "apps/web/tests/composables/use-ticket-next-step.spec.ts",
+          "reason": "the `specPublished` fixture (37) moves to `worktrees[0]`."
+        },
+        {
+          "path": "apps/web/tests/pages/ticket-next-step-page.spec.ts",
+          "reason": "the `specPublished` fixture (115) moves to `worktrees[0]`."
+        },
+        {
+          "path": "apps/web/tests/components/thread-start-flow-dialog.spec.ts",
+          "reason": "thread fixtures seeding `specPublished`/`publishedSha` seed `worktrees[0]`; expectations are unchanged."
+        },
+        {
+          "path": "apps/web/tests/components/thread-start-flow-dialog-submit.spec.ts",
+          "reason": "thread fixtures seeding `specPublished`/`publishedSha` seed `worktrees[0]`; expectations are unchanged."
+        },
+        {
+          "path": "apps/web/tests/components/thread-start-flow-submit.spec.ts",
+          "reason": "thread fixtures seeding `specPublished`/`publishedSha` seed `worktrees[0]`; expectations are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-016",
+      "title": "Drop the per-worktree thread columns",
+      "description": "**Goal** \u2014 Finish the storage cutover by deleting obsolete thread-level checkout state and mirrored writes.\n\n**Motivation** \u2014 The design's goal G1 is one thread from first question to pull request; feature 4 (the spec panel and one-approval flow start) builds on the worktrees this feature adds.\n\n**Approach** \u2014 The eleven per-worktree `ChatThread` columns (`writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, `prUrl`, `prNumber`, `prError`, `prRequestedById`, `prRequestedByType`, `prReviewJobId`, `prReviewError`) are mirrored onto the worktree row by US-003, stop being read in US-004/US-005 (API) and US-014/US-015 (web), and stop being written and are dropped by the terminal migration `20270121090000_drop_thread_worktree_columns` (US-016); `ThreadSession.stale` likewise stops being written in US-016 and leaves the type in US-016.\n\nThe thread-column writes US-003 kept stop, migration `20270121090000_drop_thread_worktree_columns` drops the eleven `ChatThread` columns, and the fields leave `ChatThreadRecord`, `ThreadDto`, the `ThreadSession` schema and type; `openapi.json` and the CLI client are regenerated.\n\n**Interface** \u2014 `writeLinePatch` answers a worktree patch (no `session` key; `stale: false` on `discarded`). `FlowThreadRecord` retains its repository-derived `publishedSha` projection; `ThreadSession` has no `stale`. Keep `ChatThread.repoId`, `baseRef`, `feature`, `specPath` as REPO creation inputs and keep parsing the legacy runner stale wire field into worktree state.\n\n**Scope** \u2014 In: deletion migration, Prisma/domain/DTO field removal, mapThread old-field removal, stopping ingest/ack/requester/review legacy writes and session.stale storage, adapting existing unit/integration fixtures/assertions to worktree rows, and regenerated OpenAPI/CLI. Existing ingest stream/bootstrap, PR state/review/skip/follow-up, discard, schema/default, thread-facts and estimate-map assertions move or disappear only as required by deletion; behavior is unchanged after prior stories. Out: new runtime behavior, removing legacy protocol parsing, deleting creation columns, dropping FlowThreadRecord.publishedSha, runner disk migration or a new cleanup policy. This terminal story runs only after all bound dependencies. No-test: deletion only (the mirrored writes, the columns and the fields); the removed columns and fields are verified by `bunx turbo type-check` and by `bun run generate` leaving no diff. Never hand-edit generated CLI files.",
+      "acceptanceCriteria": [
+        "[review] apps/api/prisma/schema.prisma model ChatThread has none of writtenPaths, publishedSha, specPublished, lastWrite, prUrl, prNumber, prError, prRequestedById, prRequestedByType, prReviewJobId, prReviewError.",
+        "[review] apps/api/prisma/migrations/20270121090000_drop_thread_worktree_columns/migration.sql drops those eleven ChatThread columns.",
+        "[review] apps/api/src/fleet/threads/domain/chat-thread.domain.ts ChatThreadRecord has none of those fields and ThreadSession has no stale.",
+        "[review] openapi.json schema ThreadDto has none of those eleven properties and its session schema (the ThreadSession shape, inline or referenced) has no stale property.",
+        "[review] An otherwise-complete ThreadSession object literal containing stale: true is rejected as an excess property by the declared ThreadSession type."
+      ],
+      "tags": [
+        "api",
+        "migration",
+        "contract",
+        "thread-grow-in-place"
+      ],
+      "dependencies": [
+        "US-008",
+        "US-010",
+        "US-013",
+        "US-015"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "no-test",
+        "reasoning": "Large structural deletion constrained by the completed dependency cutover; no new runtime semantics or security behavior.",
+        "noTestJustification": "Deletion-only terminal cleanup after all runtime readers and authoritative worktree writers migrated; remove redundant writes/fields and update existing expectations without introducing behavior. Type checking and regenerated contracts verify the removed surface, as explicitly prescribed by US-016."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270121090000_drop_thread_worktree_columns/migration.sql"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "drops the eleven `ChatThread` columns."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "the fields leave `ChatThreadRecord`; `stale` leaves `ThreadSession`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "the fields leave `ThreadDto`, and `stale` leaves the `ThreadSession` schema (around 89)."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`mapThread` stops reading the dropped columns, and `publish` and `recordPrReview` stop writing them."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "stops writing the thread columns and `session.stale`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+          "reason": "expectations of thread-column writes become expectations of the worktree writes."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-write-fold.ts",
+          "reason": "`writeLinePatch` answers a worktree patch (no `session` key; `stale: false` on `discarded`)."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-write-fold.spec.ts",
+          "reason": "expected patches lose the `session` key; the `discarded` case expects `stale: false`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-job-effects.ts",
+          "reason": "`onPublishAck` stops writing the thread's `lastWrite`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-job-effects.spec.ts",
+          "reason": "the `chatThread.update` expectation (179-188) becomes the worktree update expectation."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-ingest-stream.integration.spec.ts",
+          "reason": "assertions on `ChatThread.writtenPaths`, `publishedSha`, `specPublished` and `session.stale` read the thread's worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-ingest-bootstrap.integration.spec.ts",
+          "reason": "same move of the write-state assertions to the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-publish-pr-state.integration.spec.ts",
+          "reason": "PR state assertions read the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-review.integration.spec.ts",
+          "reason": "`prReviewJobId`/`prReviewError` assertions read the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-review-skip.integration.spec.ts",
+          "reason": "the PR review assertions read the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-pr-follow-ups.integration.spec.ts",
+          "reason": "PR fields are seeded and asserted only on the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-discard.integration.spec.ts",
+          "reason": "`writtenPaths` and stale assertions after `discarded` read the worktree row."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-chat-threads-schema.integration.spec.ts",
+          "reason": "the column-default and `lastWrite` round-trip cases (53-58) are removed with the columns."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-facts.integration.spec.ts",
+          "reason": "the GET expectation of `writtenPaths`, `publishedSha`, `specPublished`, `lastWrite` (156-161) reads them from `worktrees[0]`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-estimate-map.spec.ts",
+          "reason": "fixture fields for the dropped columns (17-18) are removed."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate`."
+        },
+        {
+          "path": "apps/cli/src/generated",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Goal and completion: implement feature 3 of the approved grow-in-place design, narrowed to PROJECT threads with zero to one worktree per project repository. Preserve REPO threads as exactly one checkout at their existing runner path; preserve WORKSPACE as read-only with none. Done means an existing PROJECT conversation can select ask/full with existing permissions, open repositories without an approval, write allowed documents, and Publish/Discard/Plan/Run each worktree by repoId, with correct state, credentials, placement, PR review, stale indicators and web rows. Flow entry remains REPO-only.\n\nDiscovery and architecture: codebase-memory MCP was unavailable in this tool set; a capability request recorded that limitation and discovery used direct file reads and text searches. Citations below refer to the inspected checkout, not assumed spec line numbers. The supplied detection calling the web Next.js is incorrect: .nax/mono/apps/web/context.md:17 identifies Nuxt 4 SSR with Vue, Jest and Playwright, handwritten Nuxt composables and no generated web client. API is NestJS/Fastify with Prisma 7 and Vitest (.nax/mono/apps/api/context.md:21); runner is Bun-only ESM with SQLite, Bun.spawn and bun:test (.nax/mono/apps/runner/context.md:13). packages/fleet-protocol/package.json:8 has only type-check, no test suite. API owns persistence, permissions, workflow and token scope; services use repository interfaces rather than introducing direct Prisma queries. API imports fleet-protocol with import type only. Use existing Nathapp transaction, envelope, exception and permissions patterns; consult .nax/rules/nathapp-packages.md:9 and the package-doc MCP before writing Nest code when available. No new dependency is required by this design.\n\nUS-001 contract seam: packages/fleet-protocol/src/threads.ts:160 currently defines ThreadPublishPayload as an empty-record alternative or openPr/prBody. ThreadAssign starts at :164 and currently ends with projectRepos/projectReposUnavailable; ThreadRunnerLine at :298 has legacy stale and five write variants with no repoId. Add optional fields without changing legacy defaults, export the open-worktree contract and add the strictly true capability in index.ts. Keep REPO live payloads exactly {} or {openPr:true,prBody}: apps/runner/src/thread/thread-live-publish.ts:90 rejects unknown keys, so adding repoId to every REPO payload would break older runners. The spec's broad Modifies statements about payload expectations must yield to US-006 AC-7, which explicitly preserves the empty REPO payload.\n\nUS-002 persistence: apps/api/prisma/schema.prisma:1664 defines ChatThread with creation repo/baseRef/feature/specPath and :1697-1707 stores all eleven checkout-specific fields. FleetThreadTurn at :1837 has no repoId. Add ThreadWorktree with cascading thread/repo relations, per-thread repo uniqueness, repo/feature lookup, timestamps and defaults; retain ChatThread's four creation inputs and the existing partial active-REPO feature index. Backfill only REPO rows with non-null repoId and feature using deterministic tw+threadId ids and exact session->>'stale' = 'true'. The migration must copy every one of the eleven state columns, not only the sample AC values. REPO create inserts its child in the same transaction with a nested create so the immediate response is populated. Serializing create/open through FleetRepo SELECT FOR UPDATE is essential: the old partial ChatThread index cannot protect PROJECT holders. Check active holders only after that lock in the repository transaction, excluding the current thread. Archived holders do not block reuse. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1744 maps records synchronously; it currently reads the old state at :1777-1786. Add the shared THREAD_WITH_WORKTREES include to every read feeding mapThread, merged with the existing ticket/project includes, stable createdAt/id ordering and an empty-array fallback. Do not add asynchronous per-row queries to mapThread. Add listWorktrees, lockRepo, findActiveWorktreeHolder and insertWorktree to domain and adapter. DTO additions and all later API contract changes require bun run generate from root, including committed openapi.json and generated CLI output; never edit apps/cli/src/generated by hand.\n\nUS-003/004/005/016 migration order is an expand/mirror/read-switch/contract sequence, not a direct drop. The ingest at apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:894 reads old writtenPaths/session/publishedSha/prNumber and updates ChatThread at :917; writePatchData at :925 maps the patch. The pure writeLinePatch at ingest/thread-write-fold.ts:46 maintains the path cap, publication/PR fields, errors and discard/session clearing. US-003 dual-writes the only worktree while retaining old thread writes and seeds worktrees in test/helpers/thread-fixtures.ts. Also mirror rejected THREAD_PUBLISH ack state in thread-job-effects, PR requester writes in publish (prisma-chat-thread.repository.ts:808,826) and recordPrReview (:866). US-004 changes only the action/PR-context readers: the read-mode publish guard currently uses thread.writtenPaths at :821; ThreadsService.plan uses thread.specPublished at threads.service.ts:265; lockForFlow uses it at :159; prContext reads the old requester at repository :844. Use deliberately conflicting old/new state in tests to prove the worktree is authoritative. US-005 introduces FlowThreadRecord so publishedSha remains available to callers even after the thread field is removed; choose the worktree by flow.repoId. Actual lockForFlowTransition callers include fleet-flows.service.ts:112,154,183 (answer/stop/respec) as well as fleet-flow-advance.service.ts:854; update all, preserving thread-before-flow lock order and the transition path's absence of create-only guards for archived/disabled/runner-less threads (threads.service.ts:144). Flow start at fleet-flows.service.ts:322 currently uses repoThreadFields; respec must ignore events from another repository once US-006 adds repoId. Only US-016 removes the eleven columns, record/DTO fields and session.stale writes/type; do not remove creation fields or the legacy wire stale parser. Historical session JSON need not be destructively rewritten. The two no-test stories are pure protocol declarations and final deletion; update existing fixtures/assertions as required without inventing a separate test story.\n\nUS-006 addressing and dependent callers: chat-thread.domain.ts:31 currently centralizes the REPO-only repoThreadFields guard. Text search found production callers in threads.service.ts:156,258,283, prisma-chat-thread.repository.ts:770,883,1665 and fleet-flows.service.ts:322 plus domain tests. Replace every caller: actions use resolveThreadWorktree, REPO SESSION jobTargetFor uses retained creation fields, flow entry retains an explicit kind guard. No repoId selects the only row, none gives 409 threads.noWorktree, multiple gives 400 threads.worktreeRequired; a named absent repo gives 409 with repoId args. Pass repoId through DTOs, approval route commands, service and repository. Preserve permissions, disabled/archived, budget, runner, queued-input, active-session ownership, close and busy checks while changing the target. Publish/discard currently lock the active job then the thread (repository :774-782,886-895) and notify/place after the transaction; maintain that order and after-commit behavior. createThreadJob (:1620-1647) currently always gets a target from jobTargetFor (:1651); PUBLISH/DISCARD must instead use the selected worktree's repo/baseRef and persist turn.repoId. Per-repo handoff prevents a PLAN in r1 authorizing RUN in r2. Ingest must parse repoId on all five lines, resolve a sole row for old runners, skip unknown/ambiguous lines with exact diagnostics, replace stale flags per session_started, clear stale on discard, and propagate repoId through ThreadSpecPublishedEvent, PR context/review and flow listener. Preserve all original US-006 ACs; its additional legacy-stale failure-table assertion is explicitly required even though the original enumerated list already contains fifteen criteria.\n\nUS-007/008 placement and privilege boundary: placement-rules.ts:197 defines ThreadCapabilityMisfit, :209 THREAD_MISFIT_ORDER, :225 threadCapabilityMisfit and :253 placementThreadOf. Add thread_worktrees at rank 2, test thread_modes first, and gate elevated PROJECT SESSION or any PROJECT SESSION with worktrees and PROJECT PUBLISH/DISCARD. Absent worktreeCount remains zero. prisma-fleet-job.repository.ts:537 builds assignments, reading thread feature/title/kind and emitting kind defaults; return ordered worktrees for PROJECT SESSION and turn targetRepoId for actions, construct clone URLs at placement using VCS configuration, then strip new keys for old runners. Add the reason to API dashboard/job DTO enums and later web locale parity. SyncService.grantTokens at sync.service.ts:219 currently locks distinct jobs in sorted order, checks fence/state/enabled, gives named PROJECT SESSION repos read-only tokens (:244-251), and refuses all default PROJECT/WORKSPACE tokens (:252). Widen only to a named worktree belonging to that job's thread (any THREAD kind/action) and PROJECT action default tokens; preserve all other project/fetchability/fence rules and mint outside transactions. findThreadTokenScope needs threadId. Never log or persist minted tokens. PROJECT instructions currently come from anchor bookkeeping in repository :1658-1663; list actual worktrees while leaving the anchor a non-checkout SESSION target. Thread input at thread-input.ts:79 currently rejects PROJECT ask/full and :111 omits mode in its normalized shape; threads.service.ts:83-92 hardcodes PROJECT read and :188 refuses non-REPO elevated mode; controller :55-64 applies permission/approval keys only to REPO. Change all layers together, preserve WORKSPACE restrictions and use threads.worktreesUnavailable rather than an unhandled misfit. Security-sensitive placement/token/mode/route/session stories require strict three-session-tdd.\n\nUS-009/010 runner route: mirror RunnerToolService.call at assistant/runner-tool.service.ts:45-57, including threadsEnabled, FenceService.holds, RUNNING THREAD state and pending close checks, plus require SESSION action. Use @RunnerRoute and runner.tool.call, not a human route or a new permission key. Open checks the job requester's current thread.create in the project, not the runner principal's project membership or the thread creator's privilege. Under a repository transaction/lock, perform scope/fetchability/feature/baseRef checks and idempotent same-feature reopen; another feature in the same thread returns worktree_exists, another ACTIVE holder feature_taken. Reuse fetchableProjectRepos/cloneUrlFor and dispatch FEATURE_RE. The inspected validateCreateThread baseRef implementation at thread-input.ts:87 only checks GIT_REF_RE; the new route must additionally enforce the spec's explicit no '..' rule. Route-state/lease failures are HTTP 409; eight domain refusals are ok:false reason responses and must never insert. US-009 pins the transport happy path and concurrency/fences; US-010 completes validation refusals, not a test-only change. Add controller/service registration in threads.module.ts; DI registration tests, if added, belong beside the module and must not require DB. Opening is free/no approval and does not dispatch nax.\n\nUS-011 runner preparation and cleanup: thread-job-run.ts:630-707 currently shares PROJECT/WORKSPACE setup and opens at scratch (:653); scratch must remain for web/MCP, but PROJECT session cwd becomes threads/id/project and WORKSPACE stays scratch. Keep thread metadata/transcript outside the elevated agent cwd. thread-worktree.ts:147 placeWorktree registers detached locked worktrees and preserves overwritten local changes as stale. prepareThreadWorktree (:193) currently hardcodes threadWorktreeDir and writes {repoDir} metadata (:163). Reuse resolveTip/placeWorktree and allow a target directory, leaving REPO wt untouched. Prepare all PROJECT worktrees independently with acquireRepo, track failures in list_repos instead of failing the session, and persist each prepared {repoId,repoDir,dir}. pruneArchivedThreads (:243) withdraws the single worktree before directory deletion and accumulates failures; extend to all registered PROJECT entries with containment checks on both clone and checkout, logging skipped unsafe entries, and retain legacy meta. Validating owner/name with assertSegment is mandatory. Do not implement merged/idle cleanup. Advertise threadWorktrees and reject malformed assigns rather than silently accepting non-string fields.\n\nUS-012/013 tools and action plumbing: buildProjectThreadTools in tools/index.ts:15 currently returns exactly two skill tools; retain this for callers without worktree context and add open/write only with PROJECT worktree context. project-code/code-tools.ts:11-29 currently knows pins/unavailable only; list/search/read use git ls-tree/grep/cat-file against pinned SHA (:54,92,154). Worktree presence must override the mirror, including untracked and edited files, while retaining existing path, symlink, binary, byte and timeout protections. RepoCredentialProvider at credentials/broker.ts:63 exposes acquireRepo/releaseRepo; add dropRepo using TokenCache.drop before acquiring after a successful route response, since an earlier mirror token is read-only. Server traffic stays in src/sync/http.ts via ServerClient, with the job/lease query and exact request/response seam; use injected transport from daemon/host as appropriate rather than fetch in tools. Replace session worktree collections immutably so already-built tools and live publication see current rows. Persist metadata before success; failed preparation leaves API state intact for retry next session. write_doc requires repo only for PROJECT context and uses that worktree's feature allowlist; REPO call schema remains compatible. ThreadLivePublish.command at thread-live-publish.ts:43 serializes publication and at :90 parses closed-world payloads; add repo targeting without weakening openPr/prBody bounds or turn-running/publishing/cancel guards. runThreadAction, publish/discard inputs and event writer must use the selected repo's credential, mutex, clone, feature and PR owner/name. thread-event-writer.ts:338 currently writes stale only when true; extend start/write payloads to PROJECT staleRepoIds and repoId while leaving REPO output backward compatible. Unknown PROJECT live targets return no_worktree; WORKSPACE keeps not_repo_thread. Apply sanitizeDiagnostic to machine-originating failure reasons that leave the host.\n\nUS-014/015 web: thread-types.ts:12,23 still documents PROJECT as read-only and :113 defines session.stale; update handwritten types and obsolete comments. thread-controller.ts:105-108 currently takes no repo for publish/discard and only body for plan/run. thread-handoff.ts:27 hides actions for PROJECT, :33 uses session.stale, and :65 evaluates top-level written/spec/handoff state. Move target state into worktree props and preserve thread-level permissions, active session/input blockers and approval behavior. pages/[project]/threads/[id].vue:107 gates the mode control on REPO and :208,229,251 renders a single PR status/stale banner/action bar. Replace only those surfaces with the strip/row and per-row publish dialog; keep the conversation-first full-height layout, live refresh and SSR. Use interpolation for untrusted repo/path/reason text, HSL tokens, useConfirm rather than native confirm, and both locales. Read docs/ux/redesign/MASTER-PLAN.md before layout changes and update Status/Decisions with implementation. fleet-flow-start.ts:15,20,42 reads creation/lastWrite/specPublished/publishedSha on thread; migrate to the REPO worktree without enabling PROJECT flows. thread-move.ts:23 currently warns only REPO ask/full; add PROJECT with worktrees. Update ticket-next-step, published label and timeline (distinct entries for multiple worktrees), then delete old web fields so stale reads cannot silently persist.\n\nExisting tests and verification plan: API co-located prisma-chat-thread.repository.spec.ts, publish/discard specs, threads.service.spec.ts, thread-mode-change.spec.ts, thread-input/modes specs, ingest repository/write-fold specs, thread-job-effects.spec.ts, placement rules and sync-token-fence cover touched units. DB-backed test/integration/fleet thread publish/discard/handoff/modes/kind/scope/PR/ingest/token suites and fleet-flow create/respec/advance/read-stop/schema suites need real worktree fixtures, not expectations loosened to mask failures; preserve assertions not intentionally changed by the spec. Update answer/stop transition mocks' new repo argument. Backfill tests must actually exercise migration SQL because ordinary test schema setup uses prisma db push, which does not run data migrations; keep partial index helper/migration parity. Runner existing test/unit/thread-job-run-project.spec.ts, thread-job-run-project-code.spec.ts, thread-project-kit.spec.ts, thread-prune.spec.ts and thread-worktree.spec.ts plus assign-parser/nax-probe unit specs are regression anchors. Use temp real git repositories, real filesystem and injected credentials; HTTP seam tests use real ServerClient with a stub server. Socket/process-host tests alone may skip under NAX_SANDBOXED; pure file/validation tests still run. Web existing thread-controller-handoff, thread-handoff, action/stale/publish component specs, detail/actions/new-page specs, flow-start, next-step, move and timeline specs require fixture/call-shape updates, with locale-parity pin for thread_worktrees. New expectedFiles are listed per story; edits to upstream-created files are not new outputs. API DB tests must run via the named host testScoped capability and confirm execution, never a sandbox skip or substitute DB; unavailable host Postgres is infrastructure, not product failure. API units use vi, not jest; web uses Jest; runner uses bun test. no-test US-001 is justified by declarations only and package type-check; no-test US-016 by deletion after migrated readers, with existing expectations updated and generation/type-check confirming contract removal. Do not edit generated acceptance material or generated AGENTS.\n\nRisks and rollout: wrong include propagation yields empty strips, premature column drop loses writes, incorrect event/PR/handoff repo propagation cross-contaminates worktrees, cached read-only tokens break first open, and weak runner capability gating can strand elevated sessions or send unsupported payloads to older runners. Repository locks must protect both REPO creation and PROJECT opens; transaction boundaries must not enclose forge HTTP or long polling. Stable ordering matters to assignments and DTOs. PROJECT preparation failures are local per-repo and recoverable, not fatal. Prune must not trust metadata paths. Use expand migration before new readers, mirror until all API/flow/web readers are switched, land final drop only after US-008/010/013/015, and retain wire compatibility for old REPO runners. There is no REPO on-disk migration, no remote branch deletion, no worktree close route, no transfer of unpublished files on runner move, no PROJECT flow start, and no new cleanup policy. The exact sixteen-story dependency DAG and workdirs are binding; API contract generation necessarily writes root/CLI artifacts despite the prescribed apps/api workdir.\n\nFailure-table traceability: ambiguous/absent targets and write skips are US-006; legacy stale without a target is an additional explicit US-006 table-derived criterion; rejected publish acknowledgement mirrors in US-003 and addresses targets in US-006; eight open refusals are US-010; route fences are US-009; independent preparation and unsafe metadata skip/log are US-011; tool preparation/refusal results are US-012; live no_worktree is US-013; old-runner misfit is US-007 and create/mode 409 is US-008. Suggested criteria, where present, are additional hardening only, not substitutions for spec requirements.\n\nRefine-pass self-audit: enumerated all 169 numbered spec criteria and retained them in their original stories: US-001 AC-1..6; US-002 AC-1..12; US-003 AC-1..10; US-004 AC-1..5; US-005 AC-1..5; US-006 AC-1..15; US-007 AC-1..14; US-008 AC-1..11; US-009 AC-1..12; US-010 AC-1..11; US-011 AC-1..13; US-012 AC-1..14; US-013 AC-1..11; US-014 AC-1..14; US-015 AC-1..12; US-016 AC-1..4. Their regression qualifiers remain attached, including the unchanged sibling worktree/flow state, same-capabilities legacy placement result, read-only/default token behavior as before, legacy REPO prune/publication, mirror fallback, pre-existing path refusal and cached read-only-token invalidation. No deprecated grep/file/verbatim AC tags were present. All fourteen feature-level exclusions were compared with the source and remain verbatim in outOfScope; there are no story-local exclusion blocks to hoist. All sixteen IDs, prescribed workdirs and binding dependency arrays remain unchanged, with no missing dependency references.\n\nAudit fixes from inspected code: US-014 controller tests must observe /projects/... calls, not /api/projects/...: apps/web/tests/lib/thread-controller-handoff.spec.ts:69 pins the API-client path, while useApi supplies the browser prefix. The repoId body denotes FleetRepo identity, not the worktree-row id. US-007 AC-5 now enumerates observable legacy outputs from placement-rules.ts:225 rather than asking an implementer to infer what returned before. US-012's path refusal is pinned to the existing isError/path not allowed result from tools/write-doc.ts:26-30, preserving the regression qualifier. US-015 flowStartState criteria now supply canCreate:true/liveFlow:false and an unarchived thread, matching fleet-flow-start.ts:38-45 without weakening existing visibility or live-flow gates. US-016 inspects ThreadDto's session shape whether inline or referenced: dto/thread.dto.ts:86-89 currently declares it inline, so requiring an invented standalone OpenAPI ThreadSession component would be wrong. Context lists for US-006/007/008/009/012/015 now prioritize the spec-recommended files, including upstream-created DTO/preparation files where allowed; each list has at most five entries and no self-created output.\n\nNegative-path audit: US-001 has an explicit invalid refusal-literal type rejection; US-002 active-holder/duplicate refusals; US-003 failed publish and rejected ack; US-004 nothingToPublish/notPublished; US-005 notPublished; US-006 missing/ambiguous targets and legacy stale skip; US-007 capability/token refusals; US-008 invalid/forbidden/unserved modes; US-009 lease/state/close fences; US-010 eight domain refusals; US-011 malformed assign, invalid segment and unsafe prune paths; US-012 route/preparation/write refusals; US-013 no_worktree/WORKSPACE refusal; US-014 nothingToPublish/empty strip; US-015 WORKSPACE control suppression and notPublished; US-016 an otherwise-complete ThreadSession literal with stale:true is rejected as an excess property. The two declaration/deletion-only stories keep no-test: their negative cases are structural contract review, not new runtime behavior. US-010 also explicitly preserves authorized same-feature reopen after its refusal branches are added.\n\nRouting audit: lowered the standard Prisma expansion to complex/lite, the two-module action-reader migration to medium with the requester-identity security override, and the four-module SHA projection/argument propagation to medium/tdd-simple. Lowered the route and three runner extensions from expert to complex because they reuse existing fencing, git preparation, HTTP and publication state-machine seams; their strict security strategies remain mandatory for sessions, credentials and write confinement. Kept expert for the cross-cutting API repo-addressing and credential/placement boundary changes, complex for broad web/session/mode changes, and the spec-prescribed no-test final deletion. Every runtime criterion is observable through returned DTOs/results, exceptions, commands/events, logs, file content or database state; review criteria are observable declarations/schema/type constraints. No original spec criterion or trailing regression qualification was removed.",
+  "outOfScope": [
+    "REPO threads opening a second worktree: owner ruling 2026-12-17, a REPO thread keeps exactly one worktree, its runner layout (`threads/<id>/wt`) and its session working directory; `koda_open_worktree` is offered to PROJECT sessions only.",
+    "Moving an existing REPO thread's files on disk or any `git worktree move`: REPO threads keep their layout, so the design's lazy on-disk migration is not needed.",
+    "Starting a flow from a PROJECT thread, `koda_start_flow`, the spec panel, spec versions and the one-approval flow start: feature 4 of the design.",
+    "The worktree cleanup policy of design section 6.8 (removal on merged or closed PR, idle 14-day removal, archive warning on unpublished work, `git gc`, disk usage on the runner page): a separate later feature; only today's archived-thread prune is kept working for the new layout.",
+    "Closing a worktree from the thread (removing one worktree while the thread stays active): no route or tool removes a worktree in this feature; archive removes them all.",
+    "Brainstorming and spec-writing skills attached to PROJECT threads by default: feature 4.",
+    "WORKSPACE threads: they stay read-only with no worktree.",
+    "Deleting remote `feat/<feature>` branches.",
+    "A new permission key for opening a worktree: the route checks the existing `thread.create` of the job's requester.",
+    "Moving a thread to another runner keeps today's behaviour: the new runner prepares every worktree again from its branch tip at the next session start and local unpublished changes stay on the old runner, as the move warning says.",
+    "A limit on the number of worktrees per thread beyond one per repository of the project.",
+    "US-009 only: rate limiting of the open route; it is a runner route fenced by the lease like the koda tool route, which has none either.",
+    "US-007 only: narrowing the write-capable token a session gets for its worktree repositories (owner ruling: the same posture as a REPO session's token for its repository).",
+    "US-007 only: counting worktrees in the send path's serve check (`serveNeedOf`, `waitingServeNeed`); placement's `thread_worktrees` misfit still refuses an incapable runner for that turn."
+  ],
+  "routingProfile": "native-codex-ds"
+}

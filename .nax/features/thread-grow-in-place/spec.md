@@ -889,7 +889,7 @@ None. US-010 adds refusals to `runner-thread-worktree.service.ts`, which US-009 
 8. [integration] `POST .../run` with `{ repoId: r2 }` on a thread whose only COMPLETED PLAN job is on `r1` answers the refusal `run` gives today for a thread with no completed plan.
 9. [integration] `POST .../publish` with `{ repoId: r1 }` on a PROJECT thread whose SESSION is RUNNING creates a `THREAD_PUBLISH` command whose payload is `{ repoId: r1 }`.
 10. [integration] Ingesting a `published` line with `repoId` `r1` for a thread with worktrees on `r1` and `r2` sets the `r1` worktree's `publishedSha` and leaves the `r2` worktree unchanged.
-11. [integration] Ingesting a `write_doc` line with no `repoId`, or with a `repoId` naming no worktree, for a thread with two worktrees changes neither worktree and logs `thread ingest: write line has no worktree`.
+11. [integration] Ingesting a `write_doc` line with no `repoId`, or with a `repoId` naming no worktree, for a thread with two worktrees changes neither worktree and logs `thread ingest: write line has no worktree`; ingesting a legacy `session_started` with `stale: true` on such a thread changes neither worktree's `stale` and logs `thread ingest: stale without worktree`.
 12. [integration] Ingesting `session_started` with `staleRepoIds` `[r2]` sets the `r2` worktree's `stale` to true and the `r1` worktree's `stale` to false.
 13. [integration] Ingesting a `published` line with `repoId` `r1` emits one `ThreadSpecPublishedEvent` whose `repoId` is `r1`.
 14. [integration] A `ThreadSpecPublishedEvent` whose `repoId` is not the flow's repository leaves the flow's `specSha` unchanged.
