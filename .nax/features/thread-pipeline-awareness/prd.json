@@ -3,7 +3,7 @@
   "feature": "thread-pipeline-awareness",
   "branchName": "feat/thread-pipeline-awareness",
   "createdAt": "2026-12-17T09:33:09.250Z",
-  "updatedAt": "2026-12-17T10:48:41.619Z",
+  "updatedAt": "2026-12-17T11:02:42.177Z",
   "userStories": [
     {
       "id": "US-001",
@@ -548,14 +548,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Adds a locked wake-admission branch to an existing subscriber and reuses waiting-turn startup; requester identity and live-session ownership still require strict security-isolated TDD."
+        "reasoning": "Adds a locked wake-admission branch to an existing subscriber and reuses waiting-turn startup; requester identity and live-session ownership still require strict security-isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.ts",
@@ -576,7 +579,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c77774f1254fb35e655b6a2127cc9c5216c48250"
     },
     {
       "id": "US-008",
