@@ -3,7 +3,7 @@
   "feature": "web-ux-p3-fixes",
   "branchName": "feat/web-ux-p3-fixes",
   "createdAt": "2026-12-17T02:45:18.585Z",
-  "updatedAt": "2026-12-17T03:17:58.646Z",
+  "updatedAt": "2026-12-17T03:25:03.229Z",
   "userStories": [
     {
       "id": "US-001",
@@ -106,14 +106,17 @@
         "permissions"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Small standard slot, optional tile field and copy changes across existing components; strict security override applies because role/create-permission checks determine the displayed action and guidance. No authorization policy changes are intended."
+        "reasoning": "Small standard slot, optional tile field and copy changes across existing components; strict security override applies because role/create-permission checks determine the displayed action and guidance. No authorization policy changes are intended.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/index.vue",
@@ -159,7 +162,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "ceb3ca0c89fc84b228d59236410b25fa38f4bcd1"
     },
     {
       "id": "US-003",
