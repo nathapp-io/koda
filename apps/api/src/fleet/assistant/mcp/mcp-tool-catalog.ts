@@ -72,7 +72,7 @@ export const MCP_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'decimal places. PLAN needs its spec committed at `ref` and named by `planFrom`. RUN needs ' +
     '`.nax/features/<feature>/prd.json` committed at `ref`; a completed PLAN commits it to its branch (usually ' +
     '`feat/<feature>`), so use that branch as the RUN ref. Work several tickets as one by writing and committing ' +
-    'one spec for them, then PLAN and RUN that one feature. A call whose file is missing is refused. The call runs ' +
+    'one spec for them, then PLAN and RUN that one feature. When the file is missing, a call whose file is missing is refused. The call runs ' +
     'at once as the calling agent, so the job is started by this call and the answer ends with the action id that names it. ' +
     `${MCP_PROJECT_SENTENCE}`,
 
