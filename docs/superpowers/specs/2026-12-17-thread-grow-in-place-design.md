@@ -1,6 +1,6 @@
 # Thread redesign: grow in place, one approval, responsive sessions
 
-Status: DRAFT 2026-12-17 (brainstorm with the owner; builder check folded; awaiting owner approval)
+Status: APPROVED by the owner 2026-12-17
 
 ## 1. Why
 
@@ -171,6 +171,28 @@ Mockup: `.superpowers/brainstorm/71393-1797484479/content/spec-view-layout.html`
 - The transcript fills the viewport height; one scrollbar for the conversation, not a nested `58dvh` box inside a
   scrolling page.
 - `color-scheme: dark` under `.dark` and a thin themed scrollbar (`globals.css`).
+
+### 6.8 Worktree cleanup (owner approved 2026-12-17)
+
+Today the runner prunes only archived threads (daily, `thread-prune.ts`, even with unpublished edits), skill caches
+unused for 30 days and project-code mirrors after 14 days. Threads that are never archived keep their worktree
+forever. With 0..n worktrees per thread:
+
+1. **Feature done -> worktree removed.** When a worktree's feature PR is merged or closed (and its flow, if any, has
+   ended), the runner removes that worktree and the local `feat/<f>` branch. The thread stays; opening the worktree
+   again starts fresh.
+2. **Archive removes all of a thread's worktrees** (as today), but archive first warns when any worktree has
+   unpublished changes ("pulse: 3 files not published"): publish, discard, or archive anyway.
+3. **Idle and clean -> removed after 14 days** untouched (same TTL as the mirrors). Reopening costs seconds, loses
+   nothing.
+4. **Unpublished work is never deleted automatically.** An idle worktree with local changes is kept; the thread shows
+   a "draft not published" banner with Publish and Discard. Only the owner (or a confirmed archive) removes it.
+5. **Shared store hygiene:** `git worktree prune` after removals and a periodic `git gc` on
+   `workspace/<owner>/<repo>.git`.
+6. **Disk visibility:** the runner reports worktree disk usage; the runner page shows it with a warning threshold
+   (builder picks the value).
+
+Out of scope: deleting remote `feat/<f>` branches (the repo's "delete branch on merge" setting covers it).
 
 ## 7. Constraints
 
