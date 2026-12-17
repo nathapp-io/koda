@@ -3,7 +3,7 @@
   "feature": "thread-grow-in-place",
   "branchName": "feat/thread-grow-in-place",
   "createdAt": "2026-12-17T12:56:52.203Z",
-  "updatedAt": "2026-12-17T17:39:50.202Z",
+  "updatedAt": "2026-12-17T18:04:05.883Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1325,14 +1325,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Component/controller/availability migration spans multiple surfaces and preserves permission/session-sensitive action gating, triggering the security override."
+        "reasoning": "Component/controller/availability migration spans multiple surfaces and preserves permission/session-sensitive action gating, triggering the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/pages/[project]/threads/[id].vue",
@@ -1416,7 +1419,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8e502dc039d6f0b8fe978dd7d24a62cc40f72013"
     },
     {
       "id": "US-015",
