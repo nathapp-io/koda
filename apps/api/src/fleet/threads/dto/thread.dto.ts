@@ -230,6 +230,10 @@ export class ChatMessageDto {
   @ApiProperty() role: string;
   @ApiProperty({ nullable: true }) authorUserId: string | null;
   @ApiProperty({ nullable: true }) clientMessageId: string | null;
+  @ApiProperty({
+    nullable: true, type: String, enum: ['wake'],
+    description: 'What wrote a user message the person did not type: `wake` for the message a thread outcome\'s wake inserted (thread-pipeline-awareness US-007); null for every message a person or an agent sent',
+  }) origin: string | null;
   @ApiProperty() content: string;
   @ApiProperty({ nullable: true }) toolSummary: unknown;
   @ApiProperty() status: string;

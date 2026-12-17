@@ -22,6 +22,9 @@ import { SyncModule } from '../sync/sync.module';
 import { ASSISTANT_ACTION_REQUEST_REPOSITORY } from './requests/assistant-action-request.domain';
 import { AssistantActionOutcomeSubscriber } from './requests/assistant-action-outcome.subscriber';
 import { PrismaAssistantActionRequestRepository } from './requests/prisma-assistant-action-request.repository';
+import { THREAD_OUTCOME_REPOSITORY } from './outcomes/thread-outcome.domain';
+import { PrismaThreadOutcomeRepository } from './outcomes/prisma-thread-outcome.repository';
+import { ThreadOutcomeSubscriber } from './outcomes/thread-outcome.subscriber';
 import { ASSISTANT_TOOL_CALL_REPOSITORY, PROJECT_COUNTS_READER } from './assistant-tool-call.domain';
 import { AssistantToolExecutor } from './assistant-tool.executor';
 import { AssistantToolRegistry } from './assistant-tool.registry';
@@ -68,6 +71,11 @@ import { WorkspaceTools } from './tools/workspace-tools';
     AssistantActionOutcomeSubscriber,
     PrismaAssistantActionRequestRepository,
     { provide: ASSISTANT_ACTION_REQUEST_REPOSITORY, useExisting: PrismaAssistantActionRequestRepository },
+    // thread-pipeline-awareness US-005: the thread's outcome ledger and the subscriber that reads the event off the
+    // outbox. Both are module-internal, like the action-request pair above.
+    ThreadOutcomeSubscriber,
+    PrismaThreadOutcomeRepository,
+    { provide: THREAD_OUTCOME_REPOSITORY, useExisting: PrismaThreadOutcomeRepository },
     PrismaAssistantToolCallRepository,
     { provide: ASSISTANT_TOOL_CALL_REPOSITORY, useExisting: PrismaAssistantToolCallRepository },
     // 1d2-D7: the same repository answers the workspace tool's counts through its own interface.

@@ -1,6 +1,7 @@
 import { PrismaFleetJobRepository } from './prisma-fleet-job.repository';
-import { DELIVERY_HEADER } from '../assistant/actions/outcome-delivery';
+import { DELIVERY_HEADER, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
+import { THREAD_LIMITS } from '../common/thread-jobs';
 import type { ApprovalRequestStatus } from '../../../approvals/domain/approval.domain';
 
 /**
@@ -90,6 +91,8 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
     initialMessageId: string | null;
     delivered?: ReturnType<typeof noteRow>[];
     content?: string;
+    /** thread-pipeline-awareness US-005: the ledger rows this delivery message carried, oldest first. */
+    outcomes?: Array<{ id: string; content: string }>;
     /** thread-steer US-004: the messages joined into the lead's turn, already in `seq` order. */
     joined?: Array<{ id: string; content: string; images?: unknown[] }>;
   }) => {
@@ -112,8 +115,10 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
           .map((row) => Object.fromEntries(Object.keys(args.select).map((k) => [k, (row as Record<string, unknown>)[k] ?? []])))),
     };
     const assistantActionRequest = { findMany: vi.fn(async () => opts.delivered ?? []) };
-    const repo = new PrismaFleetJobRepository({ client: { fleetThreadTurn, chatThread, chatMessage, assistantActionRequest } } as never);
-    return { repo, assistantActionRequest, chatMessage };
+    // thread-pipeline-awareness US-005: the ledger rows delivered on the same message, read after the action links.
+    const threadOutcome = { findMany: vi.fn(async () => opts.outcomes ?? []) };
+    const repo = new PrismaFleetJobRepository({ client: { fleetThreadTurn, chatThread, chatMessage, assistantActionRequest, threadOutcome } } as never);
+    return { repo, assistantActionRequest, chatMessage, threadOutcome };
   };
 
   it('delivers the notes of the actions delivered on the initial message, in order, above the content', async () => {
@@ -161,6 +166,38 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
     const { repo } = stub({ initialMessageId: 'm1', content: 'alpha', joined: [{ id: 'm2', content: 'beta', images: [] }] });
 
     expect((await repo.findThreadAssign('j1'))?.initialMessage).toEqual({ messageId: 'm1', text: 'alpha\n\nbeta' });
+  });
+
+  /**
+   * thread-pipeline-awareness US-005 AC-8 (the preservation half): with no ledger rows delivered on the message, the
+   * rebuilt text is exactly US-001's — `deliveryText` of the action notes and the content. The ledger is still read:
+   * that read is what makes the outcome table part of the same reconstruction.
+   */
+  it('US-005 AC-8: rebuilds deliveryText of the action notes alone when no ledger row names the message', async () => {
+    const action = noteRow({ requestId: 'a1', status: 'executed', result: { text: 'did it' } });
+    const { repo, threadOutcome } = stub({ initialMessageId: 'm1', delivered: [action], outcomes: [], content: 'go' });
+
+    const assign = await repo.findThreadAssign('j1');
+
+    const note = requestOutcomeNote({ requestId: action.requestId, tool: action.tool, status: action.request.status, result: action.request.result });
+    expect(assign?.initialMessage?.text).toBe(deliveryText([note], 'go', THREAD_LIMITS.messageMaxBytes).text);
+    expect(threadOutcome.findMany).toHaveBeenCalledWith({
+      where: { deliveredMessageId: 'm1' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_DELIVERED_NOTES - 1, select: { id: true, content: true },
+    });
+  });
+
+  it('US-005: rebuilds the ledger notes delivered on that message after the action notes', async () => {
+    const action = noteRow({ requestId: 'a1', status: 'executed', result: { text: 'did it' } });
+    const { repo } = stub({
+      initialMessageId: 'm1', delivered: [action], content: 'go',
+      outcomes: [{ id: 'o1', content: 'Job j1 (RUN f in acme/app) ended FAILED: boom. Cost $0.' }],
+    });
+
+    const assign = await repo.findThreadAssign('j1');
+
+    const note = requestOutcomeNote({ requestId: action.requestId, tool: action.tool, status: action.request.status, result: action.request.result });
+    expect(assign?.initialMessage?.text).toBe(`${DELIVERY_HEADER}\n${note}\nJob j1 (RUN f in acme/app) ended FAILED: boom. Cost $0.\n\ngo`);
   });
 
   it('US-004: reads the batch by the lead and the messages whose batchLeadId is it, ordered by seq', async () => {

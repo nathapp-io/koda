@@ -301,6 +301,8 @@ export interface ChatMessageRecord {
   usage: unknown; costUsd: string | null; costSource: string | null; createdAt: Date;
   firstTextAt?: Date | null;
   turnEndedAt?: Date | null;
+  /** thread-pipeline-awareness US-005: what wrote a user message the person did not type — `wake`, or null. */
+  origin?: string | null;
   /** The message's images in `position` order; `[]` when it carries none. */
   images: ChatMessageImage[];
   /** The notes the runner reported for this message's expanded input; null when no `input_expanded` line named it. */

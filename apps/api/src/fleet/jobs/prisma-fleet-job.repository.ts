@@ -577,6 +577,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
    * 2aw-D4: the text a new-turn job hands its agent. The notes are rebuilt from the actions `sendMessage` delivered
    * on this message (2aw-D3), never read back from the `system` notes, and nothing is written here, so every assign of
    * the same job answers the same text — including the assign after a requeue.
+   *
+   * thread-pipeline-awareness US-005: the outcome ledger's delivered rows are rebuilt the same way, after the action
+   * links and each oldest first, so the rebuilt text equals the text `deliverOutcomeNotes` handed to the turn.
    */
   private async initialMessageText(message: { id: string; content: string }): Promise<string> {
     const links = await this.db.assistantActionRequest.findMany({
@@ -585,12 +588,21 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       take: MAX_DELIVERED_NOTES,
       select: { requestId: true, tool: true, request: { select: { status: true, result: true } } },
     });
-    const notes = links.map((link) => requestOutcomeNote({
+    const actionNotes = links.map((link) => requestOutcomeNote({
       requestId: link.requestId,
       tool: link.tool,
       status: link.request.status as (typeof DELIVERABLE_STATUSES)[number],
       result: link.request.result,
     }));
+    // US-005: a message that already took `MAX_DELIVERED_NOTES` action links carried no ledger row, so the read is
+    // skipped rather than asked for an empty page.
+    const outcomes = links.length >= MAX_DELIVERED_NOTES ? [] : await this.db.threadOutcome.findMany({
+      where: { deliveredMessageId: message.id },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_DELIVERED_NOTES - links.length,
+      select: { id: true, content: true },
+    });
+    const notes = [...actionNotes, ...outcomes.map((outcome) => outcome.content)];
     return deliveryText(notes, message.content, THREAD_LIMITS.messageMaxBytes).text;
   }
 
