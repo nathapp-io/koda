@@ -4779,7 +4779,7 @@ describeIntegration('API Integration Tests', () => {
     it('US-003 AC1: creates an active thread with repo defaults and caller identity', async () => {
       const res = await createThread('add-auth').expect(201);
       const thread = body<{ id: string; status: string; createdById: string; baseRef: string; specPath: string; maxCostUsd: string }>(res);
-      expect(thread).toMatchObject({ mode: 'read', status: 'ACTIVE', createdById: world.ids.dev, baseRef: 'trunk', specPath: '.nax/features/add-auth/spec.md', maxCostUsd: '5' });
+      expect(thread).toMatchObject({ mode: 'read', status: 'ACTIVE', createdById: world.ids.dev, baseRef: 'trunk', specPath: '.nax/features/add-auth/spec.md', maxCostUsd: '10' });
       threadId = thread.id;
     });
 

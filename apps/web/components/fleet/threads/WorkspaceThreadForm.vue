@@ -57,7 +57,8 @@ function proposeTitle(message: string) {
 const { handleSubmit, isSubmitting, values, setFieldValue } = useForm({
   validationSchema: withThreadSuggestions(toTypedSchema(buildWorkspaceThreadCreateSchema(t)), proposeTitle),
   // R3-23: `firstMessage` is the optional message the thread gets after it is created.
-  initialValues: { homeProject: '', title: '', maxCostUsd: 5, agent: 'native', model: '', effort: '', firstMessage: '', ...draft.initial },
+  // US-003 (thread-responsive-layout): an untouched form starts with a $10 cap; a restored draft's own value wins.
+  initialValues: { homeProject: '', title: '', maxCostUsd: 10, agent: 'native', model: '', effort: '', firstMessage: '', ...draft.initial },
   keepValuesOnUnmount: true,
 })
 

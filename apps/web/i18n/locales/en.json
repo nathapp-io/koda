@@ -2043,6 +2043,10 @@
       "timeline": {
         "transcriptLabel": "Conversation transcript"
       },
+      "activity": {
+        "starting": "Starting agent…",
+        "working": "Working…"
+      },
       "detail": {
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",
@@ -2166,6 +2170,11 @@
         "system": "System note",
         "you": "You",
         "assistant": "Assistant",
+        "timing": {
+          "both": "First text {first} s · done in {total} s",
+          "firstOnly": "First text {first} s",
+          "totalOnly": "Done in {total} s"
+        },
         "discard": "Discard",
         "discardPendingApproval": "Discard pending approval: {id}",
         "steeredMark": "Steered",

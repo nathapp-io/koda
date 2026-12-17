@@ -5,7 +5,7 @@ import ThreadMcpStatus from './ThreadMcpStatus.vue'
 import type { FleetJobDto } from '~/lib/fleet-types'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import { buildThreadTimeline } from '~/lib/thread-timeline'
-import { canDiscardMessage, type DiscardAuthority } from '~/lib/thread-view'
+import { canDiscardMessage, turnActivity, type DiscardAuthority } from '~/lib/thread-view'
 
 /**
  * Fleet S5a §4.62 (US-006, US-004): the transcript — the pending-question card, the context-reset
@@ -47,6 +47,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const entries = computed(() => buildThreadTimeline(props.messages, props.thread, props.jobs))
+const activity = computed(() => turnActivity(props.messages))
 /** D292: the action cards count their expiry down on the thread's own clock. */
 const { now } = useApprovalCountdown()
 const pendingActions = computed(() => props.separateReview ? [] : props.thread.pendingActions ?? [])
@@ -96,8 +97,8 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
 </script>
 
 <template>
-  <div class="relative min-w-0">
-    <div ref="viewport" class="max-h-[58dvh] overflow-y-auto p-1" tabindex="0" :aria-label="t('fleet.threads.timeline.transcriptLabel')" data-testid="thread-timeline" @scroll="trackPosition">
+  <div class="relative min-w-0 flex-1 min-h-64">
+    <div ref="viewport" class="h-full overflow-y-auto p-1 [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent] dark:[color-scheme:dark]" tabindex="0" :aria-label="t('fleet.threads.timeline.transcriptLabel')" data-testid="thread-timeline" @scroll="trackPosition">
       <div ref="transcript" class="space-y-3">
         <FleetThreadsThreadQuestionCard
           v-if="!separateReview && props.thread.pendingQuestion"
@@ -138,6 +139,9 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
             :slug="props.slug"
           />
         </template>
+        <div v-if="activity" class="text-sm text-muted-foreground" role="status" data-testid="thread-activity">
+          {{ t(`fleet.threads.activity.${activity}`) }}
+        </div>
       </div>
     </div>
     <Button v-if="!following" variant="outline" size="sm" class="absolute bottom-2 left-1/2 -translate-x-1/2 shadow" data-testid="thread-latest" @click="onLatest">

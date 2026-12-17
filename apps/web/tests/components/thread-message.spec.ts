@@ -51,6 +51,30 @@ function htmlElements(app: { root: FakeNode }): HtmlNode[] {
   return strings.flatMap(html => compilerDom.parse(html).children.flatMap(node => [node, ...descendants(node)]))
 }
 
+describe('US-002 turn timing', () => {
+  test('AC-5: both timings render the localized timing sentence', () => {
+    const app = mountMessage(message({ firstTextAt: '2026-10-14T00:00:03.200Z', turnEndedAt: '2026-10-14T00:00:41.000Z' }), () => enI18n())
+    expect(app.text()).toContain('First text 3.2 s · done in 41 s')
+    expect(app.one('[data-testid="thread-turn-timing"]')).toBeDefined()
+    app.unmount()
+  })
+  test('AC-6: one available timestamp selects its own localized variant, including failure without turn_end', () => {
+    const total = mountMessage(message({ turnEndedAt: '2026-10-14T00:00:41.000Z' }), () => enI18n())
+    expect(total.text()).toContain('Done in 41 s')
+    total.unmount()
+    const first = mountMessage(message({ status: 'errored', firstTextAt: '2026-10-14T00:00:03.200Z', turnEndedAt: null }), () => enI18n())
+    expect(first.text()).toContain('First text 3.2 s')
+    first.unmount()
+  })
+  test('AC-7: no timing line for historical assistant or user rows', () => {
+    for (const value of [message({ firstTextAt: null, turnEndedAt: null }), message({ role: 'user', firstTextAt: '2026-10-14T00:00:03.200Z' })]) {
+      const app = mountMessage(value, () => enI18n())
+      expect(app.one('[data-testid="thread-turn-timing"]')).toBeUndefined()
+      app.unmount()
+    }
+  })
+})
+
 describe('US-020 expansion notes', () => {
   test('AC-4/5: user input expansion renders prompt and mention ref with note as text', () => {
     const app = mountMessage(message({ role: 'user', inputExpansion: { prompt: { serverId: 'docs', name: 'review' }, mentions: [{ ref: 'docs:docs://guide/intro', status: 'attached', note: '12 lines' }] } }))

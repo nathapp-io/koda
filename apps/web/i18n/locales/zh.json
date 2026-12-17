@@ -2043,6 +2043,10 @@
       "timeline": {
         "transcriptLabel": "对话记录"
       },
+      "activity": {
+        "starting": "正在启动智能体…",
+        "working": "处理中…"
+      },
       "detail": {
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",
@@ -2166,6 +2170,11 @@
         "system": "系统消息",
         "you": "你",
         "assistant": "助手",
+        "timing": {
+          "both": "首个回复 {first} 秒 · 用时 {total} 秒",
+          "firstOnly": "首个回复 {first} 秒",
+          "totalOnly": "用时 {total} 秒"
+        },
         "discard": "丢弃",
         "discardPendingApproval": "丢弃操作待审批：{id}",
         "steeredMark": "已引导",

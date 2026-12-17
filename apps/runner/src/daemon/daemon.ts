@@ -180,6 +180,12 @@ function isLockBusy(error: unknown): boolean {
  * home, never a pid string, the file's existence or its age. `busy_timeout = 0` makes a contender answer at once
  * instead of waiting behind the owner: a contending invocation does not retry, and a later one retries normally.
  *
+ * The claim is `BEGIN IMMEDIATE` and nothing else: it takes RESERVED, which no other connection's read holds up. A
+ * statement before it that writes (a schema bootstrap, say) needs the write lock instead, and then two starts
+ * released together against a fresh home deny each other — one holding the SHARED read of its own attempt while the
+ * other asks to write — so both answer `occupied` and the home is left owned by nobody. The lock database stays a
+ * zero-length database; the held transaction is the whole of the claim.
+ *
  * The diagnostic uses the caller's own spelling of the home, resolved against the working directory: an alias names
  * the home the operator passed, while the lock itself follows the physical directory the alias points at.
  */
@@ -194,9 +200,6 @@ async function acquireHomeOwnership(homeDir: string, log: Logger): Promise<HomeO
   }
   try {
     db.exec('PRAGMA busy_timeout = 0');
-    // The table makes the lock database a real database on the first start, so the transaction below always contends
-    // on the file itself rather than on an unused zero-length one.
-    db.exec('CREATE TABLE IF NOT EXISTS home_owner (acquired_at TEXT NOT NULL)');
     db.exec('BEGIN IMMEDIATE');   // held for the whole ownership interval; nothing is ever committed
   } catch (error) {
     try { db.close(); } catch { /* the connection is being refused anyway */ }

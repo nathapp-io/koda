@@ -370,6 +370,27 @@ describe('US-001 ownership across daemon startup, recovery and shutdown', () => 
     }
   }, 40_000);
 
+  test('AC-1 race, deterministic: a starter that only reads the fresh lock database does not deny the claim', async () => {
+    const home = await enrolledHome('fresh-reader');
+    // Between opening the lock database and its own claim, a first start (AC-1's other contender) holds nothing but
+    // a SHARED read lock on the file. The claim must therefore be a transaction (RESERVED), never a write (EXCLUSIVE)
+    // that this reader would refuse: a bootstrap statement that needs the write lock makes two starters released
+    // together answer each other `occupied` and leaves the home owned by nobody.
+    const reader = new Database(join(home.dir, RUNNER_HOME_LOCK_FILE), { create: true });
+    reader.exec('PRAGMA busy_timeout = 0');
+    reader.exec('BEGIN');
+    reader.query('SELECT count(*) FROM sqlite_master').get();   // takes SHARED, and keeps it for the transaction
+    let owner: DaemonHandle | null = null;
+    try {
+      owner = await startDaemon(await daemonOptions(home, recordingTransport(), new FakeExecutor()));
+      expect(owner.journal.getMeta('boot_id')).toBe(owner.bootId);
+    } finally {
+      reader.exec('ROLLBACK');
+      reader.close();
+      await owner?.stop();
+    }
+  }, 30_000);
+
   test('AC-2: an independent writer holding daemon-lock.db makes run exit 1 within one second of the barrier', async () => {
     const home = await enrolledHome('ac2');
     const worker = await HomeWorker.spawn({ mode: 'run', home: home.dir, workspaceRoot: home.workspaceRoot, socketDir: home.socketDir, naxHome: home.naxHome });

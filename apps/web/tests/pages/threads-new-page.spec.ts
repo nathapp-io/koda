@@ -75,7 +75,7 @@ const Input = defineComponent({
   props: { modelValue: [String, Number] },
   emits: ['update:modelValue'],
   setup(_props, { attrs, emit }) {
-    return () => h('input', { ...attrs, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
+    return () => h('input', { ...attrs, value: _props.modelValue, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
   },
 })
 
@@ -933,4 +933,22 @@ test('a rejected repo creation keeps title and feature suggestions live', async 
   await submitForm(m.app)
   expect(post.mock.calls[2]?.[1]).toMatchObject({ title: 'Manual summary', feature: 'manual-summary' })
   m.app.unmount()
+})
+
+/**
+ * thread-responsive-layout US-003: a new thread starts with a $10 cap. The mount injects no thread-start draft
+ * (`useThreadStartDraft` in `useThreadStartDraft` finds no injection, so `draft.initial` is undefined), which is the
+ * untouched form a person opens. A restored draft's own `maxCostUsd` still wins over this default.
+ */
+describe('US-003 the project new-thread form starts at a $10 cap', () => {
+  test('AC-8: ProjectThreadForm mounted with no draft shows the cost cap input with value 10', async () => {
+    const m = mountPage({ models: ['m1'] })
+    try {
+      await m.settle()
+      const cap = must(inputIn(m.app, 'maxCostUsd'), 'cap input')
+      expect(Number(cap.props.value)).toBe(10)
+    } finally {
+      m.app.unmount()
+    }
+  })
 })

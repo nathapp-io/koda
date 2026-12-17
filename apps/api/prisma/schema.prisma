@@ -1755,6 +1755,8 @@ model ChatMessage {
   costSource       String?
   streamRound      Int? // S5a: the stream round that wrote this message
   streamRoundStart Int? // S5a: content length at which the current `streamRound` started; `stream_reset` truncates back to it
+  firstTextAt      DateTime?
+  turnEndedAt      DateTime?
   createdAt        DateTime @default(now())
 
   thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)

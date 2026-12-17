@@ -299,6 +299,8 @@ export interface ChatMessageRecord {
   id: string; seq: number; jobId: string | null; turnId: string | null; role: string; authorUserId: string | null;
   clientMessageId: string | null; content: string; toolSummary: unknown; status: string; errorReason: string | null;
   usage: unknown; costUsd: string | null; costSource: string | null; createdAt: Date;
+  firstTextAt?: Date | null;
+  turnEndedAt?: Date | null;
   /** The message's images in `position` order; `[]` when it carries none. */
   images: ChatMessageImage[];
   /** The notes the runner reported for this message's expanded input; null when no `input_expanded` line named it. */

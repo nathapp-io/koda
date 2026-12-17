@@ -23,6 +23,43 @@ const OPTIMISTIC_PREFIX = 'local:'
 
 const isOptimistic = (message: ChatMessageDto): boolean => message.id.startsWith(OPTIMISTIC_PREFIX)
 
+export interface TurnTiming {
+  firstTextSeconds: number | null
+  totalSeconds: number | null
+}
+
+function elapsedSeconds(start: string, end: string | null | undefined): number | null {
+  if (end == null) return null
+  const startMs = Date.parse(start)
+  const endMs = Date.parse(end)
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return null
+  return (endMs - startMs) / 1000
+}
+
+/** Derive the available turn durations from persisted message timestamps only. */
+export function turnTiming(message: ChatMessageDto): TurnTiming | null {
+  if (message.role !== 'assistant') return null
+  const firstTextSeconds = elapsedSeconds(message.createdAt, message.firstTextAt)
+  const totalSeconds = elapsedSeconds(message.createdAt, message.turnEndedAt)
+  if (firstTextSeconds === null && totalSeconds === null) return null
+  return { firstTextSeconds, totalSeconds }
+}
+
+/** Round to tenths below ten seconds and to whole seconds at ten or above. */
+export function formatTurnSeconds(seconds: number): string {
+  const tenth = Math.round(seconds * 10) / 10
+  return tenth < 10 ? tenth.toFixed(1) : String(Math.round(seconds))
+}
+
+/** Derive the transcript's activity solely from pending user and latest assistant rows. */
+export function turnActivity(messages: readonly ChatMessageDto[]): 'starting' | 'working' | null {
+  if (messages.some(message => message.role === 'user' && message.status === PENDING)) return 'starting'
+  const assistants = messages.filter(message => message.role === 'assistant')
+  if (assistants.length === 0) return null
+  const latest = assistants.reduce((a, b) => b.seq > a.seq ? b : a)
+  return latest.status === STREAMING && latest.content.length === 0 ? 'working' : null
+}
+
 /** Append to a streaming message. A terminal row ignores late text, and an unknown id needs a GET. */
 export function applyDelta<T extends readonly ChatMessageDto[]>(messages: T, messageId: string, text: string): T | ChatMessageDto[] | null {
   const index = messages.findIndex(message => message.id === messageId)

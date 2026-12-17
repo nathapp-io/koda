@@ -24,8 +24,12 @@ import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~
  *
  * Every `{ ok: false, error }` action result is toasted with `extractApiError(error)`, and the tab
  * title gains a `• ` prefix while a turn runs (`isTurnRunning`).
+ *
+ * thread-responsive-layout US-003: like the project page, this page is full-width (`fillHeight`) and owns the only
+ * scroll area — a flex column that takes the height the layout hands it, whose one flexible item is the transcript
+ * (`flex-1` with a `min-h-64` floor) and whose fixed panels keep their natural height (`shrink-0`).
  */
-definePageMeta({ layout: 'default' })
+definePageMeta({ layout: 'default', fillHeight: true })
 
 const route = useRoute()
 const threadId = route.params.id as string
@@ -169,10 +173,10 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
 </script>
 
 <template>
-  <div class="mx-auto min-w-0 max-w-5xl space-y-4">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col space-y-4 overflow-y-auto" data-testid="thread-page">
     <template v-if="controller.thread.value">
-      <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="runnerSummaries.runners.value" />
-      <div class="flex flex-wrap items-center gap-2">
+      <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="runnerSummaries.runners.value" />
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
         <FleetThreadsThreadControls
           :is-creator="isCreator"
           :can-manage="false"
@@ -192,8 +196,8 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           @click="onMove"
         >{{ t('fleet.threads.controls.move') }}</Button>
       </div>
-      <FleetThreadsThreadKodaToolsNotice :thread="controller.thread.value" />
-      <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" :busy="freeingSlot" :can-stop="canStopQueuedHolder" @start-now="startNow" />
+      <FleetThreadsThreadKodaToolsNotice class="shrink-0" :thread="controller.thread.value" />
+      <FleetThreadsThreadQueuedNotice class="shrink-0" :thread="controller.thread.value" :busy="freeingSlot" :can-stop="canStopQueuedHolder" @start-now="startNow" />
       <!-- R3-58: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
         v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"
@@ -214,6 +218,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadReview
         v-if="pendingApprovals.length || controller.thread.value.pendingActions?.length"
+        class="shrink-0"
         :key="controller.thread.value.id + ':' + (controller.thread.value.activeJob?.id ?? '')"
         :actions="controller.thread.value.pendingActions ?? []"
         :approvals="pendingApprovals"
@@ -221,8 +226,9 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :can-answer="canDecideApprovals"
         :decide="onDecideApproval"
       />
-      <FleetThreadsThreadTodoPanel :todos="controller.thread.value.todos" />
+      <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
+        class="shrink-0"
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend: isCreator })"
         :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && turnRunning"

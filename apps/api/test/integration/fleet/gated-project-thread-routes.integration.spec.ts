@@ -71,7 +71,7 @@ describeIntegration('gated project thread routes', () => {
     const row = await make();
     await seedWaitPolicy(db, 'thread.cap.update', world.projectId);
     const ask = pending(await request(server()).patch(`${path}/${row.id}`).set(auth(keyed.apiKey)).send({ maxCostUsd: 7 }), 'thread.cap.update');
-    expect(String((await reload(row.id)).maxCostUsd)).toBe('5');
+    expect(String((await reload(row.id)).maxCostUsd)).toBe('10');
     expect((await approve(ask.id)).status).toBe('executed');
     expect(String((await reload(row.id)).maxCostUsd)).toBe('7');
   });
@@ -81,7 +81,7 @@ describeIntegration('gated project thread routes', () => {
     await seedWaitPolicy(db, 'thread.cap.update', world.projectId);
     const ask = pending(await request(server()).patch(`${path}/${row.id}`).set(auth(ownOnly.apiKey)).send({ maxCostUsd: 7 }), 'thread.cap.update');
     expect((await approve(ask.id)).status).toBe('failed');
-    expect(String((await reload(row.id)).maxCostUsd)).toBe('5');
+    expect(String((await reload(row.id)).maxCostUsd)).toBe('10');
   });
 
   it('AC-5: archive waits then stores the archived thread detail', async () => {

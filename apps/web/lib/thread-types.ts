@@ -374,6 +374,10 @@ export interface ChatMessageDto {
   costUsd: string | null
   costSource: string | null
   createdAt: string
+  /** API fold time of the turn's first non-empty text delta; absent on older payloads. */
+  firstTextAt?: string | null
+  /** API fold time of the turn_end line; absent on older payloads. */
+  turnEndedAt?: string | null
 }
 
 /** Content-free live event of one thread (thread-event-bus.ts `ThreadLiveEvent`). */

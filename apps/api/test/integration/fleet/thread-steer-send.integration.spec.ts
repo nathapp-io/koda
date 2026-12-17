@@ -268,7 +268,7 @@ describeIntegration('thread steer send (PG, thread-steer US-002)', () => {
 
   it('AC-9: a send to a thread at its cost cap while its turn streams answers 409 threads.costCap and creates no message', async () => {
     const { threadId } = await liveTurn();
-    await prisma.chatThread.update({ where: { id: threadId }, data: { costUsd: '5' } });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { maxCostUsd: '5', costUsd: '5' } });
     const before = await prisma.chatMessage.count({ where: { threadId } });
 
     const res = await send(threadId, sendBody({ text: 'over the cap' })).expect(409);

@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    /* US-003: every native scroller and form control follows the theme — the transcript's thin scrollbar included. */
+    color-scheme: light;
     --background: 220 23% 97%;
     --foreground: 224 32% 11%;
     --card: 0 0% 100%;
@@ -63,6 +65,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 224 10% 7%;
     --foreground: 220 20% 94%;
     --card: 224 8% 10%;

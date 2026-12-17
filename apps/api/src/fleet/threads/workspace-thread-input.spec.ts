@@ -19,8 +19,8 @@ describe('workspace input', () => {
     try { validateCreateWorkspaceThread(raw(over)); throw new Error('accepted invalid input'); }
     catch (error) { expect(error).toBeInstanceOf(ValidationAppException); expect(error).toMatchObject({ prefix: 'threads.input', httpStatus: 400, args: { reason } }); }
   });
-  it('normalizes null fields and defaults', () => {
-    expect(validateCreateWorkspaceThread(raw({ homeProject: null, repoId: null, feature: null, baseRef: null }))).toEqual({ kind: 'WORKSPACE', title: 't', backend: { kind: 'native' }, maxCostUsd: '5' });
+  it('AC-13: normalizes null fields and defaults maxCostUsd to ten', () => {
+    expect(validateCreateWorkspaceThread(raw({ homeProject: null, repoId: null, feature: null, baseRef: null }))).toEqual({ kind: 'WORKSPACE', title: 't', backend: { kind: 'native' }, maxCostUsd: '10' });
   });
   it('AC-11: accepts an ACP backend on a WORKSPACE thread', () => {
     expect(validateCreateWorkspaceThread(raw({ backend: { kind: 'acp', agent: 'claude' } })))
