@@ -11,7 +11,7 @@ import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { repoDirFor } from '../../src/paths/safe-segment';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
-import { prepareProjectWorktrees } from '../../src/thread/project-worktrees';
+import { prepareProjectWorktrees, type PrepareProjectWorktreesInput } from '../../src/thread/project-worktrees';
 import { ThreadJobRun, type ThreadHostDeps, type ThreadOpenInput } from '../../src/thread/thread-job-run';
 import { threadDirFor, threadMetaPath, threadProjectWorktreeDir, threadWorktreeDir } from '../../src/thread/thread-paths';
 import { prepareThreadWorktree, pruneArchivedThreads } from '../../src/thread/thread-worktree';
@@ -430,5 +430,85 @@ describe('PROJECT thread.json registrations (branch fix B2)', () => {
 
     const meta = JSON.parse(await readFile(threadMetaPath(f.homeDir, 't8'), 'utf8')) as { worktrees: Array<{ repoId: string }> };
     expect(meta.worktrees.map((entry) => entry.repoId).sort()).toEqual(['r-app', 'r-lib']);
+  });
+
+  test('B2: a delayed failed open does not drop a concurrent successful open of the same repository', async () => {
+    const f = await pruneFixture(['t9']);
+    const threadId = 't9';
+    const cloneDir = repoDirFor(f.workspaceRoot, 'acme', 'app');
+    await mkdir(join(cloneDir, '.git'), { recursive: true });
+    const dir = threadProjectWorktreeDir(f.homeDir, threadId, 'acme', 'app');
+    const worktree: ThreadWorktreeAssign = {
+      repoId: 'r-app', owner: 'acme', name: 'app', defaultBranch: 'main',
+      cloneUrl: 'https://example.invalid/acme/app.git', feature: 'f', baseRef: 'main',
+    };
+    const registered = new Set<string>();
+    const git: Git = (() => {
+      const run: Git['run'] = async (args) => {
+        if (args[0] === 'worktree' && args[1] === 'list') {
+          return { code: 0, stdout: [...registered].map((path) => `worktree ${path}\n`).join(''), stderr: '' };
+        }
+        if (args[0] === 'worktree' && args[1] === 'remove') {
+          const target = args.at(-1);
+          if (target !== undefined) registered.delete(target);
+          return { code: 0, stdout: '', stderr: '' };
+        }
+        return { code: 1, stdout: '', stderr: `unexpected git call: ${args.join(' ')}` };
+      };
+      return {
+        run,
+        async ok(args, options) {
+          const result = await run(args, options);
+          if (result.code !== 0) throw new Error(result.stderr);
+          return result.stdout;
+        },
+      };
+    })();
+
+    // The failed open pauses in credential release: the window the race was reproduced in.
+    let releaseFailed!: () => void;
+    const failedGate = new Promise<void>((resolveGate) => { releaseFailed = resolveGate; });
+    let atRelease!: () => void;
+    const releaseStarted = new Promise<void>((resolveStart) => { atRelease = resolveStart; });
+    const failingCredentials: RepoCredentialProvider = {
+      async acquireRepo() { return { ok: true, credentials: { helper: null, binDir: null } }; },
+      async releaseRepo() { atRelease(); await failedGate; },
+      async dropRepo() {},
+    };
+    const succeededCalls = { acquire: 0 };
+    const succeedingCredentials: RepoCredentialProvider = {
+      async acquireRepo() { succeededCalls.acquire += 1; return { ok: true, credentials: { helper: null, binDir: null } }; },
+      async releaseRepo() {},
+      async dropRepo() {},
+    };
+    const prepareFor = (
+      credentials: RepoCredentialProvider,
+      prepareWorktree: NonNullable<PrepareProjectWorktreesInput['prepareWorktree']>,
+    ) => prepareProjectWorktrees({
+      git, mutex: new RepoMutex(), credentials, row: f.row.row, homeDir: f.homeDir,
+      workspaceRoot: f.workspaceRoot, threadId, identity: { owner: 'acme', repo: 'app' },
+      worktrees: [worktree], allowLocalCloneUrls: true, log: f.log, prepareWorktree,
+    });
+
+    const failed = prepareFor(failingCredentials, async () => ({ ok: false, reason: 'worktree_conflict' }));
+    await releaseStarted;
+    const succeeded = prepareFor(succeedingCredentials, async () => {
+      registered.add(dir);
+      return { ok: true, worktree: dir, tipSha: 'abc123', stale: false };
+    });
+
+    // While the failed attempt is paused it holds the repository's preparation lock, so the successful open has not
+    // even acquired its credential yet. (Without the lock it starts inside `prepareProjectWorktrees` synchronously.)
+    expect(succeededCalls.acquire).toBe(0);
+
+    releaseFailed();
+    const [failedResult, succeededResult] = await Promise.all([failed, succeeded]);
+    expect(failedResult.worktrees).toEqual([]);
+    expect(succeededResult.worktrees.map((entry) => entry.dir)).toEqual([dir]);
+    // The successful open's registration survives in the shared clone and in thread.json.
+    expect(registered.has(dir)).toBe(true);
+    expect(JSON.parse(await readFile(threadMetaPath(f.homeDir, threadId), 'utf8'))).toEqual({
+      worktrees: [{ repoId: 'r-app', repoDir: cloneDir, dir }],
+    });
   });
 });

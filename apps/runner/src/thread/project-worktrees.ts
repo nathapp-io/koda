@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { ThreadWorktreeAssign } from '@nathapp/fleet-protocol';
 import type { RepoCredentialProvider } from '../credentials/broker';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -6,7 +7,7 @@ import type { Git } from '../executor/git';
 import type { JobRow } from '../journal/types';
 import type { Logger } from '../logger';
 import { repoDirFor } from '../paths/safe-segment';
-import type { RepoMutex } from '../supervisor/repo-mutex';
+import { RepoMutex } from '../supervisor/repo-mutex';
 import { threadProjectWorktreeDir } from './thread-paths';
 import {
   prepareThreadWorktree, updateThreadWorktrees, withdrawThreadWorktree, worktreeRegistered,
@@ -223,6 +224,18 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
 }
 
 /**
+ * branch fix B2: one worktree's preparation, its failure cleanup and its `thread.json` update run one at a time per
+ * (home, thread, repository). Without this, a failed attempt that found nothing registered records its repository
+ * "gone" and, after a pause during credential release, deletes the entry a concurrent successful open of the same
+ * repository just wrote — leaving git registering a worktree `thread.json` no longer names. Different repositories
+ * of a thread still prepare in parallel, and the metadata write itself stays serialized by `updateThreadWorktrees`.
+ */
+const preparationLocks = new RepoMutex();
+
+const preparationKey = (homeDir: string, threadId: string, repoId: string): string =>
+  `${resolve(homeDir)}\u0000${threadId}\u0000${repoId}`;
+
+/**
  * US-011: prepare every worktree a PROJECT session's ASSIGN carries, each with its own repository's credential, over
  * the shared clone of that repository, and record them in `thread.json`.
  *
@@ -239,32 +252,41 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
   const worktrees: ProjectWorktreeEntry[] = [];
   const unavailable: ProjectWorktreeFailure[] = [];
   const staleRepoIds: string[] = [];
-  /** Registrations this attempt produced or found still registered: written over any older entry of the same repo. */
-  const registered: ThreadMetaWorktree[] = [];
-  /** Repositories this attempt found no registration for (nothing there, or its own leftovers withdrawn). */
-  const gone = new Set<string>();
   for (const worktree of input.worktrees) {
     if (input.isCancelled?.() === true) break;
-    const result = await prepareOne(input, worktree);
-    if (result.ok) {
-      worktrees.push(result.entry);
-      if (result.stale) staleRepoIds.push(result.entry.repoId);
-      registered.push({ repoId: result.entry.repoId, repoDir: result.entry.repoDir, dir: result.entry.dir });
-      continue;
+    const release = await preparationLocks.acquire(preparationKey(input.homeDir, input.threadId, worktree.repoId));
+    try {
+      const result = await prepareOne(input, worktree);
+      if (result.ok) {
+        const entry = result.entry;
+        worktrees.push(entry);
+        if (result.stale) staleRepoIds.push(entry.repoId);
+        await updateThreadWorktrees(input.homeDir, input.threadId, (current) => {
+          const next = new Map(current.map((item) => [item.repoId, item]));
+          next.set(entry.repoId, { repoId: entry.repoId, repoDir: entry.repoDir, dir: entry.dir });
+          return [...next.values()];
+        });
+        continue;
+      }
+      const kept = result.kept;
+      if (kept !== undefined) {
+        await updateThreadWorktrees(input.homeDir, input.threadId, (current) => {
+          const next = new Map(current.map((item) => [item.repoId, item]));
+          next.set(kept.repoId, kept);
+          return [...next.values()];
+        });
+      } else if (result.drop === true) {
+        await updateThreadWorktrees(input.homeDir, input.threadId, (current) =>
+          current.filter((item) => item.repoId !== worktree.repoId));
+      }
+      // The agent is told a sanitized reason; the operator keeps the full one.
+      input.log?.warn('project worktree unavailable', {
+        jobId: input.row.jobId, threadId: input.threadId, repo: `${worktree.owner}/${worktree.name}`, reason: result.reason,
+      });
+      unavailable.push({ repo: `${worktree.owner}/${worktree.name}`, repoId: worktree.repoId, reason: sanitizeDiagnostic(result.reason) });
+    } finally {
+      release();
     }
-    if (result.kept !== undefined) registered.push(result.kept);
-    else if (result.drop === true) gone.add(worktree.repoId);
-    // The agent is told a sanitized reason; the operator keeps the full one.
-    input.log?.warn('project worktree unavailable', {
-      jobId: input.row.jobId, threadId: input.threadId, repo: `${worktree.owner}/${worktree.name}`, reason: result.reason,
-    });
-    unavailable.push({ repo: `${worktree.owner}/${worktree.name}`, repoId: worktree.repoId, reason: sanitizeDiagnostic(result.reason) });
   }
-  await updateThreadWorktrees(input.homeDir, input.threadId, (current) => {
-    const next = new Map(current.map((entry) => [entry.repoId, entry]));
-    for (const repoId of gone) next.delete(repoId);
-    for (const entry of registered) next.set(entry.repoId, entry);
-    return [...next.values()];
-  });
   return { worktrees, unavailable, staleRepoIds };
 }
