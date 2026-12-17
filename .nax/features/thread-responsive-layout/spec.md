@@ -219,7 +219,7 @@ new-thread forms' initial cost cap to 10.
 - `apps/web/tests/layouts/default.spec.ts` — The new US-003 layout ACs (fillHeight on and off) are added here; existing assertions are unchanged.
 - `apps/web/tests/pages/workspace-threads-new-page.spec.ts` — The two submit expectations that type only a title (around lines 421 and 437) expect `maxCostUsd: 10` instead of `5`, because the untouched form now defaults to 10.
 - `apps/web/tests/e2e/fleet-threads.e2e.spec.ts` — The PROJECT thread creation expectation that submits the untouched cap (around line 370) expects `maxCostUsd: 10` instead of `5`.
-- `docs/ux/redesign/MASTER-PLAN.md` — `apps/web/CLAUDE.md` requires layout changes to update this plan's Status table and Decisions log in the same PR: record the thread page `fillHeight` single-scroll layout and the dark scrollbar.
+- `docs/ux/redesign/MASTER-PLAN.md` — The web app's agent guide (UX redesign section) requires layout changes to update this plan's Status table and Decisions log in the same PR: record the thread page `fillHeight` single-scroll layout and the dark scrollbar.
 - `apps/web/components/fleet/threads/ThreadTimeline.vue` — The first root element gains `flex-1` and `min-h-64`; the `thread-timeline` viewport drops `max-h-[58dvh]`, gains `h-full`, `[scrollbar-width:thin]`, `[scrollbar-color:hsl(var(--border))_transparent]` and `dark:[color-scheme:dark]`, and keeps `overflow-y-auto`, `tabindex="0"`, the `aria-label` and the scroll handler.
 - `apps/web/assets/css/globals.css` — Adds `color-scheme: light` on `:root` and `color-scheme: dark` on `.dark` inside the first `@layer base` block (line 5, which defines `:root` and `.dark`).
 - `apps/web/components/fleet/threads/ProjectThreadForm.vue` — initial `maxCostUsd` changes from 5 to 10.
