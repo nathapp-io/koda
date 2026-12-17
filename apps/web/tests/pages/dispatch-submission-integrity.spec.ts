@@ -422,6 +422,28 @@ describe('US-011 ticket picker pending text and Add (05-04)', () => {
 })
 
 describe('US-011 dispatch submission regressions', () => {
+  test('US-003 AC-10: Max cost 10001 refuses dispatch and focuses the rendered form', async () => {
+    const m = mountDispatch()
+    await Vue.nextTick()
+    m.fields.repoId.handleChange('repo-1')
+    m.fields.feature.handleChange('login')
+    await Vue.nextTick()
+    const cost = must(m.app.one('[data-testid="dispatch-max-cost"]'), 'Max cost input')
+    const update = cost.props['onUpdate:modelValue']
+    if (typeof update !== 'function') throw new Error('Max cost input has no model binding')
+    update('10001')
+    await Vue.nextTick()
+    await submit(m.app)
+
+    expect(m.dispatch).not.toHaveBeenCalled()
+    expect(m.app.one('[data-testid="dispatch-max-cost"]')?.props['aria-invalid']).toBe(true)
+    expect(focusFirstInvalid).toHaveBeenCalledTimes(1)
+    // Fake renderer elements are plain objects, so Vue's template ref wraps them in a proxy.
+    // Compare identity after unwrapping rather than recursively comparing the cyclic element tree.
+    expect(Vue.toRaw(focusFirstInvalid.mock.calls[0]?.[0]) === m.app.one('[data-testid="dispatch-form"]')).toBe(true)
+    m.app.unmount()
+  })
+
   test('a refused snapshot still opens the advanced section it belongs to and focuses the first invalid control', async () => {
     const m = mountDispatch()
     await Vue.nextTick()

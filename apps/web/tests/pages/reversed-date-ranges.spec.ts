@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, ref, reactive, watch } from 'vue'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { permissionSet } from '~/lib/permissions'
 
@@ -33,13 +33,20 @@ function mountTimeline() {
   return { app, api, events }
 }
 
+async function changeTimeline(app: Mounted, id: string): Promise<void> {
+  const handler = app.one(`[id="${id}"]`)?.props.onChange
+  if (typeof handler !== 'function') throw new Error(`Missing change handler: ${id}`)
+  await handler()
+  await Vue.nextTick()
+}
+
 describe('reversed date range page behavior', () => {
   test('AC-4/5: Timeline refuses a reversed window, retains rows and connects validation to both dates', async () => {
     const p = mountTimeline()
     p.api.fromFilter.value = '2026-12-15'
     p.api.toFilter.value = '2026-12-10'
     await Vue.nextTick()
-    await p.app.one('[data-testid="timeline-from"]')?.props.onChange?.()
+    await changeTimeline(p.app, 'timeline-from')
     expect(p.api.applyFilters).not.toHaveBeenCalled()
     expect(p.events.value.map(row => row.id)).toEqual(['previous'])
     expect(p.app.text()).toContain('The start date must be on or before the end date')
@@ -55,11 +62,19 @@ describe('reversed date range page behavior', () => {
     const p = mountTimeline()
     p.api.fromFilter.value = '2026-12-15'
     p.api.toFilter.value = '2026-12-10'
-    await p.app.one('[id="timeline-from"]')?.props.onChange?.()
+    await Vue.nextTick()
+    await changeTimeline(p.app, 'timeline-from')
+    const errorText = enI18n().t('common.dateRange.reversed')
+    expect(p.app.text()).toContain(errorText)
+    expect(p.api.applyFilters).not.toHaveBeenCalled()
     p.api.toFilter.value = '2026-12-20'
     await Vue.nextTick()
-    await p.app.one('[id="timeline-to"]')?.props.onChange?.()
-    expect(p.app.text()).not.toContain('common.dateRange.reversed')
+    await changeTimeline(p.app, 'timeline-to')
+    expect(p.app.text()).not.toContain(errorText)
+    expect(p.app.one('[id="timeline-date-error"]')).toBeUndefined()
+    for (const id of ['timeline-from', 'timeline-to']) {
+      expect(p.app.one(`[id="${id}"]`)?.props['aria-invalid']).toBeUndefined()
+    }
     expect(p.api.applyFilters).toHaveBeenCalledTimes(1)
     p.app.unmount()
   })
@@ -81,8 +96,9 @@ describe('reversed date range page behavior', () => {
     p.api.fromFilter.value = '2026-12-15'
     p.api.toFilter.value = '2026-12-10'
     await Vue.nextTick()
-    const loadMore = p.app.find('button').find(button => p.app.textOf(button).includes('timeline.loadMore'))
-    await loadMore?.props.onClick?.()
+    const loadMore = p.app.find('[data-stub="button"]').find(button => p.app.textOf(button) === enI18n().t('timeline.loadMore'))
+    if (!loadMore || typeof loadMore.props.onClick !== 'function') throw new Error('Missing Load more action')
+    await loadMore.props.onClick()
     expect(p.api.loadMore).not.toHaveBeenCalled()
     expect(p.events.value.map(row => row.id)).toEqual(['previous'])
     p.app.unmount()

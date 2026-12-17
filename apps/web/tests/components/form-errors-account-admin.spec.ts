@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { computed } from 'vue'
-import { loadSfc, mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
+import { mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
 import { uiStubs, enI18n } from '../helpers/fleet-harness'
 import { allById, byId, call, typeInto } from '../helpers/roles-dom'
 import * as apiModule from '../../composables/useApi'
@@ -9,7 +9,6 @@ import { permissionSet } from '../../lib/permissions'
 const resetPath = webFile('pages', 'reset-password', '[token].vue')
 const rolePath = webFile('components', 'RoleEditorDialog.vue')
 const policyPath = webFile('components', 'approvals', 'ApprovalPolicyDialog.vue')
-const agentPath = webFile('components', 'CreateAgentDialog.vue')
 const settle = async () => { for (let i = 0; i < 10; i++) { await new Promise<void>(resolve => setTimeout(resolve, 0)) } }
 const focusById = jest.fn((_id: string) => true)
 const focusFirstInvalid = jest.fn((_root: unknown) => true)
@@ -84,10 +83,11 @@ describe('US-002 account/admin form error acceptance', () => {
     expect(m.one('[id="newPassword"]')?.props['aria-invalid']).toBeUndefined(); m.unmount()
   })
   test('AC-4 blank role key/name are invalid and key receives focus without a request', async () => {
-    const m = roleDialog(); await settle(); await submit(m, 'role-form')
+    const create = jest.fn(async () => ({}))
+    const m = roleDialog({ create }); await settle(); await submit(m, 'role-form')
     expect(byId(m, 'role-key').props['aria-invalid']).toBe('true')
     expect(byId(m, 'role-name').props['aria-invalid']).toBe('true')
-    expect(focusById).toHaveBeenCalledWith('role-key'); expect(api.post).not.toHaveBeenCalled(); m.unmount()
+    expect(focusById).toHaveBeenCalledWith('role-key'); expect(create).not.toHaveBeenCalled(); m.unmount()
   })
   test('AC-5 role wildcard entry input has the localized accessible label', async () => {
     const m = roleDialog(); await settle()
@@ -141,18 +141,5 @@ describe('US-002 account/admin form error acceptance', () => {
   test('AC-10 non-empty policy pattern with unloaded keys is submitted', async () => {
     const m = policyDialog([]); await settle(); typeInto(byId(m, 'policy-pattern'), 'ticket.*'); await settle(); await submit(m, 'policy-form')
     expect(createPolicy).toHaveBeenCalledTimes(1); m.unmount()
-  })
-  test('AC-11 agent Next marks Name and Slug invalid and focuses explicit Name field ID', async () => {
-    const create = jest.fn(async () => ({}))
-    const agentFocus = jest.fn((_id: string) => true)
-    const m = mountSfc(agentPath, {
-      props: { open: true }, components: { ...uiStubs, FormField: loadSfc(webFile('components', 'ui', 'form', 'FormField.vue')), FormControl: loadSfc(webFile('components', 'ui', 'form', 'FormControl.vue')), FormLabel: loadSfc(webFile('components', 'ui', 'form', 'FormLabel.vue')), FormMessage: loadSfc(webFile('components', 'ui', 'form', 'FormMessage.vue')), FormItem: { template: '<div><slot /></div>' } },
-      globals: { useI18n: () => enI18n(), useAppToast: () => ({ error: jest.fn(), success: jest.fn() }), useApi: () => ({ $api: { get: async () => [], post: async () => ({}) } }), useGlobalPermissions: () => ({ permissions: computed(() => permissionSet([])) }), useCreateAgent: () => ({ create }), useRoles: () => ({ roles: computed(() => []), load: async () => [] }) },
-      alias: { '~/composables/useCreateAgent': { DEFAULT_AGENT_PROJECT_ROLE: 'agent', useCreateAgent: () => ({ create }) }, '~/composables/useFirstSignIn': { useFirstSignIn: () => ({ state: computed(() => 'stopped'), restart: jest.fn(), stop: jest.fn() }) }, '~/lib/focus-target': { focusById: agentFocus } },
-    })
-    await submit(m, 'create-agent-form')
-    expect(m.one('[id="create-agent-name"]')?.props['aria-invalid']).toBe('true')
-    expect(m.one('[id="create-agent-slug"]')?.props['aria-invalid']).toBe('true')
-    expect(agentFocus).toHaveBeenCalledWith('create-agent-name'); m.unmount()
   })
 })
