@@ -8,7 +8,7 @@ import TicketFleetRuns from '~/components/TicketFleetRuns.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
 import { safePrUrl } from '~/lib/fleet-jobs'
-import { ticketFixHref, ticketNextStepHref } from '~/lib/ticket-next-step'
+import { ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'
 import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -487,7 +487,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
             <NuxtLink :to="`/${slug}/threads/${thread.id}`" class="flex flex-wrap items-center justify-between gap-2 px-3 py-3 hover:bg-muted">
               <span class="break-all text-link">{{ thread.title || thread.id }}</span>
               <span v-if="thread.status === 'ARCHIVED'" class="text-xs text-muted-foreground">{{ t('fleet.tickets.work.archived') }}</span>
-              <span v-else-if="thread.specPublished" class="text-xs text-muted-foreground">{{ t('fleet.tickets.work.published') }}</span>
+              <span v-else-if="ticketThreadSpecPublished(thread)" class="text-xs text-muted-foreground">{{ t('fleet.tickets.work.published') }}</span>
             </NuxtLink>
           </li>
         </ul>

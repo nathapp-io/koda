@@ -142,7 +142,11 @@ const worktree = (over: Record<string, unknown> = {}): ThreadWorktreeDto => ({
   ...over,
 })
 
-/** A REPO thread's single worktree row built from the thread's per-checkout fields, as the API mirrors them. */
+/**
+ * thread-grow-in-place US-015: a REPO thread's single worktree row. The thread row carries no checkout state any more
+ * (`writtenPaths`, `publishedSha`, `specPublished`, `lastWrite`, the PR fields), so the row's repository, branch and
+ * spec path are the ones the thread still names; everything per-checkout is the row's own.
+ */
 const worktreeOf = (thread: ThreadDetailDto): ThreadWorktreeDto => worktree({
   threadId: thread.id,
   repoId: thread.repoId ?? 'r1',
@@ -150,15 +154,6 @@ const worktreeOf = (thread: ThreadDetailDto): ThreadWorktreeDto => worktree({
   feature: thread.feature ?? 'add-auth',
   baseRef: thread.baseRef ?? 'main',
   specPath: thread.specPath ?? '',
-  writtenPaths: thread.writtenPaths,
-  publishedSha: thread.publishedSha,
-  specPublished: thread.specPublished,
-  lastWrite: thread.lastWrite,
-  prUrl: thread.prUrl ?? null,
-  prNumber: thread.prNumber ?? null,
-  prError: thread.prError ?? null,
-  prReviewJobId: thread.prReviewJobId ?? null,
-  prReviewError: thread.prReviewError ?? null,
 })
 
 const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => {
@@ -187,15 +182,11 @@ const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => {
     createdAt: '2026-10-14T00:00:00.000Z',
     activeJob: null,
     sendRefusal: null,
-    writtenPaths: [],
-    publishedSha: null,
-    specPublished: false,
-    lastWrite: null,
     handoff: { plan: null, run: null },
     ...over,
   }
-  // thread-grow-in-place US-014: a REPO thread carries one worktree row built from its old fields; a PROJECT thread
-  // carries the rows the test gave it (none unless it says otherwise).
+  // thread-grow-in-place US-014: a REPO thread carries one worktree row; a PROJECT thread carries the rows the test
+  // gave it (none unless it says otherwise).
   if (over.worktrees !== undefined) return merged
   return { ...merged, worktrees: merged.kind === 'REPO' ? [worktreeOf(merged)] : [] }
 }
@@ -444,10 +435,10 @@ function headTitle(head: CapturedHead): unknown {
 
 describe('US-016 published PR error detail wiring', () => {
   test('passes detail from lastWrite.pr to the status component', () => {
-    const page = mountPage({ thread: threadDetail({ lastWrite: {
+    const page = mountPage({ thread: threadDetail({ worktrees: [worktree({ lastWrite: {
       kind: 'published', jobId: 'w1', at: '2026-10-14T00:00:00.000Z', sha: 'abc1234', paths: [], ignored: [],
       pr: { error: 'pr_failed', detail: 'runner output https://example.test/error' },
-    } }) })
+    } })] }) })
     expect(page.app.one('[data-testid="page-pr-error-detail"]')?.props['data-detail']).toBe('runner output https://example.test/error')
     page.app.unmount()
   })
@@ -815,10 +806,10 @@ describe('US-006 AC14-AC15: pages/[project]/threads/[id].vue', () => {
 /**
  * thread-agents-modes US-012 AC-5, AC-10: the page's mode control and session approvals.
  *
- * The mode control is REPO-only (a PROJECT thread has no worktree to publish, so it is always
- * `read`; a WORKSPACE one is not even on this page), and its Full button follows `thread.mode.full`.
- * Approvals are a separate list from `pendingQuestion` and the assistant `pendingActions`: one card
- * per `pendingApprovals` entry, rendered by the page itself, decided through the controller.
+ * The mode control is offered on a REPO thread always and on a PROJECT thread once the viewer holds a mode key
+ * (thread-grow-in-place US-015); a WORKSPACE thread has no checkout and never shows it. Full follows
+ * `thread.mode.full`. Approvals are a separate list from `pendingQuestion` and the assistant `pendingActions`: one
+ * card per `pendingApprovals` entry, rendered by the page itself, decided through the controller.
  */
 
 /** The permission keys a REPO thread's mode control is limited to (US-005), plus the decision key of its approvals. */
@@ -844,13 +835,53 @@ describe('US-012 AC-5, AC-10: pages/[project]/threads/[id].vue — mode control 
     m.app.unmount()
   })
 
-  test('AC-5 (control): a PROJECT thread renders no ThreadModeControl', async () => {
-    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null }), permissions: MODE_KEYS })
+  // thread-grow-in-place US-015: a PROJECT thread takes the same three modes as a REPO thread, so the control is
+  // offered once the viewer holds a key for one of them — and never on a WORKSPACE thread, which has no checkout.
+  test('US-015 AC-1: a PROJECT thread renders ThreadModeControl when the viewer holds a mode key', async () => {
+    const m = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, mode: 'ask' }),
+      permissions: MODE_KEYS,
+    })
+    await m.settle()
+
+    const control = m.app.one('[data-testid="thread-mode"]')
+    expect(control).toBeDefined()
+    expect(m.app.one('[data-testid="thread-mode-ask"]')?.props.disabled).toBe(false)
+    expect(m.app.one('[data-testid="thread-mode-full"]')?.props.disabled).toBe(false)
+    m.app.unmount()
+  })
+
+  test('US-015 AC-1 (control): a PROJECT thread without a mode key offers no control at all', async () => {
+    const m = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null }),
+      permissions: ['thread.archive'],
+    })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-mode"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('US-015 AC-2: a WORKSPACE thread renders no ThreadModeControl', async () => {
+    // The same keys that show the control on a PROJECT thread (the positive half keeps this test honest: an absence
+    // assertion alone passes on a page that never renders the control).
+    const m = mountPage({
+      thread: threadDetail({ kind: 'WORKSPACE', repoId: null, baseRef: null, feature: null, homeProject: { slug: 'web', name: 'Web' } }),
+      permissions: MODE_KEYS,
+    })
     await m.settle()
 
     expect(m.app.one('[data-testid="thread-mode"]')).toBeUndefined()
     expect(m.app.one('[data-testid="thread-mode-ask"]')).toBeUndefined()
     m.app.unmount()
+
+    const project = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null }),
+      permissions: MODE_KEYS,
+    })
+    await project.settle()
+    expect(project.app.one('[data-testid="thread-mode"]')).toBeDefined()
+    project.app.unmount()
   })
 
   test('AC-5 (permissions): Full is disabled on the page when the caller lacks thread.mode.full', async () => {

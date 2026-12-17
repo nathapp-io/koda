@@ -41,10 +41,6 @@ const workspaceItem = (overrides: Record<string, unknown> = {}): ThreadDto => ({
   lastActivityAt: '2026-10-14T00:00:00.000Z',
   createdAt: '2026-10-14T00:00:00.000Z',
   activeJob: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   ...overrides,
 })
 

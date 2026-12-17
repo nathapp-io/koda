@@ -34,7 +34,7 @@ describe('useTicketNextStep', () => {
   })
 
   test('published discussions stay read only when threads are disabled', async () => {
-    const next = await composable(jest.fn(async () => ({ items: [{ id: 'x', status: 'ACTIVE', specPublished: true }], threadsEnabled: false })))
+    const next = await composable(jest.fn(async () => ({ items: [{ id: 'x', status: 'ACTIVE', worktrees: [{ specPublished: true }] }], threadsEnabled: false })))
     await next.load([], { runs: false, threads: true })
     expect(next.step.value).toEqual({ kind: 'openThread', threadId: 'x' })
   })

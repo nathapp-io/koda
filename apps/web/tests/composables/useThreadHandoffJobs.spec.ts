@@ -6,7 +6,7 @@ const detail = (): ThreadDetailDto => ({
   id: 't', repoId: 'repo', baseRef: 'main', feature: 'f', title: 'title', createdById: 'u', runnerId: null,
   backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0',
   tokens: null, specPath: 'spec.md', pendingQuestion: null, session: null, lastActivityAt: '', createdAt: '',
-  activeJob: null, sendRefusal: null, writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+  activeJob: null, sendRefusal: null,
   handoff: { plan: null, run: null },
 })
 const g = globalThis as Record<string, unknown>

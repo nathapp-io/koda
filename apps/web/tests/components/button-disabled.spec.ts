@@ -9,8 +9,7 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   id: 't', repoId: 'r', baseRef: 'main', feature: 'f', title: 'title', createdById: 'u', runnerId: 'r',
   backend: { kind: 'native', model: 'x' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: 'spec.md', pendingQuestion: null, session: null, lastActivityAt: '',
-  createdAt: '', activeJob: null, sendRefusal: null, writtenPaths: ['a.md'], publishedSha: null,
-  specPublished: true, lastWrite: null, handoff: { plan: null, run: null }, ...over,
+  createdAt: '', activeJob: null, sendRefusal: null, handoff: { plan: null, run: null }, ...over,
 })
 
 // thread-grow-in-place US-014: the bar takes the worktree row it acts on, which carries the written paths it counts.

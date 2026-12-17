@@ -52,10 +52,6 @@ const thread = (over: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
   createdAt: '',
   activeJob: null,
   sendRefusal: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   handoff: { plan: null, run: null },
   ...over,
 })

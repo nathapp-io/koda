@@ -6,12 +6,19 @@ import { enI18n, toastRecorder } from '../helpers/fleet-harness'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import type { FleetFlowDto, FleetFlowPage } from '~/lib/fleet-flows'
 
+/** thread-grow-in-place US-015: a REPO thread's published spec lives on its one worktree. */
+const worktree = (over: Record<string, unknown> = {}) => ({
+  id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'f-min', baseRef: 'main',
+  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', specPublished: true,
+  lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+  handoff: { plan: null, run: null }, ...over,
+})
 const thread = (overrides: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
   id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'f-min', title: 'Thread', createdById: 'u1',
   runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: '.nax/features/f-min/spec.md', pendingQuestion: null, session: null,
-  lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, writtenPaths: [], publishedSha: 'sha', specPublished: true,
-  lastWrite: null, handoff: { plan: null, run: null }, preApproval: null, ...overrides,
+  lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, worktrees: [worktree()],
+  handoff: { plan: null, run: null }, preApproval: null, ...overrides,
 })
 const flow = (state: string): FleetFlowDto => ({
   id: `f-${state}`, projectId: 'p1', repoId: 'r1', threadId: 't1', entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' },
@@ -53,7 +60,7 @@ describe('ThreadStartFlow', () => {
     available.mounted.unmount()
 
     const unpublished = await mountStart([], ['fleet.flow.create', 'fleet.flow.read'])
-    unpublished.mounted.setProps({ thread: thread({ specPublished: false }) })
+    unpublished.mounted.setProps({ thread: thread({ worktrees: [worktree({ specPublished: false })] }) })
     await Vue.nextTick()
     expect(unpublished.mounted.one('button')?.props.disabled).toBe(true)
     expect(unpublished.mounted.text()).toContain('This thread has no published spec to start a flow from.')

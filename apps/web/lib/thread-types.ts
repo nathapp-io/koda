@@ -20,8 +20,8 @@ export type ThreadAgent = 'claude' | 'codex' | 'cursor'
 
 /**
  * Runtime mirror of packages/fleet-protocol/src/threads.ts (`ThreadMode`), thread-agents-modes: the execution
- * profile a thread's turns run with. Only a REPO thread can be created with a mode other than `read`; PROJECT and
- * WORKSPACE threads have no worktree or publish and stay `read`.
+ * profile a thread's turns run with. A REPO or PROJECT thread may be created with any of the three
+ * (thread-grow-in-place US-015); a WORKSPACE thread has no checkout and stays `read`.
  */
 export type ThreadMode = 'read' | 'ask' | 'full'
 
@@ -112,8 +112,6 @@ export interface ThreadSession {
   contextReset: boolean
   reason: string | null
   at: string
-  /** Set while the runner reports the session's worktree stale; absent otherwise (fleet S5a §4). */
-  stale?: true
   /** Set when the session's runner lacks koda tools capability (fleet S5b US-007). */
   kodaToolsUnavailableOn?: string
   /** Set when a PROJECT session's runner lacks projectCode capability (fleet S5b 1c-b-D8). */
@@ -250,6 +248,11 @@ export interface ThreadPreApproval {
   costCapUsd: string
 }
 
+/**
+ * thread-grow-in-place US-015: the thread row no longer carries its checkout state. `writtenPaths`, `publishedSha`,
+ * `specPublished` and `lastWrite` are answered per worktree (`ThreadWorktreeDto`), as the PR fields below are, so a
+ * client that reads the thread row for them has nothing to read.
+ */
 export interface ThreadDto {
   id: string
   /** US-005: linked ticket summary; optional for older workspace payloads. */
@@ -300,11 +303,6 @@ export interface ThreadDto {
   createdAt: string
   /** The thread's current THREAD job, when one is not terminal. */
   activeJob: { id: string; state: string; requesterUserId?: string | null } | null
-  /** Distinct paths write_doc touched since the last publish. */
-  writtenPaths: string[]
-  publishedSha: string | null
-  specPublished: boolean
-  lastWrite: ThreadWriteResult | null
   preApproval: ThreadPreApproval | null
   /** Set after moving a thread to a different runner; the timeline marker follows this message sequence. */
   movedAt?: string | null
@@ -335,12 +333,6 @@ export interface ThreadQueuedTurn {
 export interface ThreadDetailDto extends ThreadDto {
   /** US-005: whether this ticket has an open VCS pull request. */
   ticketOpenPr?: boolean
-  /** Thread's current draft pull request / merge request, when one has been reported. */
-  prUrl?: string | null
-  prNumber?: number | null
-  prError?: string | null
-  prReviewJobId?: string | null
-  prReviewError?: string | null
   /** Present only when the active queued turn has an actionable placement explanation. */
   queuedTurn?: ThreadQueuedTurn | null
   sendRefusal: ThreadSendRefusal | null

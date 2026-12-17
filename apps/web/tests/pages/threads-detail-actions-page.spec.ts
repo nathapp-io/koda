@@ -51,10 +51,6 @@ const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   createdAt: '2026-10-14T00:00:00.000Z',
   activeJob: null,
   sendRefusal: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   handoff: { plan: null, run: null },
   // thread-grow-in-place US-014: the page renders the thread's worktrees through the strip, so its fixture carries the
   // REPO thread's one row (repository `r1`).

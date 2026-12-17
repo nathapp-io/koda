@@ -6,12 +6,12 @@ import { i18nStub, uiStubs } from '../helpers/fleet-harness'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
-  id: 't', kind: 'REPO', mode: 'full', prUrl: null, writtenPaths: ['src/file.ts'],
+  id: 't', kind: 'REPO', mode: 'full',
   repoId: 'r', baseRef: 'main', feature: 'f', title: 'title', createdById: 'u', runnerId: 'r',
   backend: { kind: 'native', model: 'x' }, status: 'ACTIVE', archivedAt: null, skills: [],
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: 'spec.md', pendingQuestion: null,
   session: null, lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null,
-  publishedSha: null, specPublished: true, lastWrite: null, handoff: { plan: null, run: null },
+  handoff: { plan: null, run: null },
   // pr-commands US-011/US-017: the detail always carries the pinned runner's PR capability.
   publishPrSupported: true, ...over,
 })
@@ -22,21 +22,25 @@ const Switch = defineComponent({
 })
 /**
  * thread-grow-in-place US-014: the dialog publishes one worktree row, which carries the written paths and the PR it
- * would push to. The fixture builds that row from the thread's old fields, so each case keeps asserting the same thing.
+ * would push to (thread-grow-in-place US-015: the thread row carries none of them any more).
  */
-const worktree = (threadValue: ThreadDetailDto): ThreadWorktreeDto => ({
-  id: 'tw1', threadId: threadValue.id, repoId: threadValue.repoId ?? 'r1', repo: 'acme/app',
-  feature: threadValue.feature ?? 'f', baseRef: threadValue.baseRef ?? 'main', specPath: threadValue.specPath ?? '',
-  writtenPaths: threadValue.writtenPaths, publishedSha: threadValue.publishedSha ?? null,
-  specPublished: threadValue.specPublished ?? false, lastWrite: null, stale: false,
-  prUrl: threadValue.prUrl ?? null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1', threadId: 't', repoId: 'r1', repo: 'acme/app',
+  feature: 'f', baseRef: 'main', specPath: 'spec.md',
+  writtenPaths: ['src/file.ts'], publishedSha: null,
+  specPublished: true, lastWrite: null, stale: false,
+  prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
   handoff: { plan: null, run: null },
+  ...over,
 })
-const mount = (value: ThreadDetailDto) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadPublishDialog.vue'), {
-  props: { open: true, paths: value.writtenPaths, thread: value, worktree: worktree(value) },
-  components: { ...uiStubs, Switch },
-  globals: { useI18n: () => i18nStub() },
-})
+const mount = (value: ThreadDetailDto, worktreeOver: Partial<ThreadWorktreeDto> = {}) => {
+  const row = worktree(worktreeOver)
+  return mountSfc(webFile('components', 'fleet', 'threads', 'ThreadPublishDialog.vue'), {
+    props: { open: true, paths: row.writtenPaths, thread: value, worktree: row },
+    components: { ...uiStubs, Switch },
+    globals: { useI18n: () => i18nStub() },
+  })
+}
 const click = (node: FakeNode | undefined) => { if (typeof node?.props.onClick === 'function') (node.props.onClick as () => void)() }
 
 describe('US-011 ThreadPublishDialog', () => {
@@ -67,7 +71,7 @@ describe('US-011 ThreadPublishDialog', () => {
     app.unmount()
   })
   test('AC-4 existing PR uses the existing PR label key', () => {
-    const app = mount(thread({ prUrl: 'https://github.com/o/r/pull/1' }))
+    const app = mount(thread(), { prUrl: 'https://github.com/o/r/pull/1' })
     const label = app.one('[data-testid="thread-publish-open-pr-label"]')
     expect(label && app.textOf(label)).toContain('fleet.threads.handoff.publishDialog.openPrExisting')
     app.unmount()
@@ -84,12 +88,12 @@ describe('US-011 ThreadPublishDialog', () => {
       },
     )
 
-    const withoutRowPr = mountRow(thread({ prUrl: 'https://github.com/o/r/pull/1' }), worktree(thread({ prUrl: null })))
+    const withoutRowPr = mountRow(thread(), worktree())
     expect(withoutRowPr.one('[data-testid="thread-publish-pr-link"]')).toBeUndefined()
     expect(withoutRowPr.textOf(withoutRowPr.one('[data-testid="thread-publish-open-pr-label"]') as FakeNode))
       .toContain('fleet.threads.handoff.publishDialog.openPr')
 
-    const withRowPr = mountRow(thread({ prUrl: null }), { ...worktree(thread({ prUrl: null })), prUrl: 'https://github.com/o/r/pull/2', prNumber: 2 })
+    const withRowPr = mountRow(thread(), worktree({ prUrl: 'https://github.com/o/r/pull/2', prNumber: 2 }))
     const link = withRowPr.one('[data-testid="thread-publish-pr-link"]')
     expect(link?.props.href).toBe('https://github.com/o/r/pull/2')
     expect(withRowPr.textOf(withRowPr.one('[data-testid="thread-publish-open-pr-label"]') as FakeNode))

@@ -117,8 +117,11 @@ function jobMarker(handoff: ThreadHandoffJob | null, command: 'PLAN' | 'RUN', de
 
 /**
  * The transcript: messages in seq order, with steered messages moved immediately before the latest
- * assistant message of their turn. The latest write and PLAN/RUN stay placed by timestamp; a move
- * marker follows its seq anchor.
+ * assistant message of their turn. The latest write of each worktree and the PLAN/RUN stay placed by
+ * timestamp; a move marker follows its seq anchor.
+ *
+ * thread-grow-in-place US-015: a thread's last Publish or Discard belongs to a worktree, so a thread with two worktrees
+ * shows one write marker per worktree that has one.
  */
 export function buildThreadTimeline(
   messages: readonly ChatMessageDto[],
@@ -126,10 +129,13 @@ export function buildThreadTimeline(
   jobs: HandoffJobs,
 ): ThreadTimelineEntry[] {
   const markers: Marker[] = []
-  if (thread.lastWrite !== null) {
+  for (const worktree of thread.worktrees ?? []) {
+    const lastWrite = worktree.lastWrite
+    if (lastWrite === null) continue
     markers.push({
-      entry: { kind: 'write', key: `write:${thread.lastWrite.jobId}`, write: thread.lastWrite },
-      anchor: parseTime(thread.lastWrite.at),
+      // A publish or discard job id names one worktree's write, so the marker stays keyed by it.
+      entry: { kind: 'write', key: `write:${lastWrite.jobId}`, write: lastWrite },
+      anchor: parseTime(lastWrite.at),
       rank: 0,
     })
   }

@@ -1,6 +1,7 @@
 import { isActiveJobState } from '~/lib/fleet-jobs'
 import type { TicketFleetJobDto } from '~/lib/fleet-types'
 import { ticketThreadStartLink } from '~/lib/ticket-thread-start'
+import type { ThreadWorktreeDto } from '~/lib/thread-types'
 
 export type TicketNextStep =
   | { kind: 'progress' | 'inspect' | 'result'; jobId: string }
@@ -97,7 +98,21 @@ export function ticketFixHref(step: Extract<TicketNextStep, { kind: 'review' }>,
   }
 }
 
-export type TicketDiscussion = { id: string; status: string; title?: string; specPublished?: boolean }
+export type TicketDiscussion = {
+  id: string
+  status: string
+  title?: string
+  /** thread-grow-in-place US-015: the thread's worktrees, oldest first (the API list answer carries them). */
+  worktrees?: Array<Pick<ThreadWorktreeDto, 'specPublished'>>
+}
+
+/**
+ * thread-grow-in-place US-015: the published spec belongs to a worktree, so a linked thread offers the plan step — and
+ * shows the published label on the ticket page — once its first worktree has published one.
+ */
+export function ticketThreadSpecPublished(thread: TicketDiscussion | null): boolean {
+  return thread?.worktrees?.[0]?.specPublished === true
+}
 
 /** Include read-only destinations even when there is no new work to dispatch. */
 export function ticketWorkAction(runs: TicketFleetJobDto[], links: TicketNextStepInput['links'], threads: TicketDiscussion[]): TicketNextStep | null {
@@ -115,6 +130,6 @@ export function ticketWorkAction(runs: TicketFleetJobDto[], links: TicketNextSte
   const step = ticketNextStep({ runs: current, links, thread })
   if (step?.kind === 'review' || step?.kind === 'implement') return step
   if (latest?.state === 'COMPLETED' && latest.command === 'RUN') return { kind: 'result', jobId: latest.id }
-  if (step?.kind === 'openThread' && thread?.specPublished && !plan) return { kind: 'plan', threadId: thread.id }
+  if (step?.kind === 'openThread' && ticketThreadSpecPublished(thread) && !plan) return { kind: 'plan', threadId: thread.id }
   return step
 }

@@ -20,7 +20,7 @@ function leafPaths(node: unknown, prefix = ''): string[] {
 // dynamic key (fleet.state.<STATE> ...), which used-keys-exist.spec cannot see.
 const ENUMS: Record<string, string[]> = {
   'fleet.state': ['QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING', 'COMPLETED', 'FAILED', 'ESCALATED', 'CRASHED', 'CANCELLED'],
-  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
+  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
   'fleet.repoReason': [
     'github_app_not_configured', 'github_app_key_unreadable', 'app_not_installed', 'app_permissions_insufficient',
     'repo_not_found', 'provider_unreachable', 'provider_error', 'vcs_connection_missing', 'vcs_connection_mismatch',
@@ -114,6 +114,14 @@ describe('Fleet locale parity (en and zh)', () => {
   test('AC-12: the thread-images misfit label is defined in both locales (US-013)', () => {
     expect(String(at(en, 'fleet.misfit.thread_images') ?? '').trim()).not.toBe('')
     expect(String(at(zh, 'fleet.misfit.thread_images') ?? '').trim()).not.toBe('')
+  })
+
+  // thread-grow-in-place US-015 AC-12: placement refuses a runner that cannot drive a PROJECT thread's worktrees with
+  // the `thread_worktrees` misfit, which the queued-job notice words through `fleet.misfit.<reason>`. Both locales
+  // must carry the copy a person reads.
+  test('US-015 AC-12: the thread_worktrees placement misfit string exists in both en.json and zh.json', () => {
+    expect(String(at(en, 'fleet.misfit.thread_worktrees') ?? '').trim()).not.toBe('')
+    expect(String(at(zh, 'fleet.misfit.thread_worktrees') ?? '').trim()).not.toBe('')
   })
 
   // thread-images US-013: the attach control words a refused file through a dynamic key

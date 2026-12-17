@@ -6,8 +6,7 @@ const thread = (backend: ThreadDto['backend']): ThreadDto => ({
   id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: null, title: 'Plan', createdById: 'u1',
   runnerId: 'rn1', backend, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0',
   tokens: null, specPath: null, pendingQuestion: null, session: null, lastActivityAt: '2026-01-01T00:00:00.000Z',
-  createdAt: '2026-01-01T00:00:00.000Z', activeJob: null, writtenPaths: [], publishedSha: null,
-  specPublished: false, lastWrite: null, preApproval: null,
+  createdAt: '2026-01-01T00:00:00.000Z', activeJob: null, preApproval: null, worktrees: [],
 })
 
 const tick: ThreadPreApproval = { userId: 'u1', at: '2026-11-09T06:36:35.837Z', costCapUsd: '3.0000' }

@@ -368,7 +368,8 @@ test('unified composer separates personal drafts and creates a project discussio
   await page.getByTestId('thread-create-form').locator('button[type="submit"]').click();
   const body = (await creation).postDataJSON();
   // thread-responsive-layout US-003: the untouched cap on a new-thread form is 10.
-  expect(body).toEqual({ kind: 'PROJECT', title, maxCostUsd: 10, backend: { kind: 'native' } });
+  // thread-grow-in-place US-015: a PROJECT create body carries the mode the person chose (read here, untouched).
+  expect(body).toEqual({ kind: 'PROJECT', title, maxCostUsd: 10, backend: { kind: 'native' }, mode: 'read' });
   await page.waitForURL(new RegExp('/' + SLUG + '/threads/[^/]+$'));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('aside a[href="/threads"]').first().click();

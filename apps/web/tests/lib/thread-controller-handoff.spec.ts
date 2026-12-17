@@ -26,10 +26,6 @@ const thread = (overrides: Record<string, unknown> = {}): ThreadDetailDto => ({
   lastActivityAt: '2026-10-14T00:00:00.000Z',
   createdAt: '2026-10-14T00:00:00.000Z',
   activeJob: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   sendRefusal: null,
   handoff: { plan: null, run: null },
   ...overrides,
@@ -77,7 +73,7 @@ describe('US-002 thread-controller handoff actions', () => {
   })
 
   test('US-002 AC-2: publish(repoId) resolves ok and reloads the thread into the controller ref', async () => {
-    const reloaded = thread({ specPublished: true, publishedSha: 'abc123' })
+    const reloaded = thread({ worktrees: [{ id: 'tw1', specPublished: true, publishedSha: 'abc123' }] })
     const get = jest.fn(async (path: string) => {
       if (path === THREAD_PATH) return reloaded
       throw new Error(`unexpected path ${path}`)

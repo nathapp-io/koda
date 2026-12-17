@@ -25,6 +25,8 @@ import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~
  * limited to the modes the caller holds the key for — own-row grants included, and another
  * creator's thread needs the any-row `thread.cap.update` authority (`allowedThreadModes`) — and the
  * cards decide through the same controller, so both land on the project-scoped routes.
+ * thread-grow-in-place US-015: a PROJECT thread takes the same modes, so it shows the control as
+ * soon as the viewer holds a key for one of them; a WORKSPACE thread never does.
  *
  * thread-grow-in-place US-014: the per-checkout panels — PR status, stale banner and Publish, Discard, Plan and Run —
  * belong to each worktree, so the page renders `ThreadWorktreeStrip` (one row per worktree) in their place and takes
@@ -109,8 +111,16 @@ const discardAuthority = computed(() => ({
   anyRow: permissions.value.has('thread.message.send'),
   ownRow: permissions.value.hasOwn('thread.message.send'),
 }))
-/** Only a REPO thread has a worktree to publish, so only it can run in a mode other than `read`. */
-const showModeControl = computed(() => controller.thread.value?.kind === 'REPO')
+/**
+ * thread-agents-modes US-012: a REPO thread shows its mode control. thread-grow-in-place US-015: a PROJECT thread
+ * takes the same three modes, so it shows the control once the viewer holds a key for at least one of them
+ * (`allowedModes`); a WORKSPACE thread has no checkout to run a mode against and never shows it.
+ */
+const showModeControl = computed(() => {
+  const kind = controller.thread.value?.kind
+  if (kind === 'WORKSPACE') return false
+  return kind === 'REPO' || allowedModes.value.length > 0
+})
 const pendingApprovals = computed(() => controller.thread.value?.pendingApprovals ?? [])
 // Both questions and session approvals steer the running job on its requester's behalf.
 const canAnswer = computed(() => {

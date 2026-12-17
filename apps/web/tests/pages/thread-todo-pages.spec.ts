@@ -14,7 +14,7 @@ const detail = (id: string, todos?: ThreadDetailDto['todos']): ThreadDetailDto =
   backend: { kind: 'native', model: 'gpt-5' }, status: 'ACTIVE', archivedAt: null, skills: [],
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: null, pendingQuestion: null,
   pendingApprovals: [], session: null, lastActivityAt: '', createdAt: '', activeJob: null,
-  writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null, sendRefusal: null,
+  sendRefusal: null,
   handoff: { plan: null, run: null }, ...(todos === undefined ? {} : { todos }),
 })
 const todos = (count: number) => ({ source: 'tool' as const, updatedAt: '', items: Array.from({ length: count }, (_, i) => ({ text: `todo ${i}`, status: 'pending' as const })) })

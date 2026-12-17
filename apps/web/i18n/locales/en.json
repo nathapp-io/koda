@@ -2464,6 +2464,7 @@
       "thread_capacity": "Runner is at thread capacity",
       "thread_backend": "Runner does not offer this thread backend",
       "thread_modes": "Runner does not support this thread mode",
+      "thread_worktrees": "Runner cannot manage worktrees for this thread",
       "threads_disabled": "Threads are disabled on this runner",
       "thread_write": "Runner cannot perform thread writes",
       "thread_images": "Runner cannot read thread images",

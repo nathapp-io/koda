@@ -31,7 +31,7 @@ const threadDto = (queued?: ThreadDetailDto['queuedTurn']): ThreadDetailDto => (
   id: 'th1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'f', title: 'Queued thread', createdById: 'u1',
   runnerId: 'rn1', backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: null, pendingQuestion: null, session: null, lastActivityAt: '',
-  createdAt: '', activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+  createdAt: '', activeJob: null,
   preApproval: null, sendRefusal: null, handoff: { plan: null, run: null },
   ...(queued === undefined ? {} : { queuedTurn: queued }),
 })

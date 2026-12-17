@@ -51,10 +51,6 @@ const thread = (overrides: Record<string, unknown> = {}): ThreadDetailDto => ({
   createdAt: '2026-10-14T00:00:00.000Z',
   activeJob: null,
   sendRefusal: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   handoff: { plan: null, run: null },
   ...overrides,
 })
@@ -220,15 +216,6 @@ describe('US-001 thread handoff action rules', () => {
 describe('US-014 handoff rules read the worktree row', () => {
   test('US-014 AC-9: handoffActionState(thread, worktree, messages, publish) reports nothingToPublish for a read-mode thread whose worktree has writtenPaths []', () => {
     const t = thread({ mode: 'read' })
-    const w = worktree({ writtenPaths: [] })
-
-    expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
-  })
-
-  // The thread row's own (legacy) written paths no longer satisfy a read-mode publish: the worktree row is the one the
-  // API reads, so a worktree with no path stays blocked even while the legacy field still carries one.
-  test('a read-mode thread is blocked when only the thread row has a written path', () => {
-    const t = thread({ mode: 'read', writtenPaths: ['.nax/features/f/spec.md'] })
     const w = worktree({ writtenPaths: [] })
 
     expect(handoffActionState(t, w, [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })

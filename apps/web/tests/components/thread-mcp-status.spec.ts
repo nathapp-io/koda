@@ -130,8 +130,8 @@ describe('US-023 ThreadMcpStatus', () => {
       createdById: 'u1', runnerId: 'r1', backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null,
       skills: [], maxCostUsd: '5', costUsd: '0', tokens: null, specPath: null, pendingQuestion: null,
       session: { jobId: 'j1', state: 'live', resumed: false, contextReset: false, reason: null, at: 'now', mcp: status },
-      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null, writtenPaths: [],
-      publishedSha: null, specPublished: false, lastWrite: null, handoff: { plan: null, run: null }, preApproval: null,
+      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null,
+      handoff: { plan: null, run: null }, preApproval: null,
     }
     const app = mountSfc(timelineFile, {
       props: { thread, messages: [], isCreator: true, canAnswer: true },
@@ -150,8 +150,8 @@ describe('US-023 ThreadMcpStatus', () => {
       createdById: 'u1', runnerId: 'r1', backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null,
       skills: [], maxCostUsd: '5', costUsd: '0', tokens: null, specPath: null, pendingQuestion: null,
       session: { jobId: 'j1', state: 'live', resumed: false, contextReset: false, reason: null, at: 'now' },
-      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null, writtenPaths: [],
-      publishedSha: null, specPublished: false, lastWrite: null, handoff: { plan: null, run: null }, preApproval: null,
+      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null,
+      handoff: { plan: null, run: null }, preApproval: null,
     } as ThreadDetailDto
     const marker = defineComponent({ setup: () => () => h('div', { 'data-testid': 'thread-mcp-status' }) })
     const app = mountSfc(timelineFile, {
@@ -170,8 +170,8 @@ describe('US-023 ThreadMcpStatus', () => {
       createdById: 'u1', runnerId: 'r1', backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null,
       skills: [], maxCostUsd: '5', costUsd: '0', tokens: null, specPath: null, pendingQuestion: null,
       session: { jobId: 'j1', state: 'live', resumed: false, contextReset: false, reason: null, at: 'now', mcp: signInStatus },
-      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null, writtenPaths: [],
-      publishedSha: null, specPublished: false, lastWrite: null, handoff: { plan: null, run: null }, preApproval: null,
+      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null,
+      handoff: { plan: null, run: null }, preApproval: null,
     }
     const app = mountSfc(timelineFile, {
       props: { thread, messages: [], isCreator: true, canAnswer: true, slug: 'proj' },

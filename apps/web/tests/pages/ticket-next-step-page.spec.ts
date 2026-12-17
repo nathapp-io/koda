@@ -112,7 +112,7 @@ describe('ticket next-step page', () => {
   })
 
   test('a published thread offers planning only with both grants', async () => {
-    const threads = { items: [{ id: 'published', status: 'ACTIVE', specPublished: true }] }
+    const threads = { items: [{ id: 'published', status: 'ACTIVE', worktrees: [{ specPublished: true }] }] }
     for (const allowed of [false, true]) {
       const keys = allowed ? ['thread.read', 'thread.plan', 'fleet.job.dispatch'] : ['thread.read']
       const { app } = mountTicketPage({ keys, threads })
@@ -121,5 +121,28 @@ describe('ticket next-step page', () => {
       expect(byId(app, 'ticket-primary-action')?.props.to).toEqual({ path: '/web/threads/published' })
       app.unmount()
     }
+  })
+
+  // thread-grow-in-place US-015 AC-11: the published label reads the linked thread's first worktree, not the thread
+  // row (which no longer carries `specPublished`).
+  test('US-015 AC-11: the ticket page shows the published label for a linked thread whose worktrees[0].specPublished is true', async () => {
+    const { app } = mountTicketPage({
+      keys: ['thread.read'],
+      threads: { items: [
+        { id: 'published', status: 'ACTIVE', worktrees: [{ specPublished: true }] },
+        { id: 'draft', status: 'ACTIVE', worktrees: [{ specPublished: false }] },
+      ] },
+    })
+    await settle()
+
+    const rowFor = (id: string): FakeNode | undefined =>
+      app.find('[data-stub="nuxt-link"]').find(node => node.props.to === `/web/threads/${id}`)
+    const published = rowFor('published')
+    const draft = rowFor('draft')
+    expect(published).toBeDefined()
+    expect(draft).toBeDefined()
+    expect(published ? app.textOf(published) : '').toContain('Spec published')
+    expect(draft ? app.textOf(draft) : '').not.toContain('Spec published')
+    app.unmount()
   })
 })
