@@ -134,6 +134,8 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
       }),
     },
     threadIngestCursor: { upsert: vi.fn(async () => cursor) },
+    // thread-grow-in-place US-003: every write-path and session_started fold mirrors onto the thread's only worktree.
+    threadWorktree: { updateMany: vi.fn(async () => ({ count: 1 })) },
     // 1b-D4: the runner's stored capabilities decide the tools notice; a job with no runner never reads this.
     runner: { findUnique: vi.fn(async () => opts.runner ?? null) },
     $executeRaw: vi.fn(async () => 0),

@@ -237,7 +237,10 @@ export class ThreadJobEffects {
     const job = await this.prisma.client.fleetJob.findUnique({ where: { id: command.jobId }, select: { id: true, threadId: true } });
     if (!job?.threadId) return;
     const lastWrite: ThreadWriteResult = { kind: 'publish_failed', jobId: command.jobId, at: new Date().toISOString(), reason: detail.slice(0, 64) };
-    await this.prisma.client.chatThread.update({ where: { id: job.threadId }, data: { lastWrite: lastWrite as unknown as Prisma.InputJsonValue } });
+    const data = { lastWrite: lastWrite as unknown as Prisma.InputJsonValue };
+    await this.prisma.client.chatThread.update({ where: { id: job.threadId }, data });
+    // thread-grow-in-place US-003: the thread's only worktree row carries the same outcome.
+    await this.prisma.client.threadWorktree.updateMany({ where: { threadId: job.threadId }, data });
   }
 
   /**

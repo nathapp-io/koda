@@ -1446,7 +1446,8 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
       update: vi.fn(async () => ({})),
     };
     const fleetRepo = { findUnique: vi.fn(async () => repo) };
-    const prisma = { client: { chatThread, fleetRepo } };
+    const threadWorktree = { updateMany: vi.fn(async () => ({ count: 1 })) };
+    const prisma = { client: { chatThread, fleetRepo, threadWorktree } };
     const repository = new PrismaChatThreadRepository(
       prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(),

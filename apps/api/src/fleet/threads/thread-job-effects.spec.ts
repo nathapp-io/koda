@@ -171,8 +171,9 @@ const publishCommand = (over: Partial<FleetCommandRecord> = {}): FleetCommandRec
 /** A fake whose thread row takes `lastWrite` writes; the job row resolves to the command's thread. */
 function publishPrisma() {
   const chatThread = { update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })) };
-  const client = { chatThread, fleetJob: { findUnique: vi.fn(async () => ({ id: 'JP', threadId: 'T' })) }, fleetCommand: { update: vi.fn(async () => ({})) }, chatMessage: {} };
-  return { prisma: { client } as never, chatThread };
+  const threadWorktree = { updateMany: vi.fn(async () => ({ count: 1 })) };
+  const client = { chatThread, threadWorktree, fleetJob: { findUnique: vi.fn(async () => ({ id: 'JP', threadId: 'T' })) }, fleetCommand: { update: vi.fn(async () => ({})) }, chatMessage: {} };
+  return { prisma: { client } as never, chatThread, threadWorktree };
 }
 
 describe('ThreadJobEffects.onInputAck for THREAD_PUBLISH (US-004)', () => {

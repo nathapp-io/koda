@@ -51,16 +51,23 @@ export async function seedThreadJobFor(
   const kind = options.kind ?? 'REPO';
   const projectId = options.projectId ?? world.projectId;
   const createdById = options.createdById ?? world.ids.dev;
+  const baseRef = 'trunk';
+  const specPath = `.nax/features/${feature}/spec.md`;
   const thread = await prisma.chatThread.create({
     data: {
-      projectId, kind, repoId: kind === 'REPO' ? world.repoId : null, baseRef: kind === 'REPO' ? 'trunk' : null, feature: kind === 'REPO' ? feature : null, title: 'Thread fixture',
+      projectId, kind, repoId: kind === 'REPO' ? world.repoId : null, baseRef: kind === 'REPO' ? baseRef : null, feature: kind === 'REPO' ? feature : null, title: 'Thread fixture',
       createdById, runnerId: runner.runnerId, backend: { kind: 'native', model: 'm1' }, skills: [],
-      specPath: kind === 'REPO' ? `.nax/features/${feature}/spec.md` : null,
+      specPath: kind === 'REPO' ? specPath : null,
     },
   });
+  // thread-grow-in-place US-003: a REPO thread's one checkout is mirrored on its ThreadWorktree row (US-002's
+  // create inserts it the same way), so every seeded REPO thread has the row later stories read and write.
+  if (kind === 'REPO') {
+    await prisma.threadWorktree.create({ data: { threadId: thread.id, repoId: world.repoId, feature, baseRef, specPath } });
+  }
   const job = await prisma.fleetJob.create({
     data: {
-      projectId, repoId: world.repoId, ref: 'trunk', command: 'THREAD', feature: `thread-${thread.id}`,
+      projectId, repoId: world.repoId, ref: baseRef, command: 'THREAD', feature: `thread-${thread.id}`,
       profiles: [], selectorLabels: [], maxCostUsd: new Prisma.Decimal(5), requestedById: createdById,
       state: 'RUNNING', runnerId: runner.runnerId, leaseEpoch: 1, firstStartedAt: new Date(), threadId: thread.id,
     },

@@ -45,6 +45,7 @@ function publishRepo(opts: Opts = {}) {
   const prisma = {
     client: {
       chatThread: { findFirst: vi.fn(async () => (opts.thread === null ? null : thread)), update: vi.fn(async () => ({})) },
+      threadWorktree: { updateMany: vi.fn(async () => ({ count: 1 })) },
       project: { findUnique: vi.fn(async () => ({ slug: 'web' })) },
       user: { findUnique: vi.fn(async () => ({ name: 'Publisher' })) },
       fleetJob: { findFirst: vi.fn(async () => (active

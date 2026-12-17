@@ -713,6 +713,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         ...notice,
       };
       await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
+      // thread-grow-in-place US-003: the start marks the thread's only worktree stale when the line says so, and
+      // clears it when the line carries no `stale` (a start on the current branch tip).
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { stale: line.stale === true } });
       return { errored: [], ended: false };
     }
     // A close or failure keeps resumed and contextReset only when the stored session belongs to this job; otherwise
@@ -915,6 +918,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // update with empty data. The caller still marks the thread changed, so the live event is emitted.
     const data = this.writePatchData(patch);
     if (Object.keys(data).length > 0) await db.chatThread.update({ where: { id: threadId }, data });
+    // thread-grow-in-place US-003: the same write state mirrors onto the thread's only worktree row, the patch
+    // without its thread-only `session` key; a `discarded` line clears the worktree's stale.
+    const worktreeData = this.worktreePatchData(patch, line.type === 'discarded' ? false : undefined);
+    if (Object.keys(worktreeData).length > 0) await db.threadWorktree.updateMany({ where: { threadId }, data: worktreeData });
     return line.type === 'published' ? {
       threadId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
       ...(line.pr !== undefined ? { pr: line.pr } : {}),
@@ -932,6 +939,24 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
     if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
     if (patch.session !== undefined) data.session = patch.session as unknown as Prisma.InputJsonValue;
+    return data;
+  }
+
+  /**
+   * thread-grow-in-place US-003: maps the same fold patch onto `ThreadWorktree` columns — every write-state key
+   * `writePatchData` maps except the thread's own `session`; `stale` comes from the line when it implies one
+   * (`discarded` clears it, a `session_started` sets it).
+   */
+  private worktreePatchData(patch: WriteFoldPatch, stale?: boolean): Prisma.ThreadWorktreeUpdateManyMutationInput {
+    const data: Prisma.ThreadWorktreeUpdateManyMutationInput = {};
+    if (patch.writtenPaths !== undefined) data.writtenPaths = patch.writtenPaths;
+    if (patch.publishedSha !== undefined) data.publishedSha = patch.publishedSha;
+    if (patch.prUrl !== undefined) data.prUrl = patch.prUrl;
+    if (patch.prNumber !== undefined) data.prNumber = patch.prNumber;
+    if (patch.prError !== undefined) data.prError = patch.prError;
+    if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
+    if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
+    if (stale !== undefined) data.stale = stale;
     return data;
   }
 

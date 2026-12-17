@@ -870,7 +870,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         if (active.state !== 'RUNNING' || !active.runnerId) throw new ConflictAppException({}, 'threads.busy');
         // Permissions P1 US-002: publishing into a live turn steers it, so only the turn's requester may do it.
         this.assertOwnLiveSession(active, userId);
-        if (openPr) await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) } });
+        if (openPr) await this.markPrRequested(thread.id, userId);
         await this.jobs.createCommand({ runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch, payload: openPr ? { openPr: true, prBody } : {} });
         await this.audit.record({ key: threadAuditKey('publish', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `publish into session ${active.id}` });
         notifyRunnerId = active.runnerId;
@@ -885,7 +885,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // PUBLISH job created now would run ahead of it. `nothingToPublish` keeps its precedence: it is the stronger
       // answer, and a thread with no changes has nothing for a queued follow-up to overtake.
       if (inFlight) throw new ConflictAppException({}, 'threads.turnRunning');
-      if (openPr) await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) } });
+      if (openPr) await this.markPrRequested(thread.id, userId);
       const job = await this.createThreadJob(thread, 'PUBLISH', undefined, undefined, { id: userId, type: actorTypeFor(userId) }, openPr && prBody !== null ? { openPr: true, prBody } : undefined);
       await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
       await this.activity.record({ actorType: 'USER', actorId: userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id, projectId: thread.projectId, responsibleUserId: userId, payload: { repoId: repoFields.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: repoFields.baseRef } });
@@ -896,6 +896,16 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     if (notifyRunnerId) this.notifier.notify(notifyRunnerId);
     if (placeJobId) await this.placement.placeJob(placeJobId);
     return result;
+  }
+
+  /**
+   * thread-grow-in-place US-003: records who asked for the draft PR on the thread and mirrors it onto the thread's
+   * only worktree row. Caller holds the thread row lock.
+   */
+  private async markPrRequested(threadId: string, userId: string): Promise<void> {
+    const data = { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) };
+    await this.prisma.client.chatThread.update({ where: { id: threadId }, data });
+    await this.prisma.client.threadWorktree.updateMany({ where: { threadId }, data });
   }
 
   /**
@@ -930,12 +940,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * this thread's own bookkeeping and nothing else reads it inside a transaction.
    */
   async recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void> {
-    await this.prisma.client.chatThread.update({
-      where: { id: threadId },
-      data: 'jobId' in update
-        ? { prReviewJobId: update.jobId, prReviewError: null }
-        : { prReviewError: update.error },
-    });
+    const data = 'jobId' in update
+      ? { prReviewJobId: update.jobId, prReviewError: null }
+      : { prReviewError: update.error };
+    await this.prisma.client.chatThread.update({ where: { id: threadId }, data });
+    // thread-grow-in-place US-003: the thread's only worktree row carries the same review outcome.
+    await this.prisma.client.threadWorktree.updateMany({ where: { threadId }, data });
   }
 
   /**
