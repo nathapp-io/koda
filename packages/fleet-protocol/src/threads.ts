@@ -223,7 +223,11 @@ export interface ThreadAssign {
   projectRepos?: ProjectRepoAssign[];
   /** Fleet S5b 1c-b: project repositories this session cannot read; at most PROJECT_CODE_LIMITS.maxUnavailable. */
   projectReposUnavailable?: ProjectRepoUnavailable[];
-  /** Worktrees the PROJECT session can write; absent on older runners or without the capability. */
+  /**
+   * Worktrees the PROJECT session can write; absent on older runners or without the capability. US-013 (F1): a
+   * PROJECT PUBLISH or DISCARD carries the one worktree it addresses (its own `feature` is the branch published and
+   * discarded to) — `targetRepoId` names that worktree among them.
+   */
   worktrees?: ThreadWorktreeAssign[];
   /** Repository addressed by a PUBLISH or DISCARD assignment on a worktree-capable runner. */
   targetRepoId?: string;

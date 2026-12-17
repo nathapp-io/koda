@@ -102,8 +102,15 @@ describeDb('thread worktree placement and token grants (PG + HTTP)', () => {
     ]);
   });
   it.each(['PUBLISH', 'DISCARD'] as const)('AC-7: assigns %s targetRepoId from the turn', async action => {
-    const { job, runner } = await seed(action, 'PROJECT', true, 'QUEUED');
-    expect(assignedThread(await sync(runner.apiKey, { capabilities: CAPS }), job.id).targetRepoId).toBe(world.repoId);
+    const { job, thread, runner } = await seed(action, 'PROJECT', true, 'QUEUED');
+    // US-013 (F1): the addressed worktree row rides along, so the runner publishes and discards on its own feature
+    // (a PROJECT thread's `feature` on the ASSIGN is the `thread-<id>` placeholder).
+    await worktree(thread.id, world.repoId, 'app-f');
+    const assigned = assignedThread(await sync(runner.apiKey, { capabilities: CAPS }), job.id);
+    expect(assigned.targetRepoId).toBe(world.repoId);
+    expect(assigned.worktrees).toEqual([expect.objectContaining({
+      repoId: world.repoId, owner: 'acme', name: 'app', feature: 'app-f', baseRef: 'trunk',
+    })]);
   });
   it('AC-8: legacy REPO PUBLISH assign has neither new key', async () => {
     const { job, runner } = await seed('PUBLISH', 'REPO', false, 'QUEUED');

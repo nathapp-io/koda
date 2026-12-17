@@ -511,7 +511,7 @@ export class ThreadJobRun {
       await runThreadAction({
         deps: {
           ...this.deps,
-          publishPullRequest: this.prStep(row, thread, { worktree: target.worktree, feature: thread.feature }),
+          publishPullRequest: this.prStep(row, thread, { worktree: target.worktree, feature: target.feature }),
         },
         row, thread, writer,
         transition: (to, reason) => this.events.transition(to, reason), halted: () => this.halted,

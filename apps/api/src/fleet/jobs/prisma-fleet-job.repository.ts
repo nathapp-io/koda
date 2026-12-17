@@ -55,6 +55,16 @@ function toRuleOverrideSummary(value: unknown): JobRuleOverrideSummary | null {
 }
 
 /**
+ * thread-grow-in-place US-011/US-013: the worktree columns a THREAD ASSIGN carries — the repository's data, the
+ * worktree's branch (`feature`) and its base ref. Every worktree row of a PROJECT SESSION, and the one worktree a
+ * PROJECT PUBLISH or DISCARD addresses, are read with this select.
+ */
+const ASSIGN_WORKTREE_SELECT = {
+  repoId: true, feature: true, baseRef: true,
+  repo: { select: { owner: true, name: true, defaultBranch: true, provider: true, host: true } },
+} as const;
+
+/**
  * US-008 (#370): the rule files of a stored override, read defensively: a row koda did not write is not trusted,
  * so an entry that is not a `{ path, content }` pair is dropped rather than sent to a runner.
  */
@@ -549,11 +559,15 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         feature: true, title: true, kind: true,
         ...(turn.action === 'SESSION' ? { worktrees: {
           orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
-          select: { repoId: true, feature: true, baseRef: true, repo: { select: { owner: true, name: true, defaultBranch: true, provider: true, host: true } } },
+          select: ASSIGN_WORKTREE_SELECT,
         } } : {}),
       },
     });
     if (!thread) return null;
+    // thread-grow-in-place US-013 (F1): a PROJECT PUBLISH or DISCARD addresses one worktree, and the ASSIGN carries
+    // that row so the runner publishes (and discards) on the worktree's own feature instead of the thread's
+    // `thread-<id>` placeholder. It is read here rather than in the thread select above: a REPO thread's action keeps
+    // its single `threads/<id>/wt` layout and reads no worktree row at all.
     // thread-images US-005: the turn's initial message carries its images, in `position` order, so the runner reads
     // the same refs a live `THREAD_INPUT` would. A message row read without the relation (an older stub) carries none.
     //
@@ -574,7 +588,16 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     const text = lead === null ? null : [lead, ...joined].map((row) => row.content).join('\n\n');
     // Every PROJECT SESSION carries the full count into placement, even for an old runner.
     // One row per repository of this project: do not apply the mirror repository cap here.
-    const worktrees = thread.kind === 'PROJECT' && turn.action === 'SESSION' ? thread.worktrees ?? [] : undefined;
+    const sessionWorktrees = thread.kind === 'PROJECT' && turn.action === 'SESSION' ? thread.worktrees ?? [] : undefined;
+    // US-013 (F1): the one worktree a PROJECT PUBLISH or DISCARD addresses, named by the turn's repository.
+    const actionWorktree = thread.kind === 'PROJECT' && turn.action !== 'SESSION' && turn.repoId
+      ? await this.db.threadWorktree.findUnique({
+        where: { threadId_repoId: { threadId: turn.threadId, repoId: turn.repoId } },
+        select: ASSIGN_WORKTREE_SELECT,
+      })
+      : null;
+    const worktrees = sessionWorktrees
+      ?? (actionWorktree === null ? undefined : [actionWorktree]);
     return {
       ...(worktrees ? { worktrees: worktrees.map(w => ({
         repoId: w.repoId, feature: w.feature, baseRef: w.baseRef,

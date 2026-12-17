@@ -75,6 +75,26 @@ const worktreesOf = (origins: Record<string, Origin>): ThreadWorktreeAssign[] =>
   feature: spec.feature, baseRef: 'main',
 }));
 
+/**
+ * The ASSIGN's thread block of a PROJECT PUBLISH or DISCARD job, as the API builds it: the addressed worktree row
+ * (its own feature `f2`), the turn's `targetRepoId`, and the thread's `thread-<id>` placeholder feature — a PROJECT
+ * thread has no feature of its own, so the worktree row is the only place the runner learns the branch.
+ */
+const projectActionThread = (
+  f: Fixture, action: 'PUBLISH' | 'DISCARD', over: Partial<ThreadAssign> = {},
+): Partial<ThreadAssign> => ({
+  action,
+  targetRepoId: LIB.repoId,
+  worktrees: [worktreeEntryFor(f.origins, LIB.repoId)],
+  ...over,
+});
+
+const worktreeEntryFor = (origins: Record<string, Origin>, repoId: string): ThreadWorktreeAssign => {
+  const entry = worktreesOf(origins).find((candidate) => candidate.repoId === repoId);
+  if (entry === undefined) throw new Error(`fixture worktree ${repoId} missing`);
+  return entry;
+};
+
 interface Fixture {
   readonly root: string;
   readonly homeDir: string;
@@ -188,7 +208,10 @@ async function session(f: Fixture, options: SessionOptions = {}) {
 
 interface ActionOptions {
   readonly action: 'PUBLISH' | 'DISCARD';
-  /** The thread block the ASSIGN carries; `targetRepoId` names the worktree's repository. */
+  /**
+   * The thread block the ASSIGN carries, in the API's production shape: a PROJECT action carries the addressed
+   * worktree row plus `targetRepoId`, and the thread's `thread-<id>` placeholder feature.
+   */
   readonly thread: Partial<ThreadAssign>;
   /** The job's own repository, which for a PUBLISH or DISCARD job is the worktree's repository. */
   readonly repo?: RepoSpec;
@@ -207,7 +230,7 @@ async function action(f: Fixture, options: ActionOptions) {
     assign: assignFor('THREAD', {
       jobId, ref: 'main',
       repo: { provider: 'github', owner: repo.owner, name: repo.name, defaultBranch: 'main', cloneUrl: originFor(f.origins, repo.name).url },
-      thread: threadBase({ action: options.action, feature: repo.feature, ...options.thread }),
+      thread: threadBase({ action: options.action, ...options.thread }),
     }),
     leaseEpoch: 1, repoKey: `${repo.owner}/${repo.name}`, jobDir,
   });
@@ -253,7 +276,8 @@ describe('PUBLISH and DISCARD jobs name one worktree (US-013)', () => {
 
     const ctx = await action(f, {
       action: 'PUBLISH',
-      thread: { targetRepoId: LIB.repoId, openPr: true, prBody: 'Ship r2' },
+      // The production-shaped ASSIGN: the worktree row the turn addresses, and the thread's placeholder feature.
+      thread: projectActionThread(f, 'PUBLISH', { openPr: true, prBody: 'Ship r2' }),
       // The PR step of the job pushes its worktree's branch to its own repository; an unauthenticated `file://`
       // origin needs no helper, so the push is real and lands on the r2 origin.
       prStep: async (input) => {
@@ -266,13 +290,15 @@ describe('PUBLISH and DISCARD jobs name one worktree (US-013)', () => {
       },
     });
 
-    // The publication addressed r2's worktree over r2's repository key, on r2's feature branch.
+    // The publication addressed r2's worktree over r2's repository key, on the worktree's own feature `f2` — never
+    // the thread's `thread-<id>` placeholder.
     expect(ctx.publishInputs).toHaveLength(1);
     expect(ctx.publishInputs[0]).toMatchObject({
       worktree: f.worktreeDir('lib'), repoKey: 'acme/lib', feature: 'f2',
       identity: { name: 'koda-fleet[bot]', email: 'koda-fleet[bot]@users.noreply.github.com' },
     });
     expect(await git(f.cloneDir('lib'), 'show', 'refs/heads/feat/f2:docs/a.md')).toBe('r2 document');
+    expect(await hasRef(f, 'lib', `refs/heads/feat/thread-${threadId}`)).toBe(false);
     // feat/f2 reached the r2 origin, and the PR step ran for that worktree with the job's own r2 repository.
     expect(await git(originFor(f.origins, 'lib').dir, 'show', 'refs/heads/feat/f2:docs/a.md')).toBe('r2 document');
     expect(ctx.prInputs).toHaveLength(1);
@@ -283,16 +309,28 @@ describe('PUBLISH and DISCARD jobs name one worktree (US-013)', () => {
     expect(await f.read('app', 'docs/b.md')).toBe('r1 work in progress\n');
   });
 
-  test('AC-2: a DISCARD job targeting r2 resets the r2 worktree and keeps r1\'s uncommitted file', async () => {
+  test('AC-2: a DISCARD job targeting r2 resets the r2 worktree to feat/f2\'s tip and keeps r1\'s uncommitted file', async () => {
     const f = await fixture();
     await prepareProject(f);
+    // feat/f2 in the r2 clone carries a commit of its own, so the tip a discard re-detaches to is distinguishable
+    // from origin/main — which is what a discard on the wrong feature would reach.
+    const base = await git(f.worktreeDir('lib'), 'rev-parse', 'HEAD');
+    await f.write('lib', 'docs/on-branch.md', 'on feat/f2\n');
+    await git(f.worktreeDir('lib'), 'add', 'docs/on-branch.md');
+    await git(f.worktreeDir('lib'), 'commit', '-q', '-m', 'on feat/f2');
+    const tip = await git(f.worktreeDir('lib'), 'rev-parse', 'HEAD');
+    await git(f.cloneDir('lib'), 'branch', 'feat/f2', tip);
+    await git(f.worktreeDir('lib'), 'checkout', '--detach', base);
     await f.write('lib', 'docs/a.md', 'r2 unpublished\n');
     await f.write('app', 'docs/b.md', 'r1 work in progress\n');
 
-    await action(f, { action: 'DISCARD', thread: { targetRepoId: LIB.repoId } });
+    await action(f, { action: 'DISCARD', thread: projectActionThread(f, 'DISCARD') });
 
     expect(await git(f.worktreeDir('lib'), 'status', '--porcelain')).toBe('');
     expect(await Bun.file(join(f.worktreeDir('lib'), 'docs/a.md')).exists()).toBe(false);
+    // Re-detached at feat/f2's tip, not at origin/main: the discard used the worktree's feature, not the thread's.
+    expect(await git(f.worktreeDir('lib'), 'rev-parse', 'HEAD')).toBe(tip);
+    expect(await f.read('lib', 'docs/on-branch.md')).toBe('on feat/f2\n');
     expect(await f.read('app', 'docs/b.md')).toBe('r1 work in progress\n');
   });
 
@@ -301,7 +339,7 @@ describe('PUBLISH and DISCARD jobs name one worktree (US-013)', () => {
     await prepareProject(f);
     await f.write('lib', 'docs/a.md', 'r2 unpublished\n');
 
-    const ctx = await action(f, { action: 'DISCARD', thread: { targetRepoId: LIB.repoId } });
+    const ctx = await action(f, { action: 'DISCARD', thread: projectActionThread(f, 'DISCARD') });
 
     const lines = await ctx.lines();
     expect(lines).toContainEqual(expect.objectContaining({ type: 'discarded', repoId: 'r2' }));
@@ -328,6 +366,22 @@ describe('PUBLISH and DISCARD jobs name one worktree (US-013)', () => {
     const published = (await ctx.lines()).find((line) => line.type === 'published');
     expect(published).toMatchObject({ type: 'published', paths: ['docs/a.md'] });
     expect(published).not.toHaveProperty('repoId');
+  });
+
+  test('a PROJECT action assign carrying no worktree row (an older API) falls back to the thread feature', async () => {
+    const f = await fixture();
+    await prepareProject(f);
+    await f.write('lib', 'docs/a.md', 'r2 document\n');
+
+    const ctx = await action(f, {
+      action: 'PUBLISH',
+      // The older API's shape: `targetRepoId` and the thread's placeholder feature, with no worktree row to read.
+      thread: { targetRepoId: LIB.repoId, feature: `thread-${threadId}` },
+    });
+
+    // The worktree is still the PROJECT layout of the job's repository; only the feature falls back.
+    expect(ctx.publishInputs[0]).toMatchObject({ worktree: f.worktreeDir('lib'), repoKey: 'acme/lib', feature: `thread-${threadId}` });
+    expect(await git(f.cloneDir('lib'), 'show', `refs/heads/feat/thread-${threadId}:docs/a.md`)).toBe('r2 document');
   });
 });
 
