@@ -1,6 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
 import { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
+import { FleetReposService } from '../../repos/fleet-repos.service';
 import { ThreadsService } from '../../threads/threads.service';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { startFlowTool } from './start-flow-tool';
@@ -20,9 +21,10 @@ export class FleetFlowWriteTools implements OnModuleInit {
     private readonly threads: ThreadsService,
     private readonly bundle: FleetFlowBundleService,
     private readonly approvals: ApprovalRequestQueries,
+    private readonly repos: FleetReposService,
   ) {}
 
   onModuleInit(): void {
-    this.registry.register(startFlowTool(this.threads, this.bundle, this.approvals));
+    this.registry.register(startFlowTool(this.threads, this.bundle, this.approvals, this.repos));
   }
 }

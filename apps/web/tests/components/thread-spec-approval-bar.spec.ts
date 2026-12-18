@@ -45,6 +45,8 @@ interface MountOptions {
   userId?: string
   thread?: ThreadDetailDto
   publishTimeoutMs?: number
+  flowRecords?: Vue.Ref<Array<{ id: string; state: string }>>
+  loadFlows?: jest.Mock
 }
 
 async function mount(over: MountOptions = {}) {
@@ -66,6 +68,9 @@ async function mount(over: MountOptions = {}) {
     },
     components: { ...uiStubs },
     alias: {
+      '~/composables/useThreadFlows': {
+        useThreadFlows: () => ({ records: over.flowRecords ?? Vue.ref([]), load: over.loadFlows ?? jest.fn(async () => undefined) }),
+      },
       '~/composables/useApi': {
         useApi: () => ({ $api: { post } }),
         extractApiError: (error: unknown) => error instanceof Error
@@ -279,6 +284,44 @@ describe('US-011 ThreadSpecApprovalBar', () => {
       repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
     })
     expect(app.one('[data-testid="bundle-waiting"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('#682: the 409 message clears when the thread worktrees change, not on an identical refresh', async () => {
+    const { app, setThread } = await mount({ rows: [wt('r1')], response: { status: 409, data: { message: 'This thread already has a live flow' } } })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
+
+    setThread(thread([wt('r1')]))
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
+
+    setThread(thread([wt('r1', { handoff: { plan: null, run: { jobId: 'j9' } } as unknown as ThreadWorktreeDto['handoff'] })]))
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('#682: a 409 shows the error and reloads the shared flows; a flow state change clears it', async () => {
+    const flowRecords = Vue.ref<Array<{ id: string; state: string }>>([])
+    // The refresh after the 409 brings in the live flow that caused it; that must not clear the error it explains.
+    const loadFlows = jest.fn(async () => { flowRecords.value = [{ id: 'f1', state: 'APPROVED' }] })
+    const { app } = await mount({
+      rows: [wt('r1')], flowRecords, loadFlows,
+      response: { status: 409, data: { message: 'This thread already has a live flow' } },
+    })
+    expect(loadFlows).not.toHaveBeenCalled()
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('This thread already has a live flow')
+    expect(loadFlows).toHaveBeenCalledTimes(1)
+
+    flowRecords.value = [{ id: 'f1', state: 'APPROVED' }]
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
+
+    flowRecords.value = [{ id: 'f1', state: 'STOPPED' }]
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
     app.unmount()
   })
 

@@ -69,6 +69,12 @@ export interface AssistantTool<I = unknown> {
    * as every other write tool does.
    */
   prepare?(ctx: ToolContext, input: I): Promise<() => Promise<string>>;
+  /**
+   * Read-only enrichment of the tool's pending approval request, shown on its inbox card. `input` is the request's
+   * stored input (`projectId`, `threadId`, `args`, and the frozen `proposal` of a write tool's preview). Answers
+   * null when there is nothing to add; a failure never hides the request.
+   */
+  details?(input: unknown): Promise<Record<string, unknown> | null>;
   /** Throws ToolInputError(reason) for input the tool cannot use. */
   parse(input: unknown): I;
   /** `proposal` is what the approved request stored from `preview`'s ToolPreview, if it returned one. */

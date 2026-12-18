@@ -24,6 +24,7 @@ import type { ApprovalDecisionRecord, ApprovalRequestRecord } from './domain/app
 import {
   ApprovalRedeemMismatchError, ApprovalRequestExpiredError, ApprovalRequestNotFoundError, ApprovalRequestNotPendingError,
 } from './domain/approval.errors';
+import { ToolInputError } from '../fleet/assistant/assistant-tool.types';
 import { PrismaApprovalRequestRepository } from './prisma-approval-request.repository';
 import { configurableTestCommand } from './test-helpers/test-approval-command';
 
@@ -763,6 +764,28 @@ describe('ApprovalExecutionService', () => {
     expect(settled).toMatchObject({ status: 'failed', result: { error: 'execution-failed', name: 'Error' } });
     expect(s.test.state.afterCommit.calls).toEqual([]);
     expect(warn.mock.calls[0]?.[0]).toBe('approval request r1 failed to execute: boom');
+  });
+
+  it('keeps a ToolInputError reason and detail in the failed result, and nothing else of the error', async () => {
+    const s = setup();
+    s.test.state.executeThrows = true;
+    s.test.state.executeError = new ToolInputError('stale', 'owner/name');
+
+    const settled = await s.service.execute('r1', now);
+
+    expect(settled).toMatchObject({
+      status: 'failed', result: { error: 'execution-failed', name: 'ToolInputError', reason: 'stale', detail: 'owner/name' },
+    });
+  });
+
+  it('does not store the message of an arbitrary error', async () => {
+    const s = setup();
+    s.test.state.executeThrows = true;
+    s.test.state.executeError = new TypeError('secret detail');
+
+    const settled = await s.service.execute('r1', now);
+
+    expect(settled?.result).toEqual({ error: 'execution-failed', name: 'TypeError' });
   });
 
   it('does not run when the locked re-read is no longer approved', async () => {

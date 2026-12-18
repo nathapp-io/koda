@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { extractApiError, useApi } from '~/composables/useApi'
+import { useThreadFlows } from '~/composables/useThreadFlows'
 import { pendingApproval } from '~/lib/approval-requests'
 import { apiPath } from '~/lib/api-path'
 import {
@@ -28,6 +29,8 @@ const { t } = useI18n()
 const { $api } = useApi()
 const { permissions } = useProjectPermissions(props.slug)
 const auth = useAuth()
+// The shared flow list of this thread (the Flow tab and Start flow read the same state); the bar never loads it on mount.
+const { records: flowRecords, load: loadFlows } = useThreadFlows(props.slug, props.thread.id)
 const caps = reactive<Record<string, number>>({})
 const busy = ref(false)
 const error = ref('')
@@ -72,6 +75,20 @@ watch(roleDefaultsKey, () => {
 }, { immediate: true })
 /** The bundle route's role pattern (apps/api `flow-input.ts` `ROLE_RE`). */
 const ROLE_PATTERN = /^[A-Za-z0-9._:/\x5b\x5d=,-]{1,200}$/
+
+// A refusal such as the 409 "already has a live flow" describes the thread as it was: once the thread's worktrees
+// or live session change, or a flow of the thread changes state (a stopped flow ends a "live flow" refusal), the
+// message is stale. A running submission owns the field, so it is left alone.
+const threadStateKey = computed(() => JSON.stringify([
+  props.thread.worktrees,
+  props.thread.activeJob?.id ?? null,
+  flowRecords.value.map(flow => `${flow.id}:${flow.state}`),
+]))
+// `errorKey` is the thread state the error was shown against; only a different state makes it stale.
+let errorKey = ''
+watch(threadStateKey, (key) => {
+  if (!busy.value && key !== errorKey) error.value = ''
+})
 
 watch(worktrees, (rows) => {
   for (const worktree of rows) caps[worktree.repoId] ??= 10
@@ -196,8 +213,11 @@ async function submit(): Promise<void> {
   }
   catch (cause) {
     error.value = extractApiError(cause)
+    // A 409 means a live flow blocked the bundle: refresh the shared list so the Flow tab shows it.
+    if ((cause as { status?: unknown } | null)?.status === 409) await loadFlows()
   }
   finally {
+    errorKey = threadStateKey.value
     busy.value = false
   }
 }

@@ -156,9 +156,9 @@ function fakeMarkdown(content: string): string {
 /** AC-8's child: renders its two props so a test reads what the panel handed it. */
 const flowsPanelStub = {
   name: 'StubThreadFlowsPanel',
-  props: ['slug', 'threadId'],
-  setup: (props: { slug?: string; threadId?: string }) => () =>
-    Vue.h('x-stub-flow-panel', { 'data-testid': 'flow-panel-stub', 'data-slug': props.slug ?? '', 'data-thread': props.threadId ?? '' }),
+  props: ['slug', 'threadId', 'repoId'],
+  setup: (props: { slug?: string; threadId?: string; repoId?: string }) => () =>
+    Vue.h('x-stub-flow-panel', { 'data-testid': 'flow-panel-stub', 'data-slug': props.slug ?? '', 'data-thread': props.threadId ?? '', 'data-repo': props.repoId ?? '' }),
 }
 
 interface PanelMount {
@@ -281,6 +281,23 @@ describe('US-009 ThreadSpecPanel', () => {
     const flows = app.one('[data-testid="flow-panel-stub"]')
     expect(flows?.props['data-slug']).toBe(SLUG)
     expect(flows?.props['data-thread']).toBe(THREAD_ID)
+    app.unmount()
+  })
+
+  test('#682: the Flow tab is scoped to the selected worktree repository', async () => {
+    const { app } = await mountPanel({
+      thread: thread([
+        worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA }),
+        worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) }),
+      ]),
+    })
+    await click(app.one('[data-testid="spec-tab-flow"]'))
+    expect(app.one('[data-testid="flow-panel-stub"]')?.props['data-repo']).toBe('r1')
+
+    ;(app.one('[data-testid="spec-worktree"]')?.props.onChange as (event: unknown) => void)({ target: { value: 'r2' } })
+    await settle()
+
+    expect(app.one('[data-testid="flow-panel-stub"]')?.props['data-repo']).toBe('r2')
     app.unmount()
   })
 

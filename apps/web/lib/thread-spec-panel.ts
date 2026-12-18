@@ -33,6 +33,12 @@ const ACCEPTANCE_CRITERIA = 'Acceptance Criteria'
 /** A numbered list item (`1. …`), with or without the indentation of a nested list. */
 const NUMBERED_ITEM = /^\s*\d+\.\s+\S/
 
+/**
+ * A bullet list item (`-`, `*`, `+`) that starts with an `AC-<n>` label, plain or bold (`- AC-1: …`,
+ * `- **AC-1**: …`): the criterion form a thread agent writes in conversation. A bullet without the label is prose.
+ */
+const LABELLED_BULLET = /^\s*[-*+]\s+(?:\*\*)?AC-\d+/
+
 /** A markdown ATX heading, up to three spaces of indentation. */
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/
 
@@ -110,8 +116,8 @@ export function openQuestions(content: string): string | null {
 }
 
 /**
- * One target per markdown heading, plus one per numbered acceptance-criterion line (a numbered list item under
- * `## Acceptance Criteria`, sub-sections and all — the criteria of a feature spec sit under `### US-…` headings).
+ * One target per markdown heading, plus one per acceptance-criterion line (a numbered list item, or a bullet
+ * labelled `AC-<n>`, under `## Acceptance Criteria`, sub-sections and all — the criteria of a feature spec sit under `### US-…` headings).
  */
 export function askTargets(content: string): AskTarget[] {
   const targets: AskTarget[] = []
@@ -124,9 +130,11 @@ export function askTargets(content: string): AskTarget[] {
       if (heading.level === 2) inCriteria = heading.text === ACCEPTANCE_CRITERIA
       continue
     }
-    if (inCriteria && NUMBERED_ITEM.test(line.text)) targets.push(targetOf('criterion', line.text.trim()))
+    if (inCriteria && isCriterionLine(line.text)) targets.push(targetOf('criterion', line.text.trim()))
   }
   return targets
 }
+
+const isCriterionLine = (text: string): boolean => NUMBERED_ITEM.test(text) || LABELLED_BULLET.test(text)
 
 const targetOf = (kind: AskTarget['kind'], text: string): AskTarget => ({ kind, text, quote: `> ${text}` })

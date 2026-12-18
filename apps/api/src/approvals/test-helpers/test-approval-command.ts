@@ -124,6 +124,8 @@ export interface TestCommandState {
   parseReturnsUndefined: boolean;
   /** `execute` throws `Error('boom')` after its other effects. */
   executeThrows: boolean;
+  /** When set, `executeThrows` throws this error instead of `Error('boom')`. */
+  executeError: Error | null;
   /** `execute` first creates that `Label` row through Prisma. */
   writeLabel: { projectId: string; name: string } | null;
   /** `execute` records `AuditRecorder.record({ key, resourceType: 'test', resourceId: 'test' })`. */
@@ -170,7 +172,7 @@ export function configurableTestCommand(key: string, deps: TestCommandDeps = {})
       state.decisions.push(decision);
       if (state.writeLabel !== null) await writeLabel(deps, state.writeLabel);
       if (state.recordAudit) await recordAudit(deps, key);
-      if (state.executeThrows) throw new Error(EXECUTION_FAILED);
+      if (state.executeThrows) throw state.executeError ?? new Error(EXECUTION_FAILED);
 
       return 'done';
     },
@@ -285,6 +287,7 @@ function freshState(): TestCommandState {
     parseThrowsAfter: null,
     parseReturnsUndefined: false,
     executeThrows: false,
+    executeError: null,
     writeLabel: null,
     recordAudit: false,
     toResult: null,

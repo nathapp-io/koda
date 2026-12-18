@@ -15,6 +15,7 @@ import { FleetRulingsModule } from '../rulings/fleet-rulings.module';
 import { PrRulingTools } from './tools/pr-ruling-tools';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { FlowsModule } from '../flows/flows.module';
+import { FleetReposModule } from '../repos/fleet-repos.module';
 import { ThreadsModule } from '../threads/threads.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { RepoFilesModule } from '../repo-config/repo-files.module';
@@ -71,6 +72,8 @@ import { WorkspaceTools } from './tools/workspace-tools';
     // through the flows module's exported service. Neither module imports this one, so no cycle is added.
     ThreadsModule,
     FlowsModule,
+    // The flow bundle card names each pinned repository as `owner/name` through the repos service.
+    FleetReposModule,
   ],
   controllers: [RunnerToolController, McpController],
   providers: [
