@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T08:35:30.325Z",
+  "updatedAt": "2026-12-18T08:48:11.932Z",
   "userStories": [
     {
       "id": "US-001",
@@ -891,14 +891,17 @@
         "US-010",
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "A pure body/state helper and one Vue bar reuse existing publish/default-role/API seams; the bar does not enforce permissions or execute approval, so Jest TDD of caps, callbacks and 409/202 responses is sufficient while API stories own security isolation."
+        "reasoning": "A pure body/state helper and one Vue bar reuse existing publish/default-role/API seams; the bar does not enforce permissions or execute approval, so Jest TDD of caps, callbacks and 409/202 responses is sufficient while API stories own security isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadSpecPanel.vue",
@@ -939,6 +942,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "ea36e158f3da8937106734acc01484e92546c154",
       "outOfScope": [
         "US-011 only: approval-card rendering in the inbox stays the generic preview."
       ]
