@@ -10,7 +10,7 @@ describe('thread spec panel placement (US-010)', () => {
 
   test('AC-1 spec panel is eligible only for panel worktrees and placed in a desktop side column', () => {
     expect(page()).toContain('const specAvailable = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)')
-    expect(page()).toContain('class="hidden lg:flex shrink-0"')
+    expect(page()).toContain('class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0"')
     expect(page()).toContain('FleetThreadsThreadSpecPanel')
   })
 

@@ -53,6 +53,7 @@ export interface MountOptions {
 
 export interface Mounted {
   root: FakeNode
+  exposed: Record<string, unknown> | null
   /**
    * Every node matching a selector, optionally scoped to `scope`. A selector is a tag name (`tr`), an
    * attribute selector (`[data-stub="tr"]`), or a direct-child chain (`a > b`). Stubs share a single
@@ -282,7 +283,11 @@ function withEmitRecorder(inner: Component, record: (name: string, args: unknown
     // concatenates the recorded listener with the raw one (onDecide -> [record, raw]), so every
     // emit reached the root prop handler twice. The render below forwards attrs explicitly.
     inheritAttrs: false,
-    setup(_props: unknown, { attrs }: { attrs: Record<string, unknown> }) {
+    setup(_props: unknown, { attrs, expose }: { attrs: Record<string, unknown>; expose: (value: Record<string, unknown>) => void }) {
+      const child = Vue.ref<{ $?: { exposed?: Record<string, unknown> } } | null>(null)
+      expose({
+        get insertQuote() { return child.value?.$?.exposed?.insertQuote },
+      })
       const listeners: Record<string, unknown> = {}
       for (const name of names) {
         const onEvent = `on${String(name)[0]?.toUpperCase()}${String(name).slice(1)}`
@@ -292,7 +297,7 @@ function withEmitRecorder(inner: Component, record: (name: string, args: unknown
           forward?.(...args)
         }
       }
-      return () => Vue.h(inner as never, { ...attrs, ...listeners } as never)
+      return () => Vue.h(inner as never, { ...attrs, ...listeners, ref: child } as never)
     },
   }
 }
@@ -419,6 +424,14 @@ const walk = (selector: string, from: FakeNode = root, into: FakeNode[] = []): F
 }
   return {
     root,
+    exposed: (() => {
+      const instance = (app as unknown as { _instance?: { exposed?: Record<string, unknown> | null; subTree?: { component?: { exposed?: Record<string, unknown> | null; subTree?: unknown } } } })._instance
+      let component = instance?.subTree?.component
+      while (component?.subTree && typeof component.subTree === 'object' && 'component' in component.subTree) {
+        component = (component.subTree as { component?: typeof component }).component
+      }
+      return component?.exposed ?? instance?.exposed ?? null
+    })(),
     find: (selector: string, scope?: FakeNode) => walk(selector, scope ?? root),
     one: (selector: string, scope?: FakeNode) => walk(selector, scope ?? root)[0],
     text: () => textOf(root),

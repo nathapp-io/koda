@@ -233,7 +233,8 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
 </script>
 
 <template>
-  <div class="flex min-h-0 min-w-0 flex-1 flex-col space-y-4 overflow-y-auto" data-testid="thread-page">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:gap-4" data-testid="thread-page">
+    <div class="flex min-w-0 flex-1 flex-col space-y-4">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" :spec-available="specAvailable" @open-spec="specSheetOpen = true" />
       <div class="flex shrink-0 flex-wrap items-center gap-2">
@@ -335,7 +336,6 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @stop="onStop"
       />
       <FleetThreadsThreadFlowsPanel v-if="!specAvailable" class="shrink-0" :slug="slug" :thread-id="threadId" />
-      <FleetThreadsThreadSpecPanel v-if="specAvailable" class="hidden lg:flex shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
       <div v-if="specSheetOpen && specAvailable" class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background p-4" data-testid="thread-spec-sheet">
         <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</h2><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
         <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
@@ -343,10 +343,12 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
-    <p v-else-if="controller.unavailable.value" role="status" class="text-sm text-muted-foreground">
+    </div>
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value" class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
+    <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}
     </p>
-    <ErrorState v-else-if="controller.loadFailed.value" @retry="controller.loadThread()" />
-    <LoadingState v-else-if="controller.loading.value" />
+    <ErrorState v-else-if="controller.loadFailed?.value" @retry="controller.loadThread()" />
+    <LoadingState v-else-if="controller.loading?.value" />
   </div>
 </template>
