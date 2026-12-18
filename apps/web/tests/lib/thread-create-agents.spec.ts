@@ -454,7 +454,7 @@ describe('toCreateThreadBody agent and mode (US-011 AC-9..AC-11)', () => {
     })
   })
 
-  test('AC-11 support: a PROJECT body carries an acp backend and never a mode', () => {
+  test('AC-11 support + US-015: a PROJECT body carries an acp backend and the mode the person chose', () => {
     const body = toCreateThreadBody(repoValues({ kind: 'PROJECT', agent: 'cursor', model: 'cursor-small', mode: 'ask' }))
 
     expect(body).toEqual({
@@ -462,8 +462,9 @@ describe('toCreateThreadBody agent and mode (US-011 AC-9..AC-11)', () => {
       title: 'Auth spec',
       maxCostUsd: 5,
       backend: { kind: 'acp', agent: 'cursor', model: 'cursor-small' },
+      // thread-grow-in-place US-015: a PROJECT thread takes the same three modes as a REPO one.
+      mode: 'ask',
     })
-    expect(body).not.toHaveProperty('mode')
   })
 
   test('AC-9 support: an ACP effort travels inside the backend', () => {

@@ -5,6 +5,7 @@ import type { ThreadPublishedPr } from '../../common/thread-jobs';
 
 export interface ThreadSpecPublishedEvent {
   threadId: string;
+  repoId: string;
   sha: string;
   paths: string[];
   /**

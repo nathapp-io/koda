@@ -21,6 +21,8 @@ export interface PublishThreadDocsInput {
   readonly identity: GitIdentity;
   readonly mode: 'read' | 'ask' | 'full';
   readonly reservePr?: boolean;
+  /** PROJECT results name their repository; reserve its serialized bytes before committing. */
+  readonly repoId?: string;
 }
 export type PublishThreadDocsResult =
   | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean }
@@ -76,7 +78,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     else throw new Error(existing.stderr || `git show-ref failed (exit ${existing.code})`);
     if (current !== null && current !== head) return { ok: false, reason: 'branch_moved' };
     // `published` is a single protocol line: refuse an unreportable result before changing HEAD or its feature ref.
-    if (!publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined)) {
+    if (!publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined, input.repoId)) {
       return { ok: false, reason: 'git_error', detail: 'publication result exceeds thread stream line limit' };
     }
 

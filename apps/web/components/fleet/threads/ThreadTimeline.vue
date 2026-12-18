@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import ThreadMcpStatus from './ThreadMcpStatus.vue'
-import type { FleetJobDto } from '~/lib/fleet-types'
+import type { HandoffJobs } from '~/lib/thread-timeline'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import { buildThreadTimeline } from '~/lib/thread-timeline'
 import { canDiscardMessage, turnActivity, type DiscardAuthority } from '~/lib/thread-view'
@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<{
   isCreator: boolean
   canAnswer: boolean
   /** The loaded PLAN and RUN job details; a detail for another job is ignored by the builder. */
-  jobs?: { plan: FleetJobDto | null; run: FleetJobDto | null }
+  jobs?: HandoffJobs
   /** The project slug, for the links on the job cards. */
   slug?: string
   /** Scoped authenticated image endpoint for this thread. */

@@ -851,7 +851,7 @@ export class FleetFlowAdvanceService {
    */
   private async lockParent(flow: FleetFlowRecord): Promise<{ publishedSha?: string | null } | null> {
     if (flow.threadId !== null) {
-      return this.threads.lockForFlowTransition(flow.projectId, flow.threadId);
+      return this.threads.lockForFlowTransition(flow.projectId, flow.threadId, flow.repoId);
     }
     return (await this.repos.lockById(flow.repoId)) === null ? null : {};
   }

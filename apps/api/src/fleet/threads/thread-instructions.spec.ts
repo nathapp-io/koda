@@ -113,6 +113,37 @@ describe('REPO instructions follow the session mode', () => {
   });
 });
 
+describe('PROJECT coding instructions', () => {
+  it.each(['ask', 'full'] as const)('%s describes live worktree coding and publication', mode => {
+    const text = buildProjectThreadInstructions({ project: 'sandbox', skills: [source], mode,
+      brief: 'Project brief:\nBuild authentication.', worktrees: [{ owner: 'acme', name: 'app', feature: 'auth' }] });
+    expect(text).toContain('You are a coding partner');
+    expect(text).toContain('edit code');
+    expect(text).toContain('run shell commands');
+    expect(text).not.toContain('You have no shell');
+    expect(text).not.toContain('only through');
+    expect(text).toContain('live files');
+    expect(text).toContain('pinned');
+    expect(text).toContain('koda_open_worktree');
+    expect(text).toContain('worktrees/acme/app');
+    expect(text).toContain('write_doc');
+    expect(text).toContain('repo');
+    expect(text).toContain('Publish commits code and documentation changes');
+    expect(text).toContain('do not commit or push');
+    expect(text).toContain('Project brief:\nBuild authentication.');
+    expect(text).toContain('- spec-review — Review a spec');
+    expect(lineBeforeSkills(text)).toBe(KODA_TOOLS_LINE);
+    if (mode === 'ask') {
+      expect(text).toContain('Approve/Deny');
+      expect(text).toContain('wait for approval');
+      expect(text).toContain('respect denials');
+    } else {
+      expect(text).toContain('without approval prompts');
+      expect(text).not.toContain('wait for approval');
+    }
+  });
+});
+
 const projectInput = { project: 'sandbox', skills: [] as ThreadSkillSource[] };
 
 describe('buildProjectThreadInstructions (S5b US-004)', () => {
@@ -134,6 +165,14 @@ describe('buildProjectThreadInstructions (S5b US-004)', () => {
   it('AC-14: never mentions write_doc or Publish', () => {
     const text = buildProjectThreadInstructions({ project: 'sandbox', skills: [source] });
     for (const word of ['write_doc', 'Publish']) expect(text).not.toContain(word);
+  });
+
+  it('AC-14: a read-mode turn with a worktree set still names no write_doc or Publish', () => {
+    for (const worktrees of [[], [{ owner: 'acme', name: 'app', feature: 'auth' }]] as const) {
+      const text = buildProjectThreadInstructions({ project: 'sandbox', skills: [source], mode: 'read', worktrees });
+      for (const word of ['write_doc', 'Publish']) expect(text).not.toContain(word);
+      expect(text).toContain('You have no shell');
+    }
   });
 
   it('AC-14: the line before the skills block is the koda tools data-fence line', () => {

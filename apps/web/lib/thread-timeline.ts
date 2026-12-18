@@ -6,12 +6,15 @@
  */
 
 import type { FleetJobDto, FleetJobWorkflowOutcome } from '~/lib/fleet-types'
+import { threadHandoffs } from '~/lib/thread-handoffs'
 import type { ChatMessageDto, ThreadDetailDto, ThreadHandoffJob, ThreadWriteResult } from '~/lib/thread-types'
 
 /** The loader's PLAN and RUN job details; a detail whose id is not the handoff's job is ignored. */
 export interface HandoffJobs {
   plan: FleetJobDto | null
   run: FleetJobDto | null
+  /** Latest handoff details across all repositories, keyed by job id. */
+  byId?: Record<string, FleetJobDto | null>
 }
 
 export type ThreadTimelineEntry =
@@ -117,8 +120,11 @@ function jobMarker(handoff: ThreadHandoffJob | null, command: 'PLAN' | 'RUN', de
 
 /**
  * The transcript: messages in seq order, with steered messages moved immediately before the latest
- * assistant message of their turn. The latest write and PLAN/RUN stay placed by timestamp; a move
- * marker follows its seq anchor.
+ * assistant message of their turn. The latest write of each worktree and the PLAN/RUN stay placed by
+ * timestamp; a move marker follows its seq anchor.
+ *
+ * thread-grow-in-place US-015: a thread's last Publish or Discard belongs to a worktree, so a thread with two worktrees
+ * shows one write marker per worktree that has one.
  */
 export function buildThreadTimeline(
   messages: readonly ChatMessageDto[],
@@ -126,17 +132,28 @@ export function buildThreadTimeline(
   jobs: HandoffJobs,
 ): ThreadTimelineEntry[] {
   const markers: Marker[] = []
-  if (thread.lastWrite !== null) {
+  for (const worktree of thread.worktrees ?? []) {
+    const lastWrite = worktree.lastWrite
+    if (lastWrite === null) continue
     markers.push({
-      entry: { kind: 'write', key: `write:${thread.lastWrite.jobId}`, write: thread.lastWrite },
-      anchor: parseTime(thread.lastWrite.at),
+      // branch fix B7: two worktrees of one thread can publish on the same turn, so they share `lastWrite.jobId`;
+      // the worktree's repository keeps their marker keys distinct and Vue from reusing one row for the other.
+      entry: { kind: 'write', key: `write:${worktree.repoId}:${lastWrite.jobId}`, write: lastWrite },
+      anchor: parseTime(lastWrite.at),
       rank: 0,
     })
   }
-  const plan = jobMarker(thread.handoff.plan, 'PLAN', jobs.plan)
-  if (plan !== null) markers.push(plan)
-  const run = jobMarker(thread.handoff.run, 'RUN', jobs.run)
-  if (run !== null) markers.push(run)
+  for (const { handoff } of threadHandoffs(thread)) {
+    for (const [slot, command] of [['plan', 'PLAN'], ['run', 'RUN']] as const) {
+      const entry = handoff[slot]
+      if (entry === null) continue
+      const detail = jobs.byId?.[entry.jobId] ?? jobs[slot]
+      const marker = jobMarker(entry, command, detail)
+      if (marker !== null) {
+        markers.push(marker)
+      }
+    }
+  }
 
   const orderedMessages = [...messages].sort((a, b) => a.seq - b.seq)
   const assistantByTurn = new Map<string, ChatMessageDto>()

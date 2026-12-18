@@ -334,6 +334,8 @@ describeIntegration('fleet project thread send (PG, US-004)', () => {
     const base = buildProjectThreadInstructions({
       project: projectRow.slug,
       skills: thread.skills as unknown as ThreadSkillSource[],
+      // The seeded thread has no worktrees yet; the instruction still names koda_open_worktree so its agent can open one.
+      worktrees: [],
       // The seeded repos carry no GitHub installation, so the repository section is its fixed unavailable line.
       brief: renderBriefBlock({ brief: projectRow.brief, repoContext: 'Repository context: unavailable (no installation)' }),
     });

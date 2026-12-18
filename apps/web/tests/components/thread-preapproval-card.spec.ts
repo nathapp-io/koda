@@ -11,8 +11,8 @@ const thread = (overrides: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
   id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'f-min', title: 'Thread', createdById: 'u1',
   runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: '.nax/features/f-min/spec.md', pendingQuestion: null, session: null,
-  lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, writtenPaths: [], publishedSha: 'sha', specPublished: true,
-  lastWrite: null, handoff: { plan: null, run: null }, preApproval: null, ...overrides,
+  lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null,
+  handoff: { plan: null, run: null }, preApproval: null, ...overrides,
 })
 
 async function mountCard(value: ThreadDetailDto, held = true) {

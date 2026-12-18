@@ -345,7 +345,10 @@ describeIntegration('fleet assistant runner tool route (PG, US-005)', () => {
       await request(server).post('/api/projects/web/threads').set(asDev())
         .send({ repoId: world.repoId, feature: 'assign-publish', title: 'Publish assign', backend: { kind: 'native', model: 'm1' } }).expect(201),
     ).id;
-    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId: koda.runnerId, writtenPaths: ['docs/a.md'] } });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId: koda.runnerId } });
+    // thread-grow-in-place US-004/US-016: the publish guard reads the thread's worktree row, which the REPO create
+    // writes empty (US-002) — the thread row carries no write paths of its own.
+    await prisma.threadWorktree.updateMany({ where: { threadId }, data: { writtenPaths: ['docs/a.md'] } });
     // The runner is online for Publish's own gate (threads.runnerOffline) and then placed by the publish itself.
     await prisma.runner.update({ where: { id: koda.runnerId }, data: { lastSeenAt: new Date() } });
     const { jobId } = data<{ jobId: string }>(

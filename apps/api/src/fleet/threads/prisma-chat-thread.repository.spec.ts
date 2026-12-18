@@ -14,6 +14,14 @@ const ticketInclude = { ticket: { select: {
   id: true, number: true, title: true, status: true, deletedAt: true, project: { select: { key: true } },
 } } };
 
+/** thread-grow-in-place US-002: the worktrees every read that reaches `mapThread` also loads, in the same query. */
+const worktreesInclude = {
+  worktrees: { include: { repo: { select: { owner: true, name: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+};
+
+/** The include a read or write reaching `mapThread` passes: the thread's ticket and its worktrees together. */
+const threadInclude = { ...worktreesInclude, ...ticketInclude };
+
 /** A ChatMessage row as Prisma returns it, including the fold-internal round columns. */
 const row = {
   id: 'm2', threadId: 'T', seq: 2, jobId: 'J', turnId: 't1', role: 'assistant', authorUserId: null,
@@ -449,6 +457,21 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     lastActivityAt: new Date(0), createdAt: new Date(0), ...over,
   });
 
+  /**
+   * thread-grow-in-place US-002: a `create()` double — the row the nested create answers, the repository lock query
+   * and the active-holder lookup. A `holder` makes that lookup answer a thread id, so a refused create is observable
+   * without a database.
+   */
+  function createRepo(create: ReturnType<typeof vi.fn>, holder: string | null = null) {
+    const queryRaw = vi.fn(async () => []);
+    const holderFindFirst = vi.fn(async () => (holder === null ? null : { threadId: holder }));
+    const prisma = { client: {
+      chatThread: { create }, threadWorktree: { findFirst: holderFindFirst }, $queryRaw: queryRaw,
+    } } as never;
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    return { repo, queryRaw, holderFindFirst };
+  }
+
   it('US-003 AC13: messages() returns rows without threadId, streamRound or streamRoundStart', async () => {
     const repo = repoWith(async () => [row]);
     const [message] = await repo.messages('T', 0, 100);
@@ -508,38 +531,40 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     expect((await repo.get({ kind: 'project', projectId: 'P' }, 'T'))?.session).toBeNull();
   });
 
-  it('US-001 AC-14: get() maps writtenPaths, publishedSha, specPublished and lastWrite unchanged', async () => {
+  it('US-016: get() carries write-path state on the worktree only, never on the thread record', async () => {
     const lastWrite = { kind: 'published', jobId: 'j1', at: '2026-10-15T00:00:00.000Z', sha: 'a'.repeat(40), paths: ['docs/a.md'], ignored: [] };
-    const threadRow = {
-      id: 'T', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', runnerId: null,
-      backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: { toString: () => '5' },
-      costUsd: { toString: () => '0' }, tokens: null, specPath: 's', pendingQuestion: null, session: null,
-      writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite,
-      lastActivityAt: new Date(0), createdAt: new Date(0),
+    const worktreeRow = {
+      id: 'W', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: 's',
+      writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite, stale: false,
+      prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
+      prReviewJobId: null, prReviewError: null, createdAt: new Date(0), updatedAt: new Date(0), repo: { owner: 'acme', name: 'app' },
     };
-    const prisma = {
-      client: {
-        chatThread: { findFirst: vi.fn(async () => threadRow) },
-        fleetJob: { findFirst: vi.fn(async () => null) },
-      },
-    } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    const repo = repoOfThreadRow(threadRow({ worktrees: [worktreeRow] }));
+
     const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
-    expect(thread).toMatchObject({ writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite });
+
+    expect(thread?.worktrees).toEqual([expect.objectContaining({
+      repo: 'acme/app', writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite,
+    })]);
+    for (const field of ['writtenPaths', 'publishedSha', 'specPublished', 'lastWrite', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError']) {
+      expect(Object.hasOwn(thread as object, field)).toBe(false);
+    }
   });
 
-  it('US-001 AC-1: create() reads back the write-path defaults', async () => {
+  it('US-016: create() maps the thread record without any per-worktree field', async () => {
     const createdRow = {
       id: 'T', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', runnerId: null,
       backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: { toString: () => '5' },
       costUsd: { toString: () => '0' }, tokens: null, specPath: 's', pendingQuestion: null, session: null,
-      writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+      worktrees: [],
       lastActivityAt: new Date(0), createdAt: new Date(0),
     };
-    const prisma = { client: { chatThread: { create: vi.fn(async () => createdRow) } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    const { repo } = createRepo(vi.fn(async () => createdRow));
     const thread = await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
-    expect(thread).toMatchObject({ writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null });
+    expect(thread).toMatchObject({ id: 'T', worktrees: [] });
+    for (const field of ['writtenPaths', 'publishedSha', 'specPublished', 'lastWrite', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError']) {
+      expect(Object.hasOwn(thread as object, field)).toBe(false);
+    }
   });
 
   it('US-003: create() writes specPath from the feature for a REPO thread and null for a PROJECT thread', async () => {
@@ -551,14 +576,19 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
       lastActivityAt: new Date(0), createdAt: new Date(0),
     };
     const create = vi.fn(async () => createdRow);
-    const prisma = { client: { chatThread: { create } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    const { repo } = createRepo(create);
 
     await repo.create({ kind: 'PROJECT', projectId: 'P', repoId: null, baseRef: null, feature: null, title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null });
-    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null }), include: ticketInclude });
+    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null }), include: threadInclude });
+    // thread-grow-in-place US-002: a PROJECT thread starts with no worktree, so the create nests none.
+    expect(create).toHaveBeenLastCalledWith({ data: expect.not.objectContaining({ worktrees: expect.anything() }), include: threadInclude });
 
     await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'add-auth', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: 'tk' });
-    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'REPO', repoId: 'R', feature: 'add-auth', specPath: '.nax/features/add-auth/spec.md', ticketId: 'tk' }), include: ticketInclude });
+    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'REPO', repoId: 'R', feature: 'add-auth', specPath: '.nax/features/add-auth/spec.md', ticketId: 'tk' }), include: threadInclude });
+    // …and a REPO thread's create nests its one worktree, so the create response already carries it.
+    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ worktrees: { create: {
+      repoId: 'R', feature: 'add-auth', baseRef: 'trunk', specPath: '.nax/features/add-auth/spec.md',
+    } } }), include: threadInclude });
   });
 
   it('US-002: get() maps a PROJECT row to kind PROJECT with null repo fields', async () => {
@@ -753,7 +783,10 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
     const anchorFindFirst = vi.fn(async (_args: unknown) => ({ id: 'A', defaultBranch: 'trunk' }));
     const prisma = {
       client: {
-        chatThread: { findFirst: vi.fn(async () => row), update: vi.fn(async () => row) },
+        chatThread: {
+          findFirst: vi.fn(async () => row), update: vi.fn(async () => row),
+          findUniqueOrThrow: vi.fn(async () => ({ worktrees: row.worktrees ?? [] })),
+        },
         chatMessage: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null), count: vi.fn(async () => 0), create: vi.fn(async () => messageRow), update: vi.fn(async () => messageRow) },
         fleetJob: { findFirst: vi.fn(async () => null) },
         fleetThreadTurn: { findFirst: vi.fn(async () => null), create: turnCreate },
@@ -800,6 +833,24 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
     expect(instructionsOf(turnCreate).split('\n').slice(1, 4))
       .toEqual(['Project brief:', 'Seeded brief', 'Repository context: unavailable (no installation)']);
     expect(turnCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'SESSION' }) });
+  });
+
+  it('PROJECT SESSION snapshots open worktrees alongside its project brief', async () => {
+    const { repo, turnCreate } = sendRepo(threadRow({
+      kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null,
+      worktrees: [
+        { feature: 'app-feature', repo: { owner: 'acme', name: 'app' } },
+        { feature: 'lib-feature', repo: { owner: 'acme', name: 'lib' } },
+      ],
+    }));
+
+    await repo.sendMessage({ scope: { kind: 'project', projectId: 'P' }, threadId: 'T', userId: 'U', text: 'hi', clientMessageId: 'c1', repoContext: 'Repository context: unavailable (no installation)' });
+
+    const instructions = instructionsOf(turnCreate);
+    expect(instructions).toContain('Seeded brief');
+    expect(instructions).toContain('acme/app on feat/app-feature at worktrees/acme/app');
+    expect(instructions).toContain('acme/lib on feat/lib-feature at worktrees/acme/lib');
+    expect(instructions).toContain('koda_open_worktree');
   });
 
   it.each(['read', 'ask', 'full'] as const)('snapshots %s instructions with the turn mode for native and ACP sessions', async (mode) => {
@@ -1257,7 +1308,7 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
     const rejected = action({ id: 'A1', status: 'REJECTED', result: null });
     const { repo, store, jobCreate } = deliveryRepo({ actions: [rejected], live: false, thread: { runnerId: null, specPath: null } });
 
-    await expect(send(repo, 'hi')).rejects.toMatchObject({ prefix: 'threads.notRepoThread' });
+    await expect(send(repo, 'hi')).rejects.toThrow('REPO thread is missing creation fields');
 
     expect(store.updateMany).toHaveBeenCalledTimes(1);
     expect(jobCreate).not.toHaveBeenCalled();
@@ -1413,24 +1464,26 @@ describe('PrismaChatThreadRepository.threadServeMisfit pinned runner (#436)', ()
  * settings, and `recordPrReview` stores the outcome on the thread row.
  */
 describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-publish-pr US-005)', () => {
-  function build(thread: object | null, repo: object | null = null) {
+  function build(thread: object | null, repo: object | null = null, txManagerArg?: { run: ReturnType<typeof vi.fn> }) {
     const chatThread = {
       findUnique: vi.fn(async () => thread),
-      update: vi.fn(async () => ({})),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     };
     const fleetRepo = { findUnique: vi.fn(async () => repo) };
-    const prisma = { client: { chatThread, fleetRepo } };
+    const threadWorktree = { findMany: vi.fn(async () => [{ id: 'W', threadId: 'T', repoId: 'R' }]), updateMany: vi.fn(async () => ({ count: 1 })) };
+    const txManager = txManagerArg ?? { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
+    const prisma = { client: { chatThread, fleetRepo, threadWorktree } };
     const repository = new PrismaChatThreadRepository(
-      prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      prisma as never, {} as never, txManager as never, {} as never, {} as never, {} as never, {} as never,
       { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(),
  mockPermissionService,
     );
-    return { repository, chatThread, fleetRepo };
+    return { repository, chatThread, fleetRepo, threadWorktree, txManager };
   }
 
   it('AC-12: a thread whose repo row was deleted answers repoId null, with no profiles and a zero cap', async () => {
     const { repository, fleetRepo } = build(
-      { projectId: 'P', repoId: 'gone', prRequestedById: 'U', prRequestedByType: 'USER' }, null,
+      { projectId: 'P', repoId: 'gone', worktrees: [{ repoId: 'gone', prRequestedById: 'U', prRequestedByType: 'USER' }] }, null,
     );
     await expect(repository.prContext('T')).resolves.toEqual({
       projectId: 'P', repoId: null, autoReviewProfiles: [], autoReviewMaxCostUsd: '0.0000',
@@ -1441,7 +1494,7 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
 
   it('reads the repo auto-review settings and the PR requester for a dispatch', async () => {
     const { repository } = build(
-      { projectId: 'P', repoId: 'R', prRequestedById: 'A', prRequestedByType: 'AGENT' },
+      { projectId: 'P', repoId: 'R', prRequestedById: 'U', prRequestedByType: 'USER', worktrees: [{ repoId: 'R', prRequestedById: 'A', prRequestedByType: 'AGENT' }] },
       { autoReviewProfiles: ['fast'], autoReviewMaxCostUsd: new Prisma.Decimal('2.5') },
     );
     await expect(repository.prContext('T')).resolves.toEqual({
@@ -1456,19 +1509,264 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
     expect(fleetRepo.findUnique).not.toHaveBeenCalled();
   });
 
-  it('records a dispatched job id and clears the previous error', async () => {
-    const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
+  it('US-016: records a dispatched job id on the addressed worktree and clears the previous error', async () => {
+    const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' });
     await repository.recordPrReview('T', { jobId: 'J1' });
-    expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'T' }, data: { prReviewJobId: 'J1', prReviewError: null },
+    expect(threadWorktree.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { threadId: 'T', repoId: 'R' }, data: { prReviewJobId: 'J1', prReviewError: null },
+    });
+    expect(chatThread.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('US-016: records a skip reason without touching the job link, and never the thread row', async () => {
+    const { repository, chatThread, threadWorktree } = build({ projectId: 'P', repoId: 'R' });
+    await repository.recordPrReview('T', { error: 'dispatch_refused' });
+    expect(threadWorktree.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { threadId: 'T', repoId: 'R' }, data: { prReviewError: 'dispatch_refused' },
+    });
+    expect(chatThread.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('US-016: a rejected worktree write rejects the review record', async () => {
+    const { repository, threadWorktree } = build({ projectId: 'P', repoId: 'R' });
+    threadWorktree.updateMany.mockRejectedValue(new Error('worktree write failed'));
+
+    await expect(repository.recordPrReview('T', { jobId: 'J1' })).rejects.toThrow('worktree write failed');
+  });
+});
+
+/**
+ * thread-grow-in-place US-002 — the worktree reads and writes at the repository level, without a database: every read
+ * that reaches `mapThread` also loads the worktrees, `mapThread` maps them (and maps none for a row read without the
+ * include), a REPO create locks its repository and refuses a feature another active thread's worktree holds, and the
+ * four worktree methods answer the rows and queries the later stories build on.
+ */
+describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', () => {
+  const worktreeRow = (over: Record<string, unknown> = {}) => ({
+    id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
+    writtenPaths: ['a.md'], publishedSha: 's1', specPublished: true, lastWrite: null, stale: false,
+    prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
+    prReviewJobId: null, prReviewError: null, createdAt: new Date(0), updatedAt: new Date(0),
+    repo: { owner: 'acme', name: 'app' }, ...over,
+  });
+
+  const threadRow = (over: Record<string, unknown> = {}) => ({
+    id: 'T', projectId: 'P', kind: 'REPO', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', runnerId: null,
+    backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: { toString: () => '5' },
+    costUsd: { toString: () => '0' }, tokens: null, specPath: '.nax/features/f/spec.md', pendingQuestion: null, session: null,
+    writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+    lastActivityAt: new Date(0), createdAt: new Date(0), ...over,
+  });
+
+  const repositoryOf = (client: Record<string, unknown>) =>
+    new PrismaChatThreadRepository({ client } as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+
+  it('get() maps the thread\'s worktrees, naming the repository owner/name, and loads them in the same query', async () => {
+    const findFirst = vi.fn(async () => threadRow({ worktrees: [worktreeRow()] }));
+    const repo = repositoryOf({ chatThread: { findFirst }, fleetJob: { findFirst: vi.fn(async () => null) } });
+
+    const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+
+    expect(thread?.worktrees).toEqual([expect.objectContaining({
+      id: 'tw1', threadId: 'T', repoId: 'R', repo: 'acme/app', feature: 'f', baseRef: 'trunk',
+      specPath: '.nax/features/f/spec.md', writtenPaths: ['a.md'], publishedSha: 's1', specPublished: true, stale: false,
+    })]);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: 'T', projectId: 'P', kind: { not: 'WORKSPACE' } }, include: threadInclude,
     });
   });
 
-  it('records a skip reason without touching the job link', async () => {
-    const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
-    await repository.recordPrReview('T', { error: 'dispatch_refused' });
-    expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'T' }, data: { prReviewError: 'dispatch_refused' },
+  it('get() maps a row read without the include to no worktrees', async () => {
+    const repo = repositoryOf({
+      chatThread: { findFirst: vi.fn(async () => threadRow()) }, fleetJob: { findFirst: vi.fn(async () => null) },
     });
+
+    expect((await repo.get({ kind: 'project', projectId: 'P' }, 'T'))?.worktrees).toEqual([]);
+  });
+
+  it('list() loads each thread\'s worktrees in its own query, oldest first', async () => {
+    const findMany = vi.fn(async () => [threadRow({ worktrees: [worktreeRow()] })]);
+    const repo = repositoryOf({
+      chatThread: { findMany },
+      fleetJob: { findMany: vi.fn(async () => []) },
+      user: { findMany: vi.fn(async () => []) },
+      agent: { findMany: vi.fn(async () => []) },
+    });
+
+    const threads = await repo.list({ kind: 'project', projectId: 'P' }, undefined, 0, 20);
+
+    expect(threads[0]?.worktrees).toHaveLength(1);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ include: threadInclude }));
+  });
+
+  it('lockRepo takes the repository row lock, so two feature claims serialize', async () => {
+    const queryRaw = vi.fn(async () => []);
+    const repo = repositoryOf({ $queryRaw: queryRaw });
+
+    await repo.lockRepo('R');
+
+    const statement = (queryRaw.mock.calls.at(0) ?? []).join('?');
+    expect(statement).toContain('FOR UPDATE');
+    expect(queryRaw).toHaveBeenCalledWith(expect.anything(), 'R');
+  });
+
+  it('findActiveWorktreeHolder answers an ACTIVE holder, ignoring the thread named as the opener', async () => {
+    const findFirst = vi.fn(async () => ({ threadId: 'other' }));
+    const repo = repositoryOf({ threadWorktree: { findFirst } });
+
+    await expect(repo.findActiveWorktreeHolder('R', 'f', 'T')).resolves.toBe('other');
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, threadId: { not: 'T' } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { threadId: true },
+    });
+  });
+
+  it('findActiveWorktreeHolder checks every thread when the opener has no id yet', async () => {
+    const findFirst = vi.fn(async () => null);
+    const repo = repositoryOf({ threadWorktree: { findFirst } });
+
+    await expect(repo.findActiveWorktreeHolder('R', 'f', null)).resolves.toBeNull();
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' } },
+    }));
+  });
+
+  it('listWorktrees reads the thread\'s rows with the shared worktree include', async () => {
+    const findMany = vi.fn(async () => [worktreeRow()]);
+    const repo = repositoryOf({ threadWorktree: { findMany } });
+
+    const [worktree] = await repo.listWorktrees('T');
+
+    expect(findMany).toHaveBeenCalledWith({ where: { threadId: 'T' }, ...worktreesInclude.worktrees });
+    expect(worktree).toMatchObject({ id: 'tw1', repo: 'acme/app', feature: 'f' });
+  });
+
+  it('threadGate answers the thread\'s kind and status for the open-worktree route', async () => {
+    const findUnique = vi.fn(async () => ({ kind: 'PROJECT', status: 'ACTIVE' }));
+    const repo = repositoryOf({ chatThread: { findUnique } });
+
+    await expect(repo.threadGate('T')).resolves.toEqual({ kind: 'PROJECT', status: 'ACTIVE' });
+    expect(findUnique).toHaveBeenCalledWith({ where: { id: 'T' }, select: { kind: true, status: true } });
+  });
+
+  it('threadGate reads an unknown kind as REPO and answers null for a missing thread', async () => {
+    const legacy = repositoryOf({ chatThread: { findUnique: vi.fn(async () => ({ kind: 'LEGACY', status: 'ACTIVE' })) } });
+    const missing = repositoryOf({ chatThread: { findUnique: vi.fn(async () => null) } });
+
+    await expect(legacy.threadGate('T')).resolves.toEqual({ kind: 'REPO', status: 'ACTIVE' });
+    await expect(missing.threadGate('T')).resolves.toBeNull();
+  });
+
+  it('B1: threadGate with lock takes the thread row FOR UPDATE before it reads the gate', async () => {
+    const queryRaw = vi.fn(async () => []);
+    const findUnique = vi.fn(async () => ({ kind: 'PROJECT', status: 'ARCHIVED' }));
+    const repo = repositoryOf({ chatThread: { findUnique }, $queryRaw: queryRaw });
+
+    await expect(repo.threadGate('T', { lock: true })).resolves.toEqual({ kind: 'PROJECT', status: 'ARCHIVED' });
+    const statement = (queryRaw.mock.calls.at(0) ?? []).join('?');
+    expect(statement).toContain('ChatThread');
+    expect(statement).toContain('FOR UPDATE');
+    expect(queryRaw.mock.invocationCallOrder[0]).toBeLessThan(findUnique.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER);
+    // Without the option the gate stays a plain read: the list and detail readers never lock the row.
+    await repo.threadGate('T');
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('M1: handoffs reads every addressed worktree\'s newest PLAN and RUN in one DISTINCT ON query', async () => {
+    const queryRaw = vi.fn(async () => [
+      { id: 'p2', repoId: 'R1', command: 'PLAN', state: 'COMPLETED', stateReason: null },
+      { id: 'r1', repoId: 'R1', command: 'RUN', state: 'RUNNING', stateReason: null },
+      { id: 'p3', repoId: 'R2', command: 'PLAN', state: 'FAILED', stateReason: 'nax_failed' },
+    ]);
+    const repo = repositoryOf({ $queryRaw: queryRaw });
+
+    const handoffs = await repo.handoffs('T', ['R1', 'R2', 'R3']);
+
+    const strings = (queryRaw.mock.calls.at(0) ?? [])[0] as unknown as string[];
+    expect(strings.join(' ')).toContain('DISTINCT ON ("repoId", "command")');
+    expect(strings.join(' ')).toContain('ORDER BY "repoId", "command", "queuedAt" DESC, "id" DESC');
+    expect(handoffs.get('R1')).toEqual({
+      plan: { jobId: 'p2', state: 'COMPLETED', stateReason: null },
+      run: { jobId: 'r1', state: 'RUNNING', stateReason: null },
+    });
+    expect(handoffs.get('R2')).toEqual({ plan: { jobId: 'p3', state: 'FAILED', stateReason: 'nax_failed' }, run: null });
+    // A repository with no job answers both sides null, and a thread with no worktree asks nothing at all.
+    expect(handoffs.get('R3')).toEqual({ plan: null, run: null });
+    await repo.handoffs('T', []);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('M1: handoffs carries the thread and the repository list into the query params', async () => {
+    const queryRaw = vi.fn(async () => []);
+    const repo = repositoryOf({ $queryRaw: queryRaw });
+
+    await repo.handoffs('T', ['R1', 'R2']);
+
+    const values = (queryRaw.mock.calls.at(0) ?? []).slice(1);
+    expect(values).toContain('T');
+    expect(values.length).toBe(2);
+  });
+
+  it('insertWorktree writes the row and answers it with its repository', async () => {
+    const create = vi.fn(async () => worktreeRow({ id: 'tw2', feature: 'new-feature' }));
+    const repo = repositoryOf({ threadWorktree: { create } });
+
+    const worktree = await repo.insertWorktree({ threadId: 'T', repoId: 'R', feature: 'new-feature', baseRef: 'trunk', specPath: '.nax/features/new-feature/spec.md' });
+
+    expect(create).toHaveBeenCalledWith({
+      data: { threadId: 'T', repoId: 'R', feature: 'new-feature', baseRef: 'trunk', specPath: '.nax/features/new-feature/spec.md' },
+      include: worktreesInclude.worktrees.include,
+    });
+    expect(worktree).toMatchObject({ id: 'tw2', repoId: 'R', repo: 'acme/app', feature: 'new-feature', stale: false });
+  });
+
+  it('create() refuses threads.featureTaken when another active thread\'s worktree holds the feature, and writes no thread', async () => {
+    const create = vi.fn(async () => threadRow());
+    const queryRaw = vi.fn(async () => []);
+    const findFirst = vi.fn(async () => ({ threadId: 'other' }));
+    const repo = repositoryOf({ chatThread: { create }, threadWorktree: { findFirst }, $queryRaw: queryRaw });
+
+    await expect(repo.create({
+      kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U',
+      backend: { kind: 'native' }, skills: [], maxCostUsd: '5',
+    })).rejects.toMatchObject({ code: 409, prefix: 'threads.featureTaken', args: { feature: 'f' } });
+    expect(create).not.toHaveBeenCalled();
+    // The repository lock is taken before the holder lookup, never after.
+    expect(queryRaw.mock.invocationCallOrder[0]).toBeLessThan(findFirst.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER);
+  });
+
+  it('create() of a REPO thread locks the repository and checks the holder before it inserts', async () => {
+    const create = vi.fn(async () => threadRow({ worktrees: [worktreeRow()] }));
+    const queryRaw = vi.fn(async () => []);
+    const findFirst = vi.fn(async () => null);
+    const repo = repositoryOf({ chatThread: { create }, threadWorktree: { findFirst }, $queryRaw: queryRaw });
+
+    const thread = await repo.create({
+      kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U',
+      backend: { kind: 'native' }, skills: [], maxCostUsd: '5',
+    });
+
+    expect(queryRaw).toHaveBeenCalled();
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' } },
+    }));
+    expect(thread.worktrees).toEqual([expect.objectContaining({ id: 'tw1', repo: 'acme/app', feature: 'f' })]);
+  });
+
+  it('create() of a PROJECT thread neither locks a repository nor nests a worktree', async () => {
+    const create = vi.fn(async () => threadRow({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null }));
+    const queryRaw = vi.fn(async () => []);
+    const findFirst = vi.fn(async () => null);
+    const repo = repositoryOf({ chatThread: { create }, threadWorktree: { findFirst }, $queryRaw: queryRaw });
+
+    const thread = await repo.create({
+      kind: 'PROJECT', projectId: 'P', repoId: null, baseRef: null, feature: null, title: 'x', createdById: 'U',
+      backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null,
+    });
+
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(thread.worktrees).toEqual([]);
   });
 });

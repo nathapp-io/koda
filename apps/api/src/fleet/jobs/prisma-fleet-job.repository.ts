@@ -24,7 +24,7 @@ import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobRuleOverrideSummary, NewFleetJob,
-  PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
+  ThreadAssignSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -52,6 +52,43 @@ function toRuleOverrideSummary(value: unknown): JobRuleOverrideSummary | null {
   if (rawContextMode !== null && rawContextMode !== undefined && rawContextMode !== 'append' && rawContextMode !== 'replace') return null;
   const contextMode = rawContextMode === 'append' ? 'append' : rawContextMode === 'replace' ? 'replace' : null;
   return { sha256, ruleFiles, rulesMode, contextMode };
+}
+
+/**
+ * thread-grow-in-place US-011/US-013: the worktree columns a THREAD ASSIGN carries — the repository's data, the
+ * worktree's branch (`feature`) and its base ref. Every worktree row of a PROJECT SESSION, and the one worktree a
+ * PROJECT PUBLISH or DISCARD addresses, are read with this select.
+ */
+const ASSIGN_WORKTREE_SELECT = {
+  repoId: true, feature: true, baseRef: true,
+  repo: { select: { owner: true, name: true, defaultBranch: true, provider: true, host: true } },
+} as const;
+
+/**
+ * The repository columns a `FleetRepoRef` projection reads (`findProjectRepos` and the unbounded by-name lookup,
+ * branch fix B5), so both map a repository to the same fields the token fence judges.
+ */
+const PROJECT_REPO_REF_SELECT = {
+  id: true, projectId: true, provider: true, owner: true, name: true, defaultBranch: true,
+  githubInstallationId: true, host: true,
+  gitlabCredential: { select: { writeTokenUserId: true, writeTokenUsername: true } },
+} as const;
+
+type ProjectRepoRefRow = {
+  id: string; projectId: string; provider: string; owner: string; name: string; defaultBranch: string;
+  githubInstallationId: bigint | null; host: string;
+  gitlabCredential: { writeTokenUserId: number; writeTokenUsername: string } | null;
+};
+
+function toProjectRepoRef({ gitlabCredential, ...row }: ProjectRepoRefRow): FleetRepoRef {
+  return {
+    ...row,
+    provider: row.provider as FleetRepoRef['provider'],
+    gitlabWriteUser: gitlabCredential == null ? null : {
+      id: gitlabCredential.writeTokenUserId,
+      username: gitlabCredential.writeTokenUsername,
+    },
+  };
 }
 
 /**
@@ -217,20 +254,24 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       where: { projectId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: PROJECT_CODE_LIMITS.maxRepos + PROJECT_CODE_LIMITS.maxUnavailable,
-      select: {
-        id: true, projectId: true, provider: true, owner: true, name: true, defaultBranch: true,
-        githubInstallationId: true, host: true,
-        gitlabCredential: { select: { writeTokenUserId: true, writeTokenUsername: true } },
-      },
+      select: PROJECT_REPO_REF_SELECT,
     });
-    return rows.map(({ gitlabCredential, ...row }) => ({
-      ...row,
-      provider: row.provider as FleetRepoRef['provider'],
-      gitlabWriteUser: gitlabCredential == null ? null : {
-        id: gitlabCredential.writeTokenUserId,
-        username: gitlabCredential.writeTokenUsername,
-      },
-    }));
+    return rows.map(toProjectRepoRef);
+  }
+
+  /**
+   * thread-grow-in-place (branch fix B5): one repository of the project by `owner/name`, resolved directly so an
+   * open names any repository the project holds — `findProjectRepos` is the bounded mirror listing, and a
+   * repository past its cap is still a repository of the project. A duplicate `owner/name` (the same name on two
+   * GitLab hosts) resolves to the same row `findProjectRepos` lists first.
+   */
+  async findProjectRepoByName(projectId: string, owner: string, name: string): Promise<FleetRepoRef | null> {
+    const row = await this.db.fleetRepo.findFirst({
+      where: { projectId, owner, name },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: PROJECT_REPO_REF_SELECT,
+    });
+    return row ? toProjectRepoRef(row) : null;
   }
 
   async createJob(data: NewFleetJob): Promise<FleetJobRecord> {
@@ -510,13 +551,13 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.map((r) => ({ runnerId: r.runnerId as string, repoId: r.repoId, command: r.command, projectId: r.projectId, bashMode: r.bashMode }));
   }
 
-  async findThreadTokenScope(jobId: string): Promise<{ kind: ChatThreadKind; action: string } | null> {
+  async findThreadTokenScope(jobId: string): Promise<{ threadId: string; kind: ChatThreadKind; action: string } | null> {
     const turn = await this.db.fleetThreadTurn.findUnique({
       where: { jobId },
-      select: { action: true, thread: { select: { kind: true } } },
+      select: { threadId: true, action: true, thread: { select: { kind: true } } },
     });
     // Preserve both non-repo kinds; legacy or unknown kinds retain REPO scope.
-    return turn ? { kind: turn.thread.kind === 'WORKSPACE' ? 'WORKSPACE' : turn.thread.kind === 'PROJECT' ? 'PROJECT' : 'REPO', action: turn.action } : null;
+    return turn ? { threadId: turn.threadId, kind: turn.thread.kind === 'WORKSPACE' ? 'WORKSPACE' : turn.thread.kind === 'PROJECT' ? 'PROJECT' : 'REPO', action: turn.action } : null;
   }
 
   /**
@@ -534,11 +575,30 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return { projectId, repoId: kind === 'REPO' ? repoId : null };
   }
 
-  async findThreadAssign(jobId: string): Promise<ThreadAssign | null> {
+  async hasThreadWorktree(threadId: string, repoId: string): Promise<boolean> {
+    return (await this.db.threadWorktree.findUnique({
+      where: { threadId_repoId: { threadId, repoId } }, select: { id: true },
+    })) !== null;
+  }
+
+  async findThreadAssign(jobId: string): Promise<ThreadAssignSource | null> {
     const turn = await this.db.fleetThreadTurn.findUnique({ where: { jobId } });
     if (!turn) return null;
-    const thread = await this.db.chatThread.findUnique({ where: { id: turn.threadId }, select: { feature: true, title: true, kind: true } });
+    const thread = await this.db.chatThread.findUnique({
+      where: { id: turn.threadId },
+      select: {
+        feature: true, title: true, kind: true,
+        ...(turn.action === 'SESSION' ? { worktrees: {
+          orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+          select: ASSIGN_WORKTREE_SELECT,
+        } } : {}),
+      },
+    });
     if (!thread) return null;
+    // thread-grow-in-place US-013 (F1): a PROJECT PUBLISH or DISCARD addresses one worktree, and the ASSIGN carries
+    // that row so the runner publishes (and discards) on the worktree's own feature instead of the thread's
+    // `thread-<id>` placeholder. It is read here rather than in the thread select above: a REPO thread's action keeps
+    // its single `threads/<id>/wt` layout and reads no worktree row at all.
     // thread-images US-005: the turn's initial message carries its images, in `position` order, so the runner reads
     // the same refs a live `THREAD_INPUT` would. A message row read without the relation (an older stub) carries none.
     //
@@ -557,7 +617,25 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     const images = (lead ? [lead, ...joined].flatMap((row) => row.images) : [])
       .map((image) => ({ id: image.id, mime: image.mime, sha256: image.sha256, sizeBytes: image.sizeBytes }));
     const text = lead === null ? null : [lead, ...joined].map((row) => row.content).join('\n\n');
+    // Every PROJECT SESSION carries the full count into placement, even for an old runner.
+    // One row per repository of this project: do not apply the mirror repository cap here.
+    const sessionWorktrees = thread.kind === 'PROJECT' && turn.action === 'SESSION' ? thread.worktrees ?? [] : undefined;
+    // US-013 (F1): the one worktree a PROJECT PUBLISH or DISCARD addresses, named by the turn's repository.
+    const actionWorktree = thread.kind === 'PROJECT' && turn.action !== 'SESSION' && turn.repoId
+      ? await this.db.threadWorktree.findUnique({
+        where: { threadId_repoId: { threadId: turn.threadId, repoId: turn.repoId } },
+        select: ASSIGN_WORKTREE_SELECT,
+      })
+      : null;
+    const worktrees = sessionWorktrees
+      ?? (actionWorktree === null ? undefined : [actionWorktree]);
     return {
+      ...(worktrees ? { worktrees: worktrees.map(w => ({
+        repoId: w.repoId, feature: w.feature, baseRef: w.baseRef,
+        owner: w.repo.owner, name: w.repo.name, defaultBranch: w.repo.defaultBranch,
+        provider: w.repo.provider as 'github' | 'gitlab', ...(w.repo.host ? { host: w.repo.host } : {}),
+      })) } : {}),
+      ...((turn.action === 'PUBLISH' || turn.action === 'DISCARD') && turn.repoId ? { targetRepoId: turn.repoId } : {}),
       // 1a-R1: the API always names the thread's kind; a row that says something else (or nothing) is a REPO thread.
       mode: (turn.mode ?? 'read') as ThreadAssign['mode'],
       threadId: turn.threadId, action: turn.action as ThreadAssign['action'], kind: thread.kind === 'WORKSPACE' ? 'WORKSPACE' : thread.kind === 'PROJECT' ? 'PROJECT' : 'REPO',

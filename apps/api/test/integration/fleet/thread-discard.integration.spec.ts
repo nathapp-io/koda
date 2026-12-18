@@ -41,11 +41,15 @@ describeDb('US-004 thread discard', () => {
   afterAll(async () => { if (app) await app.close(); });
 
   const uid = () => Math.random().toString(36).slice(2);
-  const makeThread = (over: Record<string, unknown> = {}) => db.chatThread.create({ data: {
-    projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature: `discard-${uid()}`,
-    title: 'Discard test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-    specPath: '.nax/features/discard/spec.md', ...over,
-  } });
+  const makeThread = (over: Record<string, unknown> = {}) => {
+    const feature = `discard-${uid()}`;
+    return db.chatThread.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature,
+      title: 'Discard test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
+      specPath: '.nax/features/discard/spec.md', ...over,
+      worktrees: { create: { repoId: world.repoId, feature, baseRef: 'trunk', specPath: '.nax/features/discard/spec.md' } },
+    } });
+  };
   const discard = (id: string, token = world.tokens.dev) => request(httpServer)
     .post(`/api/projects/web/threads/${id}/discard`).set('Authorization', `Bearer ${token}`).send({});
   const makeRunner = (name: string) => db.runner.create({ data: {

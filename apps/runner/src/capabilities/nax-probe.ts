@@ -282,6 +282,9 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // Fleet S5b 1d: a WORKSPACE thread runs on the same no-checkout path as a PROJECT one, so the runner
         // advertises it and the API places a WORKSPACE ASSIGN nowhere else.
         workspaceThreads: true,
+        // US-011: a PROJECT session prepares its own worktrees on this runner, so the API may attach them (and a
+        // worktree-capable PROJECT session a non-`read` mode) to an ASSIGN placed here.
+        threadWorktrees: true,
         // Fleet S5b §1: the runner proxies the API's koda tools into a THREAD session, so the API may attach
         // descriptors to the ASSIGN. The tools themselves are defined and executed on the server.
         kodaTools: true,

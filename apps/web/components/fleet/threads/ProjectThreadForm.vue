@@ -3,7 +3,7 @@ import { withThreadSuggestions, isPlainSummary, suggestedTitle, suggestedFeature
 import { useThreadStartDraft } from '~/composables/useThreadStartDraft'
 import { useThreadOpening } from '~/composables/useThreadOpening'
 import { pendingApproval } from '~/lib/approval-requests'
-import { computed, onMounted, onDeactivated, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
@@ -77,7 +77,7 @@ const { recheck, rechecking } = useAgentRecheck(
  */
 const canSubmit = computed(() => backendSelectionAvailable(chosenAgent.value, values.model, values.effort))
 const showAgentUnavailable = computed(() => options.settled.value && chosenAgent.value?.available === false && !isSubmitting.value)
-/** US-011: the REPO mode select offers only the modes the caller's project keys allow. */
+/** thread-grow-in-place US-015: the mode select follows the caller's project keys for a PROJECT thread too. */
 const modeOptions = computed(() => threadModeChoices(key => permissions.value.has(key))
   .map(mode => ({ value: mode, label: t(`fleet.threads.new.mode.${mode}`) })))
 /** US-005: a repo name two repos share is labelled with its host. */
@@ -109,9 +109,11 @@ watch(() => options.repos.value, repos => {
   const [repo] = repos
   if (!values.repoId && repo && repos.length === 1 && !options.moreRepos?.value) setFieldValue('repoId', repo.id)
 }, { immediate: true })
+/**
+ * thread-grow-in-place US-015: a PROJECT thread carries a mode now, so switching scope keeps the chosen one — only a
+ * mode the caller may not use (a key revoked, say) falls back to Read.
+ */
 function resetMode() { setFieldValue('mode', 'read') }
-onDeactivated(resetMode)
-watch(isProject, resetMode)
 watch(modeOptions, available => {
   if (!available.some(option => option.value === values.mode)) resetMode()
 })
@@ -287,6 +289,17 @@ async function submit(event: Event) {
           <button type="button" class="min-w-0 break-all text-left font-mono text-xs text-link underline-offset-4 hover:underline sm:col-span-2" @click="settingsOpen = true">
             feat/{{ values.feature || featureSuggestion }} · {{ t('fleet.threads.start.edit') }}
           </button>
+          <div class="sm:col-span-2"><ThreadModeHints /></div>
+        </div>
+        <!-- thread-grow-in-place US-015: a PROJECT thread runs in a mode too, so the same select and hints show for it. -->
+        <div v-else class="grid items-start gap-3 border-y py-3 sm:grid-cols-2">
+          <FormField v-slot="{ componentField }" name="mode">
+            <FormItem>
+              <FormLabel for="thread-new-mode">{{ t('fleet.threads.new.mode.label') }}</FormLabel>
+              <FormControl><FleetNativeSelect v-bind="componentField" :options="modeOptions" id="thread-new-mode" testid="thread-new-mode" /></FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
           <div class="sm:col-span-2"><ThreadModeHints /></div>
         </div>
         <template #settings>

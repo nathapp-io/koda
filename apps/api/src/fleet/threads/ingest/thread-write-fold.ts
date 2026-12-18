@@ -1,4 +1,4 @@
-import type { ThreadSession, ThreadWriteResult } from '../domain/chat-thread.domain';
+import type { ThreadWriteResult } from '../domain/chat-thread.domain';
 import type { ThreadLine } from './thread-line';
 
 /** Distinct paths the thread keeps since the last publish (fleet S5a §4). Further paths are not recorded. */
@@ -7,27 +7,31 @@ export const WRITTEN_PATHS_MAX = 200;
 /** The write-path lines the fold applies: the five C1 types. */
 export type WriteLine = Extract<ThreadLine, { type: 'write_doc' | 'published' | 'publish_failed' | 'discarded' | 'discard_failed' }>;
 
-/** The `ChatThread` fields a write-path line reads. */
+/** The `ThreadWorktree` fields a write-path line reads. */
 export interface WriteFoldState {
   writtenPaths: string[];
-  session: ThreadSession | null;
   /**
    * pr-commands US-011 (PUBLISH-ENH-2): the turn asked for a draft PR (`FleetThreadTurn.openPr`). A `published` line
-   * with no `pr` on such a turn came from a runner that cannot open one, so the thread reports it. Absent means the
+   * with no `pr` on such a turn came from a runner that cannot open one, so the worktree reports it. Absent means the
    * turn asked for nothing, which leaves `prError` alone.
    */
   openPr?: boolean;
 }
 
 /**
- * pr-commands US-011 (PUBLISH-ENH-2): what a thread's `prError` says when the turn asked for a draft PR and the
+ * pr-commands US-011 (PUBLISH-ENH-2): what a worktree's `prError` says when the turn asked for a draft PR and the
  * runner's `published` line carried none. A runner that knows `openPr` always reports `pr` (a PR or an error), so no
  * `pr` at all means the runner predates thread publish; the API never rejects the publish up front because a runner's
  * capabilities are advisory and can go stale between the publish and the turn.
  */
 export const RUNNER_OUTDATED_PR_ERROR = 'runner_outdated';
 
-/** The `ChatThread` fields one write-path line changes; keys it does not change are absent. */
+/**
+ * The `ThreadWorktree` fields one write-path line changes; keys it does not change are absent.
+ *
+ * thread-grow-in-place US-016: the patch is the worktree's own. It carries no `session` key — the session is the
+ * thread's, not a checkout's — and a `discarded` line says `stale: false` because the checkout is clean again.
+ */
 export interface WriteFoldPatch {
   writtenPaths?: string[];
   publishedSha?: string;
@@ -36,11 +40,11 @@ export interface WriteFoldPatch {
   prError?: string | null;
   specPublished?: boolean;
   lastWrite?: ThreadWriteResult;
-  session?: ThreadSession;
+  stale?: boolean;
 }
 
 /**
- * Pure: the `ChatThread` patch one write-path line implies. `at` is the line's own `at` when it has one, else the
+ * Pure: the `ThreadWorktree` patch one write-path line implies. `at` is the line's own `at` when it has one, else the
  * fold's clock (`ctx.at`); `jobId` is the batch's job.
  */
 export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jobId: string; at: string }): WriteFoldPatch {
@@ -67,17 +71,13 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
       };
     case 'publish_failed':
       return { lastWrite: { kind: 'publish_failed', jobId, at, reason: line.reason } };
-    case 'discarded': {
-      const patch: WriteFoldPatch = {
+    case 'discarded':
+      return {
         writtenPaths: [],
         lastWrite: { kind: 'discarded', jobId, at, sha: line.tipSha },
+        // The Discard reset the checkout, so whatever made it stale is gone with the changes it held.
+        stale: false,
       };
-      if (state.session && 'stale' in state.session) {
-        const { stale: _stale, ...rest } = state.session;
-        patch.session = rest;
-      }
-      return patch;
-    }
     case 'discard_failed':
       return { lastWrite: { kind: 'discard_failed', jobId, at, reason: line.reason } };
   }

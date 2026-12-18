@@ -22,6 +22,8 @@ function fixture() {
     fleetJob: { findFirst: vi.fn().mockResolvedValue(null) },
     fleetCommand: { findFirst: vi.fn().mockResolvedValue(null) },
     runner: { findUnique: vi.fn().mockResolvedValue({ lastSeenAt: new Date(), protocolVersion: 4 }), findMany: vi.fn().mockResolvedValue([]) },
+    // thread-grow-in-place US-008: a PROJECT thread's send refusal reads its anchor repository.
+    fleetRepo: { findFirst: vi.fn().mockResolvedValue(null) },
     chatMessage: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: 'M' }) },
     user: { findUnique: vi.fn().mockResolvedValue({ name: 'Current name', email: 'u@test' }) },
     agent: { findUnique: vi.fn().mockResolvedValue({ name: 'Current agent', slug: 'agent' }) },
@@ -173,10 +175,15 @@ describe('thread mode changes', () => {
     await expect(f.change()).rejects.toThrow('audit unavailable');
     expect(f.publish).not.toHaveBeenCalled(); expect(f.notifier.notify).not.toHaveBeenCalled();
   });
-  it.each(['PROJECT', 'WORKSPACE'])('refuses non-read on %s with mode validation', async kind => {
-    const f = fixture(); f.row.kind = kind;
-    await expect(f.change()).rejects.toMatchObject({ prefix: 'threads.input' });
+  it('AC-11: still refuses non-read on a WORKSPACE thread with mode validation', async () => {
+    const f = fixture(); f.row.kind = 'WORKSPACE';
+    await expect(f.change()).rejects.toMatchObject({ prefix: 'threads.input', httpStatus: 400, args: { reason: 'mode' } });
     expect(f.client.chatThread.update).not.toHaveBeenCalled();
+  });
+  it('US-008: a PROJECT thread changes to ask, asking the runner for the mode rule', async () => {
+    const f = fixture(); f.row.kind = 'PROJECT';
+    expect(await f.change()).toMatchObject({ kind: 'PROJECT', mode: 'ask' });
+    expect(f.client.chatThread.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ mode: 'ask' }) }));
   });
   it('US-001: refuses a mode no runner can host before any write', async () => {
     const f = fixture();

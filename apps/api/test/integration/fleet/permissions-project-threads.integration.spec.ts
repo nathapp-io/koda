@@ -104,12 +104,25 @@ describeIntegration('project thread keys and ownership (US-002)', () => {
     return body.agent.id;
   };
 
-  /** A thread of p1, created by `createdById` directly (its creator never runs a create route here). */
+  /**
+   * A thread of p1, created by `createdById` directly (its creator never runs a create route here).
+   *
+   * thread-grow-in-place US-016: the checkout state a REPO thread publishes from lives on its worktree row, so
+   * `writtenPaths`/`specPublished`/`publishedSha` in `over` seed that row instead of the thread.
+   */
   const threadRow = (over: Record<string, unknown> = {}) => {
+    const { writtenPaths, specPublished, publishedSha, ...threadOver } = over;
     const feature = `f-${(n += 1)}`;
+    const specPath = `.nax/features/${feature}/spec.md`;
     return prisma.chatThread.create({ data: {
       projectId: p1Id, kind: 'REPO', repoId, baseRef: 'trunk', feature, title: feature, createdById: ids.other,
-      backend: { kind: 'native', model: 'm1' }, skills: [], specPath: `.nax/features/${feature}/spec.md`, ...over,
+      backend: { kind: 'native', model: 'm1' }, skills: [], specPath, ...threadOver,
+      worktrees: { create: {
+        repoId, feature, baseRef: 'trunk', specPath,
+        writtenPaths: (writtenPaths as string[] | undefined) ?? [],
+        specPublished: specPublished === true,
+        publishedSha: (publishedSha as string | null | undefined) ?? null,
+      } },
     } });
   };
 

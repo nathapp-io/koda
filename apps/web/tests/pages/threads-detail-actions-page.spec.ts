@@ -9,7 +9,7 @@ import { ApiError, extractApiError } from '../../composables/useApi'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import { createThreadController } from '~/lib/thread-controller'
-import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
+import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
  * US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue — the detail page's wiring of
@@ -51,10 +51,31 @@ const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   createdAt: '2026-10-14T00:00:00.000Z',
   activeJob: null,
   sendRefusal: null,
+  handoff: { plan: null, run: null },
+  // thread-grow-in-place US-014: the page renders the thread's worktrees through the strip, so its fixture carries the
+  // REPO thread's one row (repository `r1`).
+  worktrees: [worktree()],
+  ...over,
+})
+
+const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 'th1',
+  repoId: 'r1',
+  repo: 'acme/app',
+  feature: 'add-auth',
+  baseRef: 'main',
+  specPath: '.nax/features/add-auth/spec.md',
   writtenPaths: [],
   publishedSha: null,
   specPublished: false,
   lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
   handoff: { plan: null, run: null },
   ...over,
 })
@@ -131,6 +152,9 @@ function mountPage(over: {
   const plan = over.plan ?? jest.fn(async () => ({ ok: true }))
   const publish = over.publish ?? jest.fn(async () => ({ ok: true }))
   const run = over.run ?? jest.fn(async () => ({ ok: true }))
+  const stripGlobals = { useI18n: i18n }
+  const strip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeStrip.vue'), stripGlobals)
+  const row = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadWorktreeRow.vue'), stripGlobals)
   const app = mountSfc(pageFile, {
     components: {
       ...uiStubs,
@@ -157,6 +181,12 @@ function mountPage(over: {
       FleetThreadsThreadControls: ControlsStub,
       ThreadActionBar: ActionBarStub,
       FleetThreadsThreadActionBar: ActionBarStub,
+      // thread-grow-in-place US-014: the page renders the strip and one row per worktree; the stubbed action bar above
+      // is found inside the row, and the row adds its repository id to every action it forwards.
+      ThreadWorktreeStrip: strip,
+      FleetThreadsThreadWorktreeStrip: strip,
+      ThreadWorktreeRow: row,
+      FleetThreadsThreadWorktreeRow: row,
       ThreadStaleBanner: inertThreadStub,
       FleetThreadsThreadStaleBanner: inertThreadStub,
     },
@@ -281,7 +311,7 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     expect(button).toBeDefined()
     if (button?.props.onClick) (button.props.onClick as () => void)()
     await m.settle()
-    expect(m.plan).toHaveBeenCalledWith({ maxCostUsd: 5 })
+    expect(m.plan).toHaveBeenCalledWith('r1', { maxCostUsd: 5 })
     m.app.unmount()
   })
 
@@ -294,7 +324,7 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     expect(button).toBeDefined()
     if (button?.props.onClick) (button.props.onClick as () => void)()
     await m.settle()
-    expect(m.run).toHaveBeenCalledWith({ maxCostUsd: 5, bashMode: 'raw' })
+    expect(m.run).toHaveBeenCalledWith('r1', { maxCostUsd: 5, bashMode: 'raw' })
     expect(m.toasts.errors).toEqual([extractApiError(error)])
     m.app.unmount()
   })
@@ -314,7 +344,7 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     const button = m.app.one('[data-testid="handoff-publish"]')
     if (button?.props.onClick) (button.props.onClick as () => void)()
     await m.settle()
-    expect(publish).toHaveBeenCalledWith(true)
+    expect(publish).toHaveBeenCalledWith('r1', true)
     m.app.unmount()
   })
 

@@ -28,7 +28,7 @@ describe('validateCreateThread — PROJECT threads (fleet S5b US-003)', () => {
   it('AC-1: a PROJECT thread with a title and a native backend validates as kind PROJECT', () => {
     const normalized = validateCreateThread(raw({ kind: 'PROJECT' }), 'trunk');
     expect(normalized.kind).toBe('PROJECT');
-    expect(normalized).toEqual({ kind: 'PROJECT', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'native', model: 'm1' } });
+    expect(normalized).toEqual({ kind: 'PROJECT', mode: 'read', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'native', model: 'm1' } });
   });
 
   it('AC-2: a PROJECT thread with a feature is refused with reason projectFields', () => {
@@ -62,7 +62,7 @@ describe('validateCreateThread — ACP backends on every kind (thread-agents-mod
   it('AC-8: a PROJECT thread with an ACP codex backend validates as kind PROJECT', () => {
     const normalized = validateCreateThread(raw({ kind: 'PROJECT', backend: { kind: 'acp', agent: 'codex' } }), 'trunk');
     expect(normalized.kind).toBe('PROJECT');
-    expect(normalized).toEqual({ kind: 'PROJECT', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'acp', agent: 'codex' } });
+    expect(normalized).toEqual({ kind: 'PROJECT', mode: 'read', title: 'Brainstorm', maxCostUsd: '10', backend: { kind: 'acp', agent: 'codex' } });
   });
 
   it('AC-9: a REPO thread accepts acp cursor with a bracketed ACP model id', () => {

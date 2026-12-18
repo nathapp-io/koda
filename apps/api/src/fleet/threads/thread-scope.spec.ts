@@ -7,7 +7,7 @@ const project: ThreadScope = { kind: 'project', projectId: 'P' };
 const workspace: ThreadScope = { kind: 'workspace', userId: 'U' };
 
 function fixture() {
-  const thread = { id: 'T', kind: 'REPO', projectId: 'P', createdById: 'U', repoId: 'R', baseRef: 'main', feature: 'f', specPath: 'spec.md' };
+  const thread = { id: 'T', kind: 'REPO', projectId: 'P', createdById: 'U', repoId: 'R', baseRef: 'main', feature: 'f', specPath: 'spec.md', worktrees: [{ repoId: 'R', feature: 'f', baseRef: 'main', specPath: 'spec.md' }] };
   const client = {
     chatThread: { findFirst: vi.fn().mockResolvedValueOnce(thread).mockResolvedValue(null), update: vi.fn() },
     fleetJob: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -50,9 +50,9 @@ describe.each(['publish', 'discard'] as const)('project-only %s fence', method =
   it('excludes WORKSPACE before and after the lock', async () => {
     const { repo, client } = fixture();
     await expect(repo[method]('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.notFound' });
-    expect(client.chatThread.findFirst.mock.calls).toEqual([
-      [{ where: { id: 'T', projectId: 'P', kind: { not: 'WORKSPACE' } } }],
-      [{ where: { id: 'T', projectId: 'P', kind: { not: 'WORKSPACE' } } }],
-    ]);
+    expect(client.chatThread.findFirst.mock.calls).toHaveLength(2);
+    for (const [query] of client.chatThread.findFirst.mock.calls) {
+      expect(query).toMatchObject({ where: { id: 'T', projectId: 'P', kind: { not: 'WORKSPACE' } } });
+    }
   });
 });

@@ -1,4 +1,5 @@
 // apps/runner/src/credentials/broker.ts
+import { createHash } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JobRow } from '../journal/types';
@@ -63,6 +64,12 @@ export interface CredentialProvider {
 export interface RepoCredentialProvider {
   acquireRepo(job: JobRow, repo: { repoId: string; cloneUrl: string }, options: AcquireOptions): Promise<AcquireResult>;
   releaseRepo(job: JobRow, repoId: string): Promise<void>;
+  /**
+   * US-012: forget this repository's cached token without giving up its socket, so the next `acquireRepo` asks the
+   * server for a fresh one. A token minted before the repository had a worktree is read-only, so opening one must not
+   * reuse it.
+   */
+  dropRepo(job: JobRow, repoId: string): Promise<void>;
 }
 
 export interface BrokerTiming {
@@ -98,6 +105,16 @@ export interface BrokerDeps {
 
 const NONE: JobCredentials = { helper: null, binDir: null };
 const keyOf = (job: JobRow, repoId?: string): string => `${job.jobId}:${job.leaseEpoch}${repoId === undefined ? '' : `:${repoId}`}`;
+
+/**
+ * branch fix B3: the forge shim directory of one repository of one job epoch — `<jobDir>/repo-bin/<hash>`, the hash
+ * of the epoch and the repository id so no server-supplied id shapes a path and two epochs of one job never share
+ * one. The shims answer this repository's socket, so a worktree's `gh` / `glab` runs with that repository's token.
+ */
+function repoBinDir(job: JobRow, repoId: string): string {
+  const key = createHash('sha256').update(`${job.leaseEpoch}:${repoId}`).digest('hex').slice(0, 16);
+  return join(job.jobDir, 'repo-bin', key);
+}
 
 function credentialTarget(cloneUrl: string): URL | null {
   const url = new URL(cloneUrl);
@@ -163,7 +180,9 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
       if (error instanceof SocketDirError) return { ok: false, reason: 'git credentials: socket dir unsafe' };
       throw error;
     }
-    const credentials: JobCredentials = { helper: helperValue(selfCommand, sock), binDir: null };
+    const binDir = repoBinDir(job, repoId);
+    await writeShims(binDir, selfCommand, sock);
+    const credentials: JobCredentials = { helper: helperValue(selfCommand, sock), binDir };
     if (!options.wait) return { ok: true, credentials };
     const refused = await this.firstToken(job, options.isCancelled, repoId);
     return refused ?? { ok: true, credentials };
@@ -209,6 +228,16 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     repos?.delete(repoId);
     if (repos?.size === 0) this.repositories.delete(keyOf(job));
     if (pending) await closeQuietly(pending);
+    // branch fix B3: this repository's shims answer the socket that just closed, so they go with it.
+    await rm(repoBinDir(job, repoId), { recursive: true, force: true });
+  }
+
+  /**
+   * US-012: forget one repository's cached token and keep its socket, so the acquire that follows asks the server for
+   * a fresh token (a token minted before the worktree existed is read-only).
+   */
+  async dropRepo(job: JobRow, repoId: string): Promise<void> {
+    this.deps.tokens.drop(job.jobId, job.leaseEpoch, repoId);
   }
 
   /** D90: this epoch's socket closes, its token is forgotten, its shims go. Other epochs are untouched. */
@@ -221,7 +250,11 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     if (pending) await closeQuietly(pending);
     // `<jobDir>/bin` is shared by every epoch of the job (one job dir): keep it while another epoch is served.
     const sibling = [...this.servers.keys()].some((other) => other.startsWith(`${job.jobId}:`));
-    if (!sibling) await rm(join(job.jobDir, 'bin'), { recursive: true, force: true });
+    if (!sibling) {
+      await rm(join(job.jobDir, 'bin'), { recursive: true, force: true });
+      // These are keyed by epoch too, so no sibling epoch can own one of them.
+      await rm(join(job.jobDir, 'repo-bin'), { recursive: true, force: true });
+    }
   }
 
   /**

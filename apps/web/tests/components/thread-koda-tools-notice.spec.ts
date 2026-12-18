@@ -37,10 +37,6 @@ const thread = (
   createdAt: '',
   activeJob: null,
   sendRefusal: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   handoff: { plan: null, run: null },
 })
 
@@ -86,12 +82,12 @@ describe('US-007 ThreadKodaToolsNotice', () => {
     app.unmount()
   })
 
-  test('AC-6: ThreadKodaToolsNotice does not render when session is stale but has no kodaToolsUnavailableOn', () => {
-    // This test verifies that ThreadKodaToolsNotice does not interfere with the stale banner
-    // when a session is stale but lacks the kodaToolsUnavailableOn field
+  test('AC-6: ThreadKodaToolsNotice does not render for a live session without kodaToolsUnavailableOn', () => {
+    // thread-grow-in-place US-015: staleness moved to the worktree row, so a session says nothing about it any more
+    // (the type has no `stale`). A live session that reports no missing koda tools still renders nothing here.
     const t = thread('live')
-    const staleThread = { ...t, session: t.session ? { ...t.session, stale: true } : null }
-    const app = mount(staleThread)
+    const otherThread = { ...t, session: t.session ? { ...t.session } : null }
+    const app = mount(otherThread)
     // ThreadKodaToolsNotice should render nothing because there's no kodaToolsUnavailableOn
     expect(app.text()).toBe('')
     app.unmount()

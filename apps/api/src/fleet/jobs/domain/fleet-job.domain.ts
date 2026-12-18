@@ -13,6 +13,14 @@ import type { FlowStep } from '../../flows/flow-steps';
 
 export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
 
+/** Placement resolves forge URLs from configuration, never from persisted clone URLs. */
+export type ThreadAssignSource = Omit<ThreadAssign, 'worktrees'> & {
+  worktrees?: Array<{
+    repoId: string; owner: string; name: string; defaultBranch: string;
+    feature: string; baseRef: string; provider: 'github' | 'gitlab'; host?: string;
+  }>;
+};
+
 /** S6 K3 (US-004): the outcome a FIX job's snapshot may report. */
 export type FixOutcome = 'pushed' | 'nothing';
 
@@ -453,6 +461,11 @@ export interface IFleetJobRepository {
    * 60 (`PROJECT_CODE_LIMITS.maxRepos + maxUnavailable`), for a PROJECT session's ASSIGN and the token fence.
    */
   findProjectRepos(projectId: string): Promise<FleetRepoRef[]>;
+  /**
+   * thread-grow-in-place (branch fix B5): one repository of the project by `owner/name`, with no cap — an open
+   * names any repository the project holds, not only the ones the bounded mirror listing carries.
+   */
+  findProjectRepoByName(projectId: string, owner: string, name: string): Promise<FleetRepoRef | null>;
   /** @throws DuplicateActiveJobError */
   createJob(data: NewFleetJob): Promise<FleetJobRecord>;
   findActiveJobId(repoId: string, feature: string): Promise<string | null>;
@@ -512,9 +525,10 @@ export interface IFleetJobRepository {
   /** Locks runner rows in id order (all when ids is undefined); returns the locked ids. */
   lockRunners(ids?: readonly string[]): Promise<string[]>;
   findActiveLoads(runnerIds: readonly string[]): Promise<ActiveJobRef[]>;
-  findThreadAssign(jobId: string): Promise<ThreadAssign | null>;
+  findThreadAssign(jobId: string): Promise<ThreadAssignSource | null>;
+  hasThreadWorktree(threadId: string, repoId: string): Promise<boolean>;
   /** Minimal scope projection for the per-repository read-only token fence. */
-  findThreadTokenScope(jobId: string): Promise<{ kind: ChatThreadKind; action: string } | null>;
+  findThreadTokenScope(jobId: string): Promise<{ threadId: string; kind: ChatThreadKind; action: string } | null>;
   /**
    * US-006: the credential scope of a THREAD job — the thread's own project and repo. A PROJECT or
    * WORKSPACE thread has no repo scope (null), so its project key answers; null when the job has no turn.

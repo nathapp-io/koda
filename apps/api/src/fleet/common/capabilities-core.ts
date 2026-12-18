@@ -333,6 +333,7 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(threadBackends !== undefined ? { threadBackends: parseThreadBackends(threadBackends) } : {}),
     ...(threadNativeCatalog ? { threadNativeCatalog } : {}),
     ...(threadAcpModelEfforts ? { threadAcpModelEfforts } : {}),
+    ...(raw.threadWorktrees === true ? { threadWorktrees: true as const } : {}),
     ...(raw.threadModes === true ? { threadModes: true as const } : {}),
     ...(threadWrite === true ? { threadWrite: true as const } : {}),
     ...(projectThreads === true ? { projectThreads: true as const } : {}),

@@ -30,7 +30,8 @@ describeIntegration('gated project thread handoff routes', () => {
       capabilities: { ...FLEET_CAPS, threadWrite: true, threadBackends: { native: ['m1'], acp: [] } }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `boot-${n}`,
       enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
-    await db.chatThread.update({ where: { id: threadId }, data: { runnerId: runner.id, specPublished: true } });
+    await db.chatThread.update({ where: { id: threadId }, data: { runnerId: runner.id } });
+    await db.threadWorktree.updateMany({ where: { threadId }, data: { specPublished: true } });
     return runner;
   };
   const pending = (res: request.Response, key: string): Pending => {
@@ -79,7 +80,7 @@ describeIntegration('gated project thread handoff routes', () => {
     await prepare(thread.id);
     await seedWaitPolicy(db, 'thread.plan', world.projectId);
     const ask = pending(await request(server()).post(`${path}/${thread.id}/plan`).set(auth(agent.apiKey)).send({}), 'thread.plan');
-    await db.chatThread.update({ where: { id: thread.id }, data: { specPublished: false } });
+    await db.threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: false } });
     expect((await approve(ask.id)).status).toBe('failed');
     expect(await db.fleetJob.count({ where: { threadId: thread.id, command: 'PLAN' } })).toBe(0);
   });

@@ -25,7 +25,7 @@ import { ProviderCredentialsService } from '../provider-credentials/provider-cre
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
 import { RunnerNotifier } from './runner-notifier';
 import {
-  FLEET_JOB_REPOSITORY, FleetJobRecord, FleetRepoRef, IFleetJobRepository, PlacementRunnerRow, QueuedCursor, QueuedScanFilter, ruleOverrideSummaryOf,
+  ThreadAssignSource, FLEET_JOB_REPOSITORY, FleetJobRecord, FleetRepoRef, IFleetJobRepository, PlacementRunnerRow, QueuedCursor, QueuedScanFilter, ruleOverrideSummaryOf,
 } from './domain/fleet-job.domain';
 
 export interface PlacementOutcome {
@@ -369,7 +369,7 @@ export class PlacementService {
     if (withOverride) await this.repo.setRuleOverrideSummary(job.id, ruleOverrideSummaryOf(ruleOverride));
     const after = await this.repo.findById(job.id);
     if (!after) return null;
-    const withProjectRepos = await this.attachProjectRepos(withKodaTools(thread, runner.capabilities), job, runner.capabilities);
+    const withProjectRepos = await this.attachProjectRepos(withKodaTools(this.attachWorktrees(thread, runner.capabilities), runner.capabilities), job, runner.capabilities);
     const withWeb = canAttachThreadWeb(withProjectRepos, runner.capabilities)
       ? withThreadWeb(withProjectRepos, runner.capabilities, await this.repo.findProjectWeb(job.projectId))
       : withProjectRepos;
@@ -388,6 +388,26 @@ export class PlacementService {
     const live = await this.transitions.record({ before: job, after, by: 'server', now, actor: SYSTEM_ACTOR, reason: `assigned to ${runner.name}` });
     return { leaseEpoch, live };
     });
+  }
+
+  /**
+   * Only a worktree-capable runner receives new wire fields. branch fix B4: a worktree carries the forge it lives
+   * on too (`provider`, and `host` when the repository names one), so a publication of that worktree opens its PR
+   * with the target repository's forge rather than the session job's anchor repository's.
+   */
+  private attachWorktrees(thread: ThreadAssignSource | undefined, capabilities: RunnerCapabilities): ThreadAssign | undefined {
+    if (!thread) return undefined;
+    const { worktrees, targetRepoId, ...legacy } = thread;
+    if (capabilities.threadWorktrees !== true) return legacy;
+    return {
+      ...legacy,
+      ...(worktrees ? { worktrees: worktrees.map(w => ({
+        repoId: w.repoId, owner: w.owner, name: w.name, defaultBranch: w.defaultBranch,
+        feature: w.feature, baseRef: w.baseRef, cloneUrl: cloneUrlFor(w, this.vcsConfig),
+        provider: w.provider, ...(w.host ? { host: w.host } : {}),
+      })) } : {}),
+      ...(targetRepoId !== undefined ? { targetRepoId } : {}),
+    };
   }
 
   /**

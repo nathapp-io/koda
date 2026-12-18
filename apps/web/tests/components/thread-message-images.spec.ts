@@ -16,7 +16,7 @@ const thread: ThreadDetailDto = {
   runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: null, pendingQuestion: null, session: null,
   lastActivityAt: '2026-10-14T00:00:00.000Z', createdAt: '2026-10-14T00:00:00.000Z', activeJob: null,
-  writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null, preApproval: null,
+  preApproval: null,
   sendRefusal: null, handoff: { plan: null, run: null },
 }
 function mountMessage(value: ChatMessageDto, imageBasePath = '/projects/p/threads/t/images') {

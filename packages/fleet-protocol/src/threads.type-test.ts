@@ -3,7 +3,19 @@
  * Run through the package's `type-check` script: every `Expect<Equal<...>>` must hold and
  * every `@ts-expect-error` must suppress a real error.
  */
-import type { ThreadAnswerPayload, ThreadWebReview, ThreadWebTrust } from './index';
+import type {
+  RunnerCapabilities,
+  ThreadAnswerPayload,
+  ThreadAssign,
+  ThreadOpenWorktreeRefusal,
+  ThreadOpenWorktreeRequest,
+  ThreadOpenWorktreeResponse,
+  ThreadPublishPayload,
+  ThreadRunnerLine,
+  ThreadWebReview,
+  ThreadWebTrust,
+  ThreadWorktreeAssign,
+} from './index';
 
 type Expect<T extends true> = T;
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends (<T>() => T extends Y ? 1 : 2) ? true : false;
@@ -110,3 +122,38 @@ const viaVar = { requestId: 'r', decision: 'deny' as const, webTrust: grant };
 const denyViaVar: ThreadAnswerPayload = viaVar;
 
 export { textWithGrant, denyWithGrant, allowWithText, denyViaVar, textAnswer, denyAnswer, allowAnswer, allowAnswerWithTrust, emptyAnswer, answerMissingRequestId, allowWithInvalidTrust };
+
+// US-001 worktree protocol contracts. branch fix B4: a worktree entry also carries the target repository's forge
+// (`provider`, and `host` when the repository names one), both optional so an older API's entry stays assignable.
+type WorktreeKeys = Expect<Equal<keyof ThreadWorktreeAssign, 'repoId' | 'owner' | 'name' | 'defaultBranch' | 'cloneUrl' | 'feature' | 'baseRef' | 'provider' | 'host'>>;
+type WorktreeStrings = Expect<Equal<ThreadWorktreeAssign[keyof Pick<ThreadWorktreeAssign, 'repoId' | 'owner' | 'name' | 'defaultBranch' | 'cloneUrl' | 'feature' | 'baseRef'>], string>>;
+type WorktreeForge = Expect<Equal<Pick<ThreadWorktreeAssign, 'provider' | 'host'>, { provider?: 'github' | 'gitlab'; host?: string }>>;
+type AssignWorktrees = Expect<Equal<ThreadAssign['worktrees'], ThreadWorktreeAssign[] | undefined>>;
+type AssignTargetRepoId = Expect<Equal<ThreadAssign['targetRepoId'], string | undefined>>;
+type PublishPayload = Expect<Equal<ThreadPublishPayload, { repoId?: string } | { repoId?: string; openPr: true; prBody: string }>>;
+type Refusal = Expect<Equal<ThreadOpenWorktreeRefusal, 'thread_not_project' | 'repo_unknown' | 'repo_not_fetchable' | 'feature_invalid' | 'baseRef_invalid' | 'forbidden' | 'worktree_exists' | 'feature_taken'>>;
+type Capability = Expect<Equal<RunnerCapabilities['threadWorktrees'], true | undefined>>;
+type Request = Expect<Equal<ThreadOpenWorktreeRequest, { repo: string; feature: string; baseRef?: string }>>;
+type Response = Expect<Equal<ThreadOpenWorktreeResponse, { ok: true; worktree: ThreadWorktreeAssign; created: boolean } | { ok: false; reason: ThreadOpenWorktreeRefusal }>>;
+type WriteRepoIds = Expect<Equal<Extract<ThreadRunnerLine, { type: 'write_doc' | 'published' | 'publish_failed' | 'discarded' | 'discard_failed' }>['repoId'], string | undefined>>;
+type StaleRepoIds = Expect<Equal<Extract<ThreadRunnerLine, { type: 'session_started' }>['staleRepoIds'], string[] | undefined>>;
+
+const legacyThreadAssign: ThreadAssign = {
+  threadId: 'thread-1', action: 'SESSION', feature: 'feature', resume: false,
+  instructions: '', backend: { kind: 'native' }, skills: [], initialMessage: null,
+};
+const worktreeAssign: ThreadAssign = { ...legacyThreadAssign, worktrees: [], targetRepoId: 'repo-1' };
+const worktreeResponse: ThreadOpenWorktreeResponse = { ok: true, worktree: { repoId: 'r', owner: 'o', name: 'n', defaultBranch: 'main', cloneUrl: 'url', feature: 'f', baseRef: 'main' }, created: true };
+// @ts-expect-error unknown is not a protocol refusal
+const unknownWorktreeRefusal: ThreadOpenWorktreeResponse = { ok: false, reason: 'unknown' };
+
+const writeLines: ThreadRunnerLine[] = [
+  { type: 'write_doc', at: '', path: 'spec.md', bytes: 1, repoId: 'r' },
+  { type: 'published', at: '', sha: 'sha', paths: [], ignored: [], specPresent: true, repoId: 'r' },
+  { type: 'publish_failed', at: '', reason: 'git_error', repoId: 'r' },
+  { type: 'discarded', at: '', tipSha: 'sha', repoId: 'r' },
+  { type: 'discard_failed', at: '', reason: 'git_error', repoId: 'r' },
+  { type: 'session_started', at: '', resumed: false, backend: { kind: 'native' }, skillShas: [], staleRepoIds: ['r'] },
+];
+const capabilities: RunnerCapabilities = { nax: { version: '1', protocols: ['native'] }, sandbox: { available: true, probedAt: '' }, profiles: {}, credentials: [], tools: { git: true, gh: true, glab: true }, executors: ['host'], threadWorktrees: true };
+void [capabilities, worktreeAssign, worktreeResponse, unknownWorktreeRefusal, writeLines];

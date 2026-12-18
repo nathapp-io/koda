@@ -1,4 +1,4 @@
-import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, THREAD_PR_LIMITS, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
+import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, THREAD_PR_LIMITS, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ThreadWorktreeAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
 import { validateHandoffRecord } from '../executor/handoff-record';
 import { assertCloneUrl, type CloneUrlPolicy } from '../executor/workspace';
 import { COST_RE, isValidBotLogin, PROFILE_NAME, RESERVED_PREFIX } from '../executor/nax-process';
@@ -150,6 +150,41 @@ function cleanProjectRepos(v: unknown): ProjectRepoAssign[] | null {
       return null;
     }
     out.push({ repoId, owner, name, defaultBranch, cloneUrl });
+  }
+  return out;
+}
+
+/**
+ * US-011: a PROJECT session's worktrees, one per repository of the project. Like `projectRepos`, every field that
+ * reaches a path, a git argv or a clone URL is re-validated, and only the validated fields are copied.
+ *
+ * branch fix B5: no count ceiling here. The specification puts no limit on a thread's worktrees beyond one per
+ * project repository, so a list longer than any fixed number is kept whole.
+ *
+ * branch fix B4: `provider` (and `host` when given) are the target repository's forge, so a publication of that
+ * worktree opens its PR on its own forge instead of the session job's anchor repository's. Both are optional: an
+ * older API sends neither and the job's own repository answers the forge as before.
+ */
+function cleanThreadWorktrees(v: unknown, allowLocalCloneUrls: boolean): ThreadWorktreeAssign[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: ThreadWorktreeAssign[] = [];
+  for (const entry of v) {
+    if (!isObj(entry)) return null;
+    const { repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef, provider, host } = entry;
+    if (!text(repoId, 64) || !checked(() => assertSegment('repoId', repoId))) return null;
+    if (typeof owner !== 'string' || !checked(() => assertOwner(owner))) return null;
+    if (typeof name !== 'string' || !checked(() => assertSegment('repo name', name))) return null;
+    if (!plain(defaultBranch, 255)) return null;
+    if (typeof cloneUrl !== 'string' || !checked(() => assertCloneUrl(cloneUrl, { allowLocalCloneUrls }))) return null;
+    if (typeof feature !== 'string' || !checked(() => assertFeature(feature))) return null;
+    if (!plain(baseRef, 255)) return null;
+    if (provider !== undefined && provider !== 'github' && provider !== 'gitlab') return null;
+    if (host !== undefined && (typeof host !== 'string' || host.length < 1 || host.length > 255)) return null;
+    out.push({
+      repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef,
+      ...(provider === undefined ? {} : { provider }),
+      ...(host === undefined ? {} : { host }),
+    });
   }
   return out;
 }
@@ -463,6 +498,12 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   const projectRepos = rawRepos === undefined ? undefined : cleanProjectRepos(rawRepos);
   const projectReposUnavailable = rawUnavailable === undefined ? undefined : cleanProjectUnavailable(rawUnavailable);
   if (projectRepos === null || projectReposUnavailable === null) return bad('project repos');
+  // US-011: the PROJECT session's worktrees, and the repository a PUBLISH or DISCARD addresses.
+  const rawWorktrees = t['worktrees'];
+  const worktrees = rawWorktrees === undefined ? undefined : cleanThreadWorktrees(rawWorktrees, allowLocalCloneUrls);
+  if (worktrees === null) return bad('thread worktrees');
+  const rawTargetRepoId = t['targetRepoId'];
+  if (rawTargetRepoId !== undefined && !text(rawTargetRepoId, 64)) return bad('thread targetRepoId');
   const thread: ThreadAssign = {
     threadId: t['threadId'] as string,
     ...(rawMode === undefined ? {} : { mode: rawMode }),
@@ -481,6 +522,8 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     ...(mcp === undefined ? {} : { mcp }),
     ...(projectRepos === undefined ? {} : { projectRepos }),
     ...(projectReposUnavailable === undefined ? {} : { projectReposUnavailable }),
+    ...(worktrees === undefined ? {} : { worktrees }),
+    ...(rawTargetRepoId === undefined ? {} : { targetRepoId: rawTargetRepoId }),
   };
   return { ok: true, assign: { ...baseAssign, ...expectBranch, thread } };
 }

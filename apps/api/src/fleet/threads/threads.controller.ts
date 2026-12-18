@@ -19,6 +19,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { ThreadsService } from './threads.service';
 import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
+import { DiscardThreadDto } from './dto/discard-thread.dto';
 import { PublishThreadDto } from './dto/publish-thread.dto';
 import { DispatchResultDto } from '../jobs/dto/fleet-job.dto';
 
@@ -49,16 +50,15 @@ export class ThreadsController {
   @ApiOperation({ summary: 'Create a chat thread (thread.create)' })
   @ApiResponse({ status: 201, type: ThreadDto })
   @ApiResponse({ status: 403, description: 'thread.create is missing' })
-  @ApiResponse({ status: 409, description: 'threads.backendUnavailable: no enabled thread-capable runner offers backend.model, backend.agent or (no model) any native model (#399); threads.projectThreadsUnavailable: no enabled thread-capable runner can host a PROJECT thread; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424)' })
+  @ApiResponse({ status: 409, description: 'threads.backendUnavailable: no enabled thread-capable runner offers backend.model, backend.agent or (no model) any native model (#399); threads.projectThreadsUnavailable: no enabled thread-capable runner can host a PROJECT thread; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424); threads.worktreesUnavailable: no enabled runner can manage a PROJECT thread\'s worktrees (US-008)' })
   @ApprovalGated()
   async create(@Body() dto: CreateThreadDto, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const normalized = validateCreateThread(dto, dto.baseRef ?? 'main');
-    if (normalized.kind === 'REPO' && normalized.mode !== 'read') {
-      await this.threads.assertModeAllowed(ctx.project.id, principal, normalized.mode);
-    }
+    // thread-grow-in-place US-008: a PROJECT thread's mode is authorized like a REPO thread's.
+    if (normalized.mode !== 'read') await this.threads.assertModeAllowed(ctx.project.id, principal, normalized.mode);
     // #399, US-001: before the gate, so no approver is asked to approve a thread that could never run.
-    await this.threads.assertThreadServed({ backend: normalized.backend, kind: normalized.kind, mode: normalized.kind === 'REPO' ? normalized.mode : 'read' });
-    const alsoKeys = normalized.kind === 'REPO' && normalized.mode !== 'read' ? [`thread.mode.${normalized.mode}`] : [];
+    await this.threads.assertThreadServed({ backend: normalized.backend, kind: normalized.kind, mode: normalized.mode });
+    const alsoKeys = normalized.mode !== 'read' ? [`thread.mode.${normalized.mode}`] : [];
     const outcome = await this.routeGate.run<ChatThreadRecord>({
       ...(alsoKeys.length ? { alsoKeys } : {}),
       key: 'thread.create', variant: THREAD_ROUTE_VARIANTS.create, projectId: ctx.project.id,
@@ -148,9 +148,9 @@ export class ThreadsController {
   @Requires(['thread.mode.ask', 'thread.mode.full', 'thread.cap.update'], { mode: 'any', enforcedBy: 'service' })
   @ApiOperation({ summary: 'Change a repository thread mode between turns' })
   @ApiResponse({ status: 200, type: ThreadDto })
-  @ApiResponse({ status: 400, description: 'Invalid mode; ask and full require a REPO thread' })
+  @ApiResponse({ status: 400, description: 'Invalid mode; ask and full need a REPO or PROJECT thread (a WORKSPACE thread stays read-only)' })
   @ApiResponse({ status: 403, description: 'Target mode key or creator/any-row thread.cap.update authority is missing' })
-  @ApiResponse({ status: 409, description: 'threads.turnRunning or threads.busy; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424)' })
+  @ApiResponse({ status: 409, description: 'threads.turnRunning or threads.busy; threads.modeUnavailable: no enabled thread-capable runner can host the requested mode (#424); threads.worktreesUnavailable: no enabled runner can manage a PROJECT thread\'s worktrees (US-008)' })
   @ApprovalGated()
   async changeMode(@Param('id') id: string, @Body() dto: ChangeThreadModeDto, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const mode = validateThreadMode(dto.mode);
@@ -325,10 +325,10 @@ export class ThreadsController {
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.publish nor created the thread' })
   @ApiResponse({ status: 409, description: 'threads.sessionOtherPrincipal when another principal started the live session' })
   @ApprovalGated()
-  async publish(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: PublishThreadDto) {
+  async publish(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: PublishThreadDto = {}) {
     const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['publish']>>>({
       key: 'thread.publish', variant: THREAD_ROUTE_VARIANTS.publish, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.openPr === true ? { openPr: true } : {}) },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.repoId !== undefined ? { repoId: body.repoId } : {}), ...(body?.openPr === true ? { openPr: true } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);
@@ -339,13 +339,14 @@ export class ThreadsController {
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
   @Requires('thread.discard')
   @ApiOperation({ summary: 'Discard the thread worktree changes (thread.discard: the creator, or the any-row key)' })
+  @ApiBody({ type: DiscardThreadDto, required: false })
   @ApiResponse({ status: 200, schema: { type: 'object', properties: { jobId: { type: 'string' } } } })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.discard nor created the thread' })
   @ApprovalGated()
-  async discard(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+  async discard(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: DiscardThreadDto = {}) {
     const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['discard']>>>({
       key: 'thread.discard', variant: THREAD_ROUTE_VARIANTS.discard, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.repoId !== undefined ? { repoId: body.repoId } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

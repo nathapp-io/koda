@@ -10,7 +10,9 @@ const flow = { id: 'f1', projectId: 'p1', repoId: 'r1', threadId: 't1', entry: '
 
 /** A useState that hands back the same seeded ref for every key, as Nuxt does for one cached key. */
 const seededUseState = () => (_key: string, _init: () => unknown) => Vue.ref([flow])
-const thread = { id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'f-min', title: 'Thread', createdById: 'u1', runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0', tokens: null, specPath: '.nax/features/f-min/spec.md', pendingQuestion: null, session: null, lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, writtenPaths: [], publishedSha: 'sha', specPublished: true, lastWrite: null, handoff: { plan: null, run: null }, preApproval: null }
+/** thread-grow-in-place US-015: a REPO thread's published spec is its worktree's (`worktrees[0].specPublished`). */
+const worktree = { id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'f-min', baseRef: 'main', specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null } }
+const thread = { id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'f-min', title: 'Thread', createdById: 'u1', runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0', tokens: null, specPath: '.nax/features/f-min/spec.md', pendingQuestion: null, session: null, lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, worktrees: [worktree], handoff: { plan: null, run: null }, preApproval: null }
 const noRead = { permissions: { value: { has: (key: string) => key === 'fleet.flow.create' } } }
 const read = { permissions: { value: { has: (key: string) => key === 'fleet.flow.read' || key === 'fleet.flow.create' } } }
 

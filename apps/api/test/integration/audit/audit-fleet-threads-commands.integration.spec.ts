@@ -18,11 +18,24 @@ describeDb('fleet thread command audit HTTP', () => {
   let seq = 0;
   const auth = () => ({ Authorization: `Bearer ${world.tokens.dev}` });
   const entries = (key: string, resourceId: string) => db.auditEntry.findMany({ where: { key, resourceType: 'thread', resourceId }, take: 10 });
-  const projectThread = (over: Record<string, unknown> = {}) => db.chatThread.create({ data: {
-    projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature: `audit-command-${++seq}`,
-    title: 'Audit command fixture', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-    specPath: '.nax/features/audit/spec.md', ...over,
-  } });
+  // thread-grow-in-place US-016: the checkout state a REPO thread publishes from lives on its worktree row, so
+  // `specPublished`/`writtenPaths` in `over` seed that row.
+  const projectThread = (over: Record<string, unknown> = {}) => {
+    const { specPublished, writtenPaths, publishedSha, ...threadOver } = over;
+    const feature = `audit-command-${++seq}`;
+    const specPath = '.nax/features/audit/spec.md';
+    return db.chatThread.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature,
+      title: 'Audit command fixture', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
+      specPath, ...threadOver,
+      worktrees: { create: {
+        repoId: world.repoId, feature, baseRef: 'trunk', specPath,
+        specPublished: specPublished === true,
+        writtenPaths: (writtenPaths as string[] | undefined) ?? [],
+        publishedSha: (publishedSha as string | null | undefined) ?? null,
+      } },
+    } });
+  };
   const workspaceThread = (over: Record<string, unknown> = {}) => db.chatThread.create({ data: {
     projectId: world.projectId, kind: 'WORKSPACE', repoId: null, baseRef: null, feature: null,
     title: `workspace-${++seq}`, createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [], ...over,

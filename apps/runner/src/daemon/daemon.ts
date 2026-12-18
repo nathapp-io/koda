@@ -363,7 +363,7 @@ async function startOwnedDaemon(
     }
     try {
       await pruneThreads({
-        git, homeDir: home.dir, archivedThreadIds, now,
+        git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
         activeThreadIds: [...worktrees.activeIds(), ...journal.activeJobs()
           .filter((job) => job.command === 'THREAD')
           .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : []))],
@@ -437,6 +437,8 @@ async function startOwnedDaemon(
       kodaTools: { call: (args) => client.callKodaTool(args) },
       // US-012: a turn's images are read through the API, fenced by this job's lease epoch like every other runner write.
       threadImages: { fetch: (args) => client.getThreadImage(args) },
+      // US-012: `koda_open_worktree` opens a worktree through the API's runner route, fenced by the same lease.
+      openThreadWorktree: (args) => client.openThreadWorktree(args),
       // review-1118 US-001: test-only, the same value the executor got.
       allowLocalCloneUrls: options.allowLocalCloneUrls === true,
     },

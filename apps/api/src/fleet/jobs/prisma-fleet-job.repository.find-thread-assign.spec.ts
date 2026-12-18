@@ -230,3 +230,82 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
     await expect(repo.findThreadAssign('j1')).resolves.toMatchObject({ initialMessage: null });
   });
 });
+
+/**
+ * thread-grow-in-place US-013 (F1): a PROJECT PUBLISH or DISCARD addresses one worktree, and the ASSIGN carries that
+ * row — its feature is the branch the runner publishes on (and the doc path it may commit) and the tip a discard
+ * re-detaches to. A REPO thread's action keeps its single `threads/<id>/wt` layout and reads no worktree row at all.
+ */
+describe('PrismaFleetJobRepository.findThreadAssign worktree of a PROJECT action (US-013 F1)', () => {
+  const worktreeRow = {
+    repoId: 'r2', feature: 'f2', baseRef: 'trunk',
+    repo: { owner: 'acme', name: 'lib', defaultBranch: 'trunk', provider: 'github', host: null },
+  };
+
+  const stub = (opts: {
+    action: 'SESSION' | 'PUBLISH' | 'DISCARD';
+    kind?: string;
+    repoId?: string | null;
+    worktree?: unknown;
+    sessionWorktrees?: unknown[];
+  }) => {
+    const fleetThreadTurn = {
+      findUnique: vi.fn(async () => ({
+        jobId: 'j1', threadId: 't1', action: opts.action, repoId: opts.repoId ?? null, initialMessageId: null,
+        instructions: 'go', backend: { kind: 'native', model: 'm1' }, skills: [], resume: false,
+      })),
+    };
+    const chatThread = {
+      findUnique: vi.fn(async (args: { select: Record<string, boolean> }) => {
+        const row: Record<string, unknown> = {
+          feature: null, title: 'Worktrees', kind: opts.kind ?? 'PROJECT', worktrees: opts.sessionWorktrees ?? [],
+        };
+        return Object.fromEntries(Object.keys(args.select).map((k) => [k, row[k]]));
+      }),
+    };
+    const threadWorktree = { findUnique: vi.fn(async () => opts.worktree ?? null) };
+    const repo = new PrismaFleetJobRepository({ client: { fleetThreadTurn, chatThread, threadWorktree } } as never);
+    return { repo, threadWorktree };
+  };
+
+  it.each(['PUBLISH', 'DISCARD'] as const)('attaches the addressed worktree row, with its own feature, for a PROJECT %s', async (action) => {
+    const { repo, threadWorktree } = stub({ action, repoId: 'r2', worktree: worktreeRow });
+
+    const assign = await repo.findThreadAssign('j1');
+
+    expect(threadWorktree.findUnique).toHaveBeenCalledWith({
+      where: { threadId_repoId: { threadId: 't1', repoId: 'r2' } },
+      select: expect.objectContaining({ repoId: true, feature: true, baseRef: true }),
+    });
+    expect(assign?.targetRepoId).toBe('r2');
+    expect(assign?.worktrees).toEqual([{
+      repoId: 'r2', feature: 'f2', baseRef: 'trunk', owner: 'acme', name: 'lib', defaultBranch: 'trunk', provider: 'github',
+    }]);
+  });
+
+  it('attaches no worktrees key for a REPO thread\'s action and reads no worktree row', async () => {
+    const { repo, threadWorktree } = stub({ action: 'PUBLISH', kind: 'REPO', repoId: 'r2', worktree: worktreeRow });
+
+    const assign = await repo.findThreadAssign('j1');
+
+    expect(threadWorktree.findUnique).not.toHaveBeenCalled();
+    expect(assign?.targetRepoId).toBe('r2');
+    expect(assign).not.toHaveProperty('worktrees');
+  });
+
+  it('omits worktrees when the addressed worktree row is gone', async () => {
+    const { repo } = stub({ action: 'DISCARD', repoId: 'r-elsewhere', worktree: null });
+
+    expect(await repo.findThreadAssign('j1')).not.toHaveProperty('worktrees');
+  });
+
+  it('still attaches every worktree of a PROJECT SESSION and reads no single target row', async () => {
+    const sessionRow = [worktreeRow, { ...worktreeRow, repoId: 'r1', feature: 'f1', repo: { ...worktreeRow.repo, name: 'app' } }];
+    const { repo, threadWorktree } = stub({ action: 'SESSION', sessionWorktrees: sessionRow });
+
+    const assign = await repo.findThreadAssign('j1');
+
+    expect(threadWorktree.findUnique).not.toHaveBeenCalled();
+    expect(assign?.worktrees?.map((w) => w.repoId)).toEqual(['r2', 'r1']);
+  });
+});

@@ -57,6 +57,12 @@ describe('assertThreadServed (#399, US-001)', () => {
     expect(error).toMatchObject({ code: 409, prefix: 'threads.modeUnavailable', args: { mode: 'full' } });
   });
 
+  it('AC-10: refuses a PROJECT thread whose runner cannot open or drive its worktrees with 409 threads.worktreesUnavailable', async () => {
+    const { error } = await refusal('thread_worktrees', need({ kind: 'PROJECT', mode: 'ask' }));
+    expect(error).toBeInstanceOf(ConflictAppException);
+    expect(error).toMatchObject({ code: 409, prefix: 'threads.worktreesUnavailable' });
+  });
+
   it('thread-images US-007: refuses a thread whose images no runner can receive with 409 threads.imagesUnsupported', async () => {
     const { error } = await refusal('thread_images', need({ images: true }));
     expect(error).toBeInstanceOf(ConflictAppException);

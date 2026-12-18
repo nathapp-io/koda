@@ -46,7 +46,7 @@ export class ThreadPrReviewListener {
     const pr = publishedPr(event);
     if (pr === null || event.previousPrNumber !== null) return;
     try {
-      await runAsSystemWriter(this, () => this.dispatch(event.threadId, pr.number));
+      await runAsSystemWriter(this, () => this.dispatch(event.threadId, pr.number, event.repoId));
     } catch (error) {
       // A system-writer audit failure must not roll back the already-committed publication.
       this.warn(event.threadId, pr.number, error);
@@ -54,21 +54,21 @@ export class ThreadPrReviewListener {
   }
 
   /** Reads the context, rechecks the publisher, dispatches the review and links the job on the thread. */
-  private async dispatch(threadId: string, prNumber: number): Promise<void> {
+  private async dispatch(threadId: string, prNumber: number, repoId: string): Promise<void> {
     let failure: unknown;
     try {
-      const context = await this.threads.prContext(threadId);
+      const context = await this.threads.prContext(threadId, repoId);
       if (context === null || context.requestedBy === null) {
-        await this.recordSafely(threadId, { error: 'not_allowed' }, prNumber);
+        await this.recordSafely(threadId, { error: 'not_allowed' }, prNumber, repoId);
         return;
       }
       const requestedBy = context.requestedBy;
       if (context.repoId === null) {
-        await this.recordSafely(threadId, { error: 'dispatch_refused' }, prNumber);
+        await this.recordSafely(threadId, { error: 'dispatch_refused' }, prNumber, repoId);
         return;
       }
       if (!(await this.access.mayDispatchOnBehalf(requestedBy, context.projectId))) {
-        await this.recordSafely(threadId, { error: 'not_allowed' }, prNumber);
+        await this.recordSafely(threadId, { error: 'not_allowed' }, prNumber, repoId);
         return;
       }
       // The publisher's full principal rides along as `onBehalfOf`: `FleetJobsService.dispatch` derives
@@ -90,7 +90,7 @@ export class ThreadPrReviewListener {
         ),
         { onBehalfOf: requestedBy },
       );
-      await this.threads.recordPrReview(threadId, { jobId: result.job.id });
+      await this.threads.recordPrReview(threadId, { jobId: result.job.id }, repoId);
       return;
     } catch (error) {
       failure = error;
@@ -98,12 +98,12 @@ export class ThreadPrReviewListener {
 
     const outcome = classifyDispatchError(failure);
     if (outcome === 'dispatch_failed') this.warn(threadId, prNumber, failure);
-    await this.recordSafely(threadId, { error: outcome }, prNumber);
+    await this.recordSafely(threadId, { error: outcome }, prNumber, repoId);
   }
 
-  private async recordSafely(threadId: string, update: { error: string }, prNumber: number): Promise<void> {
+  private async recordSafely(threadId: string, update: { error: string }, prNumber: number, repoId: string): Promise<void> {
     try {
-      await this.threads.recordPrReview(threadId, update);
+      await this.threads.recordPrReview(threadId, update, repoId);
     } catch (error) {
       this.warn(threadId, prNumber, error);
     }

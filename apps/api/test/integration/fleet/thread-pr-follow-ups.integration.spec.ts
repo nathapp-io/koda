@@ -70,11 +70,18 @@ describeIntegration('pr-commands US-011: thread PR body settings and follow-ups 
     return data<ProjectPrLinkBody>(res);
   };
 
-  const makeThread = (over: Record<string, unknown> = {}) => db.chatThread.create({ data: {
-    projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature: `pr-follow-up-${randomUUID()}`,
-    title: 'Ship the switch', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-    specPath: '.nax/features/pr-follow-ups/spec.md', runnerId: publisher.runnerId, ...over,
-  } });
+  // thread-grow-in-place US-016: the eleven per-worktree columns are gone, so a REPO thread carries its checkout on
+  // a worktree row (created here with the thread, the way a REPO create does).
+  const makeThread = (over: Record<string, unknown> = {}) => {
+    const feature = `pr-follow-up-${randomUUID()}`;
+    const specPath = '.nax/features/pr-follow-ups/spec.md';
+    return db.chatThread.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature,
+      title: 'Ship the switch', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
+      specPath, runnerId: publisher.runnerId, ...over,
+      worktrees: { create: { repoId: world.repoId, feature, baseRef: 'trunk', specPath } },
+    } });
+  };
 
   const publish = (threadId: string, body: Record<string, unknown>) =>
     request(server()).post(`/api/projects/web/threads/${threadId}/publish`).set(as('dev')).send(body).expect(200);
@@ -181,17 +188,17 @@ describeIntegration('pr-commands US-011: thread PR body settings and follow-ups 
 
     await ingest(seed, published());
 
-    expect(await db.chatThread.findUniqueOrThrow({ where: { id: seed.threadId }, select: { prError: true } }))
+    expect(await db.threadWorktree.findFirstOrThrow({ where: { threadId: seed.threadId }, select: { prError: true } }))
       .toEqual({ prError: 'runner_outdated' });
   }, TEST_TIMEOUT_MS);
 
   it('AC-10: a published line without pr on a turn that did not ask for a PR leaves prError unchanged', async () => {
     const seed = await fresh(`pr-follow-up-local-${randomUUID()}`);
-    await db.chatThread.update({ where: { id: seed.threadId }, data: { prError: 'push_failed' } });
+    await db.threadWorktree.updateMany({ where: { threadId: seed.threadId }, data: { prError: 'push_failed' } });
 
     await ingest(seed, published());
 
-    expect(await db.chatThread.findUniqueOrThrow({ where: { id: seed.threadId }, select: { prError: true } }))
+    expect(await db.threadWorktree.findFirstOrThrow({ where: { threadId: seed.threadId }, select: { prError: true } }))
       .toEqual({ prError: 'push_failed' });
   }, TEST_TIMEOUT_MS);
 

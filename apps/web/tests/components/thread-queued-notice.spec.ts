@@ -9,7 +9,7 @@ const thread = (queuedTurn?: ThreadDetailDto['queuedTurn']): ThreadDetailDto => 
   id: 't', kind: 'REPO', repoId: 'r', baseRef: 'main', feature: 'f', title: 'Thread', createdById: 'u',
   runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: null, pendingQuestion: null, session: null, lastActivityAt: '', createdAt: '',
-  activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null, preApproval: null,
+  activeJob: null, preApproval: null,
   sendRefusal: null, handoff: { plan: null, run: null }, ...(queuedTurn === undefined ? {} : { queuedTurn }),
 })
 const reason = { runnerName: 'r1', reason: 'thread_backend' }

@@ -216,13 +216,24 @@ const threadDetail = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   createdAt: '2026-10-14T00:00:00.000Z',
   activeJob: null,
   sendRefusal: null,
-  writtenPaths: [],
-  publishedSha: null,
-  specPublished: false,
-  lastWrite: null,
   handoff: { plan: null, run: null },
   ...over,
 })
+
+/**
+ * thread-grow-in-place US-015: the last Publish or Discard is the worktree's, so a test that hands the thread a
+ * `lastWrite` gets a REPO thread whose one worktree carries it.
+ */
+const threadWithWrite = (lastWrite: Record<string, unknown>, over: Record<string, unknown> = {}): ThreadDetailDto =>
+  threadDetail({
+    worktrees: [{
+      id: 'tw1', threadId: 'th1', repoId: 'r1', repo: 'acme/app', feature: 'add-auth', baseRef: 'main',
+      specPath: '.nax/features/add-auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: false,
+      lastWrite, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+      handoff: over.handoff ?? { plan: null, run: null },
+    }],
+    ...over,
+  })
 
 const message = (over: Record<string, unknown> = {}): ChatMessageDto => ({
   id: 'm1',
@@ -562,10 +573,10 @@ describe('US-004 AC-13: ThreadTimeline places the write marker and the job card 
       workflow: null,
     }
     const app = mountTimeline(
-      threadDetail({
-        lastWrite: { kind: 'published', jobId: 'w1', at: '2026-10-14T10:02:00.000Z', sha: 'abcdef1234567', paths: ['a.md'], ignored: [] },
-        handoff: { plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null }, run: null },
-      }),
+      threadWithWrite(
+        { kind: 'published', jobId: 'w1', at: '2026-10-14T10:02:00.000Z', sha: 'abcdef1234567', paths: ['a.md'], ignored: [] },
+        { handoff: { plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null }, run: null } },
+      ),
       [
         message({ id: 'm1', role: 'user', content: 'first', createdAt: '2026-10-14T10:00:00.000Z' }),
         message({ id: 'm2', role: 'user', content: 'second', createdAt: '2026-10-14T10:05:00.000Z' }),

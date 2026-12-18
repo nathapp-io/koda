@@ -1,12 +1,14 @@
-import { mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { GitIdentity } from '@nathapp/fleet-protocol';
 import { GitError, reasonFromError, type Git } from '../executor/git';
 import { GIT_REF_RE } from '../executor/refs';
 import { ensureClone } from '../executor/workspace';
+import type { Logger } from '../logger';
 import { assertFeature, assertSegment } from '../paths/safe-segment';
-import type { RepoMutex } from '../supervisor/repo-mutex';
-import { threadDirFor, threadMetaPath, threadWorktreeDir } from './thread-paths';
+import { RepoMutex } from '../supervisor/repo-mutex';
+import { threadDirFor, threadMetaPath, threadProjectWorktreesDir, threadWorktreeDir } from './thread-paths';
 
 /**
  * `stale` is true when the existing worktree could not move to the branch tip because its local changes or
@@ -38,6 +40,13 @@ export interface PrepareThreadWorktreeInput {
   readonly threadId: string;
   readonly baseRef: string;
   readonly feature: string;
+  /**
+   * US-011: the worktree's own directory. Absent, the thread's single `threads/<id>/wt`, and `thread.json` records
+   * the clone this worktree belongs to. A PROJECT session's worktree lives under `threads/<id>/project/worktrees`
+   * instead and its `thread.json` is written by `prepareProjectWorktrees` for every worktree at once, so none is
+   * written here. The caller builds the path (`threadProjectWorktreeDir`), which checks both of its segments.
+   */
+  readonly dir?: string;
   /** review-1118 US-001: test-only; the daemon's value, so a spec's `file://` origin can be cloned. */
   readonly allowLocalCloneUrls?: boolean;
 }
@@ -46,8 +55,15 @@ export interface PruneArchivedThreadsInput {
   /** The clone a pruned thread's worktree is registered in; absent, the thread directory still goes. */
   readonly git?: Git;
   readonly homeDir: string;
+  /**
+   * US-011: the runner's workspace root. A PROJECT worktree entry whose `repoDir` is not under it is skipped and
+   * logged, never handed to git.
+   */
+  readonly workspaceRoot: string;
   readonly threadIds: readonly string[];
   readonly activeThreadIds: readonly string[];
+  /** Where a skipped `thread.json` entry is reported; the prune runs headless and says why it left one alone. */
+  readonly log: Pick<Logger, 'warn'>;
 }
 
 const LOCK_REASON = 'koda-thread';
@@ -160,9 +176,83 @@ async function placeWorktree(git: Git, repoDir: string, wt: string, tipSha: stri
   return { ok: true, tipSha: head, stale: true };
 }
 
-async function writeThreadMeta(homeDir: string, threadId: string, repoDir: string): Promise<void> {
+/** One worktree a PROJECT thread's `thread.json` records: the repository, its shared clone and the worktree itself. */
+export interface ThreadMetaWorktree {
+  readonly repoId: string;
+  readonly repoDir: string;
+  readonly dir: string;
+}
+
+/**
+ * US-011: what `thread.json` holds. A REPO thread names the one clone its worktree is registered in (`repoDir`), a
+ * PROJECT thread lists every worktree it has (`worktrees`), each with the clone it is registered in.
+ */
+export interface ThreadMeta {
+  readonly repoDir?: string;
+  readonly worktrees?: readonly ThreadMetaWorktree[];
+}
+
+/** `thread.json` written through a temp file in the same directory and renamed, so no reader sees half a file. */
+async function writeMetaFile(homeDir: string, threadId: string, meta: Record<string, unknown>): Promise<void> {
+  const path = threadMetaPath(homeDir, threadId);
   await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
-  await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, JSON.stringify(meta));
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function writeThreadMeta(homeDir: string, threadId: string, meta: ThreadMeta): Promise<void> {
+  await writeMetaFile(homeDir, threadId, meta as Record<string, unknown>);
+}
+
+/**
+ * US-011: `thread.json` as read back, for the prune pass. Anything unreadable, unparseable or not an object is null —
+ * a thread with no metadata has no registered worktree to withdraw.
+ */
+export async function readThreadMeta(homeDir: string, threadId: string): Promise<Record<string, unknown> | null> {
+  const meta = await readJson(threadMetaPath(homeDir, threadId));
+  return typeof meta === 'object' && meta !== null && !Array.isArray(meta) ? meta as Record<string, unknown> : null;
+}
+
+/** The worktree entries a `thread.json` object lists, parsed the way the prune parses them. */
+function metaWorktrees(meta: Record<string, unknown> | null): ThreadMetaWorktree[] {
+  const entries = meta?.['worktrees'];
+  if (!Array.isArray(entries)) return [];
+  return entries.map(metaWorktree).filter((entry): entry is ThreadMetaWorktree => entry !== null);
+}
+
+/**
+ * branch fix B2: a thread's `thread.json` read-modify-write, one writer at a time per (home, thread) and written
+ * atomically. Every writer merges what is on disk at its turn, so a concurrent `koda_open_worktree` and a session
+ * start (or two opens) cannot overwrite each other's registrations, and a registration this writer does not name
+ * survives — the archive prune can always withdraw what `thread.json` still names.
+ */
+const metaLocks = new RepoMutex();
+
+export async function updateThreadWorktrees(
+  homeDir: string,
+  threadId: string,
+  mutate: (current: readonly ThreadMetaWorktree[]) => readonly ThreadMetaWorktree[],
+): Promise<void> {
+  // The lock key is the file it guards: two homes or two threads never wait on each other.
+  const release = await metaLocks.acquire(`${resolve(homeDir)}\u0000${threadId}`);
+  try {
+    const meta = await readThreadMeta(homeDir, threadId);
+    const worktrees = mutate(metaWorktrees(meta));
+    const repoDir = meta?.['repoDir'];
+    await writeMetaFile(homeDir, threadId, {
+      ...(meta ?? {}),
+      ...(typeof repoDir === 'string' ? { repoDir } : {}),
+      worktrees,
+    });
+  } finally {
+    release();
+  }
 }
 
 /** `ensureClone` writes `user.name` / `user.email`; a repository identity carries no commit author. */
@@ -199,8 +289,9 @@ export async function prepareThreadWorktree(input: PrepareThreadWorktreeInput): 
     await fetchOrigin(input.git, input.repoDir, credentialHelper);
     const tip = await resolveTip(input.git, input.repoDir, feature, input.baseRef);
     if (!tip.ok) return { ok: false, reason: tip.reason };
-    const wt = threadWorktreeDir(input.homeDir, threadId);
-    await writeThreadMeta(input.homeDir, threadId, input.repoDir);
+    const wt = input.dir ?? threadWorktreeDir(input.homeDir, threadId);
+    // A PROJECT worktree's metadata is the session's list, written once by `prepareProjectWorktrees`.
+    if (input.dir === undefined) await writeThreadMeta(input.homeDir, threadId, { repoDir: input.repoDir });
     const placed = await placeWorktree(input.git, input.repoDir, wt, tip.sha);
     return placed.ok ? { ok: true, worktree: wt, tipSha: placed.tipSha, stale: placed.stale } : { ok: false, reason: placed.reason };
   } catch (error) {
@@ -208,24 +299,26 @@ export async function prepareThreadWorktree(input: PrepareThreadWorktreeInput): 
   }
 }
 
-/** `<homeDir>/threads/<id>/thread.json` names the clone this thread's worktree is registered in. */
-async function registeredRepoDir(homeDir: string, threadId: string): Promise<string | null> {
-  const meta = await readJson(threadMetaPath(homeDir, threadId));
-  const repoDir = typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>).repoDir : undefined;
+/** `<homeDir>/threads/<id>/thread.json` names the clone a REPO thread's worktree is registered in. */
+async function cloneRepoDir(meta: Record<string, unknown> | null): Promise<string | null> {
+  const repoDir = meta?.repoDir;
   if (typeof repoDir !== 'string' || !isAbsolute(repoDir) || !(await isClone(repoDir))) return null;
   return repoDir;
 }
 
+/** True only when `candidate` is strictly inside `root`: an entry naming a directory outside it is never withdrawn. */
+function isUnder(root: string, candidate: string): boolean {
+  const rel = relative(resolve(root), resolve(candidate));
+  return rel !== '' && !rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel);
+}
+
 /**
- * Withdraw one thread's worktree registration from the clone its `thread.json` names. A worktree that is not
- * registered has nothing to withdraw; one that is goes before its directory, because git cannot remove a
- * worktree whose path is already gone. A git refusal is a verdict about the clone and is raised, never
- * discarded: the caller keeps the thread for the next pass instead of deleting a directory git still claims.
+ * Withdraw one worktree registration from the clone it is registered in: registered worktrees go before their
+ * directory, because git cannot remove a worktree whose path is already gone. A git refusal is a verdict about the
+ * clone and is raised, never discarded: the caller keeps the thread for the next pass instead of deleting a
+ * directory git still claims.
  */
-async function withdrawWorktree(git: Git, homeDir: string, threadId: string): Promise<void> {
-  const repoDir = await registeredRepoDir(homeDir, threadId);
-  if (repoDir === null) return;
-  const worktree = threadWorktreeDir(homeDir, threadId);
+async function withdrawOne(git: Git, repoDir: string, worktree: string): Promise<void> {
   if (!(await listWorktrees(git, repoDir)).has(await normalizeWorktreePath(worktree))) return;
   const args = ['worktree', 'remove', ...FORCE_LOCKED, worktree];
   const result = await git.run(args, { cwd: repoDir });
@@ -233,9 +326,65 @@ async function withdrawWorktree(git: Git, homeDir: string, threadId: string): Pr
 }
 
 /**
+ * US-011: whether `dir` is a registered worktree of the clone at `repoDir`. A missing clone registers nothing, so
+ * that is answered without running git; a git that cannot be read is raised, because "git said nothing" is not "no".
+ */
+export async function worktreeRegistered(git: Git, repoDir: string, dir: string): Promise<boolean> {
+  if (!(await isClone(repoDir))) return false;
+  return (await listWorktrees(git, repoDir)).has(await normalizeWorktreePath(dir));
+}
+
+/**
+ * US-011 (F1): withdraw the worktree registered at `dir` from the clone at `repoDir`, when it is registered there.
+ * Returns whether a registration was withdrawn; a git refusal is raised for the caller to decide what to record.
+ */
+export async function withdrawThreadWorktree(git: Git, repoDir: string, dir: string): Promise<boolean> {
+  if (!(await worktreeRegistered(git, repoDir, dir))) return false;
+  await withdrawOne(git, repoDir, dir);
+  return true;
+}
+
+/** The captured fields of a PROJECT worktree entry of `thread.json`, or null when the entry is not one. */
+function metaWorktree(entry: unknown): ThreadMetaWorktree | null {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+  const { repoId, repoDir, dir } = entry as Record<string, unknown>;
+  if (typeof repoId !== 'string' || typeof repoDir !== 'string' || typeof dir !== 'string') return null;
+  return { repoId, repoDir, dir };
+}
+
+/** US-011: a PROJECT thread's worktrees, each withdrawn from the clone it names. */
+async function withdrawProjectWorktrees(
+  input: PruneArchivedThreadsInput, git: Git, threadId: string, entries: unknown,
+): Promise<void> {
+  if (!Array.isArray(entries)) return;
+  const workspaceRoot = resolve(input.workspaceRoot);
+  const worktreesDir = threadProjectWorktreesDir(input.homeDir, threadId);
+  for (const raw of entries) {
+    const entry = metaWorktree(raw);
+    if (entry === null) {
+      input.log.warn('thread prune: skipped a malformed worktree entry', { threadId });
+      continue;
+    }
+    // Both paths come from a file on disk: an entry outside the workspace, or outside this thread's worktrees
+    // directory, is skipped and logged rather than handed to git.
+    if (!isAbsolute(entry.repoDir) || !isUnder(workspaceRoot, entry.repoDir)) {
+      input.log.warn('thread prune: skipped a worktree entry outside the workspace', { threadId, repoId: entry.repoId });
+      continue;
+    }
+    if (!isAbsolute(entry.dir) || !isUnder(worktreesDir, entry.dir)) {
+      input.log.warn('thread prune: skipped a worktree entry outside the thread worktrees directory', { threadId, repoId: entry.repoId });
+      continue;
+    }
+    if (!(await isClone(entry.repoDir))) continue;
+    await withdrawOne(git, entry.repoDir, entry.dir);
+  }
+}
+
+/**
  * Design §2 cleanup: a thread the server no longer reports keeps no worktree registration and no
  * directory — its `thread.json` names the clone to withdraw the registration from, and the whole
- * `<homeDir>/threads/<id>` tree goes.
+ * `<homeDir>/threads/<id>` tree goes. A REPO thread has the one `wt` worktree; a PROJECT thread (US-011)
+ * records every worktree it has, and each is withdrawn from its own clone.
  *
  * Every id is attempted: one thread whose registration or directory cannot be withdrawn is kept for the next
  * pass and must not skip the ids after it, so the loop collects failures and re-raises the first at the end.
@@ -252,7 +401,12 @@ export async function pruneArchivedThreads(input: PruneArchivedThreadsInput): Pr
       continue;
     }
     try {
-      if (input.git) await withdrawWorktree(input.git, input.homeDir, threadId);
+      if (input.git) {
+        const meta = await readThreadMeta(input.homeDir, threadId);
+        const repoDir = await cloneRepoDir(meta);
+        if (repoDir !== null) await withdrawOne(input.git, repoDir, threadWorktreeDir(input.homeDir, threadId));
+        await withdrawProjectWorktrees(input, input.git, threadId, meta?.worktrees);
+      }
       await rm(threadDirFor(input.homeDir, threadId), { recursive: true, force: true });
     } catch (error) {
       failures.push(error);

@@ -230,7 +230,7 @@ describe('workspace read, cap and command scope', () => {
     expect(repository.get).toHaveBeenCalledWith({ kind: 'workspace', userId: 'u' }, 't1');
     // The send refusal is judged against the thread's home project.
     expect(repository.sendRefusalOf).toHaveBeenCalledWith('p1', record);
-    expect(repository.handoff).toHaveBeenCalledWith('t1');
+    expect(repository.handoff).not.toHaveBeenCalled();
   });
 
   /** ticket-spec-step US-002: a WORKSPACE thread never takes a ticket, so its detail never reports an open PR. */

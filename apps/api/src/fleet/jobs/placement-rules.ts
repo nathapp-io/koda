@@ -10,7 +10,7 @@ import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 export type MisfitReason =
   | 'disabled' | 'offline' | 'budget_paused' | 'labels' | 'executor' | 'protocol' | 'provider_missing'
   | 'provider_unavailable' | 'sandbox' | 'interaction' | 'tools' | 'approvals_relay' | 'busy_repo' | 'capacity'
-  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
+  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'thread_worktrees' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
 
 // budget_paused is not permanent either: it clears on resume or month rollover (S1b §2.3).
 // provider_unavailable is not permanent: a later probe may fix it, so the job queues and a
@@ -35,6 +35,8 @@ export interface PlacementThread {
    * `threadImages`. Absent means a text-only turn, which any runner hosting the session can take.
    */
   images?: true;
+  /** Open worktrees on the thread; absent means zero for legacy/send callers. */
+  worktreeCount?: number;
 }
 
 export interface PlacementJob {
@@ -194,11 +196,24 @@ export function servesThreadBackend(
  * placement's own thread reasons, so a refusal and a placement misfit never drift apart.
  * thread-images US-007 adds `thread_images`: an image turn needs a runner that can receive images.
  */
-export type ThreadCapabilityMisfit = 'project_threads' | 'workspace_threads' | 'thread_modes' | 'thread_backend' | 'thread_images' | 'thread_write';
+export type ThreadCapabilityMisfit = 'project_threads' | 'workspace_threads' | 'thread_modes' | 'thread_worktrees' | 'thread_backend' | 'thread_images' | 'thread_write';
 
 /** The mode rule alone: `ask` and `full` need the runner's `threadModes` capability; `read` needs nothing. */
 export function threadModeMisfit(mode: ThreadMode | undefined, capabilities: RunnerCapabilities): 'thread_modes' | null {
   return (mode === 'ask' || mode === 'full') && capabilities.threadModes !== true ? 'thread_modes' : null;
+}
+
+/**
+ * thread-grow-in-place US-007: a PROJECT thread needs a runner that can open and drive its worktrees —
+ * `threadWorktrees` — for a non-read mode or any worktree. REPO and WORKSPACE threads never do.
+ *
+ * US-008 reuses this rule for a mode change: the `modesOnly` judgement of a create or a mode change asks it with the
+ * thread's own kind, mode and worktree count, so a PROJECT thread refused here is refused with the same cause
+ * placement would report.
+ */
+export function threadWorktreesMisfit(kind: ChatThreadKind | undefined, mode: ThreadMode | undefined, worktreeCount: number | undefined, capabilities: RunnerCapabilities): 'thread_worktrees' | null {
+  return kind === 'PROJECT' && capabilities.threadWorktrees !== true && ((mode ?? 'read') !== 'read' || (worktreeCount ?? 0) > 0)
+    ? 'thread_worktrees' : null;
 }
 
 /**
@@ -211,6 +226,7 @@ export const THREAD_MISFIT_ORDER: Readonly<Record<ThreadCapabilityMisfit, number
   project_threads: 1,
   workspace_threads: 1,
   thread_modes: 2,
+  thread_worktrees: 2,
   thread_backend: 3,
   thread_images: 4,
   thread_write: 5,
@@ -232,12 +248,15 @@ export function threadCapabilityMisfit(thread: PlacementThread, capabilities: Ru
   if (action === 'SESSION') {
     const mode = threadModeMisfit(thread.mode, capabilities);
     if (mode) return mode;
+    const worktrees = threadWorktreesMisfit(thread.kind, thread.mode, thread.worktreeCount, capabilities);
+    if (worktrees) return worktrees;
     if (!servesThreadBackend(capabilities.threadBackends, thread.backend, capabilities.threadNativeCatalog, capabilities.threadAcpModelEfforts)) return 'thread_backend';
     // thread-images US-007: an image turn is refused only after the backend, so a runner that cannot host the
     // session at all names that cause instead. Recoverable: a runner upgrade (US-011) advertises the capability.
     if (thread.images && capabilities.threadImages !== true) return 'thread_images';
     return null;
   }
+  if (thread.kind === 'PROJECT' && capabilities.threadWorktrees !== true) return 'thread_worktrees';
   if (capabilities.threadWrite !== true) return 'thread_write';
   return null;
 }
@@ -246,13 +265,14 @@ export function threadCapabilityMisfit(thread: PlacementThread, capabilities: Ru
  * thread-images US-007: the thread facts placement judges, from a THREAD job's turn. `images` is set only when the
  * turn's initial message carries one, so a text-only turn needs nothing beyond the backend, mode and kind rules.
  */
-export function placementThreadOf(thread: ThreadAssign, threadsEnabled: boolean): PlacementThread {
+export function placementThreadOf(thread: Omit<ThreadAssign, 'worktrees'> & { worktrees?: readonly unknown[] }, threadsEnabled: boolean): PlacementThread {
   return {
     backend: thread.backend,
     enabled: threadsEnabled,
     action: thread.action,
     kind: thread.kind,
     mode: thread.mode,
+    ...(thread.worktrees ? { worktreeCount: thread.worktrees.length } : {}),
     ...(thread.initialMessage?.images?.length ? { images: true as const } : {}),
   };
 }

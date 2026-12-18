@@ -4959,7 +4959,8 @@ describeIntegration('API Integration Tests', () => {
     it('refuses to plan when the thread owning runner was deleted after Publish', async () => {
       const thread = body<{ id: string }>(await createThread('plan-runner-deleted').expect(201));
       const runner = await createThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id, specPublished: true } });
+      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       await db().runner.delete({ where: { id: runner.id } });
       const response = await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(409);
@@ -4980,7 +4981,7 @@ describeIntegration('API Integration Tests', () => {
         app.get(PrismaThreadIngestRepository, { strict: false }).fold({
           jobId: ingestJob.id, leaseEpoch: 0, lines: [{ line, endOffset: 128 }], endOffset: 128, badLines: 0,
         }));
-      expect((await db().chatThread.findUniqueOrThrow({ where: { id: thread.id } })).specPublished).toBe(true);
+      expect((await db().threadWorktree.findFirstOrThrow({ where: { threadId: thread.id } })).specPublished).toBe(true);
       await attachThreadRunner(thread.id);
       const res = await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(201);
@@ -4999,7 +5000,8 @@ describeIntegration('API Integration Tests', () => {
         },
         daemonVersion: '0.1.0', protocolVersion: 4, bootId: `plan-boot-${thread.id}`, lastSeenAt: new Date(), createdById: world.ids.root,
       } });
-      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id, specPublished: true } });
+      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       const result = body<{ job: { id: string } }>(await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(201));
       const assign = await db().fleetCommand.findFirst({ where: { jobId: result.job.id, type: 'ASSIGN' }, select: { payload: true } });
@@ -5009,7 +5011,8 @@ describeIntegration('API Integration Tests', () => {
     it('US-006 AC-1/8: dispatches a published thread plan on its feature ref with the default cap', async () => {
       const thread = body<{ id: string; feature: string; repoId: string; specPath: string }>(await createThread('plan-happy').expect(201));
       const runner = await attachThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      // specPublished lives on the thread's worktree row (US-016); the thread row carries no checkout state.
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       const res = await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(201);
       const result = body<{ job: { id: string; repoId: string; command: string; ref: string; feature: string; planFrom: string; maxCostUsd: string } }>(res);
@@ -5021,7 +5024,8 @@ describeIntegration('API Integration Tests', () => {
       for (const [feature, command] of [['busy-session', 'THREAD'], ['busy-plan', 'PLAN']] as const) {
         const thread = body<{ id: string }>(await createThread(feature).expect(201));
         await attachThreadRunner(thread.id);
-        await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+        // specPublished lives on the thread's worktree row (US-016); the thread row carries no checkout state.
+        await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
         await db().fleetJob.create({ data: {
           projectId: world.projectId, repoId: world.repoId, ref: `feat/${feature}`, command, feature,
           planFrom: command === 'PLAN' ? '.nax/features/spec.md' : null, profiles: [], maxCostUsd: '5',
@@ -5036,7 +5040,8 @@ describeIntegration('API Integration Tests', () => {
     it('US-006 AC-7: forwards plan profiles and the requested cost cap', async () => {
       const thread = body<{ id: string }>(await createThread('plan-options').expect(201));
       await attachThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      // specPublished lives on the thread's worktree row (US-016); the thread row carries no checkout state.
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       const response = body<{ job: { id: string } }>(await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({ profiles: ['cc-plan'], maxCostUsd: 2 }).expect(201));
       const job = await db().fleetJob.findUniqueOrThrow({ where: { id: response.job.id } });
@@ -5046,7 +5051,8 @@ describeIntegration('API Integration Tests', () => {
 
     it('US-006 AC-14: denies a thread creator whose project role no longer holds thread.plan (403 permissions)', async () => {
       const thread = body<{ id: string }>(await createThread('plan-viewer').expect(201));
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      // specPublished lives on the thread's worktree row (US-016); the thread row carries no checkout state.
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       // Permissions P1 US-005: the role change is a binding change, and the grant is written under the
       // effective-permission cache (US-002), so the cache is dropped with it.
       await setProjectRole(world.ids.dev, world.projectId, 'viewer');
@@ -5062,7 +5068,8 @@ describeIntegration('API Integration Tests', () => {
     it('US-006 AC-6: concurrent plans leave exactly one active job for the thread', async () => {
       const thread = body<{ id: string }>(await createThread('plan-race').expect(201));
       await attachThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      // specPublished lives on the thread's worktree row (US-016); the thread row carries no checkout state.
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       const postPlan = () => request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({});
       const results = await Promise.all([postPlan(), postPlan()]);
@@ -5078,7 +5085,8 @@ describeIntegration('API Integration Tests', () => {
     it('US-006 AC-13: thread detail exposes the latest plan and run handoff jobs', async () => {
       const thread = body<{ id: string; specPath: string }>(await createThread('plan-handoff').expect(201));
       await attachThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      // specPublished lives on the thread's worktree row (US-016); the thread row carries no checkout state.
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       const response = body<{ job: { id: string } }>(await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/plan`)
         .set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(201));
       await db().fleetJob.update({ where: { id: response.job.id }, data: { state: 'FAILED', stateReason: 'branch_mismatch' } });
@@ -5112,7 +5120,7 @@ describeIntegration('API Integration Tests', () => {
 
     it('US-007 AC-3: refuses to run when the latest plan failed, even after an earlier completed plan', async () => {
       const thread = body<{ id: string; specPath: string }>(await createThread('run-failed-plan').expect(201));
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: thread.repoId, ref: 'feat/run-failed-plan', command: 'PLAN', feature: 'run-failed-plan',
         planFrom: thread.specPath, profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
@@ -5136,7 +5144,7 @@ describeIntegration('API Integration Tests', () => {
         capabilities: { nax: { version: '0.83.0', protocols: ['native'] }, sandbox: { available: true, probedAt: new Date().toISOString() }, profiles: {}, credentials: [], tools: { git: true, gh: true, glab: true }, executors: ['host'], projectThreads: true, workspaceThreads: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] } },
         daemonVersion: '0.1.0', protocolVersion: 4, bootId: `run-boot-${thread.id}`, lastSeenAt: new Date(), createdById: world.ids.root,
       } });
-      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id, specPublished: true } });
+      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: thread.repoId, ref: `feat/${feature}`, command: 'PLAN', feature,
         planFrom: thread.specPath, profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
@@ -5153,7 +5161,7 @@ describeIntegration('API Integration Tests', () => {
     it('US-007 AC-4: forwards the run bash mode and profiles', async () => {
       const thread = body<{ id: string }>(await createThread('run-options').expect(201));
       await attachThreadRunner(thread.id, { approvals: { relay: true } });
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: world.repoId, ref: 'feat/run-options', command: 'PLAN', feature: 'run-options',
         planFrom: '.nax/features/run-options/spec.md', profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
@@ -5168,7 +5176,7 @@ describeIntegration('API Integration Tests', () => {
     it('US-007 AC-5: refuses a run while a RUN job of the thread is active', async () => {
       const thread = body<{ id: string }>(await createThread('run-busy').expect(201));
       await attachThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: world.repoId, ref: 'feat/run-busy', command: 'PLAN', feature: 'run-busy',
         planFrom: '.nax/features/run-busy/spec.md', profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
@@ -5191,7 +5199,7 @@ describeIntegration('API Integration Tests', () => {
         capabilities: { nax: { version: '0.83.0', protocols: ['native'] }, sandbox: { available: true, probedAt: new Date().toISOString() }, profiles: {}, credentials: [], tools: { git: true, gh: true, glab: true }, executors: ['host'], projectThreads: true, workspaceThreads: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] } },
         daemonVersion: '0.1.0', protocolVersion: 4, bootId: `run-assign-boot-${thread.id}`, lastSeenAt: new Date(), createdById: world.ids.root,
       } });
-      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id, specPublished: true } });
+      await db().chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: world.repoId, ref: `feat/${feature}`, command: 'PLAN', feature,
         planFrom: `.nax/features/${feature}/spec.md`, profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
@@ -5215,7 +5223,7 @@ describeIntegration('API Integration Tests', () => {
     it('US-007 AC-8: thread detail reports the run job after a run was created', async () => {
       const thread = body<{ id: string }>(await createThread('run-handoff').expect(201));
       await attachThreadRunner(thread.id);
-      await db().chatThread.update({ where: { id: thread.id }, data: { specPublished: true } });
+      await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: world.repoId, ref: 'feat/run-handoff', command: 'PLAN', feature: 'run-handoff',
         planFrom: '.nax/features/run-handoff/spec.md', profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, threadId: thread.id,
@@ -5306,16 +5314,25 @@ describeIntegration('API Integration Tests', () => {
     const publishThread = (id: string, token = world.tokens.dev, payload: Record<string, unknown> = {}) => request(httpServer)
       .post(`/api/projects/${projectSlug}/threads/${id}/publish`).set('Authorization', `Bearer ${token}`).send(payload);
 
-    const discardThread = (id: string, token = world.tokens.dev) => request(httpServer)
-      .post(`/api/projects/${projectSlug}/threads/${id}/discard`).set('Authorization', `Bearer ${token}`).send({});
+    const discardThread = (id: string, token = world.tokens.dev, payload: Record<string, unknown> = {}) => request(httpServer)
+      .post(`/api/projects/${projectSlug}/threads/${id}/discard`).set('Authorization', `Bearer ${token}`).send(payload);
 
-    const newThread = async (feature: string, over: Record<string, unknown> = {}) => db().chatThread.create({
-      data: {
-        projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature, title: feature,
-        createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
-        specPath: `.nax/features/${feature}/spec.md`, ...over,
-      },
-    });
+    // thread-grow-in-place US-016: the checkout columns are gone from `ChatThread`, so the fixture keys that name one
+    // seed the thread's worktree row and never reach the thread row.
+    const newThread = async (feature: string, over: Record<string, unknown> = {}) => {
+      const { writtenPaths, specPublished, publishedSha, ...threadOver } = over;
+      return db().chatThread.create({
+        data: {
+          projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature, title: feature,
+          createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
+          specPath: `.nax/features/${feature}/spec.md`, ...threadOver,
+          worktrees: { create: { repoId: world.repoId, feature, baseRef: 'trunk', specPath: `.nax/features/${feature}/spec.md`,
+            writtenPaths: (writtenPaths ?? []) as string[], specPublished: specPublished === true,
+            publishedSha: typeof publishedSha === 'string' ? publishedSha : null,
+          } },
+        },
+      });
+    };
 
     const publishRunner = async (feature: string) => db().runner.create({ data: {
       name: `publish-${feature}`, apiKeyHash: `publish-hash-${feature}`, os: 'linux', arch: 'x64', labels: ['linux'],
@@ -5342,14 +5359,14 @@ describeIntegration('API Integration Tests', () => {
     it('US-003 publish: queues a PUBLISH turn for saved written paths', async () => {
       const runner = await publishRunner('publish-e2e');
       const thread = await newThread('publish-e2e', { writtenPaths: ['docs/a.md'], runnerId: runner.id });
-      const res = await publishThread(thread.id).expect(200);
+      const res = await publishThread(thread.id, world.tokens.dev, { repoId: world.repoId }).expect(200);
       const result = body<{ jobId: string }>(res);
       expect(result.jobId).toBeTruthy();
       const job = await db().fleetJob.findUniqueOrThrow({ where: { id: result.jobId } });
       expect(job).toMatchObject({ command: 'THREAD', threadId: thread.id });
       expect(job.maxCostUsd.toString()).toBe('0');
       expect(await db().fleetThreadTurn.findUniqueOrThrow({ where: { jobId: result.jobId } })).toMatchObject({
-        action: 'PUBLISH', initialMessageId: null, resume: false,
+        action: 'PUBLISH', repoId: world.repoId, initialMessageId: null, resume: false,
       });
     });
 
@@ -5371,13 +5388,13 @@ describeIntegration('API Integration Tests', () => {
     it('US-004 discard: queues a zero-cost DISCARD turn on a pinned runner with threadWrite', async () => {
       const runner = await publishRunner('discard-e2e');
       const thread = await newThread('discard-e2e', { runnerId: runner.id });
-      const result = body<{ jobId: string }>(await discardThread(thread.id).expect(200));
+      const result = body<{ jobId: string }>(await discardThread(thread.id, world.tokens.dev, { repoId: world.repoId }).expect(200));
       expect(result.jobId).toBeTruthy();
       const job = await db().fleetJob.findUniqueOrThrow({ where: { id: result.jobId } });
       expect(job).toMatchObject({ command: 'THREAD', threadId: thread.id });
       expect(job.maxCostUsd.toString()).toBe('0');
       expect(await db().fleetThreadTurn.findUniqueOrThrow({ where: { jobId: result.jobId } })).toMatchObject({
-        action: 'DISCARD', initialMessageId: null, resume: false,
+        action: 'DISCARD', repoId: world.repoId, initialMessageId: null, resume: false,
       });
     });
 
@@ -6510,6 +6527,20 @@ describeIntegration('API Integration Tests', () => {
         .post('/api/fleet/runner/jobs/does-not-exist/tools/koda_get_ticket?leaseEpoch=1')
         .set('Authorization', `Bearer ${userAccessToken}`)
         .send({ toolCallId: 'c1', input: { ref: 'WEB-1' } })
+        .expect(401);
+      refusal(res, 'fleet.runnerAuth.40000');
+    });
+  });
+
+  describe('US-009 Open-worktree runner route', () => {
+    it('refuses a user token on the open-worktree route with 401 fleet.runnerAuth', async () => {
+      // The happy path needs a runner key holding a job, which this suite has no runner-key route for (the DB-backed
+      // route tests live in test/integration/fleet/thread-open-worktree.integration.spec.ts); this pins the failure
+      // direction of the fail-closed guard on the new route: a user JWT is refused as a runner credential.
+      const res = await request(httpServer)
+        .post('/api/fleet/runner/jobs/does-not-exist/thread-worktrees?leaseEpoch=1')
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ repo: 'acme/app', feature: 'f' })
         .expect(401);
       refusal(res, 'fleet.runnerAuth.40000');
     });

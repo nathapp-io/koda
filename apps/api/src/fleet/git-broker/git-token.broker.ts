@@ -27,12 +27,13 @@ export interface MintRequest {
 
 /**
  * US-005: each purpose owns its cache entry, so a read credential can never answer a write request (or the other
- * way round). A purpose-less per-repository read-only mint keys on the repository; the default mint on the job+epoch.
+ * way round). Purpose-less read and write mints both key on job, epoch and repository.
  */
 const cacheKey = (req: Pick<MintRequest, 'jobId' | 'leaseEpoch' | 'repo' | 'purpose'>, readOnly: boolean): string => {
   const scope = `${req.jobId}:${req.leaseEpoch}`;
   if (req.purpose === 'review' || req.purpose === 'read') return `${scope}:${req.purpose}`;
-  return readOnly ? `${scope}:ro:${req.repo.id}` : scope;
+  // A THREAD job can write several repositories. Never reuse one repository's write token for another.
+  return readOnly ? `${scope}:ro:${req.repo.id}` : `${scope}:write:${req.repo.id}`;
 };
 
 /**

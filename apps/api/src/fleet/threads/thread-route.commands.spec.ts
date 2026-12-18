@@ -199,8 +199,21 @@ describe('ThreadRouteCommands', () => {
     const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', openPr: true });
     const result = await command.execute(input);
     expect(permissions.can).toHaveBeenCalledExactlyOnceWith(principal, 'thread.publish', { projectId: 'p1' });
-    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', true, true);
+    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', true, true, undefined);
     expect(command.toResult?.(result)).toEqual({ jobId: 'jp1' });
+  });
+
+  it.each(['publish', 'discard', 'plan', 'run'] as const)('keeps the %s worktree selector through approval replay and rejects malformed selectors', async (action) => {
+    const { registry, threads, permissions } = build();
+    permissions.can.mockResolvedValue({ allowed: true });
+    const command = registry.get(`thread.${action}`, THREAD_ROUTE_VARIANTS[action]);
+    if (!command) throw new Error('Missing action command');
+    const input = (repoId: unknown) => ({ slug: 'web', projectId: 'p1', id: 't1', ...(['plan', 'run'].includes(action) ? { [action]: { repoId } } : { repoId }) });
+    await command.execute(command.parse(input('r2')));
+    const call = threads[action].mock.calls[0];
+    expect(call).toBeDefined();
+    expect(['plan', 'run'].includes(action) ? call[3] : call.at(-1)).toEqual(['plan', 'run'].includes(action) ? { repoId: 'r2' } : 'r2');
+    for (const repoId of [null, '', 42, {}, 'x'.repeat(65)]) expect(() => command.parse(input(repoId))).toThrow(ValidationAppException);
   });
 
   it('passes false when publish input omits openPr', async () => {
@@ -208,7 +221,7 @@ describe('ThreadRouteCommands', () => {
     const command = registry.get('thread.publish', THREAD_ROUTE_VARIANTS.publish);
     if (!command) throw new Error('Missing publish command');
     await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));
-    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false, false);
+    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false, false, undefined);
   });
 
   it('B4: refuses a null openPr before any publish work — an approval re-execution included', () => {
@@ -227,7 +240,7 @@ describe('ThreadRouteCommands', () => {
     if (!command) throw new Error('Missing discard command');
     const result = await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));
     expect(permissions.can).toHaveBeenCalledExactlyOnceWith(principal, 'thread.discard', { projectId: 'p1' });
-    expect(threads.discard).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false);
+    expect(threads.discard).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false, undefined);
     expect(command.toResult?.(result)).toEqual({ jobId: 'jd1' });
   });
 

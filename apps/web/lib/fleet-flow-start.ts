@@ -17,8 +17,11 @@ export function flowStartRows(thread: ThreadDto): FlowStartRow[] {
     seen.add(thread.feature)
   }
 
-  if (thread.lastWrite?.kind === 'published') {
-    for (const path of thread.lastWrite.paths) {
+  // thread-grow-in-place US-015: the last Publish or Discard belongs to a worktree, and a flow starts from a REPO
+  // thread's one worktree (a PROJECT thread cannot start a flow in this feature).
+  const lastWrite = thread.worktrees?.[0]?.lastWrite ?? null
+  if (lastWrite?.kind === 'published') {
+    for (const path of lastWrite.paths) {
       const match = FLOW_SPEC_PATH_RE.exec(path)
       const feature = match?.[1]
       if (feature === undefined || seen.has(feature)) continue
@@ -39,7 +42,9 @@ export function flowStartState(
 ): { visible: boolean; enabled: boolean; reason: FlowStartBlock | null } {
   const visible = thread.kind === 'REPO' && thread.archivedAt === null && opts.canCreate
   if (!visible) return { visible: false, enabled: false, reason: null }
-  if (!thread.specPublished || thread.publishedSha === null) {
+  // thread-grow-in-place US-015: the published spec is the worktree's; a thread with no worktree has published none.
+  const worktree = thread.worktrees?.[0] ?? null
+  if (worktree === null || !worktree.specPublished || worktree.publishedSha === null) {
     return { visible: true, enabled: false, reason: 'notPublished' }
   }
   if (opts.liveFlow) return { visible: true, enabled: false, reason: 'flowLive' }

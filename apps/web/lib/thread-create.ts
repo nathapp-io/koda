@@ -15,7 +15,7 @@ export interface ThreadCreateValues {
   maxCostUsd: string | number
   /** The chosen agent: `native` or one ACP agent (thread-agents-modes US-011). */
   agent: AgentChoiceKey
-  /** REPO threads only: PROJECT and WORKSPACE threads are always `read`. */
+  /** REPO and PROJECT threads; a WORKSPACE thread is always `read` (thread-grow-in-place US-015). */
   mode: ThreadMode
   model: string
   effort: string
@@ -23,12 +23,12 @@ export interface ThreadCreateValues {
 
 /**
  * The create request body, discriminated by `kind` exactly as the API reads it: a PROJECT thread
- * carries no repository fields at all (a stale value in a hidden form field must never leak), and
- * only a REPO thread carries `mode` (thread-agents-modes US-011).
+ * carries no repository fields at all (a stale value in a hidden form field must never leak), while
+ * both a REPO and a PROJECT thread carry their `mode` (thread-grow-in-place US-015).
  */
 export type CreateThreadBody =
   | { kind: 'REPO'; repoId: string; feature: string; title: string; maxCostUsd: number; backend: ThreadBackend; mode: ThreadMode; baseRef?: string; ticketRef?: string }
-  | { kind: 'PROJECT'; title: string; maxCostUsd: number; backend: ThreadBackend }
+  | { kind: 'PROJECT'; title: string; maxCostUsd: number; backend: ThreadBackend; mode: ThreadMode }
 
 // ── Agents (thread-agents-modes US-011) ──────────────────────────────────────────────────────────
 
@@ -98,7 +98,7 @@ export function effortLabel(effort: string, t: Translate): string {
   return NATIVE_EFFORT_VALUES.includes(effort) ? t(`fleet.threads.new.effort.${effort}`) : effort
 }
 
-/** The modes the project REPO form offers: Read is always allowed, the others follow their key. */
+/** The modes the project thread form offers: Read is always allowed, the others follow their key. */
 export function threadModeChoices(can: (key: string) => boolean): ThreadMode[] {
   return [
     'read',
@@ -367,9 +367,9 @@ export function toCreateThreadBody(values: ThreadCreateValues, ticketRef?: strin
   const backend = toThreadBackend(values)
   const title = values.title
   const maxCostUsd = Number(values.maxCostUsd)
-  // A PROJECT body has no repository keys at all, so a REPO value left in a hidden field cannot leak;
-  // it carries no mode either — a PROJECT thread is always `read` (thread-agents-modes US-011).
-  if (values.kind === 'PROJECT') return { kind: 'PROJECT', title, maxCostUsd, backend }
+  // A PROJECT body has no repository keys at all, so a REPO value left in a hidden field cannot leak.
+  // thread-grow-in-place US-015: a PROJECT thread carries the mode the person chose, as a REPO one does.
+  if (values.kind === 'PROJECT') return { kind: 'PROJECT', title, maxCostUsd, backend, mode: threadModeOf(values.mode) }
   return {
     kind: 'REPO',
     repoId: values.repoId,
@@ -383,7 +383,7 @@ export function toCreateThreadBody(values: ThreadCreateValues, ticketRef?: strin
   }
 }
 
-/** The mode a REPO create body carries; anything the form did not set is the default `read`. */
+/** The mode a create body carries; anything the form did not set is the default `read`. */
 function threadModeOf(value: unknown): ThreadMode {
   return value === 'ask' || value === 'full' ? value : 'read'
 }

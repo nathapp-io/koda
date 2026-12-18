@@ -45,10 +45,35 @@ describeDb('thread flow pre-approval', () => {
     }
   });
 
+  /**
+   * A project thread. thread-grow-in-place US-016: a REPO thread's checkout state (its publication) lives on its
+   * worktree row, so `specPublished`/`publishedSha` in `overrides` seed that row instead of the thread.
+   */
   async function thread(overrides: Record<string, unknown> = {}) {
-    return prisma.chatThread.create({ data: {
+    const { specPublished, publishedSha, ...threadOverrides } = overrides;
+    const feature = `feature-${++sequence}`;
+    const specPath = '.nax/features/feature/spec.md';
+    const data = {
       projectId, repoId, title: 'flow thread', createdById: 'creator', backend: {}, skills: [],
-      baseRef: 'main', feature: `feature-${++sequence}`, specPath: '.nax/features/feature/spec.md', ...overrides,
+      baseRef: 'main', feature, specPath, ...threadOverrides,
+    };
+    const worktreeRepo = (threadOverrides.repoId as string | null | undefined) ?? repoId;
+    const worktreeFeature = (threadOverrides.feature as string | null | undefined) ?? feature;
+    const worktreeBaseRef = (threadOverrides.baseRef as string | null | undefined) ?? 'main';
+    const worktreeSpecPath = (threadOverrides.specPath as string | null | undefined) ?? specPath;
+    // thread-grow-in-place US-002/US-016: every REPO thread carries its single worktree row; a PROJECT thread carries none.
+    const hasWorktree = ((threadOverrides.kind as string | undefined) ?? 'REPO') === 'REPO'
+      && worktreeRepo !== null && worktreeFeature !== null && worktreeBaseRef !== null && worktreeSpecPath !== null;
+    return prisma.chatThread.create({ data: {
+      ...data,
+      ...(hasWorktree ? { worktrees: { create: {
+        repoId: worktreeRepo as string,
+        feature: worktreeFeature as string,
+        baseRef: worktreeBaseRef as string,
+        specPath: worktreeSpecPath as string,
+        specPublished: specPublished === true,
+        publishedSha: (publishedSha as string | null | undefined) ?? null,
+      } } } : {}),
     } });
   }
 
@@ -171,7 +196,7 @@ describeDb('thread flow pre-approval', () => {
     const originalSession = { jobId: 'job', state: 'live', resumed: false, contextReset: false, reason: null, at: '2026-01-01T00:00:00.000Z' };
     const approvals = [{ requestId: 'q1', tool: 'write_doc', summary: 'Write the design', expiresAt: '2026-01-02T00:00:00.000Z' }];
     const row = await thread({ runnerId: (await insertRunner(prisma)).id, specPublished: true, publishedSha: 'published', mode: 'ask', pendingApprovals: approvals, pendingQuestion: { requestId: 'p', text: 'Question' }, session: originalSession });
-    const expected = { publishedSha: 'published', specPublished: true, runnerId: row.runnerId, mode: 'ask', pendingApprovals: approvals, pendingQuestion: { requestId: 'p', text: 'Question' }, session: originalSession };
+    const expected = { runnerId: row.runnerId, mode: 'ask', pendingApprovals: approvals, pendingQuestion: { requestId: 'p', text: 'Question' }, session: originalSession, worktrees: [expect.objectContaining({ publishedSha: 'published', specPublished: true })] };
     await withTestActor({ type: 'USER', id: 'preapproval-user' }, async () => {
       await service.setPreApproval(projectId, row.id, 'preapproval-user', '30');
     });

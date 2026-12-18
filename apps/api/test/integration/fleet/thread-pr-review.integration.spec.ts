@@ -91,15 +91,15 @@ describeIntegration('thread first-PR review dispatch (thread-publish-pr US-005)'
   /** A REPO thread whose draft PR was requested by `dev`, the principal the review is dispatched for. */
   const freshThread = async (feature: string): Promise<ThreadJobSeed> => {
     const seed = await seedThreadJobFor(prisma, world, runner, { feature });
-    await prisma.chatThread.update({
-      where: { id: seed.threadId },
+    await prisma.threadWorktree.updateMany({
+      where: { threadId: seed.threadId },
       data: { prRequestedById: world.ids.dev, prRequestedByType: 'USER' },
     });
     return seed;
   };
 
   const threadRow = (threadId: string) =>
-    prisma.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { prNumber: true, prReviewJobId: true, prReviewError: true } });
+    prisma.threadWorktree.findFirstOrThrow({ where: { threadId }, select: { prNumber: true, prReviewJobId: true, prReviewError: true } });
 
   /** The job the listener's one dispatch created, as the caller received it (`DispatchResultDto.job`). */
   const dispatchedJob = async () => {
@@ -141,8 +141,8 @@ describeIntegration('thread first-PR review dispatch (thread-publish-pr US-005)'
     const agent = await seedFleetHttpAgent(server, world.tokens.root);
     await rosterFleetAgent(prisma, agent.id, world.projectId);
     const seed = await seedThreadJobFor(prisma, world, runner, { feature: 'thread-pr-review-agent' });
-    await prisma.chatThread.update({
-      where: { id: seed.threadId },
+    await prisma.threadWorktree.updateMany({
+      where: { threadId: seed.threadId },
       data: { prRequestedById: agent.id, prRequestedByType: 'AGENT' },
     });
 

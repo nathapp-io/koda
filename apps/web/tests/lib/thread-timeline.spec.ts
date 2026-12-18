@@ -7,7 +7,7 @@ import {
 } from '~/lib/thread-timeline'
 import type { HandoffJobs, ThreadTimelineEntry } from '~/lib/thread-timeline'
 import type { FleetJobDto } from '~/lib/fleet-types'
-import type { ChatMessageDto, ThreadDetailDto, ThreadWriteResult } from '~/lib/thread-types'
+import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thread-types'
 
 /**
  * US-004 AC1-AC7: the pure timeline builder and the write-marker view.
@@ -58,13 +58,39 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   createdAt: at('00:00'),
   activeJob: null,
   sendRefusal: null,
+  handoff: { plan: null, run: null },
+  ...over,
+})
+
+/**
+ * thread-grow-in-place US-015: a thread's last Publish or Discard is its worktree's, so these tests hand the write to
+ * the worktree row (a REPO thread carries exactly one).
+ */
+const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 'th1',
+  repoId: 'r1',
+  repo: 'acme/app',
+  feature: 'add-auth',
+  baseRef: 'main',
+  specPath: '.nax/features/add-auth/spec.md',
   writtenPaths: [],
   publishedSha: null,
   specPublished: false,
   lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
   handoff: { plan: null, run: null },
   ...over,
 })
+
+/** A REPO thread whose one worktree last wrote `lastWrite`. */
+const threadWithWrite = (lastWrite: ThreadWriteResult, over: Record<string, unknown> = {}): ThreadDetailDto =>
+  thread({ worktrees: [worktree({ lastWrite, ...(over.handoff ? { handoff: over.handoff as ThreadWorktreeDto['handoff'] } : {}) })], ...over })
 
 const job = (over: Partial<FleetJobDto> = {}): FleetJobDto => ({
   id: 'p1',
@@ -120,11 +146,27 @@ const NO_JOBS: HandoffJobs = { plan: null, run: null }
 const kinds = (entries: ThreadTimelineEntry[]): string[] => entries.map(entry => entry.kind)
 
 describe('US-004 AC1-AC7: buildThreadTimeline and writeMarkerView', () => {
+  test('opening a second worktree preserves PLAN cards and shows subsequent RUN detail cards', () => {
+    const plan = { jobId: 'p1', state: 'COMPLETED', stateReason: null }
+    const run = { jobId: 'r2', state: 'RUNNING', stateReason: null }
+    const first = worktree({ handoff: { plan, run: null } })
+    const second = worktree({ id: 'tw2', repoId: 'r2' })
+    const p1 = job()
+    const r2 = job({ id: 'r2', repoId: 'r2', command: 'RUN' })
+    const jobs = { plan: null, run: null, byId: { p1, r2 } }
+    const cards = (worktrees: ThreadWorktreeDto[]) => buildThreadTimeline([], thread({
+      kind: 'PROJECT', handoff: { plan: null, run: null }, worktrees,
+    }), jobs).filter(entry => entry.kind === 'job')
+    expect(cards([first]).map(entry => entry.job)).toEqual([p1])
+    expect(cards([first, second]).map(entry => entry.job)).toEqual([p1])
+    expect(cards([first, { ...second, handoff: { plan: null, run } }]).map(entry => entry.job)).toEqual([p1, r2])
+    expect(new Set(cards([first, { ...second, handoff: { plan: null, run } }]).map(entry => entry.key)).size).toBe(2)
+  })
   test('AC-1: buildThreadTimeline of messages created at 10:00 and 10:05 and a thread whose lastWrite is a published result at 10:02 returns entries whose kinds are [message, write, message]', () => {
     const write: ThreadWriteResult = { kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1', paths: ['a.md'], ignored: [] }
     const entries = buildThreadTimeline(
       [message('m1', at('10:00')), message('m2', at('10:05'))],
-      thread({ lastWrite: write }),
+      threadWithWrite(write),
       NO_JOBS,
     )
 
@@ -200,23 +242,43 @@ describe('US-004 AC1-AC7: buildThreadTimeline and writeMarkerView', () => {
 })
 
 describe('buildThreadTimeline keys, anchors and order', () => {
-  test('a message keeps its id as key, a write is keyed write:<jobId>, a job is keyed job:<jobId>', () => {
+  test('a message keeps its id as key, a write is keyed write:<repoId>:<jobId>, a job is keyed job:<jobId>', () => {
     const entries = buildThreadTimeline(
       [message('m1', at('10:00'))],
-      thread({
-        lastWrite: { kind: 'discarded', jobId: 'w9', at: at('10:02'), sha: 'abc1234' },
-        handoff: { plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null }, run: null },
-      }),
+      threadWithWrite(
+        { kind: 'discarded', jobId: 'w9', at: at('10:02'), sha: 'abc1234' },
+        { handoff: { plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null }, run: null } },
+      ),
       { plan: job({ id: 'p1' }), run: null },
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:w9', 'job:p1'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:r1:w9', 'job:p1'])
+  })
+
+  // branch fix B7: two worktrees can publish on one turn of a SESSION, so both carry the same `lastWrite.jobId`;
+  // the worktree's repository in the key keeps their entries distinct for Vue.
+  test('B7: two worktrees whose writes share one job id get distinct keys', () => {
+    const shared: ThreadWriteResult = { kind: 'published', jobId: 'same-turn', at: at('10:02'), sha: 'abc1234', paths: ['a.md'], ignored: [] }
+    const entries = buildThreadTimeline(
+      [message('m1', at('10:00'))],
+      thread({
+        worktrees: [
+          worktree({ id: 'tw1', repoId: 'r1', lastWrite: shared }),
+          worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', lastWrite: shared }),
+        ],
+      }),
+      NO_JOBS,
+    )
+
+    const writes = entries.filter(entry => entry.kind === 'write')
+    expect(writes.map(entry => entry.key)).toEqual(['write:r1:same-turn', 'write:r2:same-turn'])
+    expect(new Set(writes.map(entry => entry.key)).size).toBe(2)
   })
 
   test('a write with no later message goes after every message', () => {
     const entries = buildThreadTimeline(
       [message('m1', at('10:00')), message('m2', at('10:05'))],
-      thread({ lastWrite: { kind: 'discarded', jobId: 'w1', at: at('10:09'), sha: 'abc1234' } }),
+      threadWithWrite({ kind: 'discarded', jobId: 'w1', at: at('10:09'), sha: 'abc1234' }),
       NO_JOBS,
     )
 
@@ -226,43 +288,45 @@ describe('buildThreadTimeline keys, anchors and order', () => {
   test('markers at the same position are ordered by anchor ascending, then write before PLAN before RUN', () => {
     const entries = buildThreadTimeline(
       [message('m1', at('10:00')), message('m2', at('10:05'))],
-      thread({
-        lastWrite: { kind: 'discarded', jobId: 'w1', at: at('10:01'), sha: 'abc1234' },
-        handoff: {
-          plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null },
-          run: { jobId: 'r1', state: 'RUNNING', stateReason: null },
+      threadWithWrite(
+        { kind: 'discarded', jobId: 'w1', at: at('10:01'), sha: 'abc1234' },
+        {
+          handoff: {
+            plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null },
+            run: { jobId: 'r1', state: 'RUNNING', stateReason: null },
+          },
         },
-      }),
+      ),
       { plan: job({ id: 'p1', queuedAt: at('10:01') }), run: job({ id: 'r1', command: 'RUN', queuedAt: at('10:01') }) },
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:w1', 'job:p1', 'job:r1', 'm2'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:r1:w1', 'job:p1', 'job:r1', 'm2'])
   })
 
   test('a PLAN anchored earlier than the write sorts before it at the same position', () => {
     const entries = buildThreadTimeline(
       [message('m1', at('10:00')), message('m2', at('10:05'))],
-      thread({
-        lastWrite: { kind: 'discarded', jobId: 'w1', at: at('10:03'), sha: 'abc1234' },
-        handoff: { plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null }, run: null },
-      }),
+      threadWithWrite(
+        { kind: 'discarded', jobId: 'w1', at: at('10:03'), sha: 'abc1234' },
+        { handoff: { plan: { jobId: 'p1', state: 'COMPLETED', stateReason: null }, run: null } },
+      ),
       { plan: job({ id: 'p1', queuedAt: at('10:01') }), run: null },
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'job:p1', 'write:w1', 'm2'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'job:p1', 'write:r1:w1', 'm2'])
   })
 
   test('an unanchored RUN goes after every message, even after a write anchored in the middle', () => {
     const entries = buildThreadTimeline(
       [message('m1', at('10:00')), message('m2', at('10:05'))],
-      thread({
-        lastWrite: { kind: 'discarded', jobId: 'w1', at: at('10:02'), sha: 'abc1234' },
-        handoff: { plan: null, run: { jobId: 'r1', state: 'QUEUED', stateReason: null } },
-      }),
+      threadWithWrite(
+        { kind: 'discarded', jobId: 'w1', at: at('10:02'), sha: 'abc1234' },
+        { handoff: { plan: null, run: { jobId: 'r1', state: 'QUEUED', stateReason: null } } },
+      ),
       NO_JOBS,
     )
 
-    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:w1', 'm2', 'job:r1'])
+    expect(entries.map(entry => entry.key)).toEqual(['m1', 'write:r1:w1', 'm2', 'job:r1'])
   })
 
   test('a thread with no lastWrite and no handoff yields only the messages in their given order', () => {

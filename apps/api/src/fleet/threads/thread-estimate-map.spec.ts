@@ -16,6 +16,8 @@ describe('thread cost estimate mapping', () => {
       tokens: null, specPath: null, pendingQuestion: null, pendingApprovals: null, session: null, todos: null,
       lastActivityAt: new Date(), createdAt: new Date(), writtenPaths: [], publishedSha: null, specPublished: false,
       preApproval: null, lastWrite: null, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+      // thread-grow-in-place US-002: a row read without `THREAD_WITH_WORKTREES` maps to no worktrees.
+      worktrees: [],
     };
 
     expect(mapThread(row, null).estimatedCostUsd).toBeNull();

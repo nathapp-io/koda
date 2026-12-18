@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import type { ConfigEditPayload, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
+import type {
+  ConfigEditPayload, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse, ThreadOpenWorktreeResponse,
+} from '@nathapp/fleet-protocol';
 import type { PutLogAnswer, PutLogArgs, PutLogOutcome } from '../logs/types';
 import { errorMessage } from '../errors';
 
@@ -33,6 +35,8 @@ const LOG_PUT_TIMEOUT_MS = 60_000;
 /** S5b §1: a proxied koda tool call that has not answered in 30 s is over; the proxy reports it as unavailable. */
 const KODA_TOOL_TIMEOUT_MS = 30_000;
 const THREAD_IMAGE_TIMEOUT_MS = 30_000;
+/** US-012: opening a worktree is one API transaction (a row, an audit record); 30 s is a backstop, like the tool call. */
+const OPEN_WORKTREE_TIMEOUT_MS = 30_000;
 const LOG_OUTCOMES: ReadonlySet<string> = new Set(['appended', 'duplicate', 'offset', 'complete', 'stream_cap', 'rate_limited']);
 const isAbort = (error: unknown): boolean => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
@@ -148,6 +152,21 @@ export class ServerClient {
     const body = { toolCallId: args.toolCallId, input: args.input };
     const response = await this.send(url, { method: 'POST', headers, body: JSON.stringify(body) }, KODA_TOOL_TIMEOUT_MS, args.signal);
     return this.json<{ content: string; isError: boolean }>(response);
+  }
+
+  /**
+   * US-012: open one worktree of the held job's thread on this runner's checkout. Fenced by the lease epoch like the
+   * koda tool route; the route's domain refusals are the answer's data (`{ ok: false, reason }`), a fence is an HTTP
+   * status the caller reports as a failed open.
+   */
+  async openThreadWorktree(
+    args: { jobId: string; leaseEpoch: number; repo: string; feature: string; baseRef?: string; signal?: AbortSignal },
+  ): Promise<ThreadOpenWorktreeResponse> {
+    const url = `${this.url(`/fleet/runner/jobs/${encodeURIComponent(args.jobId)}/thread-worktrees`)}?leaseEpoch=${args.leaseEpoch}`;
+    const headers = { ...this.bearer(), 'content-type': 'application/json', 'accept-language': 'en' };
+    const body = { repo: args.repo, feature: args.feature, ...(args.baseRef === undefined ? {} : { baseRef: args.baseRef }) };
+    const response = await this.send(url, { method: 'POST', headers, body: JSON.stringify(body) }, OPEN_WORKTREE_TIMEOUT_MS, args.signal);
+    return this.json<ThreadOpenWorktreeResponse>(response);
   }
 
   async uploadBundle(args: { jobId: string; leaseEpoch: number; filePath: string; sha256: string; signal?: AbortSignal }): Promise<{ status: number; message?: string }> {

@@ -102,10 +102,15 @@ export interface ThreadController {
   decideApproval: (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
   raiseCap: (maxCostUsd: number) => Promise<ThreadActionResult>
   archive: () => Promise<ThreadActionResult>
-  publish: (openPr?: boolean) => Promise<ThreadActionResult>
-  discard: () => Promise<ThreadActionResult>
-  plan: (body: ThreadHandoffBody) => Promise<ThreadActionResult>
-  run: (body: ThreadHandoffBody) => Promise<ThreadActionResult>
+  /**
+   * thread-grow-in-place US-014: Publish, Discard, Plan and Run address one worktree by its repository (the FleetRepo
+   * id the row posted), never by the ThreadWorktree row id. A thread can hold several worktrees, so the API needs to
+   * know which one the person acted on.
+   */
+  publish: (repoId: string, openPr?: boolean) => Promise<ThreadActionResult>
+  discard: (repoId: string) => Promise<ThreadActionResult>
+  plan: (repoId: string, body: ThreadHandoffBody) => Promise<ThreadActionResult>
+  run: (repoId: string, body: ThreadHandoffBody) => Promise<ThreadActionResult>
   /** Re-GET the thread; false means the read was invalidated and no snapshot was committed. */
   reloadThread: () => Promise<boolean | void>
 }
@@ -620,12 +625,18 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
 
   const archive = (): Promise<ThreadActionResult> => postAction(`${threadPath}/archive`)
 
-  /** Fleet S5a handoff (US-002): Publish and Discard post an empty body; Plan and Run post their form body. */
-  const publish = (openPr?: boolean): Promise<ThreadActionResult> =>
-    postAction(`${threadPath}/publish`, openPr === true ? { openPr: true } : {})
-  const discard = (): Promise<ThreadActionResult> => postAction(`${threadPath}/discard`, {})
-  const plan = (body: ThreadHandoffBody): Promise<ThreadActionResult> => postAction(`${threadPath}/plan`, { ...body })
-  const run = (body: ThreadHandoffBody): Promise<ThreadActionResult> => postAction(`${threadPath}/run`, { ...body })
+  /**
+   * Fleet S5a handoff (US-002): Publish and Discard post the worktree's repository; Plan and Run post their form body
+   * with it. thread-grow-in-place US-014: every one of the four carries `repoId` — the repository of the row the
+   * person acted on — because the routes resolve their worktree from it (`threads.noWorktree` when it names none).
+   */
+  const publish = (repoId: string, openPr?: boolean): Promise<ThreadActionResult> =>
+    postAction(`${threadPath}/publish`, openPr === true ? { repoId, openPr: true } : { repoId })
+  const discard = (repoId: string): Promise<ThreadActionResult> => postAction(`${threadPath}/discard`, { repoId })
+  const plan = (repoId: string, body: ThreadHandoffBody): Promise<ThreadActionResult> =>
+    postAction(`${threadPath}/plan`, { ...body, repoId })
+  const run = (repoId: string, body: ThreadHandoffBody): Promise<ThreadActionResult> =>
+    postAction(`${threadPath}/run`, { ...body, repoId })
 
   return {
     thread,

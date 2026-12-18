@@ -25,8 +25,7 @@ const thread = (over: Partial<ThreadDto> = {}): ThreadDto => ({
   status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0',
   tokens: { input: 24000, output: 10, cacheRead: 0, cacheWrite: 0 }, specPath: null,
   pendingQuestion: null, session: null, lastActivityAt: '2026-10-14T00:00:00.000Z',
-  createdAt: '2026-10-14T00:00:00.000Z', activeJob: null, writtenPaths: [], publishedSha: null,
-  specPublished: false, lastWrite: null, preApproval: null, ...over,
+  createdAt: '2026-10-14T00:00:00.000Z', activeJob: null, preApproval: null, ...over,
 })
 
 const detail = (over: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({

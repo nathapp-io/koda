@@ -104,40 +104,40 @@ describeIntegration('fleet thread kind (PG, US-002)', () => {
     });
   });
 
-  it('AC-11: POST /api/projects/:slug/threads/:id/plan by the creator of a PROJECT thread answers 409 threads.notRepoThread', async () => {
+  it('AC-11: POST /api/projects/:slug/threads/:id/plan by the creator of a PROJECT thread answers 409 threads.noWorktree', async () => {
     const thread = await projectThread();
     const res = await projectRoute(thread.id, 'plan').expect(409);
-    expect(res.body.message).toBe('This action needs a repository thread');
+    expect(res.body.message).toBe('This thread has no worktree for the repository');
     expect(res.body.ret).not.toBe(0);
   });
 
-  it('AC-12: POST /api/projects/:slug/threads/:id/run by the creator of a PROJECT thread answers 409 threads.notRepoThread', async () => {
+  it('AC-12: POST /api/projects/:slug/threads/:id/run by the creator of a PROJECT thread answers 409 threads.noWorktree', async () => {
     const thread = await projectThread();
     const res = await projectRoute(thread.id, 'run').expect(409);
-    expect(res.body.message).toBe('This action needs a repository thread');
+    expect(res.body.message).toBe('This thread has no worktree for the repository');
     expect(res.body.ret).not.toBe(0);
   });
 
-  it('AC-13: POST /api/projects/:slug/threads/:id/publish by the creator of a PROJECT thread answers 409 threads.notRepoThread', async () => {
+  it('AC-13: POST /api/projects/:slug/threads/:id/publish by the creator of a PROJECT thread answers 409 threads.noWorktree', async () => {
     const thread = await projectThread();
     const res = await projectRoute(thread.id, 'publish').expect(409);
-    expect(res.body.message).toBe('This action needs a repository thread');
+    expect(res.body.message).toBe('This thread has no worktree for the repository');
     expect(res.body.ret).not.toBe(0);
   });
 
-  it('AC-14: POST /api/projects/:slug/threads/:id/discard by the creator of a PROJECT thread answers 409 threads.notRepoThread', async () => {
+  it('AC-14: POST /api/projects/:slug/threads/:id/discard by the creator of a PROJECT thread answers 409 threads.noWorktree', async () => {
     const thread = await projectThread();
     const res = await projectRoute(thread.id, 'discard').expect(409);
-    expect(res.body.message).toBe('This action needs a repository thread');
+    expect(res.body.message).toBe('This thread has no worktree for the repository');
     expect(res.body.ret).not.toBe(0);
   });
 
-  it('the kind refusal precedes the creator check on plan', async () => {
+  it('the missing worktree refusal precedes the creator check on plan', async () => {
     // The project admin (root) is not the thread's creator: the creator check would answer 403 notCreator.
     const thread = await projectThread();
     const res = await request(server).post(`/api/projects/web/threads/${thread.id}/plan`)
       .set({ Authorization: `Bearer ${world.tokens.root}` }).send({}).expect(409);
-    expect(res.body.message).toBe('This action needs a repository thread');
+    expect(res.body.message).toBe('This thread has no worktree for the repository');
     expect(thread.createdById).toBe(world.ids.dev);
   });
 

@@ -1,0 +1,434 @@
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ThreadOpenWorktreeResponse, ThreadWorktreeAssign } from '@nathapp/fleet-protocol';
+import type { Git } from '../../src/executor/git';
+import { createGit } from '../../src/executor/git';
+import { Journal } from '../../src/journal/journal';
+import { CredentialBroker } from '../../src/credentials/broker';
+import { TokenCache } from '../../src/credentials/token-cache';
+import { createMemoryLogger } from '../../src/logger';
+import { repoDirFor } from '../../src/paths/safe-segment';
+import { ServerClient } from '../../src/sync/http';
+import { RepoMutex } from '../../src/supervisor/repo-mutex';
+import { buildProjectCodeTools, type ProjectCodePin } from '../../src/thread/project-code/code-tools';
+import { prepareProjectWorktrees, ProjectWorktreeSet, type ProjectWorktreeEntry } from '../../src/thread/project-worktrees';
+import { threadMetaPath, threadProjectDir, threadProjectWorktreeDir } from '../../src/thread/thread-paths';
+import { writeThreadMeta, type PrepareThreadWorktreeInput, type ThreadMetaWorktree, type ThreadWorktreeResult } from '../../src/thread/thread-worktree';
+import { buildProjectThreadTools } from '../../src/thread/tools';
+import { openWorktreeTool, type OpenWorktreeToolContext } from '../../src/thread/tools/open-worktree';
+import type { ThreadToolContext } from '../../src/thread/tools/types';
+import { writeDocTool } from '../../src/thread/tools/write-doc';
+import { assignFor } from '../helpers/assign';
+import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
+
+/**
+ * US-012: `koda_open_worktree` opens one worktree of a PROJECT thread through the runner's open route, prepares it
+ * with US-011's preparation and hands it to the session's code and doc tools. Real git over a temporary origin, and a
+ * loopback HTTP stub answering the route — the client is the production `ServerClient`.
+ */
+beforeAll(isolateGit);
+const contexts: Array<() => Promise<void>> = [];
+afterEach(async () => { for (const cleanup of contexts.splice(0)) await cleanup(); });
+
+const threadId = 't1';
+const jobId = 'j-open';
+const leaseEpoch = 3;
+const APP = { repoId: 'r-app', owner: 'acme', name: 'app' } as const;
+
+interface SetupOptions {
+  /** The route's answer for one call; the default is a newly created worktree of acme/app on the asked feature. */
+  readonly answer?: (call: { repo: string; feature?: string; baseRef?: string }) => ThreadOpenWorktreeResponse;
+  /** `created` of the default answer; a mutable box so a test can flip it between two calls. */
+  readonly created?: { value: boolean };
+  /** Worktrees the session already holds before the open. */
+  readonly worktrees?: readonly ProjectWorktreeEntry[];
+  /** The one-worktree step, when a test replaces it. */
+  readonly prepareWorktree?: (input: PrepareThreadWorktreeInput) => Promise<ThreadWorktreeResult>;
+}
+
+async function setup(options: SetupOptions = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'open-worktree-'));
+  const homeDir = join(root, 'home');
+  const workspaceRoot = join(root, 'workspace');
+  const origin = await makeOrigin(root, 'app-origin', { files: { 'README.md': 'app main\n' } });
+  const worktreeOf = (feature: string): ThreadWorktreeAssign => ({
+    repoId: APP.repoId, owner: APP.owner, name: APP.name, defaultBranch: 'main',
+    cloneUrl: origin.url, feature, baseRef: 'main',
+  });
+
+  const requests: Array<{ method: string; path: string; body: unknown }> = [];
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      const body = await request.json().catch(() => null) as { repo: string; feature?: string; baseRef?: string } | null;
+      requests.push({ method: request.method, path: `${url.pathname}${url.search}`, body });
+      const call = body ?? { repo: '' };
+      const answer = options.answer?.(call)
+        ?? { ok: true as const, created: options.created?.value ?? true, worktree: worktreeOf(call.feature ?? 'f') };
+      return new Response(JSON.stringify({ ret: 0, data: answer }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const client = new ServerClient({ serverUrl: `http://127.0.0.1:${server.port}`, apiKey: 'kr_test' });
+
+  const jobDir = join(workspaceRoot, '.jobs', jobId);
+  await mkdir(jobDir, { recursive: true });
+  const journal = Journal.open(':memory:');
+  journal.insertJob({ assign: assignFor('THREAD', { jobId }), leaseEpoch, repoKey: 'acme/app', jobDir });
+  const row = journal.getJob(jobId, leaseEpoch);
+  if (row === null) throw new Error('job row missing');
+
+  const calls: string[] = [];
+  const credentials = {
+    async acquireRepo(_row: unknown, repo: { repoId: string; cloneUrl: string }) {
+      calls.push(`acquire:${repo.repoId}`);
+      return { ok: true as const, credentials: { helper: null, binDir: null } };
+    },
+    async releaseRepo(_row: unknown, repoId: string) { calls.push(`release:${repoId}`); },
+    async dropRepo(_row: unknown, repoId: string) { calls.push(`drop:${repoId}`); },
+  };
+  const worktrees = new ProjectWorktreeSet(options.worktrees ?? []);
+  const context: OpenWorktreeToolContext = {
+    git: createGit(), mutex: new RepoMutex(), credentials, row, homeDir, workspaceRoot, threadId,
+    identity: { owner: APP.owner, repo: APP.name },
+    worktrees,
+    openThreadWorktree: (args) => client.openThreadWorktree(args),
+    allowLocalCloneUrls: true,
+    log: createMemoryLogger(),
+    ...(options.prepareWorktree === undefined ? {} : { prepareWorktree: options.prepareWorktree }),
+  };
+  contexts.push(async () => {
+    server.stop(true);
+    journal.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  return {
+    root, homeDir, workspaceRoot, origin, requests, calls, worktrees, context, client, row,
+    dir: threadProjectWorktreeDir(homeDir, threadId, APP.owner, APP.name),
+    cloneDir: repoDirFor(workspaceRoot, APP.owner, APP.name),
+    worktreeOf,
+    run: (input: unknown) => openWorktreeTool(context).run(input, {
+      sessionId: 's1', toolCallId: 'call1', signal: new AbortController().signal,
+    }),
+    seedMeta: (entries: readonly ThreadMetaWorktree[]) => writeThreadMeta(homeDir, threadId, { worktrees: entries }),
+    async meta(): Promise<Record<string, unknown> | null> {
+      const text = await readFile(threadMetaPath(homeDir, threadId), 'utf8').catch(() => null);
+      return text === null ? null : JSON.parse(text) as Record<string, unknown>;
+    },
+  };
+}
+
+describe('koda_open_worktree (US-012)', () => {
+  test('AC-1: opens through ServerClient.openThreadWorktree, leaves the worktree and answers Opened', async () => {
+    const c = await setup();
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+
+    expect(result).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app.' });
+    expect(c.requests).toEqual([{
+      method: 'POST',
+      path: `/api/fleet/runner/jobs/${jobId}/thread-worktrees?leaseEpoch=${leaseEpoch}`,
+      body: { repo: 'acme/app', feature: 'f' },
+    }]);
+    expect(existsSync(c.dir)).toBe(true);
+    expect(await git(c.dir, 'rev-parse', 'HEAD')).toBe(await git(c.origin.dir, 'rev-parse', 'main'));
+    expect(await git(c.cloneDir, 'worktree', 'list')).toContain(c.dir);
+  });
+
+  test('AC-2: a refusal from the route answers an error naming the reason and creates no directory', async () => {
+    const c = await setup({ answer: () => ({ ok: false, reason: 'feature_taken' }) });
+
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('feature_taken');
+    expect(existsSync(c.dir)).toBe(false);
+  });
+
+  test('AC-3: a failed preparation answers an error with the reason and calls the route once', async () => {
+    const c = await setup({ prepareWorktree: async () => ({ ok: false, reason: 'worktree_conflict' }) });
+
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('worktree_conflict');
+    expect(c.requests).toHaveLength(1);
+    expect(c.worktrees.find('acme/app')).toBeUndefined();
+  });
+
+  test('AC-4: thread.json lists the new worktree beside the ones already recorded', async () => {
+    const c = await setup();
+    const other: ThreadMetaWorktree = {
+      repoId: 'r-lib', repoDir: repoDirFor(c.workspaceRoot, 'acme', 'lib'),
+      dir: threadProjectWorktreeDir(c.homeDir, threadId, 'acme', 'lib'),
+    };
+    await c.seedMeta([other]);
+
+    await c.run({ repo: 'acme/app', feature: 'f' });
+
+    expect(await c.meta()).toEqual({
+      worktrees: [other, { repoId: APP.repoId, repoDir: c.cloneDir, dir: c.dir }],
+    });
+  });
+
+  test('AC-5: created: false for a worktree the session already has answers Opened without a second worktree', async () => {
+    const created = { value: true };
+    const c = await setup({ created });
+    expect(await c.run({ repo: 'acme/app', feature: 'f' })).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app.' });
+
+    created.value = false;
+    const second = await c.run({ repo: 'acme/app', feature: 'f' });
+
+    expect(second).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app.' });
+    expect(c.requests).toHaveLength(2);
+    const listed = (await git(c.cloneDir, 'worktree', 'list')).split('\n').filter((line) => line.includes(c.dir));
+    expect(listed).toHaveLength(1);
+    expect(c.calls.filter((call) => call === 'acquire:r-app')).toHaveLength(1);
+  });
+
+  test('AC-14: dropRepo is called for the repository before acquireRepo', async () => {
+    const c = await setup();
+
+    await c.run({ repo: 'acme/app', feature: 'f' });
+
+    expect(c.calls).toContain('drop:r-app');
+    expect(c.calls.indexOf('drop:r-app')).toBeLessThan(c.calls.indexOf('acquire:r-app'));
+  });
+
+  test('AC-14: CredentialBroker.dropRepo forgets the repository token the next acquire must not reuse', async () => {
+    const c = await setup();
+    const now = Date.parse('2026-12-16T00:00:00.000Z');
+    const tokens = new TokenCache({ refreshMarginMs: 100, cooldownMs: 10 });
+    const broker = new CredentialBroker({
+      tokens, socketDir: '/tmp/koda-runner-unused', runnerId: 'run', selfCommand: ['runner'],
+      nowMs: () => now, sleep: async () => undefined, timing: { waitMs: 10, serveWaitMs: 10, pollMs: 1 },
+    });
+    tokens.want(c.row.jobId, leaseEpoch, APP.repoId);
+    tokens.apply([{ jobId: c.row.jobId, leaseEpoch, repoId: APP.repoId }], [{
+      jobId: c.row.jobId, repoId: APP.repoId, username: 'x-access-token', token: 'read-only',
+      expiresAt: new Date(now + 60_000).toISOString(),
+    }], [], now);
+    expect(tokens.state(c.row.jobId, leaseEpoch, now, APP.repoId)).toMatchObject({ kind: 'token' });
+
+    await broker.dropRepo(c.row, APP.repoId);
+
+    // Neither the cached token nor the wanted entry survives, so the acquire that follows asks the server again.
+    expect(tokens.state(c.row.jobId, leaseEpoch, now, APP.repoId)).toEqual({ kind: 'pending' });
+    expect(tokens.wanted(c.row.jobId, leaseEpoch, APP.repoId)).toBe(false);
+    tokens.want(c.row.jobId, leaseEpoch, APP.repoId);
+    expect(tokens.requests(now)).toEqual([{ jobId: c.row.jobId, leaseEpoch, repoId: APP.repoId }]);
+  });
+
+  test('a baseRef the agent names is sent in the route body', async () => {
+    const c = await setup();
+
+    await c.run({ repo: 'acme/app', feature: 'f', baseRef: 'release/1.0' });
+
+    expect(c.requests[0]?.body).toEqual({ repo: 'acme/app', feature: 'f', baseRef: 'release/1.0' });
+  });
+});
+
+describe('PROJECT session tool set (US-012)', () => {
+  test('AC-13: buildProjectThreadTools offers koda_open_worktree and write_doc only with a worktree set', async () => {
+    const c = await setup();
+    const base = {
+      worktree: join(c.homeDir, 'threads', threadId, 'project'), skillsRoot: join(c.homeDir, 'skills'), skills: [],
+      git: { run: async () => ({ code: 0, stdout: '', stderr: '' }), ok: async () => '' } as Git,
+      searchTimeoutMs: 1_000, nowMs: () => 0,
+    };
+
+    expect(buildProjectThreadTools(base).map((tool) => tool.name)).toEqual(['load_skill', 'read_skill_file']);
+    expect(buildProjectThreadTools({ ...base, worktrees: new ProjectWorktreeSet([]), openWorktree: c.context })
+      .map((tool) => tool.name)).toEqual(['load_skill', 'read_skill_file', 'koda_open_worktree', 'write_doc']);
+  });
+});
+
+/**
+ * A PROJECT session's repositories: two pinned mirrors, and a real worktree of acme/app prepared through US-011's
+ * preparation. `acme/lib` has no worktree, so it is the mirror fallback.
+ */
+async function projectFixture() {
+  const root = await mkdtemp(join(tmpdir(), 'open-worktree-code-'));
+  const homeDir = join(root, 'home');
+  const workspaceRoot = join(root, 'workspace');
+  const appOrigin = await makeOrigin(root, 'app-origin', { files: { 'README.md': 'mirror readme\n' } });
+  const libOrigin = await makeOrigin(root, 'lib-origin', { files: { 'lib.txt': 'lib only\n' } });
+  const pinOf = async (dir: string, repo: string): Promise<ProjectCodePin> => ({
+    repo, sha: await git(dir, 'rev-parse', 'main'), gitDir: dir,
+  });
+  const pins = [await pinOf(appOrigin.dir, 'acme/app'), await pinOf(libOrigin.dir, 'acme/lib')];
+
+  const jobDir = join(workspaceRoot, '.jobs', jobId);
+  await mkdir(jobDir, { recursive: true });
+  const journal = Journal.open(':memory:');
+  journal.insertJob({ assign: assignFor('THREAD', { jobId }), leaseEpoch, repoKey: 'acme/app', jobDir });
+  const row = journal.getJob(jobId, leaseEpoch);
+  if (row === null) throw new Error('job row missing');
+  const credentials = {
+    async acquireRepo() { return { ok: true as const, credentials: { helper: null, binDir: null } }; },
+    async releaseRepo() {},
+    async dropRepo() {},
+  };
+  const prepared = await prepareProjectWorktrees({
+    git: createGit(), mutex: new RepoMutex(), credentials, row, homeDir, workspaceRoot, threadId,
+    identity: { owner: APP.owner, repo: APP.name },
+    worktrees: [{
+      repoId: APP.repoId, owner: APP.owner, name: APP.name, defaultBranch: 'main',
+      cloneUrl: appOrigin.url, feature: 'f', baseRef: 'main',
+    }],
+    allowLocalCloneUrls: true,
+  });
+  contexts.push(async () => { journal.close(); await rm(root, { recursive: true, force: true }); });
+  const worktrees = new ProjectWorktreeSet(prepared.worktrees);
+  const dir = threadProjectWorktreeDir(homeDir, threadId, APP.owner, APP.name);
+  const codeTools = (set?: ProjectWorktreeSet) => buildProjectCodeTools({
+    pins, unavailable: [], git: createGit(), searchTimeoutMs: 30_000, nowMs: () => Date.now(),
+    ...(set === undefined ? {} : { worktrees: set }),
+  });
+  const written: Array<{ path: string; bytes: number; repoId?: string }> = [];
+  const docContext: ThreadToolContext = {
+    worktree: threadProjectDir(homeDir, threadId), skillsRoot: join(homeDir, 'skills'), skills: [],
+    git: createGit(), searchTimeoutMs: 30_000, nowMs: () => Date.now(),
+    feature: `thread-${threadId}`, worktrees,
+    onDocWritten: (path, bytes, repoId) => written.push({ path, bytes, ...(repoId === undefined ? {} : { repoId }) }),
+  };
+  return {
+    root, homeDir, workspaceRoot, pins, dir, worktrees, written, docContext, codeTools,
+    /** Runs one code tool against the session's worktree set. */
+    async code(name: string, input: unknown) {
+      const tool = codeTools(worktrees).find((candidate) => candidate.name === name);
+      if (tool === undefined) throw new Error(`missing tool ${name}`);
+      return tool.run(input, { sessionId: 's1', toolCallId: 'call1', signal: new AbortController().signal });
+    },
+    /** The same call with no worktree set: every repository is read from its pinned mirror. */
+    async mirror(name: string, input: unknown) {
+      const tool = codeTools().find((candidate) => candidate.name === name);
+      if (tool === undefined) throw new Error(`missing tool ${name}`);
+      return tool.run(input, { sessionId: 's1', toolCallId: 'call1', signal: new AbortController().signal });
+    },
+    async doc(input: unknown) {
+      return writeDocTool(docContext).run(input, { sessionId: 's1', toolCallId: 'call1', signal: new AbortController().signal });
+    },
+  };
+}
+
+describe('worktree-aware PROJECT code tools (US-012)', () => {
+  test('AC-6: list_files lists a file that exists only in the worktree, not in the pinned mirror', async () => {
+    const f = await projectFixture();
+    await mkdir(join(f.dir, 'docs'), { recursive: true });
+    await writeFile(join(f.dir, 'docs', 'worktree-only.md'), 'only here\n');
+
+    const fromWorktree = await f.code('list_files', { repo: 'acme/app' });
+    expect(fromWorktree.isError).toBeUndefined();
+    expect(fromWorktree.content.split('\n')).toContain('docs/worktree-only.md');
+
+    const fromMirror = await f.mirror('list_files', { repo: 'acme/app' });
+    expect(fromMirror.content.split('\n')).not.toContain('docs/worktree-only.md');
+    expect(fromMirror.content.split('\n')).toContain('README.md');
+  });
+
+  test('AC-7: read_file answers the worktree\'s edited content', async () => {
+    const f = await projectFixture();
+    await writeFile(join(f.dir, 'README.md'), 'worktree readme\nsecond line\n');
+
+    const result = await f.code('read_file', { repo: 'acme/app', path: 'README.md' });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toContain('worktree readme');
+    expect(result.content).not.toContain('mirror readme');
+  });
+
+  test('AC-8: search_repo finds text present only in the worktree', async () => {
+    const f = await projectFixture();
+    await mkdir(join(f.dir, 'src'), { recursive: true });
+    await writeFile(join(f.dir, 'src', 'wt.txt'), 'worktree-only needle\n');
+
+    const result = await f.code('search_repo', { repo: 'acme/app', pattern: 'worktree-only needle' });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toBe('acme/app:src/wt.txt:1:worktree-only needle');
+  });
+
+  test('AC-8: search_repo with no repo searches a worktree-holding repository once, in its worktree', async () => {
+    const f = await projectFixture();
+    await writeFile(join(f.dir, 'README.md'), 'worktree readme\n');
+
+    const result = await f.code('search_repo', { pattern: 'readme' });
+
+    expect(result.content.split('\n')).toEqual(['acme/app:README.md:1:worktree readme']);
+  });
+
+  test('AC-7: read_file refuses a path through a symlink, which would leave the worktree', async () => {
+    const f = await projectFixture();
+    const outside = join(f.root, 'outside');
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, 'secret.txt'), 'outside secret\n');
+    await symlink(outside, join(f.dir, 'linked'));
+    await symlink(join(outside, 'secret.txt'), join(f.dir, 'link.txt'));
+
+    for (const path of ['linked/secret.txt', 'link.txt']) {
+      const result = await f.code('read_file', { repo: 'acme/app', path });
+      expect({ path, ...result }).toEqual({ path, content: 'not a file', isError: true });
+    }
+  });
+
+  test('AC-9: list_files for a repository without a worktree reads its pinned mirror', async () => {
+    const f = await projectFixture();
+
+    const result = await f.code('list_files', { repo: 'acme/lib' });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toBe('lib.txt');
+  });
+
+  test('list_repos names the worktree the session holds beside the pinned repositories', async () => {
+    const f = await projectFixture();
+
+    const result = await f.code('list_repos', {});
+
+    expect(result.content.split('\n')).toContain('acme/app: worktree on feat/f');
+  });
+});
+
+describe('write_doc of a PROJECT session (US-012)', () => {
+  test('AC-10: writes into the named repository\'s worktree and reports its repoId', async () => {
+    const f = await projectFixture();
+
+    const result = await f.doc({ repo: 'acme/app', path: '.nax/features/f/spec.md', content: '# spec\n' });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toMatch(/^wrote \.nax\/features\/f\/spec\.md \(\d+ bytes\)$/);
+    expect(await readFile(join(f.dir, '.nax', 'features', 'f', 'spec.md'), 'utf8')).toBe('# spec\n');
+    expect(f.written).toEqual([{ path: '.nax/features/f/spec.md', bytes: 7, repoId: APP.repoId }]);
+  });
+
+  test('AC-11: a repository with no worktree answers no worktree for that repository', async () => {
+    const f = await projectFixture();
+
+    const result = await f.doc({ repo: 'acme/other', path: 'docs/a.md', content: '# a\n' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toBe('no worktree for acme/other');
+    expect(f.written).toEqual([]);
+  });
+
+  test('AC-12: a path the selected worktree\'s feature does not allow is refused as before', async () => {
+    const f = await projectFixture();
+    // `.nax/features/thread-t1/` is the thread's own feature, not the worktree's (feat/f): the worktree bounds the write.
+    const cases = [
+      ['.nax/features/g/spec.md', 'path not allowed: .nax/features/g/spec.md'],
+      ['.nax/features/thread-t1/spec.md', 'path not allowed: .nax/features/thread-t1/spec.md'],
+    ] as const;
+
+    for (const [path, expected] of cases) {
+      const result = await f.doc({ repo: 'acme/app', path, content: '# spec\n' });
+      expect({ path, ...result }).toEqual({ path, content: expected, isError: true });
+    }
+    expect(f.written).toEqual([]);
+  });
+});

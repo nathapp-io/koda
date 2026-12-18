@@ -7,7 +7,7 @@ import type { Git } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { ThreadJobRun } from '../../src/thread/thread-job-run';
-import { threadScratchDir } from '../../src/thread/thread-paths';
+import { threadProjectDir, threadScratchDir } from '../../src/thread/thread-paths';
 import { assignFor } from '../helpers/assign';
 import { manualClock } from '../helpers/manual-clock';
 import { waitFor } from '../helpers/wait';
@@ -83,9 +83,10 @@ afterEach(async () => {
 });
 
 describe('ThreadJobRun PROJECT session (US-006)', () => {
-  test('US-006 AC-8: the session opens on the scratch directory', async () => {
+  test('US-011 AC-3: a PROJECT session opens on the thread project directory, not the scratch one', async () => {
     const ctx = await running('PROJECT');
-    expect(ctx.state.open?.['worktree']).toBe(threadScratchDir(homeDir, threadId));
+    expect(ctx.state.open?.['worktree']).toBe(threadProjectDir(homeDir, threadId));
+    expect((await stat(threadProjectDir(homeDir, threadId))).isDirectory()).toBe(true);
     await ctx.finish();
   });
 
@@ -115,9 +116,9 @@ describe('ThreadJobRun PROJECT session (US-006)', () => {
     await ctx.finish();
   });
 
-  test('US-006 AC-13: THREAD_PUBLISH on a running PROJECT run is rejected as not_repo_thread', async () => {
+  test('US-013 AC-4: THREAD_PUBLISH on a running PROJECT run with no worktree named is rejected as no_worktree', async () => {
     const ctx = await running('PROJECT');
-    expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'rejected', detail: 'not_repo_thread' });
+    expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'rejected', detail: 'no_worktree' });
     await ctx.finish();
   });
 

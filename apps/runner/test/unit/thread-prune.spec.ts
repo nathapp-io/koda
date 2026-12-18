@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
+import { createMemoryLogger } from '../../src/logger';
 import { threadDirFor, threadWorktreeDir } from '../../src/thread/thread-paths';
 import { pruneThreads } from '../../src/thread/thread-prune';
 import { pruneArchivedThreads } from '../../src/thread/thread-worktree';
@@ -57,7 +58,7 @@ async function fixture() {
     if (meta) await writeFile(join(dir, 'thread.json'), JSON.stringify({ repoDir }));
     return { dir, worktree: threadWorktreeDir(homeDir, threadId) };
   };
-  return { homeDir, seed };
+  return { homeDir, workspaceRoot: join(base, 'workspace'), seed };
 }
 
 const removes = (fake: FakeGit): string[][] => fake.calls.filter((args) => args[0] === 'worktree' && args[1] === 'remove');
@@ -72,7 +73,7 @@ describe('archived thread prune resilience (US-007)', () => {
     fake.worktrees.add(two.worktree);
     fake.removeCode = 128;
 
-    await expect(pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, threadIds: ['t1', 't2'], activeThreadIds: [] }))
+    await expect(pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), threadIds: ['t1', 't2'], activeThreadIds: [] }))
       .rejects.toThrow(/git worktree failed/);
 
     expect(removes(fake)).toHaveLength(2);   // t2 was attempted even though t1 failed
@@ -87,7 +88,7 @@ describe('archived thread prune resilience (US-007)', () => {
     const fake = fakeGit();
     fake.listThrows = true;
 
-    await expect(pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, threadIds: ['t1', 't2'], activeThreadIds: [] }))
+    await expect(pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), threadIds: ['t1', 't2'], activeThreadIds: [] }))
       .rejects.toThrow(/spawn git ENOENT/);
 
     expect(existsSync(one.dir)).toBe(true);
@@ -99,7 +100,7 @@ describe('archived thread prune resilience (US-007)', () => {
     const one = await f.seed('t1', true);
     const fake = fakeGit();
 
-    await pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, threadIds: ['t1'], activeThreadIds: [] });
+    await pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), threadIds: ['t1'], activeThreadIds: [] });
 
     expect(removes(fake)).toEqual([]);
     expect(existsSync(one.dir)).toBe(false);
@@ -111,7 +112,7 @@ describe('archived thread prune resilience (US-007)', () => {
     const fake = fakeGit();
     fake.worktrees.add(one.worktree);
 
-    await pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, threadIds: ['t1'], activeThreadIds: [] });
+    await pruneArchivedThreads({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), threadIds: ['t1'], activeThreadIds: [] });
 
     expect(fake.worktrees.has(one.worktree)).toBe(false);
     expect(existsSync(one.dir)).toBe(false);
@@ -129,7 +130,7 @@ describe('thread prune pass isolation (US-007)', () => {
     const fake = fakeGit();
     fake.listThrows = true;
 
-    await expect(pruneThreads({ git: fake.git, homeDir: f.homeDir, archivedThreadIds: ['t9'], activeThreadIds: [], now: () => new Date() }))
+    await expect(pruneThreads({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), archivedThreadIds: ['t9'], activeThreadIds: [], now: () => new Date() }))
       .rejects.toThrow(/spawn git ENOENT/);
 
     expect(existsSync(one.dir)).toBe(true);
@@ -144,7 +145,7 @@ describe('thread prune pass isolation (US-007)', () => {
     const old = new Date(Date.now() - 31 * 86_400_000);
     await utimes(snapshot, old, old);
 
-    await pruneThreads({ homeDir: f.homeDir, archivedThreadIds: ['t9'], activeThreadIds: [], now: () => new Date() });
+    await pruneThreads({ homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), archivedThreadIds: ['t9'], activeThreadIds: [], now: () => new Date() });
 
     expect(existsSync(one.dir)).toBe(false);
     expect(existsSync(snapshot)).toBe(false);

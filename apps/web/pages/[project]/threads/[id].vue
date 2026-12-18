@@ -4,6 +4,7 @@ import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
+import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
 import { moveConfirmCopy } from '~/lib/thread-move'
 import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
@@ -24,6 +25,13 @@ import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~
  * limited to the modes the caller holds the key for — own-row grants included, and another
  * creator's thread needs the any-row `thread.cap.update` authority (`allowedThreadModes`) — and the
  * cards decide through the same controller, so both land on the project-scoped routes.
+ * thread-grow-in-place US-015: a PROJECT thread takes the same modes, so it shows the control as
+ * soon as the viewer holds a key for one of them; a WORKSPACE thread never does.
+ *
+ * thread-grow-in-place US-014: the per-checkout panels — PR status, stale banner and Publish, Discard, Plan and Run —
+ * belong to each worktree, so the page renders `ThreadWorktreeStrip` (one row per worktree) in their place and takes
+ * the row's repository from every action it forwards. A PROJECT thread therefore offers them once its agent has
+ * opened a worktree; a thread with none renders no row and nothing to act on.
  *
  * thread-responsive-layout US-003: the page is full-width (`fillHeight`) and owns the only scroll area. The root is a
  * flex column that takes the height the layout hands it and scrolls itself; the transcript's first root is the one
@@ -103,8 +111,16 @@ const discardAuthority = computed(() => ({
   anyRow: permissions.value.has('thread.message.send'),
   ownRow: permissions.value.hasOwn('thread.message.send'),
 }))
-/** Only a REPO thread has a worktree to publish, so only it can run in a mode other than `read`. */
-const showModeControl = computed(() => controller.thread.value?.kind === 'REPO')
+/**
+ * thread-agents-modes US-012: a REPO thread shows its mode control. thread-grow-in-place US-015: a PROJECT thread
+ * takes the same three modes, so it shows the control once the viewer holds a key for at least one of them
+ * (`allowedModes`); a WORKSPACE thread has no checkout to run a mode against and never shows it.
+ */
+const showModeControl = computed(() => {
+  const kind = controller.thread.value?.kind
+  if (kind === 'WORKSPACE') return false
+  return kind === 'REPO' || allowedModes.value.length > 0
+})
 const pendingApprovals = computed(() => controller.thread.value?.pendingApprovals ?? [])
 // Both questions and session approvals steer the running job on its requester's behalf.
 const canAnswer = computed(() => {
@@ -180,10 +196,21 @@ const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, w
   webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
-const onPublish = (payload: { openPr: boolean }): Promise<void> => runAction(() => controller.publish(payload.openPr))
-const onPlan = (body: import('~/lib/thread-handoff-form').ThreadHandoffBody): Promise<void> => runAction(() => controller.plan(body))
-const onRun = (body: import('~/lib/thread-handoff-form').ThreadHandoffBody): Promise<void> => runAction(() => controller.run(body))
-const onDiscard = (): Promise<void> => runAction(() => controller.discard())
+/**
+ * thread-grow-in-place US-014: each worktree row posts its own repository (`repoId`, the FleetRepo id), which the
+ * controller sends in the body so the API acts on that row's checkout. The strip forwards the row's payload, so the
+ * page only separates the repository from the handoff body the controller takes second.
+ */
+const onPublish = (payload: { repoId: string; openPr: boolean }): Promise<void> => runAction(() => controller.publish(payload.repoId, payload.openPr))
+const onPlan = (payload: ThreadHandoffBody & { repoId: string }): Promise<void> => {
+  const { repoId, ...body } = payload
+  return runAction(() => controller.plan(repoId, body))
+}
+const onRun = (payload: ThreadHandoffBody & { repoId: string }): Promise<void> => {
+  const { repoId, ...body } = payload
+  return runAction(() => controller.run(repoId, body))
+}
+const onDiscard = (payload: { repoId: string }): Promise<void> => runAction(() => controller.discard(payload.repoId))
 /**
  * thread-steer US-007: take back one waiting message from the transcript. The controller owns the scope-aware route and
  * refreshes the transcript, so the page only surfaces a refusal.
@@ -205,7 +232,6 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
   <div class="flex min-h-0 min-w-0 flex-1 flex-col space-y-4 overflow-y-auto" data-testid="thread-page">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" />
-      <FleetThreadsThreadPrStatus class="shrink-0" :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-error-detail="controller.thread.value.lastWrite?.kind === 'published' ? controller.thread.value.lastWrite.pr?.detail : null" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         <FleetThreadsThreadControls
           :is-creator="isCreator"
@@ -226,13 +252,6 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           @click="onMove"
         >{{ t('fleet.threads.controls.move') }}</Button>
       </div>
-      <FleetThreadsThreadStaleBanner
-        class="shrink-0"
-        :thread="controller.thread.value"
-        :messages="controller.messages.value"
-        :is-creator="isCreator"
-        @discard="onDiscard"
-      />
       <FleetThreadsThreadModeControl
         v-if="showModeControl"
         class="shrink-0"
@@ -248,12 +267,16 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         class="shrink-0"
         :thread="controller.thread.value"
       />
-      <FleetThreadsThreadActionBar
+      <!-- thread-grow-in-place US-014: one row per worktree — repository, branch, written files, PR status, stale
+           banner and its own Publish, Discard, Plan and Run. A thread with no worktree renders nothing. -->
+      <FleetThreadsThreadWorktreeStrip
         class="shrink-0"
         :thread="controller.thread.value"
         :messages="controller.messages.value"
         :is-creator="isCreator"
+        :slug="slug"
         @publish="onPublish"
+        @discard="onDiscard"
         @plan="onPlan"
         @run="onRun"
       />
@@ -290,7 +313,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
-        class="shrink-0"
+        class="sticky bottom-0 z-10 shrink-0"
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
         :show-stop="canStop && turnRunning"

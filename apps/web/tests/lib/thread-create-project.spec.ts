@@ -125,13 +125,15 @@ describe('toCreateThreadBody scope (US-007 AC3-AC4)', () => {
       title: 'Chat about the project',
       maxCostUsd: 5,
       backend: { kind: 'native', model: 'm1' },
+      // thread-grow-in-place US-015: a PROJECT thread carries its mode as a REPO one does.
+      mode: 'read',
     })
   })
 
   test('AC3 (edge): REPO values left in the hidden fields never reach a PROJECT body', () => {
     const body = toCreateThreadBody(projectValues({ repoId: 'r1', baseRef: 'main', feature: 'add-auth' }))
 
-    expect(Object.keys(body).sort()).toEqual(['backend', 'kind', 'maxCostUsd', 'title'])
+    expect(Object.keys(body).sort()).toEqual(['backend', 'kind', 'maxCostUsd', 'mode', 'title'])
   })
 
   test('AC4: a REPO body is today\'s body plus kind REPO and the mode', () => {
@@ -155,7 +157,7 @@ describe('toCreateThreadBody scope (US-007 AC3-AC4)', () => {
       title: 'Auth spec',
       maxCostUsd: 5,
       backend: { kind: 'native', model: 'm1' },
-      // thread-agents-modes US-011: a REPO create body always carries its mode, a PROJECT body never does.
+      // thread-agents-modes US-011: a create body always carries its mode (a PROJECT body since US-015).
       mode: 'read',
     })
   })

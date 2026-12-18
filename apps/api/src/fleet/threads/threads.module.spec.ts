@@ -14,6 +14,8 @@ import { WorkspaceThreadsService } from './workspace-threads.service';
 import { WorkspaceThreadsController } from './workspace-threads.controller';
 import { WorkspaceThreadEventsController, WorkspaceThreadEventsGuard } from './workspace-thread-events.controller';
 import { ThreadPrReviewListener } from './thread-pr-review.listener';
+import { RunnerThreadWorktreeController } from './runner-thread-worktree.controller';
+import { RunnerThreadWorktreeService } from './runner-thread-worktree.service';
 import { ThreadWaitingListener } from './thread-waiting.listener';
 import { ThreadWaitingSweeper } from './thread-waiting.sweeper';
 import { PrDispatchAccessService } from '../reviews/pr-dispatch-access.service';
@@ -36,6 +38,10 @@ describe('ThreadsModule', () => {
       expect(moduleRef.get(WorkspaceThreadEventsController)).toBeDefined();
       expect(moduleRef.get(WorkspaceThreadEventsGuard)).toBeDefined();
       expect(moduleRef.get(ThreadsController)).toBeDefined();
+      // thread-grow-in-place US-009: the runner's open-worktree route is provided here, so the job-scoped route
+      // resolves its service (and through it the job repository, the fence and the thread store).
+      expect(moduleRef.get(RunnerThreadWorktreeController)).toBeInstanceOf(RunnerThreadWorktreeController);
+      expect(moduleRef.get(RunnerThreadWorktreeService)).toBeInstanceOf(RunnerThreadWorktreeService);
       expect(moduleRef.get(ThreadEventsController)).toBeDefined();
       expect(moduleRef.get(ThreadEventsGuard)).toBeDefined();
       expect(moduleRef.get(ThreadsService)).toBeDefined();

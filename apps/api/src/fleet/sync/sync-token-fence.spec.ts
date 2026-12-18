@@ -31,8 +31,9 @@ function harness() {
   repo.lockById.mockResolvedValue(job);
   repo.recordRunnerSync.mockResolvedValue({ previousBootId: 'b1', enabled: true });
   repo.findPendingCommands.mockResolvedValue([]);
-  repo.findThreadTokenScope.mockResolvedValue({ kind: 'PROJECT', action: 'SESSION' });
+  repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind: 'PROJECT', action: 'SESSION' });
   repo.findThreadCredentialScope.mockResolvedValue({ projectId: 'p1', repoId: null });
+  repo.hasThreadWorktree.mockResolvedValue(false);
   repo.findProjectRepos.mockResolvedValue([r1]);
   repo.findRepo.mockResolvedValue(repository('anchor'));
   const broker = createMock<GitTokenBroker>();
@@ -107,19 +108,17 @@ describe('sync repository token fence', () => {
     expect(h.repo.findRepo).not.toHaveBeenCalled();
   });
 
-  it('US-001 AC-5 refuses a PROJECT PUBLISH anchor token without repoId', async () => {
+  it('PROJECT PUBLISH now grants its own default repository token', async () => {
     const h = harness();
-    h.repo.findThreadTokenScope.mockResolvedValue({ kind: 'PROJECT', action: 'PUBLISH' });
+    h.repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind: 'PROJECT', action: 'PUBLISH' });
     const response = await h.sync([{ jobId: 'j1', leaseEpoch: 1 }]);
-    expect(response.gitTokenErrors).toEqual([{ jobId: 'j1', reason: 'repo_not_assigned' }]);
-    expect(response.gitTokens).toEqual([]);
-    expect(h.broker.mint).not.toHaveBeenCalled();
-    expect(h.repo.findRepo).not.toHaveBeenCalled();
+    expect(response.gitTokenErrors).toEqual([]);
+    expect(h.broker.mint).toHaveBeenCalledExactlyOnceWith({ jobId: 'j1', leaseEpoch: 1, repo: repository('anchor') }, expect.any(Date));
   });
 
   it('US-001 AC-6 keeps repo-less REPO thread grants on their anchor repo', async () => {
     const h = harness();
-    h.repo.findThreadTokenScope.mockResolvedValue({ kind: 'REPO', action: 'SESSION' });
+    h.repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind: 'REPO', action: 'SESSION' });
     const response = await h.sync([{ jobId: 'j1', leaseEpoch: 1 }]);
     expect(response.gitTokenErrors).toEqual([]);
     expect(h.repo.findRepo).toHaveBeenCalledExactlyOnceWith('anchor');
@@ -128,7 +127,7 @@ describe('sync repository token fence', () => {
 
   it('workspace AC-7 refuses the anchor token without repoId', async () => {
     const h = harness();
-    h.repo.findThreadTokenScope.mockResolvedValue({ kind: 'WORKSPACE', action: 'SESSION' });
+    h.repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind: 'WORKSPACE', action: 'SESSION' });
     const response = await h.sync([{ jobId: 'j1', leaseEpoch: 1 }]);
     expect(response.gitTokenErrors).toEqual([{ jobId: 'j1', reason: 'repo_not_assigned' }]);
     expect(response.gitTokens).toEqual([]);
@@ -156,6 +155,28 @@ describe('sync repository token fence', () => {
     expect(h.repo.findRepo).not.toHaveBeenCalled();
   });
 
+  it.each(['REPO', 'PROJECT', 'WORKSPACE'] as const)('worktree write grants on %s actions mint outside the transaction', async kind => {
+    for (const action of ['SESSION', 'PUBLISH', 'DISCARD']) {
+      const h = harness();
+      h.repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind, action });
+      h.repo.hasThreadWorktree.mockResolvedValue(true);
+      h.repo.findRepo.mockResolvedValue(h.r1);
+      const response = await h.sync();
+      expect(response.gitTokenErrors).toEqual([]);
+      expect(h.repo.hasThreadWorktree).toHaveBeenCalledWith('t1', 'r1');
+      expect(h.broker.mint).toHaveBeenCalledExactlyOnceWith({ jobId: 'j1', leaseEpoch: 1, repo: h.r1 }, expect.any(Date));
+    }
+  });
+
+  it('worktree membership never bypasses project or fetchability fences', async () => {
+    for (const repo of [{ ...repository(), projectId: 'other' }, { ...repository(), githubInstallationId: null }]) {
+      const h = harness();
+      h.repo.hasThreadWorktree.mockResolvedValue(true);
+      h.repo.findRepo.mockResolvedValue(repo);
+      await expectDenied(h);
+    }
+  });
+
   it('AC-4 returns the broker token with repoId', async () => {
     const h = harness();
     expect((await h.sync()).gitTokens).toEqual([h.token]);
@@ -166,13 +187,13 @@ describe('sync repository token fence', () => {
 
   it('AC-6 denies a REPO thread', async () => {
     const h = harness();
-    h.repo.findThreadTokenScope.mockResolvedValue({ kind: 'REPO', action: 'SESSION' });
+    h.repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind: 'REPO', action: 'SESSION' });
     await expectDenied(h);
   });
 
   it('AC-7 denies PUBLISH', async () => {
     const h = harness();
-    h.repo.findThreadTokenScope.mockResolvedValue({ kind: 'PROJECT', action: 'PUBLISH' });
+    h.repo.findThreadTokenScope.mockResolvedValue({ threadId: 't1', kind: 'PROJECT', action: 'PUBLISH' });
     await expectDenied(h);
   });
 
@@ -345,11 +366,11 @@ describe('sync repository token fence', () => {
 describe('thread token scope persistence projection', () => {
   it('AC-14 reads PROJECT SESSION and returns null without a turn', async () => {
     const prisma = createMockPrismaService({ fn: vi.fn });
-    const findUnique = vi.fn().mockResolvedValueOnce({ action: 'SESSION', thread: { kind: 'PROJECT' } }).mockResolvedValueOnce(null);
+    const findUnique = vi.fn().mockResolvedValueOnce({ threadId: 't1', action: 'SESSION', thread: { kind: 'PROJECT' } }).mockResolvedValueOnce(null);
     prisma.client.fleetThreadTurn = { findUnique };
     const repo = new PrismaFleetJobRepository(prisma as unknown as PrismaService<PrismaClient>);
-    expect(await repo.findThreadTokenScope('thread-job')).toEqual({ kind: 'PROJECT', action: 'SESSION' });
-    expect(findUnique).toHaveBeenCalledWith({ where: { jobId: 'thread-job' }, select: { action: true, thread: { select: { kind: true } } } });
+    expect(await repo.findThreadTokenScope('thread-job')).toEqual({ threadId: 't1', kind: 'PROJECT', action: 'SESSION' });
+    expect(findUnique).toHaveBeenCalledWith({ where: { jobId: 'thread-job' }, select: { threadId: true, action: true, thread: { select: { kind: true } } } });
     expect(await repo.findThreadTokenScope('run-job')).toBeNull();
   });
 });

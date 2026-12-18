@@ -49,6 +49,8 @@ export interface ThreadSessionStart {
   readonly backend: ThreadBackend;
   readonly skillShas: string[];
   readonly stale?: boolean;
+  /** US-013: the PROJECT worktrees whose preparation reported `stale`; absent when none did. */
+  readonly staleRepoIds?: readonly string[];
 }
 
 /** The `published` line's payload: the commit a Publish made, or the HEAD it found when nothing was staged. */
@@ -59,6 +61,8 @@ export interface ThreadPublishedLine {
   readonly specPresent: boolean;
   /** US-010: the draft PR this publication opened (or found), or why it could not. */
   readonly pr?: ThreadPublishedPr;
+  /** US-013: the worktree's repository for a PROJECT publish; absent for a REPO thread's single worktree. */
+  readonly repoId?: string;
 }
 
 /**
@@ -337,7 +341,11 @@ export class ThreadEventWriter {
     this.releaseAll();
     // `stale` is written only when true: a fresh start keeps the B3b line exactly as it was.
     const stale = start.stale === true ? { stale: true } : {};
-    this.appendRunner({ type: 'session_started', mode: start.mode ?? 'read', at: this.now().toISOString(), resumed: start.resumed, backend: start.backend, skillShas: start.skillShas, ...stale });
+    // US-013: a PROJECT session names the worktrees it could not refresh; none stale writes no key at all.
+    const staleRepoIds = start.staleRepoIds !== undefined && start.staleRepoIds.length > 0
+      ? { staleRepoIds: [...start.staleRepoIds] }
+      : {};
+    this.appendRunner({ type: 'session_started', mode: start.mode ?? 'read', at: this.now().toISOString(), resumed: start.resumed, backend: start.backend, skillShas: start.skillShas, ...stale, ...staleRepoIds });
   }
 
   /**
@@ -438,11 +446,11 @@ export class ThreadEventWriter {
     this.sealed = true;
   }
 
-  /** A `write_doc` call wrote `bytes` to `path`; the file stays uncommitted until Publish. */
-  docWritten(path: string, bytes: number): void {
+  /** A `write_doc` call wrote `bytes` to `path`; the file stays uncommitted until Publish. US-012: a PROJECT write names the worktree's repository. */
+  docWritten(path: string, bytes: number, repoId?: string): void {
     if (this.sealed) return;
     this.releaseAll();
-    this.appendRunner({ type: 'write_doc', at: this.now().toISOString(), path, bytes });
+    this.appendRunner({ type: 'write_doc', at: this.now().toISOString(), path, bytes, ...(repoId === undefined ? {} : { repoId }) });
   }
 
   /**
@@ -454,6 +462,8 @@ export class ThreadEventWriter {
   published(result: ThreadPublishedLine): 'published' | 'publish_failed' {
     if (this.sealed) return 'publish_failed';
     this.releaseAll();
+    // US-013: a PROJECT worktree's line names its repository; a REPO thread's line keeps no `repoId` key.
+    const repo = result.repoId === undefined ? {} : { repoId: result.repoId };
     const line = {
       type: 'published',
       at: this.now().toISOString(),
@@ -462,12 +472,13 @@ export class ThreadEventWriter {
       ignored: [...result.ignored],
       specPresent: result.specPresent,
       ...(result.pr === undefined ? {} : { pr: result.pr }),
+      ...repo,
     };
-    if (!publishedLineFits(line.paths, line.ignored, result.pr) || lineBytes(line) > LINE_MAX_BYTES) {
+    if (!publishedLineFits(line.paths, line.ignored, result.pr, result.repoId) || lineBytes(line) > LINE_MAX_BYTES) {
       // Never persist a runner line the API cannot parse. The publisher checks this before
       // committing; this is a final guard for alternate host implementations.
       this.onWarn(`oversized publication result (${LINE_MAX_BYTES}-byte line limit)`);
-      this.appendRunner({ type: 'publish_failed', at: line.at, reason: 'git_error' });
+      this.appendRunner({ type: 'publish_failed', at: line.at, reason: 'git_error', ...repo });
       return 'publish_failed';
     }
     this.appendRunner(line);
@@ -475,24 +486,24 @@ export class ThreadEventWriter {
   }
 
   /** A Publish failed; `reason` is one of the `ThreadPublishFailReason` values the runner produces. */
-  publishFailed(reason: string): void {
+  publishFailed(reason: string, repoId?: string): void {
     if (this.sealed) return;
     this.releaseAll();
-    this.appendRunner({ type: 'publish_failed', at: this.now().toISOString(), reason });
+    this.appendRunner({ type: 'publish_failed', at: this.now().toISOString(), reason, ...(repoId === undefined ? {} : { repoId }) });
   }
 
   /** A Discard re-detached the worktree at `tipSha`, the branch tip. */
-  discarded(tipSha: string): void {
+  discarded(tipSha: string, repoId?: string): void {
     if (this.sealed) return;
     this.releaseAll();
-    this.appendRunner({ type: 'discarded', at: this.now().toISOString(), tipSha });
+    this.appendRunner({ type: 'discarded', at: this.now().toISOString(), tipSha, ...(repoId === undefined ? {} : { repoId }) });
   }
 
   /** A Discard failed; `reason` is one of the `ThreadDiscardFailReason` values the runner produces. */
-  discardFailed(reason: string): void {
+  discardFailed(reason: string, repoId?: string): void {
     if (this.sealed) return;
     this.releaseAll();
-    this.appendRunner({ type: 'discard_failed', at: this.now().toISOString(), reason });
+    this.appendRunner({ type: 'discard_failed', at: this.now().toISOString(), reason, ...(repoId === undefined ? {} : { repoId }) });
   }
 
   /** Writes every held delta, so nothing raw is lost when the session ends. */

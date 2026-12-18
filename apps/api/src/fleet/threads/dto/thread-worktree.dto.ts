@@ -1,0 +1,38 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { ChatThreadHandoff, ThreadWriteResult } from '../domain/chat-thread.domain';
+
+/**
+ * thread-grow-in-place US-002: one worktree of a thread, as every thread read answers it. A REPO thread carries
+ * exactly one (its creation repository); a PROJECT thread carries none until its agent opens one; a WORKSPACE thread
+ * never carries one.
+ *
+ * Everything the thread row still says about its single checkout is answered here instead: the repository (`repoId`
+ * and `repo` as `owner/name`), the branch (`feature`, `baseRef`), the published spec (`specPath`, `specPublished`),
+ * the files write_doc touched (`writtenPaths`), the last Publish or Discard (`lastWrite`), whether the runner reported
+ * the checkout stale (`stale`), and the PR and review state. Per-worktree handoff is added by US-006.
+ */
+export class ThreadWorktreeDto {
+  @ApiPropertyOptional({ type: 'object', properties: { plan: { type: 'object', nullable: true, additionalProperties: true }, run: { type: 'object', nullable: true, additionalProperties: true } } }) handoff?: ChatThreadHandoff;
+  @ApiProperty({ description: 'The worktree id' }) id: string;
+  @ApiProperty({ description: 'The thread this worktree belongs to' }) threadId: string;
+  @ApiProperty({ description: 'The repository of the worktree' }) repoId: string;
+  @ApiProperty({
+    nullable: true, type: String,
+    description: 'The repository as `owner/name`; null only for a row read without its repository',
+  }) repo: string | null;
+  @ApiProperty({ description: 'The nax feature; the branch is `feat/<feature>`' }) feature: string;
+  @ApiProperty({ description: 'The branch the worktree was opened from' }) baseRef: string;
+  @ApiProperty({ description: 'Where the feature spec lives, `.nax/features/<feature>/spec.md`' }) specPath: string;
+  @ApiProperty({ type: [String], description: 'Distinct paths write_doc touched since the last publish' }) writtenPaths: string[];
+  @ApiProperty({ nullable: true, type: String, description: 'The sha of the last publish' }) publishedSha: string | null;
+  @ApiProperty({ description: 'A publish has carried this worktree\'s feature spec' }) specPublished: boolean;
+  @ApiProperty({ nullable: true, type: 'object', additionalProperties: true, description: 'The last Publish or Discard result' }) lastWrite: ThreadWriteResult | null;
+  @ApiProperty({ description: 'The runner reported this checkout stale' }) stale: boolean;
+  @ApiProperty({ nullable: true, type: String }) prUrl: string | null;
+  @ApiProperty({ nullable: true, type: Number }) prNumber: number | null;
+  @ApiProperty({ nullable: true, type: String }) prError: string | null;
+  @ApiProperty({ nullable: true, type: String }) prReviewJobId: string | null;
+  @ApiProperty({ nullable: true, type: String }) prReviewError: string | null;
+  @ApiProperty({ type: Date }) createdAt: Date;
+  @ApiProperty({ type: Date }) updatedAt: Date;
+}

@@ -407,3 +407,75 @@ describe('project code ASSIGN', () => {
     expect(parsed.assign.thread).not.toHaveProperty('projectReposUnavailable');
   });
 });
+
+const WORKTREE = {
+  repoId: 'r1', owner: 'acme', name: 'app', defaultBranch: 'main',
+  cloneUrl: 'https://github.com/acme/app.git', feature: 'f', baseRef: 'main',
+};
+
+describe('PROJECT worktree ASSIGN (US-011)', () => {
+  test('US-011 AC-1: keeps thread.worktrees and thread.targetRepoId', () => {
+    const { assign } = threadFixture({ kind: 'PROJECT', worktrees: [WORKTREE], targetRepoId: 'r1' } as never);
+    const parsed = parseAssign(cmd(assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.worktrees).toEqual([WORKTREE]);
+    expect(parsed.assign.thread?.targetRepoId).toBe('r1');
+  });
+
+  test('US-011 AC-1: copies only the validated fields of a worktree entry', () => {
+    const parsed = parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees: [{ ...WORKTREE, extra: true }] } as never).assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.worktrees?.[0]).toEqual(WORKTREE);
+    expect(parsed.assign.thread?.worktrees?.[0]).not.toHaveProperty('extra');
+  });
+
+  test('B4: a worktree entry carries its target forge (provider and host), and drops unknown fields', () => {
+    const entry = { ...WORKTREE, provider: 'gitlab', host: 'https://gitlab.example.com', extra: true };
+    const parsed = parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees: [entry] } as never).assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.worktrees?.[0]).toEqual({ ...WORKTREE, provider: 'gitlab', host: 'https://gitlab.example.com' });
+    expect(parsed.assign.thread?.worktrees?.[0]).not.toHaveProperty('extra');
+  });
+
+  test('B4: a worktree entry names no forge when the API sends none, so the job repository answers it', () => {
+    const parsed = parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees: [WORKTREE] } as never).assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.worktrees?.[0]).not.toHaveProperty('provider');
+    expect(parsed.assign.thread?.worktrees?.[0]).not.toHaveProperty('host');
+  });
+
+  test('US-011 AC-2: rejects a worktree entry whose repoId is not a string', () => {
+    const { assign } = threadFixture({ kind: 'PROJECT', worktrees: [{ ...WORKTREE, repoId: 7 }] } as never);
+    expect(parseAssign(cmd(assign))).toEqual({ ok: false, detail: 'invalid thread worktrees' });
+  });
+
+  test.each([
+    'bad', null, [{ ...WORKTREE, owner: 'a//b' }], [{ ...WORKTREE, name: 'a/b' }], [{ ...WORKTREE, feature: '../x' }],
+    [{ ...WORKTREE, cloneUrl: 'ssh://host/acme/app.git' }], [{ ...WORKTREE, baseRef: 'a\nb' }], [{ ...WORKTREE, defaultBranch: '' }],
+    [null], [{ ...WORKTREE, provider: 'bitbucket' }], [{ ...WORKTREE, provider: 7 }],
+    [{ ...WORKTREE, host: '' }], [{ ...WORKTREE, host: 'x'.repeat(256) }], [{ ...WORKTREE, host: 7 }],
+  ])('US-011: rejects a malformed worktrees list %j', (worktrees) => {
+    expect(parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees } as never).assign))).toEqual({ ok: false, detail: 'invalid thread worktrees' });
+  });
+
+  test('B5: keeps a worktrees list past any fixed count whole — the specification puts no ceiling on it', () => {
+    const worktrees = Array.from({ length: 65 }, (_, i) => ({ ...WORKTREE, repoId: `r${i}`, name: `app${i}` }));
+    const parsed = parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees } as never).assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.worktrees).toHaveLength(65);
+    expect(parsed.assign.thread?.worktrees?.[64]).toEqual(worktrees[64]);
+  });
+
+  test('US-011: rejects a targetRepoId that is not a bounded string', () => {
+    for (const targetRepoId of [7, '', 'x'.repeat(65), null]) {
+      expect(parseAssign(cmd(threadFixture({ kind: 'PROJECT', targetRepoId } as never).assign))).toEqual({ ok: false, detail: 'invalid thread targetRepoId' });
+    }
+  });
+
+  test('US-011: absent worktrees and targetRepoId stay absent', () => {
+    const parsed = parseAssign(cmd(threadFixture({ kind: 'PROJECT' }).assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread).not.toHaveProperty('worktrees');
+    expect(parsed.assign.thread).not.toHaveProperty('targetRepoId');
+  });
+});

@@ -194,7 +194,7 @@ describeDb('thread scope isolation', () => {
     try {
       expect(await prisma.chatThread.findUniqueOrThrow({ where: { id: seeded.threadId } })).toMatchObject({ kind: 'WORKSPACE', createdById: world.ids.root, projectId: world.projectId, repoId: null, baseRef: null, feature: null, specPath: null });
       expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id: seeded.jobId } })).toMatchObject({ repoId: world.repoId });
-      expect(await app.get(PrismaFleetJobRepository, { strict: false }).findThreadTokenScope(seeded.jobId)).toEqual({ kind: 'WORKSPACE', action: 'SESSION' });
+      expect(await app.get(PrismaFleetJobRepository, { strict: false }).findThreadTokenScope(seeded.jobId)).toEqual({ threadId: seeded.threadId, kind: 'WORKSPACE', action: 'SESSION' });
     } finally {
       await prisma.fleetJob.delete({ where: { id: seeded.jobId } });
       await prisma.chatThread.delete({ where: { id: seeded.threadId } });

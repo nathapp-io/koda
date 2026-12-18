@@ -387,6 +387,8 @@ describe('US-007 AC7-AC9: pages/[project]/threads/new.vue scope picker', () => {
       title: 'Project chat',
       maxCostUsd: 5,
       backend: { kind: 'native' },
+      // thread-grow-in-place US-015: a PROJECT create body carries its mode.
+      mode: 'read',
     })
     m.app.unmount()
   })
@@ -460,16 +462,17 @@ describe('US-011 AC-6..AC-8: the REPO mode select follows the caller’s project
     m.app.unmount()
   })
 
-  test('AC-8: the PROJECT scope shows no mode select', async () => {
-    const m = mountPage({ models: ['m1'], projectThreads: true, permissions: ['thread.create', 'thread.mode.ask', 'thread.mode.full'] })
+  test('US-015 AC-4: the PROJECT scope shows the mode choices the viewer is allowed', async () => {
+    const m = mountPage({ models: ['m1'], projectThreads: true, permissions: ['thread.create', 'thread.mode.ask'] })
     await m.settle()
 
-    expect(modeSelect(m.app)).toBeDefined()
+    expect(optionValues(m.app, must(modeSelect(m.app), 'mode select'))).toEqual(['read', 'ask'])
 
     setScope(m.app, 'PROJECT')
     await Vue.nextTick()
 
-    expect(modeSelect(m.app)).toBeUndefined()
+    const select = must(modeSelect(m.app), 'PROJECT mode select')
+    expect(optionValues(m.app, select)).toEqual(['read', 'ask'])
     m.app.unmount()
   })
 })

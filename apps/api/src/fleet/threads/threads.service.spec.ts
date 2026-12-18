@@ -39,6 +39,8 @@ const record: ChatThreadRecord = {
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: '.nax/features/auth/spec.md', pendingQuestion: null,
   session: null, lastActivityAt: new Date('2026-10-01T00:00:00.000Z'), createdAt: new Date('2026-10-01T00:00:00.000Z'),
   activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, preApproval: null, lastWrite: null,
+  // thread-grow-in-place US-002: a thread read carries its worktrees; this fixture is a REPO thread with none seeded.
+  worktrees: [{ id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'auth', baseRef: 'main', specPath: '.nax/features/auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null, createdAt: new Date('2026-10-01T00:00:00.000Z'), updatedAt: new Date('2026-10-01T00:00:00.000Z') }],
 };
 
 describe('ThreadsService.prepareSendMessage', () => {
@@ -98,6 +100,7 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
       get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', repoId: null, session }),
       sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]),
       movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(true),
@@ -124,11 +127,80 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
   });
 });
 
+describe('ThreadsService.get worktree handoffs (branch fix M1)', () => {
+  const worktreeOf = (repoId: string) => ({
+    ...record.worktrees[0],
+    id: `tw-${repoId}`, repoId, feature: repoId,
+  });
+
+  const build = (worktrees: ChatThreadRecord['worktrees'], handoffs: Map<string, { plan: { jobId: string; state: string; stateReason: string | null } | null; run: { jobId: string; state: string; stateReason: string | null } | null }>) => {
+    const threads = {
+      get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', repoId: null, worktrees }),
+      sendRefusalOf: vi.fn().mockResolvedValue(null),
+      handoff: vi.fn(async () => ({ plan: null, run: null })),
+      handoffs: vi.fn().mockResolvedValue(handoffs),
+      pendingActions: vi.fn().mockResolvedValue([]),
+      movable: vi.fn().mockResolvedValue(false),
+      publishPrSupported: vi.fn().mockResolvedValue(null),
+    } as unknown as ChatThreadRepository;
+    const service = new ThreadsService(
+      threads,
+      {} as unknown as IFleetRepoRepository,
+      {} as unknown as SkillsService,
+      { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
+      {} as unknown as FleetJobsService,
+      briefStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
+    );
+    return { service, threads };
+  };
+
+  it('M1: one batched read answers every worktree\'s handoff, never one handoff() call per row', async () => {
+    const plan = { jobId: 'p2', state: 'COMPLETED', stateReason: null };
+    const run = { jobId: 'r2', state: 'RUNNING', stateReason: null };
+    const { service, threads } = build(
+      [worktreeOf('r1'), worktreeOf('r2'), worktreeOf('r3')],
+      new Map([['r1', { plan, run: null }], ['r2', { plan: null, run }]]),
+    );
+
+    const thread = await service.get('p1', 't1');
+
+    expect(threads.handoffs).toHaveBeenCalledExactlyOnceWith('t1', ['r1', 'r2', 'r3']);
+    expect(threads.handoff).not.toHaveBeenCalled();
+    expect(thread.worktrees.map((row) => row.handoff)).toEqual([
+      { plan, run: null }, { plan: null, run }, { plan: null, run: null },
+    ]);
+    // A thread with several worktrees carries no single thread-level handoff.
+    expect(thread.handoff).toEqual({ plan: null, run: null });
+  });
+
+  it('M1: a single worktree\'s handoff is both the row\'s and the thread\'s, from the one batched read', async () => {
+    const plan = { jobId: 'p2', state: 'COMPLETED', stateReason: null };
+    const { service, threads } = build([worktreeOf('r1')], new Map([['r1', { plan, run: null }]]));
+
+    const thread = await service.get('p1', 't1');
+
+    expect(threads.handoffs).toHaveBeenCalledExactlyOnceWith('t1', ['r1']);
+    expect(thread.handoff).toEqual({ plan, run: null });
+    expect(thread.worktrees[0]?.handoff).toEqual({ plan, run: null });
+  });
+
+  it('M1: a thread with no worktree reads no handoff at all', async () => {
+    const { service, threads } = build([], new Map());
+
+    const thread = await service.get('p1', 't1');
+
+    expect(threads.handoffs).not.toHaveBeenCalled();
+    expect(thread.handoff).toEqual({ plan: null, run: null });
+  });
+});
+
 describe('ThreadsService.get queued turn', () => {
   const make = (activeJob: { id: string; state: string } | null, verdict = { jobId: 'j1', queuedAt: new Date('2026-10-15T12:00:00.000Z'), verdict: 'no_fit' as const, reasons: [] }) => {
     const threads = {
       get: vi.fn().mockResolvedValue({ ...record, activeJob }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]),
       movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
@@ -161,6 +233,7 @@ describe('ThreadsService.get queued turn', () => {
     const threads = {
       get: vi.fn().mockResolvedValue({ ...record, activeJob: { id: 'j1', state: 'QUEUED' } }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]), movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
       slotHolders: vi.fn().mockResolvedValue([{ runnerId: 'r1', id: 'holder', title: 'Visible', jobId: 'j2', createdById: 'u2' }]),
@@ -190,6 +263,7 @@ describe('ThreadsService.get pending actions (S5b US-004)', () => {
     const threads = {
       get: vi.fn().mockResolvedValue(record), sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }), pendingActions,
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(false),
     } as unknown as ChatThreadRepository;
@@ -222,6 +296,7 @@ describe('ThreadsService.get ticket open PR (ticket-spec-step US-002)', () => {
     const threads = {
       get: vi.fn().mockResolvedValue({ ...record, id: 'th-1', ticket: threadTicket }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      handoffs: vi.fn().mockResolvedValue(new Map([['r1', { plan: null, run: null }]])),
       pendingActions: vi.fn().mockResolvedValue([]), movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
     } as unknown as ChatThreadRepository;
@@ -296,9 +371,9 @@ describe('ThreadsService.plan (US-006)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('refuses before dispatch when the thread spec is unpublished', async () => {
+  it('refuses before dispatch when the worktree spec is unpublished', async () => {
     const dispatch = vi.fn();
-    const threads = { get: vi.fn().mockResolvedValue(record) } as unknown as ChatThreadRepository;
+    const threads = { get: vi.fn().mockResolvedValue({ ...record, specPublished: true, worktrees: record.worktrees.map(worktree => ({ ...worktree, specPublished: false })) }) } as unknown as ChatThreadRepository;
     const service = new ThreadsService(
       threads,
       {} as unknown as IFleetRepoRepository,
@@ -552,7 +627,7 @@ describe('ThreadsService.create (US-003)', () => {
     expect(findAnchor).toHaveBeenCalledWith('p1');
     expect(findById).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledWith({
-      kind: 'PROJECT', projectId: 'p1', repoId: null, baseRef: null, feature: null, title: 'Brainstorm',
+      kind: 'PROJECT', mode: 'read', projectId: 'p1', repoId: null, baseRef: null, feature: null, title: 'Brainstorm',
       createdById: 'u1', backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '10', ticketId: null,
     });
   });
@@ -706,7 +781,7 @@ describe('ThreadsService.discard (US-004)', () => {
 
     await expect(service.discard('p1', 't1', 'u1')).resolves.toEqual({ jobId: 'job-d1' });
     // US-002: the creator compare is the repository's, and `canOperate` rides last (absent = false).
-    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', false);
+    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', false, undefined);
   });
 
   it('US-002: forwards the any-row key holder\'s canOperate so the repository skips the creator compare', async () => {
@@ -715,7 +790,7 @@ describe('ThreadsService.discard (US-004)', () => {
 
     await service.discard('p1', 't1', 'u1', true);
 
-    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', true);
+    expect(discard).toHaveBeenCalledWith('p1', 't1', 'u1', true, undefined);
   });
 });
 
@@ -849,7 +924,7 @@ describe('ThreadsService canOperate (US-002)', () => {
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_STOP_TURN', {}, true);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_CLOSE', {}, true);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_ANSWER', { requestId: 'q1', text: 'yes' }, true);
-    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', true, false);
+    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', true, false, undefined);
     expect(threads.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1', userId: 'u1', canOperate: true }));
   });
 
@@ -870,7 +945,7 @@ describe('ThreadsService canOperate (US-002)', () => {
 
     expect(threads.updateCap).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', '3', false);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_STOP_TURN', {}, false);
-    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', false, false);
+    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', false, false, undefined);
     expect(threads.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ canOperate: false }));
   });
 
@@ -991,7 +1066,7 @@ describe('ThreadsService.assertModeServed (US-001)', () => {
   it('judges a REPO thread by its own runner and the mode rule alone', async () => {
     const { service, threadServeMisfit } = build();
     await service.assertModeServed('p1', 't1', 'ask');
-    expect(threadServeMisfit).toHaveBeenCalledWith({ backend: { kind: 'native', model: 'm1' }, kind: 'REPO', mode: 'ask', runnerId: 'runner-1', modesOnly: true });
+    expect(threadServeMisfit).toHaveBeenCalledWith({ backend: { kind: 'native', model: 'm1' }, kind: 'REPO', mode: 'ask', runnerId: 'runner-1', modesOnly: true, worktreeCount: 1 });
   });
 
   it('refuses a mode the thread\'s runner cannot host with 409 threads.modeUnavailable', async () => {
@@ -1004,10 +1079,18 @@ describe('ThreadsService.assertModeServed (US-001)', () => {
     await expect(service.assertModeServed('p1', 'missing', 'ask')).rejects.toMatchObject({ code: 404, prefix: 'threads.notFound' });
   });
 
-  it('leaves a non-REPO thread to the existing mode validation', async () => {
-    const { service, threadServeMisfit } = build({ get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT' }) });
+  it('US-008: judges a PROJECT thread by its own runner, its mode and its worktree count', async () => {
+    const { service, threadServeMisfit } = build({ get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', mode: 'read' }) });
     await expect(service.assertModeServed('p1', 't1', 'ask')).resolves.toBeUndefined();
-    expect(threadServeMisfit).not.toHaveBeenCalled();
+    expect(threadServeMisfit).toHaveBeenCalledWith({ backend: { kind: 'native', model: 'm1' }, kind: 'PROJECT', mode: 'ask', runnerId: null, modesOnly: true, worktreeCount: 1 });
+  });
+
+  it('US-008: refuses a PROJECT mode change with 409 threads.worktreesUnavailable when its runner lacks threadWorktrees', async () => {
+    const { service } = build({
+      get: vi.fn().mockResolvedValue({ ...record, kind: 'PROJECT', mode: 'read' }),
+      threadServeMisfit: vi.fn().mockResolvedValue('thread_worktrees'),
+    });
+    await expect(service.assertModeServed('p1', 't1', 'ask')).rejects.toMatchObject({ code: 409, prefix: 'threads.worktreesUnavailable' });
   });
 });
 
@@ -1089,7 +1172,7 @@ describe('ThreadsService.prContext / recordPrReview (thread-publish-pr US-005)',
     const { service, threads } = build(context);
     await expect(service.prContext('t1')).resolves.toEqual(context);
     await expect(service.prContext('t1')).resolves.toMatchObject({ repoId: null });
-    expect(threads.prContext).toHaveBeenCalledWith('t1');
+    expect(threads.prContext).toHaveBeenCalledWith('t1', undefined);
   });
 
   it('answers null for a thread that no longer exists', async () => {
@@ -1100,12 +1183,12 @@ describe('ThreadsService.prContext / recordPrReview (thread-publish-pr US-005)',
   it('records a dispatched job id on the thread', async () => {
     const { service, threads } = build();
     await service.recordPrReview('t1', { jobId: 'J1' });
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' }, undefined);
   });
 
   it('records a refused dispatch as the thread error', async () => {
     const { service, threads } = build();
     await service.recordPrReview('t1', { error: 'dispatch_refused' });
-    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' }, undefined);
   });
 });

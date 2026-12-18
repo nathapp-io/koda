@@ -1,3 +1,4 @@
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ThreadCapabilityMisfit } from '../../jobs/placement-rules';
 import type { QueuedVerdict } from '../../jobs/placement.service';
@@ -7,6 +8,7 @@ import type { McpStatusThreadServerEntry, McpStatusThreadWithheldEntry } from '.
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
+import type { ThreadWorktreeRecord } from './thread-worktree.domain';
 
 /** #428: the thread's current SESSION turn while no runner has started it: its job and the job's project. */
 export interface UnstartedTurn {
@@ -19,29 +21,16 @@ export const CHAT_THREAD_REPOSITORY = Symbol('CHAT_THREAD_REPOSITORY');
 /** One user's advance approval for the next flow created from this thread. */
 export interface ThreadPreApproval { userId: string; at: string; costCapUsd: string }
 
-/** The repo fields of a REPO thread, all present. */
-export interface RepoThreadFields { repoId: string; baseRef: string; feature: string; specPath: string }
-
-/**
- * The REPO-only guard (fleet S5b §1a-R3): the repo fields of a thread whose kind is REPO. A PROJECT or WORKSPACE
- * thread, and a REPO row whose `kind` is missing or unknown (rows written before the kind column, and unit fixtures),
- * is judged by the four fields alone. Every REPO-only consumer — Plan, Run, Publish, Discard, the THREAD job factory
- * and the ASSIGN and cost-event fallbacks — reads the fields through this one function, so the refusal is uniform.
- */
-export function repoThreadFields(thread: {
-  kind?: string;
-  repoId: string | null;
-  baseRef: string | null;
-  feature: string | null;
-  specPath: string | null;
-}): RepoThreadFields {
-  const { repoId, baseRef, feature, specPath } = thread;
-  // Fleet S5b 1d: a WORKSPACE thread owns no repo either; the create paths never give one repo fields, so this only
-  // catches a row that predates the refusal.
-  if (thread.kind === 'PROJECT' || thread.kind === 'WORKSPACE' || repoId === null || baseRef === null || feature === null || specPath === null) {
-    throw new ConflictAppException({}, 'threads.notRepoThread');
+/** Resolves an action's repository, never guessing between multiple checkouts. */
+export function resolveThreadWorktree(worktrees: ThreadWorktreeRecord[], repoId?: string): ThreadWorktreeRecord {
+  if (repoId !== undefined) {
+    const worktree = worktrees.find((row) => row.repoId === repoId);
+    if (!worktree) throw new ConflictAppException({ repoId }, 'threads.noWorktree');
+    return worktree;
   }
-  return { repoId, baseRef, feature, specPath };
+  if (worktrees.length > 1) throw new ValidationAppException({ reason: 'repoId' }, 'threads.worktreeRequired');
+  if (!worktrees[0]) throw new ConflictAppException({}, 'threads.noWorktree');
+  return worktrees[0];
 }
 
 /** Counter-based sequence allocation with a fallback past existing rows; caller holds the thread row lock. */
@@ -60,8 +49,6 @@ export interface ThreadSession {
   contextReset: boolean;
   reason: string | null;
   at: string;
-  /** Set while the runner reports the session's worktree stale; absent otherwise (fleet S5a §4). */
-  stale?: true;
   /** Fleet S5b 1b-D4: the runner hosting this session does not advertise `kodaTools`, so its sessions get none. */
   kodaToolsUnavailableOn?: string;
   /**
@@ -179,20 +166,19 @@ export interface ChatThreadRecord {
    */
   todos?: ThreadTodos | null;
   activeJob: { id: string; state: string; requesterUserId: string | null } | null;
-  /** Distinct paths write_doc touched since the last publish (capped at 200 by the ingest, US-002). */
-  writtenPaths: string[];
-  publishedSha: string | null;
-  specPublished: boolean;
   preApproval: ThreadPreApproval | null;
-  lastWrite: ThreadWriteResult | null;
-  prUrl: string | null;
-  prNumber: number | null;
-  prError: string | null;
-  prReviewJobId: string | null;
-  prReviewError: string | null;
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees, oldest first. A REPO thread has exactly one (its creation
+   * repository); a PROJECT thread starts with none; a WORKSPACE thread never has one. Always an array — a row read
+   * without `THREAD_WITH_WORKTREES` maps to an empty list.
+   */
+  worktrees: ThreadWorktreeRecord[];
   /** Fleet S5b 1d: set on workspace reads. History maps this join to the project name and slug for shared threads. */
   homeProject?: { slug: string; name: string };
 }
+
+/** Flow-facing thread read: published SHA is projected from the flow's repository worktree. */
+export type FlowThreadRecord = ChatThreadRecord & { publishedSha: string | null };
 
 export interface ThreadHandoffJob { jobId: string; state: string; stateReason: string | null }
 export type ChatThreadHandoff = { plan: ThreadHandoffJob | null; run: ThreadHandoffJob | null };
@@ -209,7 +195,7 @@ export interface ThreadPrContext {
   autoReviewProfiles: string[];
   /** The repo's cap, as its 4-decimal decimal string (`FleetRepoRecord.autoReviewMaxCostUsd`); '0.0000' with no repo. */
   autoReviewMaxCostUsd: string;
-  /** `ChatThread.prRequestedById`/`prRequestedByType`; null on a thread whose PR request was never recorded. */
+  /** `ThreadWorktree.prRequestedById`/`prRequestedByType`; null on a worktree whose PR request was never recorded. */
   requestedBy: { id: string; type: 'USER' | 'AGENT' } | null;
 }
 
@@ -236,6 +222,11 @@ export interface ThreadServeNeed {
    * text-only need, which every runner hosting the session satisfies.
    */
   images?: true;
+  /**
+   * thread-grow-in-place US-008: the thread's open worktree count, so a `modesOnly` PROJECT judgement (a mode change)
+   * refuses a runner without `threadWorktrees` exactly as placement would. Absent means none.
+   */
+  worktreeCount?: number;
 }
 
 /**
@@ -364,7 +355,13 @@ export interface ChatThreadRepository {
    * The callback must join that transaction; a refused move rolls back its cancellation too.
    */
   moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void>;
-  handoff(threadId: string): Promise<ChatThreadHandoff>;
+  handoff(threadId: string, repoId: string): Promise<ChatThreadHandoff>;
+  /**
+   * branch fix M1: every addressed worktree's latest PLAN and RUN in one bounded read — thread detail draws one
+   * handoff per worktree, and the allowed worktree count is unbounded, so per-row reads would be N+1. A repository
+   * with no job of a command answers that side null; every repoId asked for has an entry.
+   */
+  handoffs(threadId: string, repoIds: readonly string[]): Promise<Map<string, ChatThreadHandoff>>;
   /**
    * 2a-D12: the reader's own preview of the thread's open actions, fenced by `scope` in the query itself — the same
    * visibility `get` applies, so a thread outside the caller's scope answers an empty list rather than another
@@ -404,18 +401,18 @@ export interface ChatThreadRepository {
    * `assertServed` judges the turn's runner need exactly as a send would.
    */
   startWaitingTurn(input: { threadId: string; repoContext?: string; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<void>;
-  publish(projectId: string, threadId: string, userId: string, canOperate?: boolean, openPr?: boolean): Promise<{ jobId: string | null }>;
+  publish(projectId: string, threadId: string, userId: string, canOperate?: boolean, openPr?: boolean, repoId?: string): Promise<{ jobId: string | null }>;
   /**
    * thread-publish-pr US-005: the project, repo settings and PR requester a thread's first-PR review dispatch
    * needs, or null when the thread row is gone. A repo row that no longer exists answers `repoId: null`.
    */
-  prContext(threadId: string): Promise<ThreadPrContext | null>;
+  prContext(threadId: string, repoId?: string): Promise<ThreadPrContext | null>;
   /**
    * thread-publish-pr US-005: stores the review dispatch outcome on the thread — the job it created, or the
    * reason there is none. A stored job id clears the error, so a retried dispatch never leaves a stale reason.
    */
-  recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void>;
-  discard(projectId: string, threadId: string, userId: string, canOperate?: boolean): Promise<{ jobId: string }>;
+  recordPrReview(threadId: string, update: ThreadPrReviewUpdate, repoId?: string): Promise<void>;
+  discard(projectId: string, threadId: string, userId: string, canOperate?: boolean, repoId?: string): Promise<{ jobId: string }>;
   /**
    * thread-steer US-005: the person removes a message they queued instead of waiting for its turn. Only a message
    * whose stored author is the caller (or, in a project thread, an any-row `thread.message.send` holder) may be
@@ -434,5 +431,38 @@ export interface ChatThreadRepository {
    * re-checks the state, and whether the ASSIGN was acked, under the job lock.
    */
   unstartedTurnJob(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<UnstartedTurn | null>;
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees, oldest first, each with its repository. The same rows
+   * `create`, `get` and `list` already carry; this reads them on their own for a caller that has only the id.
+   */
+  listWorktrees(threadId: string): Promise<ThreadWorktreeRecord[]>;
+  /**
+   * thread-grow-in-place US-009: the two fields the runner's open-worktree route judges the thread by — its kind
+   * (only a PROJECT thread opens worktrees) and whether it is still ACTIVE (an archived thread opens none). Null
+   * when the thread row is gone. A kind the column does not know reads as REPO, as every other read maps it.
+   *
+   * branch fix B1: with `lock`, the row is taken `FOR UPDATE` first, so the gate judges the thread as it is once a
+   * concurrent archive is accounted for — call inside the claim's transaction, after the job row lock.
+   */
+  threadGate(threadId: string, options?: { lock?: boolean }): Promise<{ kind: ChatThreadKind; status: string } | null>;
+  /**
+   * thread-grow-in-place US-002: `SELECT … FOR UPDATE` on the repository row, inside the caller's transaction. Every
+   * path that claims a feature for a repository (a REPO thread's create, US-009's open route) takes it before
+   * `findActiveWorktreeHolder`, so two claims of the same feature serialize on the repository and the second sees the
+   * first's row.
+   */
+  lockRepo(repoId: string): Promise<void>;
+  /**
+   * thread-grow-in-place US-002: the id of another ACTIVE thread holding a worktree of this repository and feature, or
+   * null when none does. `exceptThreadId` excludes one thread (the opener's own, so a retried open is idempotent);
+   * pass null to check every thread (a create has no id yet). Run inside the transaction that took `lockRepo`.
+   */
+  findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null>;
+  /**
+   * thread-grow-in-place US-002: inserts one worktree row — US-009's open route adds a PROJECT thread's second and
+   * later worktrees this way. The caller holds `lockRepo` and has already refused a feature another active thread
+   * holds; the (threadId, repoId) unique index answers a second row for the same repository.
+   */
+  insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord>;
   archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null>;
 }

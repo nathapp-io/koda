@@ -135,7 +135,7 @@ describe('ticket work destinations', () => {
   })
 
   test('only a published live discussion suggests planning', () => {
-    const thread = { id: 'discussion', status: 'ACTIVE', specPublished: true }
+    const thread = { id: 'discussion', status: 'ACTIVE', worktrees: [{ specPublished: true }] }
     expect(ticketWorkAction([], [], [thread])).toEqual({ kind: 'plan', threadId: thread.id })
     expect(ticketWorkAction([], [], [{ ...thread, status: 'ARCHIVED' }])).toEqual({ kind: 'writeSpec' })
   })

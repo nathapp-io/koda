@@ -9,12 +9,19 @@ import type { FlowStartBody } from '~/lib/fleet-flow-start-body'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 import { ApiError, extractApiError } from '../../composables/useApi'
 
+/** thread-grow-in-place US-015: a REPO thread's published spec lives on its one worktree. */
+const worktree = {
+  id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'f-min', baseRef: 'main',
+  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', specPublished: true,
+  lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+  handoff: { plan: null, run: null },
+}
 const thread: ThreadDetailDto = {
   id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'f-min', title: 'Thread', createdById: 'u1',
   runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5',
   costUsd: '0', tokens: null, specPath: '.nax/features/f-min/spec.md', pendingQuestion: null, session: null,
-  lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, writtenPaths: [], publishedSha: 'sha',
-  specPublished: true, lastWrite: null, handoff: { plan: null, run: null }, preApproval: null,
+  lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null, worktrees: [worktree],
+  handoff: { plan: null, run: null }, preApproval: null,
 }
 const body: FlowStartBody = { features: [], roles: { reviewer: 'm', supervisor: 'm' }, costCapUsd: 5 }
 const startFile = webFile('components', 'fleet', 'threads', 'ThreadStartFlow.vue')

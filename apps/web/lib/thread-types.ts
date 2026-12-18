@@ -20,8 +20,8 @@ export type ThreadAgent = 'claude' | 'codex' | 'cursor'
 
 /**
  * Runtime mirror of packages/fleet-protocol/src/threads.ts (`ThreadMode`), thread-agents-modes: the execution
- * profile a thread's turns run with. Only a REPO thread can be created with a mode other than `read`; PROJECT and
- * WORKSPACE threads have no worktree or publish and stay `read`.
+ * profile a thread's turns run with. A REPO or PROJECT thread may be created with any of the three
+ * (thread-grow-in-place US-015); a WORKSPACE thread has no checkout and stays `read`.
  */
 export type ThreadMode = 'read' | 'ask' | 'full'
 
@@ -112,8 +112,6 @@ export interface ThreadSession {
   contextReset: boolean
   reason: string | null
   at: string
-  /** Set while the runner reports the session's worktree stale; absent otherwise (fleet S5a §4). */
-  stale?: true
   /** Set when the session's runner lacks koda tools capability (fleet S5b US-007). */
   kodaToolsUnavailableOn?: string
   /** Set when a PROJECT session's runner lacks projectCode capability (fleet S5b 1c-b-D8). */
@@ -208,17 +206,65 @@ export interface ThreadHandoff {
   run: ThreadHandoffJob | null
 }
 
+/**
+ * thread-grow-in-place US-002/US-014: one worktree of a thread (mirrors the API's `ThreadWorktreeDto`). A REPO thread
+ * carries exactly one (its creation repository); a PROJECT thread carries none until its agent opens one; a WORKSPACE
+ * thread never carries one.
+ *
+ * Everything the thread row still says about its checkout is answered here instead: the repository (`repoId`, and
+ * `repo` as `owner/name`), the branch (`feat/<feature>` from `baseRef`), the published spec (`specPath`,
+ * `specPublished`), the files write_doc touched (`writtenPaths`), the last Publish or Discard (`lastWrite`), whether
+ * the runner reported the checkout stale (`stale`), the PR and review state, and the worktree's own handoff jobs — a
+ * PLAN or RUN on one repository says nothing about another.
+ */
+export interface ThreadWorktreeDto {
+  /** The ThreadWorktree row id. Actions address a worktree by `repoId`, never by this id. */
+  id: string
+  threadId: string
+  /** The FleetRepo id of the worktree's repository: the `repoId` every thread action posts. */
+  repoId: string
+  /** The repository as `owner/name`; null only for a row read without its repository. */
+  repo: string | null
+  feature: string
+  baseRef: string
+  specPath: string
+  writtenPaths: string[]
+  publishedSha: string | null
+  specPublished: boolean
+  lastWrite: ThreadWriteResult | null
+  /** The runner reported this checkout stale; shown as that row's stale banner. */
+  stale: boolean
+  prUrl: string | null
+  prNumber: number | null
+  prError: string | null
+  prReviewJobId: string | null
+  prReviewError: string | null
+  handoff: ThreadHandoff
+}
+
 export interface ThreadPreApproval {
   userId: string
   at: string
   costCapUsd: string
 }
 
+/**
+ * thread-grow-in-place US-015: the thread row no longer carries its checkout state. `writtenPaths`, `publishedSha`,
+ * `specPublished` and `lastWrite` are answered per worktree (`ThreadWorktreeDto`), as the PR fields below are, so a
+ * client that reads the thread row for them has nothing to read.
+ */
 export interface ThreadDto {
   id: string
   /** US-005: linked ticket summary; optional for older workspace payloads. */
   ticket?: { id: string; ref: string; title: string; status: string } | null
   kind: ChatThreadKind
+  /**
+   * thread-grow-in-place US-002: the thread's worktrees, oldest first — one for a REPO thread, none to many for a
+   * PROJECT thread, never any for a WORKSPACE thread. The API always sends it; optional here so a payload written
+   * before the feature still type-checks, and an absent list reads as no worktree (so nothing is offered that the API
+   * would refuse).
+   */
+  worktrees?: ThreadWorktreeDto[]
   /**
    * The execution profile the thread's turns run with (thread-agents-modes US-004). The API always sends it; optional
    * here so a payload written before the feature still type-checks, and a thread with no mode reads as `read`.
@@ -257,11 +303,6 @@ export interface ThreadDto {
   createdAt: string
   /** The thread's current THREAD job, when one is not terminal. */
   activeJob: { id: string; state: string; requesterUserId?: string | null } | null
-  /** Distinct paths write_doc touched since the last publish. */
-  writtenPaths: string[]
-  publishedSha: string | null
-  specPublished: boolean
-  lastWrite: ThreadWriteResult | null
   preApproval: ThreadPreApproval | null
   /** Set after moving a thread to a different runner; the timeline marker follows this message sequence. */
   movedAt?: string | null
@@ -292,12 +333,6 @@ export interface ThreadQueuedTurn {
 export interface ThreadDetailDto extends ThreadDto {
   /** US-005: whether this ticket has an open VCS pull request. */
   ticketOpenPr?: boolean
-  /** Thread's current draft pull request / merge request, when one has been reported. */
-  prUrl?: string | null
-  prNumber?: number | null
-  prError?: string | null
-  prReviewJobId?: string | null
-  prReviewError?: string | null
   /** Present only when the active queued turn has an actionable placement explanation. */
   queuedTurn?: ThreadQueuedTurn | null
   sendRefusal: ThreadSendRefusal | null

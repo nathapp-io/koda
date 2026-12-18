@@ -315,6 +315,12 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
     expect(capabilities.workspaceThreads).toBe(true);
   });
 
+  test('US-011 AC-13: the report advertises threadWorktrees', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
+    expect(capabilities.threadWorktrees).toBe(true);
+  });
+
   test('US-002 AC-9: includes a machine profile description after successful resolution', async () => {
     const home = await naxHome(['native']);
     await writeFile(join(home, 'profiles', 'native.json'), JSON.stringify({ description: 'Native Opus' }));
@@ -378,6 +384,7 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
       threadModes: true,
       projectThreads: true,
       workspaceThreads: true,
+      threadWorktrees: true,
       kodaTools: true,
       projectCode: true,
       threadWeb: true,
@@ -675,6 +682,7 @@ describe('NaxCapabilityProbe provider vault (C10 US-010)', () => {
       threadModes: true,
       projectThreads: true,
       workspaceThreads: true,
+      threadWorktrees: true,
       kodaTools: true,
       projectCode: true,
       threadWeb: true,

@@ -33,6 +33,7 @@ export function checkFixed(value: unknown): boolean {
 export async function collectGrep(
   git: Git, args: readonly string[], options: GitOptions, isTimedOut: () => boolean,
   hits: CappedLines, prefix?: { readonly from: string; readonly to: string },
+  prepend?: string,
 ): Promise<ThreadToolResult | undefined> {
   const result = await runGitRecords(git, args, options, {
     delimiter: '\n',
@@ -40,7 +41,11 @@ export async function collectGrep(
     onRecord(line) {
       if (line === '') return true;
       if (line === null) return hits.add(null);
-      const hit = prefix === undefined ? line : `${prefix.to}${line.slice(line.indexOf(':') + 1)}`;
+      // A mirror's hit carries the sha grep was given, which the prefix swaps for the repository name; a worktree's
+      // hit is already `path:line:text` and only needs the repository name in front of it.
+      const hit = prefix !== undefined
+        ? `${prefix.to}${line.slice(line.indexOf(':') + 1)}`
+        : `${prepend ?? ''}${line}`;
       // The worktree search combined tracked and untracked hits with first-seen de-duplication.
       return (prefix === undefined && hits.lines.includes(hit)) || hits.add(hit);
     },

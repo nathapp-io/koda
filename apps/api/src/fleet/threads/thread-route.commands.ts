@@ -12,6 +12,7 @@ import { PermissionService } from '../../permissions/permission.service';
 import { ThreadsService } from './threads.service';
 import { AnswerQuestionDto, CreateThreadDto, DecideThreadApprovalDto, SendMessageDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
+import { DiscardThreadDto } from './dto/discard-thread.dto';
 import { PublishThreadDto } from './dto/publish-thread.dto';
 
 export const THREAD_ROUTE_VARIANTS = {
@@ -199,27 +200,32 @@ export class ThreadRouteCommands implements OnModuleInit {
       toResult: (result) => result,
     }, this.loader));
 
-    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; openPr?: boolean }, Awaited<ReturnType<ThreadsService['publish']>>>({
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; repoId?: string; openPr?: boolean }, Awaited<ReturnType<ThreadsService['publish']>>>({
       key: 'thread.publish', variant: THREAD_ROUTE_VARIANTS.publish,
       parse: (input) => {
         const route = parseRouteInput(input, ['slug', 'projectId', 'id']);
         const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
-        const body = parseBody(PublishThreadDto, { openPr: value.openPr });
-        return { ...route, ...(body.openPr === true ? { openPr: true } : {}) };
+        const body = parseBody(PublishThreadDto, { openPr: value.openPr, repoId: value.repoId });
+        return { ...route, ...(body.repoId !== undefined ? { repoId: body.repoId } : {}), ...(body.openPr === true ? { openPr: true } : {}) };
       },
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.publish', { projectId: input.projectId })).allowed;
-        return this.threads.publish(input.projectId, input.id, principal.id, canOperate, input.openPr === true);
+        return this.threads.publish(input.projectId, input.id, principal.id, canOperate, input.openPr === true, input.repoId);
       },
       toResult: (result) => result,
     }, this.loader));
 
-    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string }, Awaited<ReturnType<ThreadsService['discard']>>>({
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; repoId?: string }, Awaited<ReturnType<ThreadsService['discard']>>>({
       key: 'thread.discard', variant: THREAD_ROUTE_VARIANTS.discard,
-      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
+      parse: (input) => {
+        const route = parseRouteInput(input, ['slug', 'projectId', 'id']);
+        const value = input as Record<string, unknown>;
+        const body = parseBody(DiscardThreadDto, { repoId: value.repoId });
+        return { ...route, ...(body.repoId !== undefined ? { repoId: body.repoId } : {}) };
+      },
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.discard', { projectId: input.projectId })).allowed;
-        return this.threads.discard(input.projectId, input.id, principal.id, canOperate);
+        return this.threads.discard(input.projectId, input.id, principal.id, canOperate, input.repoId);
       },
       toResult: (result) => result,
     }, this.loader));

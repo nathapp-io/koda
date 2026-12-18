@@ -10,8 +10,10 @@ export function validateCreateWorkspaceThread(value: CreateWorkspaceThreadInput)
   if (value.kind !== undefined && value.kind !== 'WORKSPACE') fail('kind');
   if (present(value.repoId) || present(value.feature) || present(value.baseRef)) fail('workspaceFields');
   if (present(value.homeProject) && (typeof value.homeProject !== 'string' || value.homeProject.length < 1 || value.homeProject.length > 100)) fail('homeProject');
-  const normalized = validateCreateThread({ kind: 'PROJECT', title: value.title, maxCostUsd: value.maxCostUsd, backend: value.backend, mode: value.mode }, 'main');
-  return { ...normalized, kind: 'WORKSPACE', ...(present(value.homeProject) ? { homeProject: value.homeProject } : {}) };
+  // thread-grow-in-place US-008: PROJECT threads now take ask and full; a WORKSPACE thread stays read-only.
+  if (present(value.mode) && value.mode !== 'read') fail('mode');
+  const normalized = validateCreateThread({ kind: 'PROJECT', title: value.title, maxCostUsd: value.maxCostUsd, backend: value.backend }, 'main');
+  return { kind: 'WORKSPACE', title: normalized.title, maxCostUsd: normalized.maxCostUsd, backend: normalized.backend, ...(present(value.homeProject) ? { homeProject: value.homeProject } : {}) };
 }
 
 export interface CreateThreadInput { mode?: ThreadMode; kind?: ChatThreadKind; repoId?: string; feature?: string; baseRef?: string; title: string; maxCostUsd?: number; backend: ThreadBackend; ticketRef?: string | null }
@@ -19,14 +21,15 @@ export interface CreateThreadInput { mode?: ThreadMode; kind?: ChatThreadKind; r
 /**
  * The validated create input (fleet S5b §1a-R4): a REPO thread carries the repo, the branch and the nax feature; a
  * PROJECT thread (fleet S5b-R3) carries none of them. Every kind takes a native or an ACP backend (thread-agents-modes
- * US-001, which lifts the 1a-R2 native-only rule for PROJECT and WORKSPACE).
+ * US-001, which lifts the 1a-R2 native-only rule for PROJECT and WORKSPACE), and every kind carries its mode
+ * (thread-grow-in-place US-008, which lets a PROJECT thread use ask and full like REPO).
  *
  * ticket-spec-step US-001: a REPO thread also carries the ticket it was created for — the canonical upper-case ref, or
  * null for none. Only REPO threads take one, and it is set once, at create time.
  */
 export type NormalizedCreateThread =
   | { kind: 'REPO'; mode: ThreadMode; repoId: string; feature: string; baseRef: string; title: string; maxCostUsd: string; backend: ThreadBackend; ticketRef: string | null }
-  | { kind: 'PROJECT'; title: string; maxCostUsd: string; backend: ThreadBackend };
+  | { kind: 'PROJECT'; mode: ThreadMode; title: string; maxCostUsd: string; backend: ThreadBackend };
 
 /** US-001: `KEY-N` as a project key (2..6 letters) and a ticket number (1..9 digits, no leading zero). */
 const TICKET_REF_RE = /^[A-Z]{2,6}-[1-9]\d{0,8}$/;
@@ -76,7 +79,9 @@ export function validateCreateThread(value: CreateThreadInput, defaultBranch: st
   const kind = value.kind ?? 'REPO';
   if (kind !== 'REPO' && kind !== 'PROJECT') fail('kind');
   const mode = value.mode ?? 'read';
-  if (!['read', 'ask', 'full'].includes(mode) || (kind !== 'REPO' && mode !== 'read')) fail('mode');
+  // thread-grow-in-place US-008: every thread kind accepts the three modes here; a WORKSPACE create is kept
+  // read-only by `validateCreateWorkspaceThread`, before this tail runs.
+  if (!['read', 'ask', 'full'].includes(mode)) fail('mode');
   // Checked before the shared tail so the order stays repoId/feature/baseRef → title → maxCostUsd → backend.
   let repo: { repoId: string; feature: string; baseRef: string } | null = null;
   // US-001: set only on the REPO branch; a PROJECT body that carries one is refused by the PROJECT branch below.
@@ -108,5 +113,5 @@ export function validateCreateThread(value: CreateThreadInput, defaultBranch: st
   if (b.model !== undefined && (typeof b.model !== 'string' || !(isAcp ? ACP_MODEL_ID_RE : MODEL_ID_RE).test(b.model))) fail('backend');
   if (b.effort !== undefined && (typeof b.effort !== 'string' || !(isAcp ? ACP_EFFORT_RE : NATIVE_EFFORT_RE).test(b.effort))) fail('backend');
   if (repo) return { kind: 'REPO', mode, repoId: repo.repoId, feature: repo.feature, baseRef: repo.baseRef, title: value.title, maxCostUsd: String(max), backend: value.backend, ticketRef };
-  return { kind: 'PROJECT', title: value.title, maxCostUsd: String(max), backend: value.backend };
+  return { kind: 'PROJECT', mode, title: value.title, maxCostUsd: String(max), backend: value.backend };
 }

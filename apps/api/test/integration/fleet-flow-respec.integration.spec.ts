@@ -57,8 +57,8 @@ integration('thread publication -> flow respec', () => {
     return (await withTestActor({ type: 'USER', id: creatorId }, () => service.create({ entry: 'THREAD', threadId, features: [{ feature: 'flow', specPath: PATH, dependsOn: [] }], roles: { reviewer: 'acp:claude', supervisor: 'native:fast' }, costCapUsd: '25' }, { type: 'USER', id: creatorId }, { projectId }))).flow;
   };
   const publishEvent = async (paths = [PATH], sha = NEW, continuity = true) => {
-    await db.chatThread.update({ where: { id: threadId }, data: { publishedSha: NEW } });
-    await emitter.emitAsync(EVENT, { threadId, sha, paths, ...(continuity ? { previousSha: OLD } : {}) });
+    await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: NEW } });
+    await emitter.emitAsync(EVENT, { threadId, repoId, sha, paths, ...(continuity ? { previousSha: OLD } : {}) });
   };
   const requests = () => db.approvalRequest.findMany({ where: { permissionKey: 'fleet.flow.start', status: 'pending' } });
 
@@ -87,7 +87,7 @@ integration('thread publication -> flow respec', () => {
     await db.fleetActivity.deleteMany({ where: { action: 'flow.respec' } });
     await db.fleetJob.deleteMany({ where: { projectId } });
     await db.chatThread.deleteMany({ where: { projectId } });
-    const thread = await db.chatThread.create({ data: { projectId, repoId, title: 'respec', createdById: creatorId, backend: { kind: 'native', model: 'm1' }, skills: [], feature: 'flow', specPath: PATH, baseRef: 'main', runnerId, publishedSha: OLD, specPublished: true, writtenPaths: [PATH] } });
+    const thread = await db.chatThread.create({ data: { projectId, repoId, title: 'respec', createdById: creatorId, backend: { kind: 'native', model: 'm1' }, skills: [], feature: 'flow', specPath: PATH, baseRef: 'main', runnerId, worktrees: { create: { repoId, feature: 'flow', specPath: PATH, baseRef: 'main', publishedSha: OLD, specPublished: true, writtenPaths: [PATH] } } } });
     threadId = thread.id;
     jobId = (await db.fleetJob.create({ data: { projectId, repoId, runnerId, threadId, command: 'THREAD', feature: 'flow', ref: 'main', profiles: [], selectorLabels: [], maxCostUsd: '10', requestedById: creatorId, state: 'RUNNING', leaseEpoch: 1 } })).id;
   });
@@ -99,16 +99,24 @@ integration('thread publication -> flow respec', () => {
   it('AC-1: publishes once with job threadId after the transaction commits', async () => {
     const received: unknown[] = [];
     listen(async (event) => {
-      received.push({ event, inTransaction: tx.isInTransaction(), sha: (await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha });
+      received.push({ event, inTransaction: tx.isInTransaction(), sha: (await db.threadWorktree.findFirstOrThrow({ where: { threadId } })).publishedSha });
     });
     await fold([published()]);
-    expect(received).toEqual([{ event: { threadId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null }, inTransaction: false, sha: NEW }]);
+    expect(received).toEqual([{ event: { threadId, repoId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null }, inTransaction: false, sha: NEW }]);
   });
   it('AC-2: write_doc only emits nothing', async () => {
     const received = vi.fn(); listen(received);
     await fold([{ type: 'write_doc', path: PATH, bytes: 10 }]);
     expect(received).not.toHaveBeenCalled();
   });
+  it('AC-3: respec reads the worktree SHA of the published repository', async () => {
+    const flow = await create(true);
+    await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedSha: NEW } });
+    await emitter.emitAsync(EVENT, { threadId, repoId, sha: NEW, paths: ['docs/unrelated.md'], previousSha: OLD, previousPrNumber: null });
+    expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ specSha: NEW, state: 'APPROVED' });
+    expect((await db.threadWorktree.findFirstOrThrow({ where: { threadId, repoId } })).publishedSha).toBe(NEW);
+  });
+
   it('AC-3: real ingest and listener return touched APPROVED to PENDING and clear approval', async () => {
     const flow = await create(true);
     await fold([published()]);
@@ -132,15 +140,15 @@ integration('thread publication -> flow respec', () => {
     listen((event) => { events.push(event); });
     await fold([published(), { type: 'published', sha: finalSha, paths: ['docs/other.md'], ignored: [], specPresent: true }]);
     expect(events).toEqual([
-      { threadId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null },
-      { threadId, sha: finalSha, paths: ['docs/other.md'], previousSha: NEW, previousPrNumber: null },
+      { threadId, repoId, sha: NEW, paths: [PATH], previousSha: OLD, previousPrNumber: null },
+      { threadId, repoId, sha: finalSha, paths: ['docs/other.md'], previousSha: NEW, previousPrNumber: null },
     ]);
     const current = await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } });
     expect(current).toMatchObject({
       state: 'PENDING', specSha: finalSha, approvalMode: null, approverId: null, approvedAt: null,
     });
     expect(await requests()).toMatchObject([{ id: current.approvalRequestId, input: { flowId: flow.id, specSha: finalSha } }]);
-    expect((await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha).toBe(finalSha);
+    expect((await db.threadWorktree.findFirstOrThrow({ where: { threadId } })).publishedSha).toBe(finalSha);
   });
   it('F1: a lost spec publication cannot be hidden by an unrelated publication in a later fold', async () => {
     const flow = await create(true);
@@ -224,7 +232,7 @@ integration('thread publication -> flow respec', () => {
     const result = await fold([published()]);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('respec listener exploded'));
     expect(result).toMatchObject({ costChanged: false, events: [expect.objectContaining({ type: 'thread', threadId })] });
-    expect(await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).toMatchObject({ publishedSha: NEW, specPublished: true, writtenPaths: [], lastWrite: { kind: 'published', jobId, sha: NEW, paths: [PATH], ignored: ['ignored.txt'] } });
+    expect(await db.threadWorktree.findFirstOrThrow({ where: { threadId } })).toMatchObject({ publishedSha: NEW, specPublished: true, writtenPaths: [], lastWrite: { kind: 'published', jobId, sha: NEW, paths: [PATH], ignored: ['ignored.txt'] } });
   });
   it('AC-13: a real respec listener failure rolls back only the flow transaction', async () => {
     const flow = await create();
@@ -234,7 +242,7 @@ integration('thread publication -> flow respec', () => {
     expect(open).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith(expect.stringContaining('respec ask failed'));
     expect(result.events).toContainEqual(expect.objectContaining({ type: 'thread', threadId }));
-    expect((await db.chatThread.findUniqueOrThrow({ where: { id: threadId } })).publishedSha).toBe(NEW);
+    expect((await db.threadWorktree.findFirstOrThrow({ where: { threadId } })).publishedSha).toBe(NEW);
     expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ specSha: OLD, approvalRequestId: flow.approvalRequestId, state: 'PENDING' });
     expect(await requests()).toMatchObject([{ id: flow.approvalRequestId, status: 'pending' }]);
     expect(await db.auditEntry.count({ where: { key: 'system.flow.respec' } })).toBe(0);

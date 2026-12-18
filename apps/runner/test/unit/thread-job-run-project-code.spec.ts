@@ -11,7 +11,7 @@ import { createMemoryLogger } from '../../src/logger';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
 import { ThreadJobRun, type ThreadHostDeps, type ThreadOpenInput } from '../../src/thread/thread-job-run';
 import { refreshMirror } from '../../src/thread/project-code/mirror-store';
-import { threadScratchDir } from '../../src/thread/thread-paths';
+import { threadProjectDir } from '../../src/thread/thread-paths';
 import { assignFor } from '../helpers/assign';
 import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { waitFor } from '../helpers/wait';
@@ -39,6 +39,7 @@ async function setup(options: { repos?: ProjectRepoAssign[]; absent?: boolean; n
   const provider: RepoCredentialProvider = {
     async acquireRepo(...args) { acquired.push(args); return { ok: true, credentials: { helper: `helper-${args[1].repoId}`, binDir: null } }; },
     async releaseRepo(_row, id) { released.push(id); },
+    async dropRepo() {},
   };
   const host: ThreadHostDeps & { repoCredentials?: RepoCredentialProvider; refreshMirror?: typeof refreshMirror } = {
     homeDir: root, workspaceRoot: root, git: createGit(),
@@ -77,7 +78,7 @@ test('AC-2, AC-3, AC-4: releases precede open; ordered tools, scratch and refres
   const c = await setup(); c.start(); await c.opened();
   expect(c.releasesAtOpen()).toEqual(['r1', 'r2']);
   expect(c.opens[0]?.tools?.map((t) => t.name)).toEqual(['load_skill', 'read_skill_file', 'list_repos', 'list_files', 'search_repo', 'read_file']);
-  expect(c.opens[0]?.worktree).toBe(threadScratchDir(c.root, 't1'));
+  expect(c.opens[0]?.worktree).toBe(threadProjectDir(c.root, 't1'));
   expect(c.refreshed).toHaveLength(2);
   for (const input of c.refreshed) { expect(input.mutex).toBe(c.mutex); expect(input.pinId).toBe('j1'); expect(input.credentialHelper).toBe(`helper-${input.repo.repoId}`); expect(input.timeoutMs).toBe(120000); }
 });

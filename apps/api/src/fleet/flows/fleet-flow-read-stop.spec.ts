@@ -114,7 +114,7 @@ describe('fleet flow read and stop (no database)', () => {
     const { service, calls, threads, repos } = setup({ entry: 'THREAD', threadId: 'thread' });
     await service.stop('project', 'flow', creator);
     expect(calls).toEqual(['tx', 'thread', 'flow', 'stop', 'close']);
-    expect(threads.lockForFlowTransition).toHaveBeenCalledWith('project', 'thread');
+    expect(threads.lockForFlowTransition).toHaveBeenCalledWith('project', 'thread', 'repo');
     expect(repos.lockById).not.toHaveBeenCalled();
   });
   it.each(['STOPPED', 'COMPLETED'] as const)('AC-10/14: refuses %s read under the lock with no writes', async (state) => {

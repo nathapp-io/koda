@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ThreadEventWriter } from '../../src/thread/thread-event-writer';
+import { publishedLineFits, worstCaseThreadPr } from '../../src/thread/thread-published-line';
 
 const testRoot = join(import.meta.dir, `.thread-event-writer-write-${crypto.randomUUID()}`);
 const CLOCK = '2026-10-13T00:00:00.000Z';
@@ -35,6 +36,27 @@ async function readLines(path: string): Promise<Record<string, unknown>[]> {
 }
 
 describe('ThreadEventWriter write-path lines (US-002)', () => {
+  test.each([false, true])('PROJECT preflight and writer agree at the serialized boundary (reservePr=%s)', async reservePr => {
+    const pr = reservePr ? worstCaseThreadPr() : undefined;
+    const { path, writer } = makeWriter();
+    const repoId = 'r'.repeat(36);
+    const paths = Array.from({ length: 200 }, (_, i) => `docs/${i}`);
+    const result = { sha: 'a'.repeat(64), paths, ignored: [], specPresent: false, repoId, ...(pr ? { pr } : {}) };
+    const line = { type: 'published', at: CLOCK, ...result };
+    let remaining = 65_536 - Buffer.byteLength(`${JSON.stringify(line)}\n`);
+    for (let i = 0; remaining > 0; i++) {
+      const extra = Math.min(511 - paths[i].length, remaining);
+      paths[i] += 'x'.repeat(extra);
+      remaining -= extra;
+    }
+    expect(publishedLineFits(paths, [], pr, repoId)).toBe(true);
+    paths[199] += 'x';
+    expect(publishedLineFits(paths, [], pr, repoId)).toBe(false);
+    paths[199] = paths[199].slice(0, -1);
+    expect(writer.published(result)).toBe('published');
+    expect((await readFile(path)).byteLength).toBe(65_536);
+    expect((await readLines(path)).at(-1)).toEqual(line);
+  });
   test('US-002 AC-1: started with stale true writes a session_started line whose stale is true', async () => {
     const { path, writer } = makeWriter();
     writer.started({ resumed: false, backend: { kind: 'native' }, skillShas: [], stale: true });

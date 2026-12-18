@@ -2290,6 +2290,11 @@
           "needsYou": "需要你处理"
         }
       },
+      "worktrees": {
+        "title": "工作树",
+        "branch": "feat/{feature}",
+        "writtenFiles": "已写入 {count} 个文件"
+      },
       "kodaTools": {
         "unavailable": "此运行器 {runner} 上无法使用 koda 工具；此会话无法读取 koda 数据。"
       },
@@ -2459,6 +2464,7 @@
       "thread_capacity": "运行器已达到线程容量上限",
       "thread_backend": "运行器不提供此线程后端",
       "thread_modes": "运行器不支持此线程模式",
+      "thread_worktrees": "运行器无法管理此线程的工作树",
       "threads_disabled": "此运行器已停用线程功能",
       "thread_write": "运行器无法执行线程写入操作",
       "thread_images": "运行器无法读取线程中的图片",

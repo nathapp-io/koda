@@ -598,7 +598,7 @@ const THREAD = {
   archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0', tokens: null,
   specPath: '.nax/features/add-auth/prd.json', pendingQuestion: null, session: null,
   lastActivityAt: '2026-10-14T00:00:00.000Z', createdAt: '2026-10-14T00:00:00.000Z', activeJob: null,
-  sendRefusal: null, writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+  sendRefusal: null,
   handoff: { plan: null, run: null },
 }
 

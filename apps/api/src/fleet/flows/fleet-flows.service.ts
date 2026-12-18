@@ -11,7 +11,7 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { Prisma } from '../../generated/prisma/client';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
-import { repoThreadFields } from '../threads/domain/chat-thread.domain';
+import { resolveThreadWorktree } from '../threads/domain/chat-thread.domain';
 import { ThreadsService } from '../threads/threads.service';
 import type { ThreadSpecPublishedEvent } from '../threads/ingest/thread-spec-published.event';
 import { GIT_REF_RE } from '../jobs/dispatch-input';
@@ -109,7 +109,7 @@ export class FleetFlowsService {
       // The initial read selects only the parent lock. The flow's project and answer state are
       // re-read after acquiring locks in the same parent-before-flow order as stop/create.
       const target = await this.get(projectId, id);
-      if (target.threadId !== null) await this.threads.lockForFlowTransition(projectId, target.threadId);
+      if (target.threadId !== null) await this.threads.lockForFlowTransition(projectId, target.threadId, target.repoId);
       else await this.repos.lockById(target.repoId);
       const flow = await this.flows.lockById(id);
       if (!flow || flow.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.flows.notFound');
@@ -151,7 +151,7 @@ export class FleetFlowsService {
       // Only use the unlocked lookup to select the parent lock. State is read again under the flow
       // lock, after the parent, just as create and re-publish serialise on that parent first.
       const target = await this.get(projectId, id);
-      if (target.threadId !== null) await this.threads.lockForFlowTransition(projectId, target.threadId);
+      if (target.threadId !== null) await this.threads.lockForFlowTransition(projectId, target.threadId, target.repoId);
       else await this.repos.lockById(target.repoId);
       const flow = await this.flows.lockById(id);
       if (!flow || flow.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.flows.notFound');
@@ -178,11 +178,11 @@ export class FleetFlowsService {
   async respec(event: ThreadSpecPublishedEvent): Promise<void> {
     // The unlocked lookup selects the project/flow only; state and sha are re-read under locks.
     const target = await this.flows.findLiveForThread(event.threadId);
-    if (!target) return;
+    if (!target || target.repoId !== event.repoId) return;
     await this.txManager.run(async () => {
-      const thread = await this.threads.lockForFlowTransition(target.projectId, event.threadId);
+      const thread = await this.threads.lockForFlowTransition(target.projectId, event.threadId, target.repoId);
       const flow = await this.flows.lockById(target.id);
-      if (!thread || !flow || flow.projectId !== target.projectId || flow.threadId !== event.threadId) return;
+      if (!thread || !flow || flow.projectId !== target.projectId || flow.threadId !== event.threadId || flow.repoId !== event.repoId) return;
       if (event.sha !== thread.publishedSha || event.sha === flow.specSha) return;
       if (flow.state !== 'PENDING' && flow.state !== 'APPROVED') return;
 
@@ -319,7 +319,7 @@ export class FleetFlowsService {
     const live = await this.flows.findLiveForThread(thread.id);
     if (live) throw new ConflictAppException({ flowId: live.id }, 'fleet.flows.threadBusy');
     // `lockForFlow` already refused a PROJECT or WORKSPACE thread; this only widens the fields to non-null.
-    const { repoId, feature } = repoThreadFields(thread);
+    const { repoId, feature } = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
 
     return {
       projectId: thread.projectId,

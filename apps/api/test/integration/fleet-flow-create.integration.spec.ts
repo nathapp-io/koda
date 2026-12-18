@@ -34,14 +34,28 @@ describeDb('FleetFlowsService.create', () => {
   let previousThreadsEnabled: string | undefined;
   let sequence = 0;
 
-  const thread = async (overrides: Record<string, unknown> = {}) => db.chatThread.create({
-    data: {
-      projectId, repoId, title: 'flow thread', createdById: 'thread-owner', createdByType: 'USER',
-      backend: {}, skills: [], baseRef: 'main', feature: `flow-feature-${++sequence}`,
-      specPath: `.nax/features/flow-feature-${sequence}/spec.md`, runnerId,
-      specPublished: true, publishedSha: SHA, preApproval: undefined, ...overrides,
-    },
-  });
+  // thread-grow-in-place US-016: the thread's publication lives on its worktree row, so the fixture seeds that row
+  // (the flow entry reads `specPublished`/`publishedSha` from the worktree of the thread's repository).
+  const thread = async (overrides: Record<string, unknown> = {}) => {
+    const feature = `flow-feature-${++sequence}`;
+    const specPath = `.nax/features/flow-feature-${sequence}/spec.md`;
+    const { specPublished, publishedSha, ...threadOverrides } = overrides;
+    return db.chatThread.create({
+      data: {
+        projectId, repoId, title: 'flow thread', createdById: 'thread-owner', createdByType: 'USER',
+        backend: {}, skills: [], baseRef: 'main', feature, specPath, runnerId,
+        preApproval: undefined, ...threadOverrides,
+        worktrees: { create: {
+          repoId: (threadOverrides.repoId as string | undefined) ?? repoId,
+          feature: (threadOverrides.feature as string | undefined) ?? feature,
+          baseRef: (threadOverrides.baseRef as string | undefined) ?? 'main',
+          specPath: (threadOverrides.specPath as string | undefined) ?? specPath,
+          specPublished: specPublished !== false,
+          publishedSha: (publishedSha as string | null | undefined) ?? SHA,
+        } },
+      },
+    });
+  };
 
   const threadInput = (threadId: string, overrides: Partial<CreateFlowInput> = {}): CreateFlowInput => ({
     entry: 'THREAD', threadId, features: FEATURES, roles: ROLES, costCapUsd: '25', ...overrides,

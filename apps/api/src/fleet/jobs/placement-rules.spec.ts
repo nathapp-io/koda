@@ -715,7 +715,7 @@ describe('thread image placement (thread-images US-007)', () => {
 
   it('AC-4: THREAD_MISFIT_ORDER ranks thread_images 4 and thread_write 5', () => {
     expect(THREAD_MISFIT_ORDER).toEqual({
-      project_threads: 1, workspace_threads: 1, thread_modes: 2, thread_backend: 3, thread_images: 4, thread_write: 5,
+      project_threads: 1, workspace_threads: 1, thread_modes: 2, thread_worktrees: 2, thread_backend: 3, thread_images: 4, thread_write: 5,
     });
   });
 

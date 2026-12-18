@@ -3,7 +3,7 @@ import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateImageAttachments, type AgentSession, type EmbedderTool, type SendInput, type SessionEvent } from '@nathapp/nax-agent';
 import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
-import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
+import type { RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
 import { projectCodeDirFor, refreshMirror } from './project-code/mirror-store';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -21,9 +21,9 @@ import { JobEvents } from '../supervisor/job-events';
 import type { JobRunDeps, RunStart } from '../supervisor/job-run';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import { publishThreadDocs, type PublishThreadDocsInput } from './thread-publish';
-import { publishThreadPullRequest, type ThreadPullRequestInput } from './thread-publish-pr';
-import { ThreadLivePublish, publishInputMutex, type ThreadPublishRequest } from './thread-live-publish';
-import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
+import { publishThreadPullRequest, type ThreadPrRepo, type ThreadPullRequestInput, type ThreadPrCredentials } from './thread-publish-pr';
+import { ThreadLivePublish, publishInputMutex, type ThreadPublishRequest, type ThreadPublishTarget, type ThreadTargetResolution } from './thread-live-publish';
+import { runThreadAction, threadActionTarget, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
 import type { OpenThreadSessionOptions, SessionMcp, SessionMcpComposer, ThreadProviderKeys, ThreadWebInput } from './session-factory';
@@ -32,11 +32,13 @@ import { ThreadEventWriter } from './thread-event-writer';
 import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
 import type { Catalog, Pricing } from '@nathapp/nax-ai';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
-import { threadScratchDir, threadWorktreeDir } from './thread-paths';
+import { prepareProjectWorktrees, ProjectWorktreeSet, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
+import { threadProjectDir, threadScratchDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
 import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
+import type { OpenWorktreeToolContext, OpenThreadWorktreeFn } from './tools/open-worktree';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 import { WebReviewBindings, enrichApproval, readWebTrust, refuseGrant } from './web/web-review';
@@ -65,6 +67,26 @@ export type ThreadPublishInput = Seam<PublishThreadDocsInput>;
 export type ThreadPublishResult =
   | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }
   | { ok: false; reason: string; detail?: string };
+
+/**
+ * US-013: what a session's start announces about the worktree it could not refresh. A REPO thread has one worktree
+ * and reports `stale`; a PROJECT session names the worktrees whose preparation reported `stale`, and none at all
+ * writes no key.
+ */
+export interface ThreadStartStale {
+  readonly stale?: boolean;
+  readonly staleRepoIds?: readonly string[];
+}
+
+/**
+ * US-013: the worktree and branch one PR step runs for. `repo` is set for a PROJECT worktree — its own repository,
+ * its own base branch and its own token — and absent for a REPO thread's worktree, which uses the job's repository.
+ */
+export interface ThreadPublishPrTarget {
+  readonly worktree: string;
+  readonly feature: string;
+  readonly repo?: ThreadPrRepo;
+}
 
 /**
  * US-010: how long one gh / glab call of the PR step may run. Long enough for a forge round trip, short enough that a
@@ -99,7 +121,11 @@ export type ThreadLogShipping = Omit<LogShipping, 'register'> & { register(job: 
 export interface ThreadHostDeps {
   readonly sessions: ThreadSessionOpener;
   readonly worktrees?: ThreadWorktreeOwners;
-  readonly credentials: CredentialProvider;
+  /**
+   * US-013: the job's git credentials, and — when the broker wires them — a named repository's, which a PROJECT
+   * worktree's PR step acquires for that worktree's own repository.
+   */
+  readonly credentials: ThreadPrCredentials;
   readonly repoCredentials?: RepoCredentialProvider;
   readonly refreshMirror?: typeof refreshMirror;
   readonly git: Git;
@@ -145,6 +171,11 @@ export interface ThreadHostDeps {
    * `ServerClient.getThreadImage`. Absent, a turn that carries images is refused rather than sent without them.
    */
   readonly threadImages?: ThreadImageFetcher;
+  /**
+   * US-012: the open-worktree route of this runner's server, which `koda_open_worktree` calls. `daemon.ts` wires it
+   * over `ServerClient.openThreadWorktree`; absent, a PROJECT session is offered no way to open a worktree.
+   */
+  readonly openThreadWorktree?: OpenThreadWorktreeFn;
   /** Optional catalog seam for thread usage estimates; production defaults to the bundled catalog. */
   readonly costCatalog?: () => Promise<Catalog>;
 }
@@ -410,16 +441,17 @@ export class ThreadJobRun {
 
   /**
    * US-010: this job's PR step, shared by both publish paths. A cancel or a halt ends the step's tool call, and the
-   * step itself (US-008) re-acquires the credentials session setup released before the job ever ran.
+   * step itself (US-008) re-acquires the credentials session setup released before the job ever ran. US-013: the
+   * step runs for the worktree and branch the publication named, and for a PROJECT worktree its own repository.
    */
-  private prStep(row: JobRow, thread: ThreadAssign, worktree: string): (prBody: string) => Promise<ThreadPublishedPr> {
+  private prStep(row: JobRow, thread: ThreadAssign, target: ThreadPublishPrTarget): (prBody: string) => Promise<ThreadPublishedPr> {
     return threadPrStep({
       host: this.deps.host,
       log: this.deps.log,
       sleep: this.deps.sleep,
       nowMs: () => this.deps.now().getTime(),
       isCancelled: () => this.cancelRequested() || this.halted,
-    }, row, thread, worktree);
+    }, row, thread, target);
   }
 
   async start(from: RunStart): Promise<void> {
@@ -469,12 +501,18 @@ export class ThreadJobRun {
 
     if (thread.action === 'PUBLISH' || thread.action === 'DISCARD') {
       this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
-      await this.openStream(thread, false, false, false);
+      await this.openStream(thread, false, {}, false);
       if (this.halted) { this.releaseEnd(); return; }
       const writer = this.writer;
       if (writer === null) throw new Error('thread action stream was not opened');
+      // US-013: the job's worktree, resolved the same way `runThreadAction` resolves it, so the PR step pushes the
+      // worktree the publication committed in.
+      const target = threadActionTarget({ homeDir: this.deps.host.homeDir, thread, row });
       await runThreadAction({
-        deps: { ...this.deps, publishPullRequest: this.prStep(row, thread, threadWorktreeDir(this.deps.host.homeDir, thread.threadId)) },
+        deps: {
+          ...this.deps,
+          publishPullRequest: this.prStep(row, thread, { worktree: target.worktree, feature: target.feature }),
+        },
         row, thread, writer,
         transition: (to, reason) => this.events.transition(to, reason), halted: () => this.halted,
         cancelled: () => this.cancelRequested() || this.halted,
@@ -597,19 +635,45 @@ export class ThreadJobRun {
     // and waits for the stream, instead of sealing one that does not exist yet.
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
-    await this.createStream(thread, opened.resumed, prepared.stale === true);
+    await this.createStream(thread, opened.resumed, { stale: prepared.stale === true });
     this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
-    this.livePublish = new ThreadLivePublish({
+    // US-013: a REPO session's single worktree, which a live publish names with no `repoId` at all.
+    const repoWorktree: ThreadPublishTarget = { worktree: prepared.worktree, repoKey: row.repoKey, feature: thread.feature };
+    this.livePublish = this.livePublishFor(
+      row, thread,
+      (repoId) => repoId === undefined ? { ok: true, target: repoWorktree } : { ok: false, detail: 'bad_payload' },
+      (_target, prBody) => this.prStep(row, thread, { worktree: prepared.worktree, feature: thread.feature })(prBody),
+    );
+    this.startHeartbeat();
+    this.startInitialTurn(thread);
+    await this.waitForEnd();
+  }
+
+  /**
+   * US-013: the live-publication seam both session kinds share — the same single in-flight publish, the same result
+   * line and the same timer handling. What differs is which worktree a command names (`target`) and which repository's
+   * PR step runs afterwards.
+   */
+  private livePublishFor(
+    row: JobRow,
+    thread: ThreadAssign,
+    target: (repoId: string | undefined) => ThreadTargetResolution,
+    publishPullRequest: (target: ThreadPublishTarget, prBody: string) => Promise<ThreadPublishedPr>,
+  ): ThreadLivePublish {
+    return new ThreadLivePublish({
       publish: this.deps.host.publish ?? publishThreadDocs,
+      target,
       // US-010: the input is built per command, so a publish that asked for no PR reserves no PR bytes.
       input: (request: ThreadPublishRequest) => ({
-        git: this.deps.host.git, mutex: publishInputMutex(this.deps.mutex), repoKey: row.repoKey, worktree: prepared.worktree,
-        feature: thread.feature, threadId: thread.threadId, title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
+        git: this.deps.host.git, mutex: publishInputMutex(this.deps.mutex), repoKey: request.target.repoKey,
+        worktree: request.target.worktree, feature: request.target.feature, threadId: thread.threadId,
+        title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(request.reservePr ? { reservePr: true } : {}),
+        ...(request.target.repoId === undefined ? {} : { repoId: request.target.repoId }),
       }),
-      publishPullRequest: this.prStep(row, thread, prepared.worktree),
+      publishPullRequest,
       writer: () => this.writer,
       turnRunning: () => this.turnRunning,
       stopped: () => !this.accepting(),
@@ -617,15 +681,36 @@ export class ThreadJobRun {
       stopIdle: () => this.stopIdle(),
       armIdle: () => this.armIdle(),
     });
-    this.startHeartbeat();
-    this.startInitialTurn(thread);
-    await this.waitForEnd();
   }
 
   /**
-   * A PROJECT or WORKSPACE thread runs in its own scratch directory, never a checkout, and has no live publish.
-   * Optional read-only repository mirrors are pinned before opening the session — a WORKSPACE ASSIGN carries no
-   * `projectRepos`, so it gets none.
+   * US-013: which of a PROJECT session's worktrees a live publication names. A payload with no `repoId`, or a `repoId`
+   * this session has no worktree for, names none of them — refused `no_worktree`, no idempotent guess among the others.
+   */
+  private projectPublishTarget(worktrees: ProjectWorktreeSet | undefined, repoId: string | undefined): ThreadTargetResolution {
+    const entry = repoId === undefined ? undefined : worktrees?.entries().find((candidate) => candidate.repoId === repoId);
+    if (entry === undefined) return { ok: false, detail: 'no_worktree' };
+    return {
+      ok: true,
+      target: {
+        worktree: entry.dir, repoKey: entry.repo, feature: entry.feature, repoId: entry.repoId,
+        pr: {
+          repoId: entry.repoId, slug: entry.repo, cloneUrl: entry.cloneUrl, baseRef: entry.baseRef,
+          // branch fix B4: the target worktree's own forge opens its PR, never the session's anchor repository's.
+          ...(entry.provider === undefined ? {} : { provider: entry.provider }),
+          ...(entry.host === undefined ? {} : { host: entry.host }),
+        },
+      },
+    };
+  }
+
+  /**
+   * A PROJECT or WORKSPACE thread never checks out the job's own repository. A WORKSPACE session opens on its scratch
+   * directory and has no worktree, so it has no live publish either — its `THREAD_PUBLISH` is refused
+   * `not_repo_thread`. A PROJECT session (US-011) opens on `threads/<id>/project`, where it prepares one worktree
+   * per repository the ASSIGN carries, and optional read-only repository mirrors are pinned before the session opens —
+   * a WORKSPACE ASSIGN carries no `projectRepos`, so it gets none. US-013: a PROJECT session's live publish addresses
+   * one of its worktrees, named by the payload's `repoId`.
    */
   private async runProject(row: JobRow, thread: ThreadAssign): Promise<void> {
     const skills = await this.setUpSkills(thread);
@@ -634,10 +719,25 @@ export class ThreadJobRun {
       this.endBeforeRunning('FAILED', skills.reason);
       return;
     }
-    const codeTools = await this.projectCodeTools(row, thread);
+    // US-011: a PROJECT session's worktrees, each prepared over its own repository's clone. Their unavailability is
+    // reported through `list_repos` rather than failing the session.
+    const worktrees: PreparedProjectWorktrees = thread.kind === 'PROJECT'
+      ? await this.projectWorktrees(row, thread)
+      : { worktrees: [], unavailable: [], staleRepoIds: [] };
     if (this.stopped()) return;
+    // US-012: the set the code tools and `koda_open_worktree` share. A PROJECT ASSIGN that carries `worktrees` is a
+    // worktree-capable session even when every preparation failed, so it also gets the tool that opens one more.
+    const worktreeSet = thread.kind === 'PROJECT' && thread.worktrees !== undefined
+      ? new ProjectWorktreeSet(worktrees.worktrees)
+      : undefined;
     const scratch = threadScratchDir(this.deps.host.homeDir, thread.threadId);
     await mkdir(scratch, { recursive: true, mode: 0o700 });
+    // US-011: `threads/<id>/project` is the PROJECT session's working directory; `scratch` stays the directory the
+    // web and MCP inputs read, and the only directory a WORKSPACE session opens on.
+    const sessionDir = thread.kind === 'PROJECT' ? threadProjectDir(this.deps.host.homeDir, thread.threadId) : scratch;
+    await mkdir(sessionDir, { recursive: true, mode: 0o700 });
+    const codeTools = await this.projectCodeTools(row, thread, worktrees.unavailable, worktreeSet);
+    if (this.stopped()) return;
     // US-011: a PROJECT or WORKSPACE session gets the same provider keys a REPO one does — the key is the model's, and
     // neither kind has a checkout to serve it from.
     const providerKeys = await this.providerKeysFor(row);
@@ -647,20 +747,29 @@ export class ThreadJobRun {
     // thread-mcp US-015: a PROJECT or WORKSPACE thread has no checkout, so it carries the project's servers only and
     // never reads a repository's config.
     const mcp = await this.jobMcp(thread, scratch, row.assign.ref, providerKeys);
+    // US-012: `koda_open_worktree` needs the route, this job's repository credentials and the shared worktree set.
+    const openWorktree = worktreeSet === undefined ? undefined : this.openWorktreeContext(row, thread, worktreeSet);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
-      worktree: scratch,
+      worktree: sessionDir,
       worktreeLease: this.worktreeLease,
       transcriptSignal: this.transcriptLifetime.signal,
       tools: [
         ...buildProjectThreadTools({
-          worktree: scratch,
+          worktree: sessionDir,
           skillsRoot: this.skillsRoot(),
           skills: thread.skills,
           git: this.deps.host.git,
           searchTimeoutMs: this.deps.tuning.threadSearchTimeoutMs,
           nowMs: () => this.deps.now().getTime(),
+          sessionSignal: this.toolLifetime.signal,
+          // US-012: a PROJECT write names the repository whose worktree it wrote, so the line carries its repoId.
+          onDocWritten: (path, bytes, repoId) => {
+            if (this.accepting()) this.writer?.docWritten(path, bytes, repoId);
+          },
+          ...(worktreeSet === undefined ? {} : { worktrees: worktreeSet }),
+          ...(openWorktree === undefined ? {} : { openWorktree }),
         }),
         ...codeTools,
         ...this.kodaToolProxies(thread),
@@ -704,26 +813,104 @@ export class ThreadJobRun {
     // and waits for the stream, instead of sealing one that does not exist yet.
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
-    await this.createStream(thread, opened.resumed, false);
+    await this.createStream(thread, opened.resumed, { staleRepoIds: worktrees.staleRepoIds });
     this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
+    // US-013: a PROJECT session publishes one of its worktrees, named by the command's `repoId` — and answers
+    // `no_worktree` when it has none (an ASSIGN without worktrees) or the payload names none of them. A WORKSPACE
+    // session has no worktree and keeps its `not_repo_thread` refusal in `command`, so it gets no live publish at all.
+    if (thread.kind === 'PROJECT') {
+      this.livePublish = this.livePublishFor(
+        row, thread,
+        (repoId) => this.projectPublishTarget(worktreeSet, repoId),
+        (target, prBody) => this.prStep(row, thread, {
+          worktree: target.worktree, feature: target.feature,
+          ...(target.pr === undefined ? {} : { repo: target.pr }),
+        })(prBody),
+      );
+    }
     this.startHeartbeat();
     this.startInitialTurn(thread);
     await this.waitForEnd();
   }
 
+  /**
+   * US-011: prepare every worktree the PROJECT session's ASSIGN carries. A worktree that cannot be prepared is
+   * returned rather than thrown: the session still opens, and `list_repos` names what failed.
+   */
+  private async projectWorktrees(row: JobRow, thread: ThreadAssign): Promise<PreparedProjectWorktrees> {
+    const worktrees = thread.worktrees;
+    if (worktrees === undefined || worktrees.length === 0) return { worktrees: [], unavailable: [], staleRepoIds: [] };
+    const provider = this.deps.host.repoCredentials;
+    if (provider === undefined) {
+      // No repository credentials at all: nothing can be cloned, so the session opens without a checkout and the
+      // operator hears why. This runner never prepares a worktree.
+      this.deps.log.warn('project worktrees need repository credentials', { jobId: this.jobId, threadId: thread.threadId });
+      return { worktrees: [], unavailable: [], staleRepoIds: [] };
+    }
+    return prepareProjectWorktrees({
+      git: this.deps.host.git,
+      mutex: this.deps.mutex,
+      credentials: provider,
+      row,
+      homeDir: this.deps.host.homeDir,
+      workspaceRoot: this.deps.host.workspaceRoot,
+      threadId: thread.threadId,
+      identity: row.assign.gitIdentity,
+      worktrees,
+      allowLocalCloneUrls: this.deps.host.allowLocalCloneUrls === true,
+      isCancelled: () => this.cancelRequested() || this.halted,
+      log: this.deps.log,
+    });
+  }
+
+  /**
+   * US-012: what `koda_open_worktree` needs. Absent without repository credentials or the route: the session then keeps
+   * the tools it has and the worktrees it was assigned, and offers no way to open another.
+   */
+  private openWorktreeContext(
+    row: JobRow, thread: ThreadAssign, worktrees: ProjectWorktreeSet,
+  ): OpenWorktreeToolContext | undefined {
+    const provider = this.deps.host.repoCredentials;
+    const openThreadWorktree = this.deps.host.openThreadWorktree;
+    if (provider === undefined || openThreadWorktree === undefined) return undefined;
+    return {
+      git: this.deps.host.git,
+      mutex: this.deps.mutex,
+      credentials: provider,
+      row,
+      homeDir: this.deps.host.homeDir,
+      workspaceRoot: this.deps.host.workspaceRoot,
+      threadId: thread.threadId,
+      identity: row.assign.gitIdentity,
+      worktrees,
+      openThreadWorktree,
+      allowLocalCloneUrls: this.deps.host.allowLocalCloneUrls === true,
+      isCancelled: () => this.cancelRequested() || this.halted,
+      log: this.deps.log,
+      sessionSignal: this.toolLifetime.signal,
+    };
+  }
+
   /** Want every token before waiting; bound only the mirror fetches, not credential acquisition. */
-  private async projectCodeTools(row: JobRow, thread: ThreadAssign): Promise<EmbedderTool[]> {
+  private async projectCodeTools(
+    row: JobRow, thread: ThreadAssign,
+    worktreeUnavailable: readonly ProjectWorktreeFailure[] = [],
+    worktrees?: ProjectWorktreeSet,
+  ): Promise<EmbedderTool[]> {
     const { host, tuning } = this.deps;
     const provider = host.repoCredentials;
     const repos = thread.projectRepos;
-    if (repos === undefined || provider === undefined) return [];
+    // US-011: a session with worktrees but no `projectRepos` still needs `list_repos`, which is where an unavailable
+    // worktree is reported; with neither, the session keeps the skill tools alone.
+    if (provider === undefined || (repos === undefined && worktreeUnavailable.length === 0)) return [];
+    const list = repos ?? [];
     const pins: ProjectCodePin[] = [];
     const unavailable: Array<{ repo: string; reason: string }> = [];
     const isCancelled = () => this.cancelRequested() || this.halted;
     try {
-      const acquired = await Promise.all(repos.map(async (repo) => {
+      const acquired = await Promise.all(list.map(async (repo) => {
         try {
           return await provider.acquireRepo(row, { repoId: repo.repoId, cloneUrl: repo.cloneUrl }, { wait: true, isCancelled });
         } catch {
@@ -732,12 +919,12 @@ export class ThreadJobRun {
           return { ok: false as const, reason: 'git token: acquisition failed' };
         }
       }));
-      const results: Array<ProjectCodePin | { repo: string; reason: string } | undefined> = new Array(repos.length);
+      const results: Array<ProjectCodePin | { repo: string; reason: string } | undefined> = new Array(list.length);
       let next = 0;
       const worker = async () => {
         while (!isCancelled()) {
           const index = next++;
-          const repo = repos[index];
+          const repo = list[index];
           const token = acquired[index];
           if (repo === undefined || token === undefined) return;
           const name = `${repo.owner}/${repo.name}`;
@@ -761,7 +948,7 @@ export class ThreadJobRun {
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(PROJECT_CODE_FETCH_CONCURRENCY, repos.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(PROJECT_CODE_FETCH_CONCURRENCY, list.length) }, worker));
       for (const result of results) {
         if (result === undefined) continue;
         if ('sha' in result) pins.push(result);
@@ -769,13 +956,17 @@ export class ThreadJobRun {
       }
     } finally {
       // A refused/cancelled acquisition can still own a wanted token and socket, so release every attempt.
-      await Promise.all(repos.map(async (repo) => {
+      await Promise.all(list.map(async (repo) => {
         try { await provider.releaseRepo(row, repo.repoId); }
         catch { this.deps.log.warn('project code credential release failed', { jobId: this.jobId, repoId: repo.repoId }); }
       }));
     }
     unavailable.push(...(thread.projectReposUnavailable ?? []).map((repo) => ({ repo: `${repo.owner}/${repo.name}`, reason: repo.reason })));
-    return buildProjectCodeTools({ pins, unavailable, git: host.git, searchTimeoutMs: tuning.threadSearchTimeoutMs, nowMs: () => this.deps.now().getTime() });
+    return buildProjectCodeTools({
+      pins, unavailable, worktreeUnavailable, git: host.git,
+      searchTimeoutMs: tuning.threadSearchTimeoutMs, nowMs: () => this.deps.now().getTime(),
+      ...(worktrees === undefined ? {} : { worktrees }),
+    });
   }
 
   /** Every start step begins here: a halt ends the run silently, a cancel request ends it CANCELLED. */
@@ -1164,9 +1355,9 @@ export class ThreadJobRun {
    * The stream, inside the window a close waits for. Its failure is recorded rather than thrown: the close owner
    * reads it and fails the run the way any startup failure does, exactly once.
    */
-  private async createStream(thread: ThreadAssign, resumed: boolean, stale: boolean): Promise<void> {
+  private async createStream(thread: ThreadAssign, resumed: boolean, start: ThreadStartStale): Promise<void> {
     try {
-      await this.openStream(thread, resumed, stale);
+      await this.openStream(thread, resumed, start);
     } catch (error) {
       this.deps.log.error('thread stream could not be opened', { jobId: this.jobId, error: errorMessage(error) });
       // Read in the thread by people on other machines; the local log above keeps the full text.
@@ -1194,7 +1385,7 @@ export class ThreadJobRun {
    * Step 7: the stream file is recreated — it is keyed by job id only, so a requeued epoch must never re-ship
    * the lines of the epoch it replaces — then registered with the shipper and announced to the server.
    */
-  private async openStream(thread: ThreadAssign, resumed: boolean, stale: boolean, announce = true): Promise<void> {
+  private async openStream(thread: ThreadAssign, resumed: boolean, start: ThreadStartStale, announce = true): Promise<void> {
     const jobDir = jobDirFor(this.deps.host.workspaceRoot, this.jobId);
     const threadPath = join(jobDir, THREAD_EVENTS_FILE);
     await mkdir(jobDir, { recursive: true, mode: 0o700 });
@@ -1222,7 +1413,11 @@ export class ThreadJobRun {
       threadPath,
       lifecycle: (level, message) => this.events.lifecycle(level, message),
     });
-    if (announce) writer.started({ resumed, mode: thread.mode ?? 'read', backend: thread.backend, skillShas: thread.skills.map((source) => source.sha), stale });
+    if (announce) writer.started({
+      resumed, mode: thread.mode ?? 'read', backend: thread.backend, skillShas: thread.skills.map((source) => source.sha),
+      ...(start.stale === true ? { stale: true } : {}),
+      ...(start.staleRepoIds !== undefined && start.staleRepoIds.length > 0 ? { staleRepoIds: start.staleRepoIds } : {}),
+    });
   }
 
   /** Step 8: the initial message's turn, off the `start` path; with no initial message the run only idles. */
@@ -1781,7 +1976,10 @@ export class ThreadJobRun {
     // A command only applies once the run can actually keep it: the row goes RUNNING before `openStream` awaits
     // its way to the writer, and in that window a turn could not be streamed — so the run is not ready yet.
     if (this.events.currentState() !== 'RUNNING' || this.writer === null) return { result: 'rejected', detail: 'session_not_ready' };
-    if (type === 'THREAD_PUBLISH' && isNoCheckoutKind(this.row()?.assign.thread?.kind)) return { result: 'rejected', detail: 'not_repo_thread' };
+    // US-013: a PROJECT session has worktrees of its own to publish, so only a WORKSPACE session — which has none —
+    // keeps the `not_repo_thread` refusal. A PROJECT session's payload names one of its worktrees, or is refused
+    // `no_worktree` by the live publish.
+    if (type === 'THREAD_PUBLISH' && this.row()?.assign.thread?.kind === 'WORKSPACE') return { result: 'rejected', detail: 'not_repo_thread' };
     if (type === 'THREAD_PUBLISH') return this.livePublish?.command(payload) ?? { result: 'rejected', detail: 'session_not_ready' };
     switch (type) {
       case 'THREAD_INPUT': return this.applyInput(payload);
@@ -2097,24 +2295,26 @@ export interface ThreadPrStepDeps {
 /**
  * US-010: one publication's PR step. It gives both publish paths the same seam, the same default and the same inputs
  * the publish cannot build — the git credentials are re-acquired inside the step (US-008), because session setup
- * released the checkout's long before a publish runs.
+ * released the checkout's long before a publish runs. US-013: the worktree, branch and (for a PROJECT worktree) the
+ * repository it opens the pull request on come from the target the publication named.
  */
 export function threadPrStep(
   deps: ThreadPrStepDeps,
   row: JobRow,
   thread: ThreadAssign,
-  worktree: string,
+  target: ThreadPublishPrTarget,
 ): (prBody: string) => Promise<ThreadPublishedPr> {
   const pullRequest = deps.host.publishPullRequest ?? publishThreadPullRequest;
   return (prBody) => pullRequest({
     git: deps.host.git,
     credentials: deps.host.credentials,
     row,
-    worktree,
-    feature: thread.feature,
-    title: thread.title ?? thread.feature,
+    worktree: target.worktree,
+    feature: target.feature,
+    title: thread.title ?? target.feature,
     prBody,
-    runTool: (argv, env) => runForgeTool(deps, worktree, argv, env),
+    ...(target.repo === undefined ? {} : { repo: target.repo }),
+    runTool: (argv, env) => runForgeTool(deps, target.worktree, argv, env),
     baseEnv: withoutCredentialVars(process.env),
     isCancelled: deps.isCancelled,
     sleep: (ms) => deps.sleep(ms),
