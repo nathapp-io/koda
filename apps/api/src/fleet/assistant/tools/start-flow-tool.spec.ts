@@ -314,11 +314,29 @@ describe('koda_start_flow preview (US-008)', () => {
     expect((await previewFailure(tool, context, { repos: [{ repo: 'acme/other' }] })).reason).toBe('no_worktree');
   });
 
+  it('refuses worktrees none of which is drafted or published as unpublished, naming all of them (#685)', async () => {
+    const thread = threadOf({
+      worktrees: [
+        worktree({ repoId: 'r1', repo: 'acme/app', publishedSha: null, latestSpecVersion: null }),
+        { ...worktree({ repoId: 'r2', publishedSha: null, latestSpecVersion: null }), repo: null },
+      ],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('unpublished');
+    expect(failure.detail).toBe('acme/app, r2');
+  });
+
   it('AC-6: refuses a thread with no worktree at all', async () => {
     const thread = threadOf({ worktrees: [] } as Partial<ChatThreadDetail>);
     const { tool, context } = harness({ thread });
 
-    expect((await previewFailure(tool, context, {})).reason).toBe('no_worktree');
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('no_worktree');
+    expect(failure.detail).toBeUndefined();
   });
 
   it('AC-7: refuses an ACP-backed thread that names no roles', async () => {

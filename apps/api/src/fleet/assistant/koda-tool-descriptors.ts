@@ -757,7 +757,9 @@ export const KODA_START_FLOW: KodaToolDescriptor = {
     'Start one fleet flow per repository of this thread from the specs the owner has published. Use this tool, ' +
     'not koda_dispatch_job, to start work on a drafted spec: the owner must publish the spec first, and a ' +
     'repository whose draft is unpublished is refused. Without `repos` it covers every repository of the thread ' +
-    'that has a published or drafted spec. Each flow keeps its own `costCapUsd`, at most 1000 USD and 10 when ' +
+    'that has a published or drafted spec. Specs drafted in this turn are uploaded when the turn ends and the ' +
+    'owner publishes them from the spec panel, so call this tool in a later turn, after the owner has published. ' +
+    'Each flow keeps its own `costCapUsd`, at most 1000 USD and 10 when ' +
     'absent. `roles` names the reviewer and supervisor models of every flow; it is required on a thread that ' +
     'does not run a native model, and on a native thread it defaults to the thread\'s own model. The flows are ' +
     'started only after the user approves it: this call proposes them and the user decides it, so tell the user ' +

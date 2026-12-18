@@ -201,8 +201,17 @@ function cover(thread: ChatThreadDetail, repos: StartFlowRepoInput[] | undefined
     return repos.map((entry) => ({ worktree: worktreeOf(thread, entry.repo), capUnits: capUnitsOf(entry.costCapUsd) }));
   }
   const drafted = thread.worktrees.filter((worktree) => worktree.publishedSha !== null || worktree.latestSpecVersion !== null);
-  if (drafted.length === 0) throw new ToolInputError('no_worktree');
+  if (drafted.length === 0) throw emptyCover(thread);
   return drafted.map((worktree) => ({ worktree, capUnits: DEFAULT_CAP_UNITS }));
+}
+
+/**
+ * Why nothing is covered: a thread with worktrees but no draft or published spec is `unpublished`, naming
+ * every worktree (a spec drafted this turn is not uploaded until the turn ends), a thread with none is `no_worktree`.
+ */
+function emptyCover(thread: ChatThreadDetail): ToolInputError {
+  if (thread.worktrees.length === 0) return new ToolInputError('no_worktree');
+  return new ToolInputError('unpublished', thread.worktrees.map((worktree) => worktree.repo ?? worktree.repoId).join(', '));
 }
 
 function worktreeOf(thread: ChatThreadDetail, repo: string): ThreadWorktreeRecord {
