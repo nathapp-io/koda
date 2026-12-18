@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T07:20:24.591Z",
+  "updatedAt": "2026-12-18T07:40:00.914Z",
   "userStories": [
     {
       "id": "US-001",
@@ -565,14 +565,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Dual-key authorization, critical human-floor approval and actor/approver context are security-sensitive; test direct humans, agent proposal/approval and permission denial with actual routes."
+        "reasoning": "Dual-key authorization, critical human-floor approval and actor/approver context are security-sensitive; test direct humans, agent proposal/approval and permission denial with actual routes.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/flows/flow-route.commands.ts",
@@ -608,7 +611,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "9b9bc604225d05427d19a79531d2dc9234ca0d4f"
     },
     {
       "id": "US-008",
