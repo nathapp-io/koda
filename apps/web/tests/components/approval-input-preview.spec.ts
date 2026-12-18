@@ -582,6 +582,12 @@ describe('ApprovalInputPreview — the labelled tree', () => {
       expect(root.firstElementChild?.getAttribute('data-testid')).toBe('approval-preview-bundle')
     })
 
+    test('A-M1: shows the reviewer and supervisor roles, and omits the line for an older request without them', () => {
+      const withRoles = mount(bundleRequest({ ...bundleDetails, roles: { reviewer: 'acp:claude', supervisor: 'native:fast' } }))
+      expect(withRoles.byId('approval-preview-bundle-roles')?.textContent?.trim()).toBe('Reviewer acp:claude, supervisor native:fast')
+      expect(mount(bundleRequest(bundleDetails)).byId('approval-preview-bundle-roles')).toBeNull()
+    })
+
     test('omits the thread link when the request has no project slug', () => {
       const m = mount({ ...bundleRequest(bundleDetails), projectSlug: null })
       expect(m.byId('approval-preview-bundle')).not.toBeNull()

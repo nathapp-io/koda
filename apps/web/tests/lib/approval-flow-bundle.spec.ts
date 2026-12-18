@@ -18,6 +18,7 @@ describe('flowBundleSummaryOf', () => {
     expect(flowBundleSummaryOf(valid())).toEqual({
       threadId: 't1',
       total: '$2.00',
+      roles: null,
       rows: [
         { repo: 'nathapp-io/a', branch: 'feat/f4rc-a', shortSha: '51a23ecc0123', cap: '$1.00' },
         { repo: 'nathapp-io/b', branch: 'feat/f4rc-b', shortSha: '51a23ecc0123', cap: '$1.50' },
@@ -40,6 +41,13 @@ describe('flowBundleSummaryOf', () => {
     ['a repo row with a numeric cap', { ...valid(), repos: [{ repo: 'a/b', feature: 'f', specSha: SHA, costCapUsd: 1 }] }],
   ])('returns null for %s', (_name, details) => {
     expect(flowBundleSummaryOf(details)).toBeNull()
+  })
+
+  test('A-M1: reads the reviewer and supervisor roles; an unreadable roles value is dropped, not the summary', () => {
+    const roles = { reviewer: 'acp:claude', supervisor: 'native:fast' }
+    expect(flowBundleSummaryOf({ ...valid(), roles })?.roles).toEqual(roles)
+    expect(flowBundleSummaryOf({ ...valid(), roles: { reviewer: 'x' } })?.roles).toBeNull()
+    expect(flowBundleSummaryOf({ ...valid(), roles: 'x' })?.roles).toBeNull()
   })
 
   test('one bad row drops the whole summary', () => {

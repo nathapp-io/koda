@@ -47,7 +47,7 @@ function setup(options: {
     async release(job) { calls.push('release'); events.push('release'); expect(job).toBe(row); if (options.releaseError) throw options.releaseError; },
   };
   const git: Git = { async run(args, opts) { events.push('git'); gitCalls.push(args.join(' ')); gitOptions.push(opts); if (isGuardRead(args)) return args.includes('--get-all') ? { code: 0, stdout: `${row.assign.repo.cloneUrl}\n`, stderr: '' } : { code: 1, stdout: '', stderr: '' }; return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
-  const log: Logger = { info() {}, error() {}, warn(message) { warnings.push(message); } };
+  const log: Logger = { debug() {}, info() {}, error() {}, warn(message) { warnings.push(message); } };
   const input: ThreadPullRequestInput = {
     git, credentials, row, worktree: '/work/tree', feature: 'feature-1', title: 'A title', prBody: 'A body',
     runTool: async (argv, env) => { events.push('tool'); toolCalls.push({ argv, env }); if (options.runError) throw options.runError; if (options.pr && !options.pr.ok) return { code: 1, stdout: '', stderr: options.pr.output, timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created && argv.includes('view')) return { code: 0, stdout: options.pr.url, stderr: '', timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created) return { code: 1, stdout: '', stderr: 'already exists', timedOut: false, stopped: false }; return { code: 0, stdout: options.pr?.ok ? options.pr.url : 'https://github.com/o/r/pull/12', stderr: '', timedOut: false, stopped: false }; },
@@ -261,7 +261,7 @@ describe('publishThreadPullRequest for a PROJECT worktree (US-013)', () => {
           : { code: 0, stdout: `${url}\n`, stderr: '', timedOut: false, stopped: false };
       },
       baseEnv: { PATH: '/usr/bin' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 1000,
-      log: { info() {}, error() {}, warn() {} } as Logger,
+      log: { debug() {}, info() {}, error() {}, warn() {} } as Logger,
     };
     return { input, events, gitCalls, toolCalls, toolEnvs };
   }
@@ -397,7 +397,7 @@ describe('publishThreadPullRequest over the real repository credential broker (b
             : { code: 0, stdout: 'https://gitlab.example.com/acme/lib/-/merge_requests/7\n', stderr: '', timedOut: false, stopped: false };
         },
         baseEnv: { PATH: '/usr/bin' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 5000,
-        log: { info() {}, error() {}, warn() {} } as Logger,
+        log: { debug() {}, info() {}, error() {}, warn() {} } as Logger,
       });
 
       expect(pr).toEqual({ url: 'https://gitlab.example.com/acme/lib/-/merge_requests/7', number: 7, created: true });

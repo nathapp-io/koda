@@ -72,6 +72,7 @@ describe('FleetFlowBundleCommand', () => {
         { repo: 'acme/bundle-one', feature: 'bundle-alpha', specSha: SHA_R1, costCapUsd: '10' },
         { repo: 'acme/bundle-two', feature: 'bundle-beta', specSha: SHA_R2, costCapUsd: '5' },
       ],
+      roles: ROLES,
     });
   });
 

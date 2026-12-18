@@ -2,7 +2,8 @@
  * #684: the flow-bundle summary an approval card shows above the frozen input.
  *
  * The API answers `details` for `rest:fleet-thread-flow.bundle` and `assistant:koda_start_flow`
- * requests as `{ kind: 'flowBundle', threadId, totalCostCapUsd, repos: [...] }`. `details` is an open
+ * requests as `{ kind: 'flowBundle', threadId, totalCostCapUsd, repos: [...], roles? }`. `roles` (A-M1) is optional: a
+ * request stored before it existed, or one whose roles are malformed, still renders without them. `details` is an open
  * record on the wire, so every field is checked here; anything off yields no summary, never a throw.
  */
 import { formatUsd } from '~/lib/fleet-jobs'
@@ -18,10 +19,18 @@ export interface FlowBundleRepoRow {
   cap: string
 }
 
+/** The reviewer and supervisor every flow of the bundle runs with. */
+export interface FlowBundleRoles {
+  reviewer: string
+  supervisor: string
+}
+
 export interface FlowBundleSummary {
   threadId: string
   rows: FlowBundleRepoRow[]
   total: string
+  /** Null for a request that carries no (or unreadable) roles. */
+  roles: FlowBundleRoles | null
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -39,13 +48,19 @@ function repoRowOf(value: unknown): FlowBundleRepoRow | null {
   return { repo, branch: `feat/${feature}`, shortSha: specSha.slice(0, FLOW_BUNDLE_SHA_LENGTH), cap: formatUsd(costCapUsd) }
 }
 
+function rolesOf(value: unknown): FlowBundleRoles | null {
+  if (!isRecord(value)) return null
+  const { reviewer, supervisor } = value
+  return nonEmptyString(reviewer) && nonEmptyString(supervisor) ? { reviewer, supervisor } : null
+}
+
 /** The summary of a `flowBundle` details record, or null when it is another kind or any field is bad. */
 export function flowBundleSummaryOf(details: unknown): FlowBundleSummary | null {
   if (!isRecord(details) || details.kind !== 'flowBundle') return null
   if (!nonEmptyString(details.threadId) || !isDecimal(details.totalCostCapUsd) || !Array.isArray(details.repos)) return null
   const rows = details.repos.map(repoRowOf)
   if (rows.length === 0 || rows.some((row) => row === null)) return null
-  return { threadId: details.threadId, rows: rows as FlowBundleRepoRow[], total: formatUsd(details.totalCostCapUsd) }
+  return { threadId: details.threadId, rows: rows as FlowBundleRepoRow[], total: formatUsd(details.totalCostCapUsd), roles: rolesOf(details.roles) }
 }
 
 /** The thread page of a bundle, or null when the request names no project slug. */

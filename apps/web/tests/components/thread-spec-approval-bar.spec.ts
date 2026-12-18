@@ -45,7 +45,8 @@ interface MountOptions {
   userId?: string
   thread?: ThreadDetailDto
   publishTimeoutMs?: number
-  flowRecords?: Vue.Ref<Array<{ id: string; state: string }>>
+  flowRecords?: Vue.Ref<Array<{ id: string; state: string; repoId?: string }>>
+  recordCreated?: jest.Mock
   loadFlows?: jest.Mock
 }
 
@@ -69,7 +70,11 @@ async function mount(over: MountOptions = {}) {
     components: { ...uiStubs },
     alias: {
       '~/composables/useThreadFlows': {
-        useThreadFlows: () => ({ records: over.flowRecords ?? Vue.ref([]), load: over.loadFlows ?? jest.fn(async () => undefined) }),
+        useThreadFlows: () => ({
+          records: over.flowRecords ?? Vue.ref([]),
+          load: over.loadFlows ?? jest.fn(async () => undefined),
+          recordCreated: over.recordCreated ?? jest.fn(),
+        }),
       },
       '~/composables/useApi': {
         useApi: () => ({ $api: { post } }),
@@ -394,5 +399,78 @@ describe('US-011 ThreadSpecApprovalBar', () => {
       }
       app.unmount()
     }
+  })
+
+  test('W-M3: the waiting note clears once the thread state moves on', async () => {
+    const { app, setThread } = await mount({ rows: [wt('r1')], response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.one('[data-testid="bundle-waiting"]')).toBeDefined()
+
+    setThread(thread([wt('r1')]))
+    await settle()
+    expect(app.one('[data-testid="bundle-waiting"]')).toBeDefined()
+
+    setThread(thread([wt('r1', { handoff: { plan: null, run: { jobId: 'j9' } } as unknown as ThreadWorktreeDto['handoff'] })]))
+    await settle()
+    expect(app.one('[data-testid="bundle-waiting"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('W-M4: a started bundle records its flows, shows a started note and blocks a second Start while a flow is live', async () => {
+    const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
+    const flow = { id: 'f1', repoId: 'r1', state: 'APPROVED' }
+    const recordCreated = jest.fn((created: { id: string; repoId: string; state: string }) => { flowRecords.value = [created, ...flowRecords.value] })
+    const loadFlows = jest.fn(async () => undefined)
+    const { app } = await mount({ rows: [wt('r1')], flowRecords, recordCreated, loadFlows, response: [flow] })
+    expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+
+    await click(app.one('[data-testid="bundle-action"]'))
+
+    expect(recordCreated).toHaveBeenCalledWith(flow)
+    expect(loadFlows).not.toHaveBeenCalled()
+    expect(app.one('[data-testid="bundle-started"]')).toBeDefined()
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
+    expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(true)
+
+    flowRecords.value = [{ ...flow, state: 'COMPLETED' }]
+    await settle()
+    expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    expect(app.one('[data-testid="bundle-started"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('W-M4: an answer without flows falls back to reading the shared list; a live flow of another repository does not block', async () => {
+    const loadFlows = jest.fn(async () => undefined)
+    const { app } = await mount({ rows: [wt('r1')], loadFlows, response: {} })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(loadFlows).toHaveBeenCalledTimes(1)
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
+    app.unmount()
+
+    const other = Vue.ref([{ id: 'f9', repoId: 'elsewhere', state: 'RUNNING' }])
+    const unrelated = await mount({ rows: [wt('r1')], flowRecords: other })
+    expect(unrelated.app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    unrelated.app.unmount()
+  })
+
+  test('W-L3: a cap the API would refuse shows a message and disables Start, and the entered value is kept', async () => {
+    const { app, post } = await mount({ rows: [wt('r1'), wt('r2')] })
+    const [first] = app.find('input')
+    const type = first.props.onInput as (event: unknown) => void
+    for (const bad of ['', '0', '-1', '1001', '1.23456']) {
+      type({ target: { value: bad } })
+      await settle()
+      expect(app.one('[data-testid="bundle-cap-error-r1"]')).toBeDefined()
+      expect(app.one('[data-testid="bundle-cap-error-r2"]')).toBeUndefined()
+      expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(true)
+    }
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(post).not.toHaveBeenCalled()
+
+    type({ target: { value: '1000' } })
+    await settle()
+    expect(app.one('[data-testid="bundle-cap-error-r1"]')).toBeUndefined()
+    expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    app.unmount()
   })
 })

@@ -6,6 +6,7 @@ import { isAllowedThreadDocPath } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../diagnostics';
 import type { Git } from '../executor/git';
 import type { RepoMutex } from '../supervisor/repo-mutex';
+import { THREAD_SPEC_MAX_BYTES } from './thread-spec-upload';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
 
 export const PUBLISH_GIT_TIMEOUT_MS = 60_000;
@@ -33,16 +34,31 @@ const detailOf = (error: unknown): string => sanitizeDiagnostic(error instanceof
 
 /**
  * US-004: the SHA-256 of the spec the commit carries, read from the commit itself so the panel can match it to a
- * stored version. `undefined` when the blob cannot be read: the publication still succeeded, and a line without the
- * hash is one the API accepts.
+ * stored version. `undefined` when the blob cannot be read or is larger than the uploader would send: the
+ * publication still succeeded, and a line without the hash is one the API accepts.
+ *
+ * R-L2: the raw bytes are collected (at most `THREAD_SPEC_MAX_BYTES` plus one probe byte, so a huge committed spec is
+ * never buffered) and decoded exactly as the uploader decodes the file, so a leading BOM is kept and both sides hash
+ * the same text.
  */
 async function committedSpecSha256(
   git: Git, sha: string, feature: string, options: { cwd: string; timeoutMs: number },
 ): Promise<string | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const onStdout = (chunk: Uint8Array): boolean => {
+    chunks.push(Buffer.from(chunk));
+    size += chunk.byteLength;
+    return size <= THREAD_SPEC_MAX_BYTES;
+  };
   try {
-    const shown = await git.run(['show', `${sha}:.nax/features/${feature}/spec.md`], options);
-    if (shown.code !== 0) return undefined;
-    return createHash('sha256').update(shown.stdout, 'utf8').digest('hex');
+    const shown = await git.run(['show', `${sha}:.nax/features/${feature}/spec.md`], { ...options, onStdout });
+    if (shown.code !== 0 || shown.stdoutStopped === true) return undefined;
+    // An injected Git may still answer with buffered stdout instead of calling `onStdout`.
+    if (size === 0 && shown.stdout !== '') chunks.push(Buffer.from(shown.stdout, 'utf8'));
+    const bytes = Buffer.concat(chunks);
+    if (bytes.byteLength > THREAD_SPEC_MAX_BYTES) return undefined;
+    return createHash('sha256').update(bytes.toString('utf8'), 'utf8').digest('hex');
   } catch {
     return undefined;
   }

@@ -6,8 +6,8 @@ import { canRunDbTests } from '../../helpers/test-environment';
  * the open-worktree route (`thread-open-worktree.integration.spec.ts`): a real runner key proves the lease with
  * `?leaseEpoch=<n>`, and the body names a repository (optionally) plus the spec's content and its SHA-256. The route
  * fences like the open-worktree route (threads disabled, stale lease, a job that is not a RUNNING THREAD job, a
- * pending THREAD_CLOSE, a turn that is not a SESSION) and then stores the draft numbered per worktree, answering
- * every domain refusal (`too_large`, `hash_mismatch`, `no_worktree`) as HTTP 200 data.
+ * turn that is not a SESSION; a pending THREAD_CLOSE is not a fence) and then stores the draft numbered per worktree,
+ * answering every domain refusal (`too_large`, `hash_mismatch`, `no_worktree`) as HTTP 200 data.
  *
  * Acceptance setup: FLEET_THREADS_ENABLED=true before boot, project `web` with `acme/app` (default branch `trunk`)
  * and `dev` its developer. Every seed is a PROJECT or REPO thread's RUNNING SESSION job held by the suite's one
@@ -356,16 +356,22 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     expect(res.body.message).toBe(sentence('fleet.notThreadJob.409'));
   });
 
-  it('AC-16: a pending THREAD_CLOSE command answers 409 threads.closing', async () => {
+  it('AC-16 (R-M3): a pending, unapplied THREAD_CLOSE does not refuse the final draft; a job that left RUNNING still does', async () => {
     const s = await projectJobWithWorktree();
     await prisma.fleetCommand.create({
       data: { runnerId: runner.runnerId, jobId: s.jobId, type: 'THREAD_CLOSE', leaseEpoch: 1, payload: { reason: 'closed' } },
     });
 
-    const res = await upload(runner.apiKey, s.jobId, { body: { repoId: world.repoId, ...AC1_BODY } }).expect(409);
+    const admitted = await upload(runner.apiKey, s.jobId, { body: { repoId: world.repoId, ...AC1_BODY } }).expect(200);
 
-    expect(res.body.message).toBe(sentence('threads.closing.409'));
-    expect(await specVersionsOf(s.worktreeId)).toEqual([]);
+    expect(body<UploadAnswer>(admitted)).toEqual({ ok: true, version: 1, created: true });
+    expect(await specVersionsOf(s.worktreeId)).toHaveLength(1);
+
+    await prisma.fleetJob.update({ where: { id: s.jobId }, data: { state: 'UPLOADING' } });
+    const late = await upload(runner.apiKey, s.jobId, { body: { repoId: world.repoId, sha256: sha('abcd'), content: 'abcd' } }).expect(409);
+
+    expect(late.body.message).toBe(sentence('fleet.jobState.409', { state: 'UPLOADING' }));
+    expect(await specVersionsOf(s.worktreeId)).toHaveLength(1);
   });
 
   it('AC-17: a turn whose action is DISCARD answers 409 threads.sessionTurn', async () => {

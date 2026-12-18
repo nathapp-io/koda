@@ -106,7 +106,9 @@ export class ThreadLivePublish {
 
   private async execute(request: ThreadPublishRequest): Promise<void> {
     try {
-      if (this.options.stopped()) return;
+      // R-M1: a cancel or halt that landed while this publication was queued skips it, so a cancelled session does not
+      // run every queued git publish before it can close.
+      if (this.options.stopped() || this.options.cancelled()) return;
       let result: ThreadPublishResult;
       try { result = await this.options.publish(this.options.input(request)); }
       catch { result = { ok: false, reason: 'git_error' }; }

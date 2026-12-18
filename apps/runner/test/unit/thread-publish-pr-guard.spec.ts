@@ -36,7 +36,7 @@ function makeRow(cloneUrl: string): JobRow {
   } as unknown as JobRow;
 }
 
-const silentLog: Logger = { info() {}, error() {}, warn() {} };
+const silentLog: Logger = { debug() {}, info() {}, error() {}, warn() {} };
 
 /** The one recording `runTool` a publish run gets: it stands for every gh/glab call the PR step would make. */
 function publishWith(gitClient: Git, row: JobRow) {

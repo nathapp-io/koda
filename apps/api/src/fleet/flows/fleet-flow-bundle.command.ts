@@ -112,7 +112,7 @@ export class FleetFlowBundleCommand implements ApprovalCommand<FlowBundleRouteIn
   async details(request: ApprovalRequestRecord): Promise<Record<string, unknown> | null> {
     const input = this.parse(request.input);
     return flowBundleDetails(this.threads, this.repos, {
-      projectId: input.projectId, threadId: input.threadId, repos: input.body.repos,
+      projectId: input.projectId, threadId: input.threadId, repos: input.body.repos, roles: input.body.roles,
     });
   }
 

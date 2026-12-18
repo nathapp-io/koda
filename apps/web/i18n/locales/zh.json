@@ -2127,6 +2127,7 @@
         "moveBodyUnpublished": "尚未发布的更改会留在旧运行器上，不会被移动。",
         "moveConfirm": "移动线程",
         "movePendingApproval": "移动正在等待审批请求 {id}。",
+        "actionPendingApproval": "该操作正在等待审批请求 {id}。",
         "confirm": "确认"
       },
       "question": {
@@ -2328,6 +2329,8 @@
           "publish": "发布规格",
           "start": "批准并启动流程",
           "waiting": "等待批准。",
+          "started": "流程已启动，可在“流程”标签页中查看。",
+          "capInvalid": "请输入大于 0 且不超过 {max} 美元的上限，最多四位小数。",
           "publishFailed": "无法发布所有规格。",
           "publishTimeout": "等待发布完成超时。",
           "reviewer": "评审模型",
@@ -4420,6 +4423,7 @@
         "title": "流程批次",
         "specSha": "规格 sha（前 12 位）",
         "cap": "上限 {amount}",
+        "roles": "审查者 {reviewer}，监督者 {supervisor}",
         "total": "总上限 {amount}",
         "thread": "打开线程"
       },

@@ -86,7 +86,7 @@ export function startFlowTool(
     },
     /**
      * The card the owner approves: one line per repository — the repository, its branch, the published commit and
-     * its cap — and the total. Every refusal comes first, so a request that cannot start never becomes an action
+     * its cap — the reviewer and supervisor roles and the total. Every refusal comes first, so a request that cannot start never becomes an action
      * in the inbox. `fleet.flow.create` is the key the caller must already hold to start a flow.
      */
     async preview(ctx: ToolContext, input: StartFlowInput): Promise<{ text: string; proposal: StartFlowProposal }> {
@@ -94,10 +94,10 @@ export function startFlowTool(
       const thread = await loadThread(threads, ctx);
       const covered = cover(thread, input.repos);
       assertAllPublished(covered);
-      // Refuses an ACP thread that named no roles; the preview itself words no roles.
+      // Refuses an ACP thread that named no roles; the card shows the roles the flows will run with (A-M1).
       const roles = rolesOf(thread, input.roles);
       await assertNotBusy(bundle, thread.id, covered);
-      return { text: maskSecrets(cardText(covered)), proposal: proposalOf(covered, roles) };
+      return { text: maskSecrets(cardText(covered, roles)), proposal: proposalOf(covered, roles) };
     },
     /**
      * The inbox card's summary: the same `flowBundle` details the REST bundle request shows, built from the pins the
@@ -106,13 +106,13 @@ export function startFlowTool(
     async details(input: unknown): Promise<Record<string, unknown> | null> {
       const { projectId, threadId, proposal } = asRecord(input);
       if (typeof projectId !== 'string' || typeof threadId !== 'string') return null;
-      let pins: StartFlowProposal['repos'];
+      let parsed: StartFlowProposal;
       try {
-        pins = parseProposal(proposal).repos;
+        parsed = parseProposal(proposal);
       } catch {
         return null;
       }
-      return flowBundleDetails(threads, repos, { projectId, threadId, repos: pins });
+      return flowBundleDetails(threads, repos, { projectId, threadId, repos: parsed.repos, roles: parsed.roles });
     },
     /**
      * What an approve runs, inside the approval engine's execution transaction: the request it came from and its
@@ -259,12 +259,13 @@ async function assertNotBusy(bundle: FleetFlowBundleService, threadId: string, c
   throw new ToolInputError('busy', worktree?.repo ?? worktree?.repoId);
 }
 
-/** The card: one line per repository and the total of the caps. */
-function cardText(covered: CoveredWorktree[]): string {
+/** The card: one line per repository, the reviewer and supervisor roles, and the total of the caps. */
+function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }): string {
   const lines = covered.map(({ worktree, capUnits }) =>
     `${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
     `cap $${usdString(capUnits)}`);
   const total = covered.reduce((sum, entry) => sum + entry.capUnits, 0);
+  lines.push(`roles reviewer ${roles.reviewer} supervisor ${roles.supervisor}`);
   lines.push(`total $${usdString(total)}`);
   return lines.join('\n');
 }

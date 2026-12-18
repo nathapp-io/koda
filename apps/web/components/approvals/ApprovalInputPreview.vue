@@ -16,6 +16,9 @@
           <span class="ml-auto shrink-0 text-xs">{{ t('approvals.preview.bundle.cap', { amount: row.cap }) }}</span>
         </li>
       </ul>
+      <p v-if="bundle.roles !== null" class="min-w-0 break-all text-xs text-muted-foreground" data-testid="approval-preview-bundle-roles">
+        {{ t('approvals.preview.bundle.roles', { reviewer: bundle.roles.reviewer, supervisor: bundle.roles.supervisor }) }}
+      </p>
       <p class="text-xs font-medium" data-testid="approval-preview-bundle-total">{{ t('approvals.preview.bundle.total', { amount: bundle.total }) }}</p>
       <NuxtLink v-if="bundleThreadPath !== null" class="text-xs underline" :to="bundleThreadPath" data-testid="approval-preview-bundle-thread">
         {{ t('approvals.preview.bundle.thread') }}

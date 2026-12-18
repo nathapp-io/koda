@@ -108,6 +108,22 @@ describe('US-002 thread-controller handoff actions', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ['discard', 'thread.discard', (h: Harness) => h.ctl.discard('r1')],
+    ['plan', 'thread.plan', (h: Harness) => h.ctl.plan('r1', { feature: 'f1' } as never)],
+    ['run', 'thread.run', (h: Harness) => h.ctl.run('r1', { feature: 'f1' } as never)],
+  ])('W-M1: a held %s reports pendingApproval without reloading, and another key is not mistaken for it', async (_name, key, act) => {
+    const get = jest.fn(async () => thread())
+    const held = makeHarness({ get, post: jest.fn(async () => ({ id: 'req-9', permissionKey: key, status: 'pending' })) })
+
+    expect(await act(held)).toEqual({ ok: false, pendingApproval: 'req-9' })
+    expect(get).not.toHaveBeenCalled()
+
+    const other = makeHarness({ get, post: jest.fn(async () => ({ id: 'req-9', permissionKey: 'thread.stop', status: 'pending' })) })
+    expect(await act(other)).toEqual({ ok: true })
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
   test('US-002 AC-3: discard(repoId) posts that repository to the discard route', async () => {
     const h = makeHarness()
 

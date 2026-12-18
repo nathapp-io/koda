@@ -2127,6 +2127,7 @@
         "moveBodyUnpublished": "Changes you have not published stay on the old runner and are not moved.",
         "moveConfirm": "Move thread",
         "movePendingApproval": "The move waits for approval request {id}.",
+        "actionPendingApproval": "The action waits for approval request {id}.",
         "confirm": "Confirm"
       },
       "question": {
@@ -2328,6 +2329,8 @@
           "publish": "Publish specs",
           "start": "Approve & start flow",
           "waiting": "Waiting for approval.",
+          "started": "Flows started. Follow them in the Flow tab.",
+          "capInvalid": "Enter a cap above 0 and up to {max} USD, with at most four decimals.",
           "publishFailed": "Could not publish every spec.",
           "publishTimeout": "Timed out waiting for a publish to finish.",
           "reviewer": "Reviewer model",
@@ -4420,6 +4423,7 @@
         "title": "Flow bundle",
         "specSha": "Spec sha (first 12 characters)",
         "cap": "Cap {amount}",
+        "roles": "Reviewer {reviewer}, supervisor {supervisor}",
         "total": "Total cap {amount}",
         "thread": "Open the thread"
       },

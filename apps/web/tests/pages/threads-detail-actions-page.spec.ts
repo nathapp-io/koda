@@ -362,6 +362,18 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     expect(m.toasts.errors).toEqual([extractApiError(error)])
     m.app.unmount()
   })
+
+  test('W-M1: a held publish names its approval request and toasts no error', async () => {
+    const publish = jest.fn(async () => ({ ok: false as const, pendingApproval: 'req-held' }))
+    const m = mountPage({ publish, i18n: () => enI18n() })
+    await m.settle()
+    const button = m.app.one('[data-testid="handoff-publish"]')
+    if (button?.props.onClick) (button.props.onClick as () => void)()
+    await m.settle()
+    expect(m.toasts.errors).toEqual([])
+    expect(m.toasts.successes).toEqual(['The action waits for approval request req-held.'])
+    m.app.unmount()
+  })
 })
 /**
  * US-001: the message route is approval-gated, so a send can answer 202 with the approval request instead

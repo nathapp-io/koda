@@ -469,15 +469,22 @@ describe('US-010 spec panel placement and Ask interactions', () => {
     } finally { withPanel.app.unmount() }
   })
 
-  test('narrow Spec opener starts closed, opens the sheet, Ask appends into draft and close dismisses it', async () => {
+  test('narrow Spec opener starts closed, opens the sheet, Ask appends into draft and closes it, and close dismisses it', async () => {
     const page = mountPage({ thread: withSpec(), specPanelMarker: true, composerMarker: true })
     try {
       expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
       await click(page.app, '[data-testid="thread-spec-open"]')
       expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeDefined()
+      // W-M5: the sheet is the project's modal Dialog (radix: role, aria-modal, Escape, focus move and return) with a title.
+      expect(page.app.one('[data-testid="thread-spec-sheet"]')?.props['data-stub']).toBe('dialog-content')
+      expect(page.app.one('[data-stub="dialog-title"]')).toBeDefined()
       await click(page.app, '[data-testid="spec-ask"]')
       await Vue.nextTick()
       expect(page.app.one('[data-testid="thread-composer-input"]')?.props.value).toBe('> AC-3\n\n')
+      // W-M2: Ask dismissed the sheet, so the quote is not left behind a full-screen overlay.
+      expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+      await click(page.app, '[data-testid="thread-spec-open"]')
+      expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeDefined()
       await click(page.app, '[data-testid="thread-spec-close"]')
       expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
     } finally { page.app.unmount() }

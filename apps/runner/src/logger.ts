@@ -1,6 +1,7 @@
 export type LogFields = Readonly<Record<string, unknown>>;
 
 export interface Logger {
+  debug(message: string, fields?: LogFields): void;
   info(message: string, fields?: LogFields): void;
   warn(message: string, fields?: LogFields): void;
   error(message: string, fields?: LogFields): void;
@@ -31,6 +32,7 @@ export function createLogger(write: (line: string) => void, now: () => Date = ()
     write(JSON.stringify({ ...(redact(fields) as Record<string, unknown>), ts: now().toISOString(), level, msg }));
   };
   return {
+    debug: (message, fields) => emit('debug', message, fields),
     info: (message, fields) => emit('info', message, fields),
     warn: (message, fields) => emit('warn', message, fields),
     error: (message, fields) => emit('error', message, fields),
@@ -50,5 +52,5 @@ export function createMemoryLogger(): MemoryLogger {
   const push = (level: string) => (message: string, fields: LogFields = {}): void => {
     lines.push({ level, message, fields });
   };
-  return { lines, info: push('info'), warn: push('warn'), error: push('error') };
+  return { lines, debug: push('debug'), info: push('info'), warn: push('warn'), error: push('error') };
 }

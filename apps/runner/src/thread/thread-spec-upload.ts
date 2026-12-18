@@ -54,7 +54,7 @@ export interface ThreadSpecUploaderOptions {
    * worktree opened mid-session is covered without the run wiring it again.
    */
   readonly targets: () => readonly ThreadSpecTarget[];
-  readonly log: Pick<Logger, 'warn'>;
+  readonly log: Pick<Logger, 'warn' | 'debug'>;
   /** Milliseconds on the injected clock, which also paces the close budget. */
   readonly now: () => number;
   readonly sleep: Sleep;
@@ -412,6 +412,8 @@ async function readBounded(handle: FileHandle, expectedSize: number): Promise<Bu
 export class ThreadSpecUploader {
   /** The last SHA-256 the API acknowledged, per worktree: its `repoId`, or `''` for a REPO session's one worktree. */
   private readonly acknowledged = new Map<string, string>();
+  /** R-L1: the refusals already warned about, so a spec that stays too large or unstorable warns once, not every turn. */
+  private readonly warned = new Set<string>();
   /** The tail of this job's pass chain: every pass is started after the one before it has settled. */
   private tail: Promise<void> = Promise.resolve();
 
@@ -500,7 +502,7 @@ export class ThreadSpecUploader {
       return;
     }
     if (!opened.ok) {
-      this.logRefusal(opened, fields);
+      this.logRefusal(opened, fields, target);
       return;
     }
     let bytes: Buffer;
@@ -519,11 +521,11 @@ export class ThreadSpecUploader {
     }
     // The API validates `sha256` against the content it receives, so hash the text that is sent, not the raw file.
     const content = bytes.toString('utf8');
+    const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
     if (!isStorableRecordText(content)) {
-      this.options.log.warn('thread spec is not storable text', fields);
+      this.warnOnce(target, `not-storable:${sha256}`, 'thread spec is not storable text', fields);
       return;
     }
-    const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
     const key = target.repoId ?? '';
     if (!force && this.acknowledged.get(key) === sha256) return;
     try {
@@ -541,14 +543,23 @@ export class ThreadSpecUploader {
     }
   }
 
+  /** R-L1: warns once per (worktree, reason and size or hash) for this job; a changed spec warns again. */
+  private warnOnce(target: ThreadSpecTarget, reason: string, message: string, fields: Record<string, unknown>): void {
+    const key = `${target.repoId ?? ''}:${reason}`;
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.options.log.warn(message, fields);
+  }
+
   /** One warning per refusal reason, worded for the operator reading the runner log. */
-  private logRefusal(opened: Extract<OpenSpecResult, { ok: false }>, fields: Record<string, unknown>): void {
+  private logRefusal(opened: Extract<OpenSpecResult, { ok: false }>, fields: Record<string, unknown>, target: ThreadSpecTarget): void {
     switch (opened.reason) {
       case 'refused-path':
         this.options.log.warn('thread spec path refused', { ...fields, ...(opened.error === undefined ? {} : { error: opened.error }) });
         return;
       case 'missing':
-        this.options.log.warn('thread spec is missing', fields);
+        // R-L1: a worktree with no spec yet is the ordinary state, not a problem to warn about every turn.
+        this.options.log.debug('thread spec is missing', fields);
         return;
       case 'symlink':
         this.options.log.warn('thread spec path contains a symlink', fields);
@@ -557,7 +568,7 @@ export class ThreadSpecUploader {
         this.options.log.warn('thread spec is not a regular file', fields);
         return;
       case 'too-large':
-        this.options.log.warn('thread spec is too large to upload', { ...fields, bytes: opened.bytes ?? 0 });
+        this.warnOnce(target, `too-large:${opened.bytes ?? 0}`, 'thread spec is too large to upload', { ...fields, bytes: opened.bytes ?? 0 });
         return;
       case 'changed':
         this.options.log.warn('thread spec changed while it was read', fields);
