@@ -3,7 +3,7 @@
   "feature": "thread-worktree-cleanup",
   "branchName": "feat/thread-worktree-cleanup",
   "createdAt": "2026-12-18T16:37:18.022Z",
-  "updatedAt": "2026-12-18T18:47:15.642Z",
+  "updatedAt": "2026-12-18T19:09:21.544Z",
   "userStories": [
     {
       "id": "US-001",
@@ -622,14 +622,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Existing daemon/prune/sync seams avoid architectural redesign, but clone-lock and active-session checks plus in-flight report settlement cross modules and warrant strict isolated verification of session safety and delivery failures."
+        "reasoning": "Existing daemon/prune/sync seams avoid architectural redesign, but clone-lock and active-session checks plus in-flight report settlement cross modules and warrant strict isolated verification of session safety and delivery failures.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-prune.ts",
@@ -688,7 +691,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "80e0d97c164f5b18fb1a90ab094963a563688ceb"
     },
     {
       "id": "US-009",
