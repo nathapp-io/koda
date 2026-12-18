@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { SessionLabel } from '~/lib/thread-types'
+import { computed, ref, watch } from 'vue'
+import type { SessionLabel, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
  * Fleet S5a §4.62 (US-007): the thread's session controls — End session for the creator
@@ -11,6 +11,10 @@ import type { SessionLabel } from '~/lib/thread-types'
  * Contract: props `isCreator`, `canManage`, `sessionLabel: SessionLabel` and
  * `archived: boolean`; emits `endSession`, `raiseCap(value: number)` and `archive`.
  * A viewer who is neither creator nor project manager sees none of the three.
+ *
+ * worktree-cleanup US-009: the archive dialog lists the thread's unpublished worktrees (the server's own
+ * `unpublished` verdict — this component does not re-derive it) and asks for an explicit "Archive anyway"
+ * confirmation, which is what sends `force: true`. A thread with none keeps the ordinary confirmation.
  */
 const props = defineProps<{
   isCreator: boolean
@@ -18,11 +22,22 @@ const props = defineProps<{
   sessionLabel: SessionLabel
   archived: boolean
   maxCostUsd: string
+  /**
+   * The thread's worktrees, for the archive dialog's list of unpublished work. Optional and defaulting to none, so a
+   * caller without worktrees (the WORKSPACE thread page) keeps the ordinary confirmation.
+   */
+  worktrees?: ThreadWorktreeDto[]
+  /**
+   * worktree-cleanup US-009: bumped by the page when the archive route refused with 409 `threads.archiveUnpublished`
+   * — the dialog then opens again over the freshly reloaded detail, now naming the unpublished worktrees.
+   */
+  archiveReopen?: number
 }>()
 const emit = defineEmits<{
   (event: 'endSession'): void
   (event: 'raiseCap', value: number): void
-  (event: 'archive'): void
+  /** `force` is true only for the "Archive anyway" confirmation of unpublished work. */
+  (event: 'archive', payload: { force: boolean }): void
 }>()
 const { t } = useI18n()
 
@@ -33,6 +48,12 @@ const archiveOpen = ref(false)
 const showEnd = computed(() => props.isCreator && props.sessionLabel === 'live')
 const showRaise = computed(() => props.isCreator && !props.archived)
 const showArchive = computed(() => !props.archived && (props.isCreator || props.canManage))
+/** The worktrees with work the owner has not published, as the API answers them; spec-only ones count too. */
+const unpublishedWorktrees = computed(() => (props.worktrees ?? []).filter(worktree => worktree.unpublished === true))
+
+watch(() => props.archiveReopen ?? 0, (token) => {
+  if (token > 0) archiveOpen.value = true
+})
 
 function onCapInput(event: Event): void {
   capValue.value = (event.target as HTMLInputElement).value
@@ -74,7 +95,7 @@ function confirmCap(): void {
 }
 
 function confirmArchive(): void {
-  emit('archive')
+  emit('archive', { force: unpublishedWorktrees.value.length > 0 })
   archiveOpen.value = false
 }
 </script>
@@ -134,9 +155,19 @@ function confirmArchive(): void {
           <DialogTitle>{{ t('fleet.threads.controls.archiveTitle') }}</DialogTitle>
         </DialogHeader>
         <p class="text-sm text-muted-foreground">{{ t('fleet.threads.controls.archiveBody') }}</p>
+        <!-- worktree-cleanup US-009: the repository name and its unpublished file count are interpolated text. -->
+        <div v-if="unpublishedWorktrees.length" class="space-y-2" data-testid="thread-archive-unpublished">
+          <p class="text-sm font-medium">{{ t('fleet.threads.controls.archiveUnpublishedHead') }}</p>
+          <ul class="space-y-1 text-sm text-muted-foreground">
+            <li v-for="worktree in unpublishedWorktrees" :key="worktree.id" data-testid="thread-archive-unpublished-worktree">
+              <span class="font-medium text-foreground">{{ worktree.repo ?? worktree.repoId }}</span>
+              <span class="ms-2">{{ t('fleet.threads.controls.unpublishedFiles', { count: worktree.writtenPaths.length }) }}</span>
+            </li>
+          </ul>
+        </div>
         <DialogFooter>
           <Button type="button" variant="outline" @click="closeArchive">{{ t('common.cancel') }}</Button>
-          <Button type="button" data-testid="thread-archive-confirm" @click="confirmArchive">{{ t('fleet.threads.controls.confirm') }}</Button>
+          <Button type="button" data-testid="thread-archive-confirm" @click="confirmArchive">{{ unpublishedWorktrees.length ? t('fleet.threads.controls.archiveAnyway') : t('fleet.threads.controls.confirm') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

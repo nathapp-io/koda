@@ -154,7 +154,11 @@ const onAnswer = (requestId: string, text: string): Promise<void> => runAction((
 const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
   webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
-const onArchive = (): Promise<void> => runAction(() => controller.archive())
+/**
+ * A WORKSPACE thread has no worktree, so nothing of it can be unpublished: the archive never forces, keeps its
+ * existing `/threads/:id/archive` route and posts the empty body that route has always received.
+ */
+const onArchive = (): Promise<void> => runAction(() => controller.archive(false))
 /**
  * thread-steer US-007: take back one waiting message from the transcript. The controller owns the workspace route
  * (`/threads/:id/messages/:messageId/discard`) and refreshes the transcript, so the page only surfaces the answer.

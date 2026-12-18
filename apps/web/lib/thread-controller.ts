@@ -106,7 +106,12 @@ export interface ThreadController {
   /** Decide one pending session approval (US-008): Approve is `allow`, Deny is `deny`. */
   decideApproval: (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
   raiseCap: (maxCostUsd: number) => Promise<ThreadActionResult>
-  archive: () => Promise<ThreadActionResult>
+  /**
+   * worktree-cleanup US-009: `force` is the caller's explicit "Archive anyway" — the route refuses with 409
+   * `threads.archiveUnpublished` while a worktree holds unpublished work, and only `{ force: true }` lets it through.
+   * A false `force` keeps the ordinary confirmation's empty body.
+   */
+  archive: (force: boolean) => Promise<ThreadActionResult>
   /**
    * thread-grow-in-place US-014: Publish, Discard, Plan and Run address one worktree by its repository (the FleetRepo
    * id the row posted), never by the ThreadWorktree row id. A thread can hold several worktrees, so the API needs to
@@ -125,6 +130,15 @@ function errorCode(err: unknown): number | undefined {
   if (err === null || typeof err !== 'object') return undefined
   const code = (err as { code?: unknown }).code
   return typeof code === 'number' ? code : undefined
+}
+
+/**
+ * worktree-cleanup US-009: the archive route's one refusal — a 409 (`ret` 409 over HTTP 409) for a thread whose
+ * worktree still holds unpublished work. It is read off the structured code, never the message text; the page
+ * answers it by reloading the detail and offering the "Archive anyway" confirmation again.
+ */
+export function isArchiveConflict(error: unknown): boolean {
+  return errorCode(error) === 409 || extractErrorStatus(error) === 409
 }
 
 /**
@@ -643,7 +657,13 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     }
   }
 
-  const archive = (): Promise<ThreadActionResult> => postAction(`${threadPath}/archive`)
+  /**
+   * worktree-cleanup US-009: the archive route refuses with 409 `threads.archiveUnpublished` while a worktree holds
+   * unpublished work, so `force` is the "Archive anyway" confirmation. A false force sends the empty object the route
+   * has always received (a WORKSPACE thread has no worktree to protect).
+   */
+  const archive = (force: boolean): Promise<ThreadActionResult> =>
+    postAction(`${threadPath}/archive`, force ? { force: true } : {})
 
   /**
    * Fleet S5a handoff (US-002): Publish and Discard post the worktree's repository; Plan and Run post their form body

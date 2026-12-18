@@ -2121,6 +2121,9 @@
         "archive": "Archive",
         "archiveTitle": "Archive this thread?",
         "archiveBody": "The thread is closed to new turns. You cannot undo this.",
+        "archiveUnpublishedHead": "Worktrees with unpublished work",
+        "unpublishedFiles": "{count} files not published",
+        "archiveAnyway": "Archive anyway",
         "move": "Move to another runner",
         "moveTitle": "Move this thread to another runner?",
         "moveBody": "The thread is placed on a runner that is available now; its session on the old runner does not come back.",
@@ -2296,7 +2299,15 @@
       "worktrees": {
         "title": "Worktrees",
         "branch": "feat/{feature}",
-        "writtenFiles": "{count} written files"
+        "writtenFiles": "{count} written files",
+        "draft": {
+          "title": "Draft not published",
+          "body": "This worktree holds changes you have not published. Archiving the thread discards them."
+        },
+        "removed": {
+          "prDone": "Removed: feature done",
+          "idle": "Removed: idle 14 days"
+        }
       },
       "kodaTools": {
         "unavailable": "koda tools are unavailable on runner {runner}; this session cannot read koda data."
@@ -2689,6 +2700,7 @@
         "status": "Status",
         "labels": "Labels",
         "capacity": "Capacity",
+        "disk": "Disk",
         "capabilities": "Capabilities",
         "lastSeen": "Last seen",
         "boot": "Up",

@@ -2121,6 +2121,9 @@
         "archive": "归档",
         "archiveTitle": "归档该线程？",
         "archiveBody": "该线程已关闭，无法再开启新对话，且无法撤销。",
+        "archiveUnpublishedHead": "存在未发布工作的工作树",
+        "unpublishedFiles": "{count} 个文件未发布",
+        "archiveAnyway": "仍然归档",
         "move": "移动到其他运行器",
         "moveTitle": "将该线程移到其他运行器？",
         "moveBody": "线程会被放到当前可用的运行器上；旧运行器上的会话不会恢复。",
@@ -2296,7 +2299,15 @@
       "worktrees": {
         "title": "工作树",
         "branch": "feat/{feature}",
-        "writtenFiles": "已写入 {count} 个文件"
+        "writtenFiles": "已写入 {count} 个文件",
+        "draft": {
+          "title": "草稿尚未发布",
+          "body": "此工作树中有尚未发布的更改。归档线程会丢弃这些更改。"
+        },
+        "removed": {
+          "prDone": "已移除：功能已完成",
+          "idle": "已移除：空闲 14 天"
+        }
       },
       "kodaTools": {
         "unavailable": "此运行器 {runner} 上无法使用 koda 工具；此会话无法读取 koda 数据。"
@@ -2689,6 +2700,7 @@
         "status": "状态",
         "labels": "标签",
         "capacity": "容量",
+        "disk": "磁盘",
         "capabilities": "能力",
         "lastSeen": "最后在线",
         "boot": "已运行",

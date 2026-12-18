@@ -252,7 +252,27 @@ export interface ThreadWorktreeDto {
   prReviewJobId: string | null
   prReviewError: string | null
   handoff: ThreadHandoff
+  /**
+   * worktree-cleanup US-004/US-009: the server's own verdict that this checkout holds work the owner has not published
+   * (a live worktree with written paths, or whose newest draft differs from the published spec). The web never
+   * re-derives the rule: the row's draft banner and the archive dialog's warning both read this field. Optional here
+   * so a payload or fixture written before the field still type-checks, and an absent flag reads as published.
+   */
+  unpublished?: boolean
+  /**
+   * worktree-cleanup US-004/US-009: when the runner reported this worktree removed, as an ISO instant; null (or
+   * absent) while the checkout is live. A removed worktree offers no Publish, Discard, Plan or Run.
+   */
+  removedAt?: string | null
+  /**
+   * worktree-cleanup US-004/US-009: why the runner removed the worktree — `pr_done` after a merged PR, `idle` after
+   * the idle TTL; null (or absent) while it is live.
+   */
+  removedReason?: WorktreeRemovalReason | null
 }
+
+/** worktree-cleanup US-004/US-009: the two reasons a runner removes a thread worktree (mirrors `WorktreeRemovalReason`). */
+export type WorktreeRemovalReason = 'pr_done' | 'idle'
 
 export interface ThreadPreApproval {
   userId: string

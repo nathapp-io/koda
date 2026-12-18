@@ -322,3 +322,60 @@ describe('Fleet admin Runners page: row actions and chips (R3-38)', () => {
   })
 })
 
+/**
+ * worktree-cleanup US-009: the Disk column. A runner reports two totals — threads and workspace — and the page
+ * shows their sum in GiB with one decimal, a dash when the runner has reported nothing, and the warning tone once
+ * the sum reaches 20 GiB.
+ */
+describe('worktree-cleanup US-009: the runner Disk column', () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).window
+  })
+
+  const GIB = 1_073_741_824
+  const disk = (threadsBytes: number, workspaceBytes: number): { threadsBytes: number; workspaceBytes: number; measuredAt: string } =>
+    ({ threadsBytes, workspaceBytes, measuredAt: NOW })
+
+  test('AC-3: a runner whose reported sum is 25 GiB shows 25.0 GiB in a warning style', async () => {
+    const { app, settle, unmount } = mountRunners({
+      get: jest.fn(async () => pageOf([runner('alpha', { diskUsage: disk(25 * GIB, 0) }), runner('beta', { diskUsage: disk(20 * GIB, 5 * GIB) })])),
+    })
+    await settle()
+
+    const cells = app.find('[data-testid="fleet-runner-disk"]')
+    expect(cells).toHaveLength(2)
+    expect(app.textOf(cells[0])).toBe('25.0 GiB')
+    expect(app.textOf(cells[1])).toBe('25.0 GiB')
+    expect(String(cells[0].props.class)).toContain('text-status-review')
+    unmount()
+  })
+
+  test('the header names the column and a runner below the threshold shows its sum with no warning tone', async () => {
+    const { app, settle, unmount } = mountRunners({
+      get: jest.fn(async () => pageOf([runner('alpha', { diskUsage: disk(GIB, 536_870_912) })])),
+    })
+    await settle()
+
+    const headers = app.find('[data-stub="th"]').map((node) => app.textOf(node))
+    expect(headers).toContain('Disk')
+    const cell = app.one('[data-testid="fleet-runner-disk"]')
+    if (cell === undefined) throw new Error('the runner row rendered no disk cell')
+    expect(app.textOf(cell)).toBe('1.5 GiB')
+    expect(String(cell.props.class)).not.toContain('text-status-review')
+    unmount()
+  })
+
+  test('a runner that has reported no measurement shows a dash and no warning tone', async () => {
+    const { app, settle, unmount } = mountRunners({
+      get: jest.fn(async () => pageOf([runner('alpha', { diskUsage: null })])),
+    })
+    await settle()
+
+    const cell = app.one('[data-testid="fleet-runner-disk"]')
+    if (cell === undefined) throw new Error('the runner row rendered no disk cell')
+    expect(app.textOf(cell)).toBe('-')
+    expect(String(cell.props.class)).not.toContain('text-status-review')
+    unmount()
+  })
+})
+

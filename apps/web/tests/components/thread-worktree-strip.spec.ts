@@ -352,3 +352,95 @@ describe('US-014 ThreadWorktreeStrip', () => {
     m.app.unmount()
   })
 })
+
+/**
+ * worktree-cleanup US-009: the row's draft banner and its removed state.
+ *
+ * A live worktree the server marks `unpublished` shows a "Draft not published" banner beside the row's existing
+ * Publish and Discard, unless a thread job is active — the banner is about work nobody has published, and a running
+ * job is the moment it is being added to. A removed worktree (the runner reported it gone after a merged PR or the
+ * idle TTL) shows why it went and offers no action at all, including the Discard its stale banner would otherwise
+ * delegate.
+ */
+const removedWorktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => worktree({
+  id: 'tw1',
+  repoId: 'r1',
+  repo: 'owner/r1',
+  feature: 'f',
+  writtenPaths: ['a.ts'],
+  specPublished: true,
+  stale: true,
+  handoff: { plan: job('COMPLETED'), run: null },
+  unpublished: false,
+  removedAt: '2026-10-10T00:00:00.000Z',
+  removedReason: 'pr_done',
+  ...over,
+})
+
+describe('worktree-cleanup US-009: the worktree row states', () => {
+  test('AC-9: an unpublished worktree on an idle thread shows the Draft not published banner beside Publish and Discard', () => {
+    const m = mountStrip({
+      thread: thread({
+        activeJob: null,
+        worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, stale: true, writtenPaths: ['src/a.ts'] })],
+      }),
+    })
+    const row = m.row(0)
+
+    const banner = m.app.one('[data-testid="thread-draft-banner"]', row)
+    expect(banner).toBeDefined()
+    expect(m.app.textOf(row)).toContain('Draft not published')
+    // The banner adds a warning; the row's own actions stay exactly as they were.
+    expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    expect(m.app.one('[data-testid="thread-stale-discard"]', row)).toBeDefined()
+    m.app.unmount()
+  })
+
+  test('AC-10: the same unpublished row on a thread with an active job shows no draft banner', () => {
+    const m = mountStrip({
+      thread: thread({
+        activeJob: { id: 'j1', state: 'RUNNING' },
+        worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, stale: true, writtenPaths: ['src/a.ts'] })],
+      }),
+    })
+    const row = m.row(0)
+
+    expect(m.app.textOf(row)).not.toContain('Draft not published')
+    expect(m.app.one('[data-testid="thread-draft-banner"]', row)).toBeUndefined()
+    // The banner is what an active job hides — not the row's ordinary eligibility.
+    expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    m.app.unmount()
+  })
+
+  test('AC-11: a row removed after a merged PR says so and offers no Publish, Discard, Plan or Run', () => {
+    const m = mountStrip({ thread: thread({ worktrees: [removedWorktree({ removedReason: 'pr_done' })] }) })
+    const row = m.row(0)
+
+    expect(m.app.textOf(row)).toContain('Removed: feature done')
+    for (const testId of ['thread-action-publish', 'thread-action-plan', 'thread-action-run', 'thread-stale-discard']) {
+      expect(m.app.one(`[data-testid="${testId}"]`, row)).toBeUndefined()
+    }
+    // The stale banner is gone with them: its Discard is one of the actions a removed row must not offer.
+    expect(m.app.one('[data-testid="thread-stale-banner"]', row)).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-12: a row removed by the idle TTL names the TTL', () => {
+    const m = mountStrip({ thread: thread({ worktrees: [removedWorktree({ removedReason: 'idle' })] }) })
+    const row = m.row(0)
+
+    expect(m.app.textOf(row)).toContain('Removed: idle 14 days')
+    expect(m.app.textOf(row)).not.toContain('Removed: feature done')
+    m.app.unmount()
+  })
+
+  test('a live worktree shows neither the draft banner nor a removed notice', () => {
+    const m = mountStrip({ thread: thread({ worktrees: [worktree({ unpublished: false })] }) })
+    const row = m.row(0)
+
+    expect(m.app.textOf(row)).not.toContain('Draft not published')
+    expect(m.app.textOf(row)).not.toContain('Removed:')
+    expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    m.app.unmount()
+  })
+})

@@ -1723,3 +1723,66 @@ describe('branch fix B2: an expansion message event refreshes the row it names',
     expect(h.get).toHaveBeenLastCalledWith(MESSAGES_PATH, { query: { afterSeq: '1', limit: '200' } })
   })
 })
+
+/**
+ * worktree-cleanup US-009: the archive route takes an optional `{ force: true }`. A project thread's "Archive
+ * anyway" confirmation sends it; the ordinary confirmation — and the shared WORKSPACE controller, whose thread has
+ * no worktree at all — keeps the empty object that route has always received.
+ */
+describe('worktree-cleanup US-009: the archive force body', () => {
+  /** A controller over one thread with a jest-fn api and a no-op stream. */
+  function make(over: { slug?: string; threadPath?: string } = {}) {
+    const get = jest.fn(async (path: string) => (path.endsWith('/messages') ? { items: [] } : thread()))
+    const post = jest.fn(async () => ({}))
+    const ctl = createThreadController({
+      api: { get, post, patch: jest.fn() },
+      ...(over.slug === undefined ? {} : { slug: over.slug }),
+      ...(over.threadPath === undefined ? {} : { threadPath: over.threadPath }),
+      threadId: 'th1',
+      openStream: () => ({ close: () => undefined }),
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+      now: () => 0,
+    })
+    return { ctl, get, post }
+  }
+
+  test('AC-7: archive(true) posts { force: true } to /projects/:slug/threads/:id/archive and reloads the thread', async () => {
+    const { ctl, get, post } = make({ slug: 'web' })
+
+    const result = await ctl.archive(true)
+
+    expect(result).toEqual({ ok: true })
+    expect(post).toHaveBeenCalledWith('/projects/web/threads/th1/archive', { force: true })
+    expect(get).toHaveBeenCalledWith('/projects/web/threads/th1')
+  })
+
+  test('archive(false) posts an empty object to the same route', async () => {
+    const { ctl, post } = make({ slug: 'web' })
+
+    const result = await ctl.archive(false)
+
+    expect(result).toEqual({ ok: true })
+    expect(post).toHaveBeenCalledWith('/projects/web/threads/th1/archive', {})
+  })
+
+  test('a refused archive resolves { ok: false, error } and reloads nothing', async () => {
+    const { ctl, get, post } = make({ slug: 'web' })
+    const error = new ApiError(409, 'This thread has worktrees with unpublished work')
+    post.mockRejectedValueOnce(error)
+
+    const result = await ctl.archive(false)
+
+    expect(result).toEqual({ ok: false, error })
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  test('AC-14: a WORKSPACE controller archiving with force false still posts an empty object to /threads/:id/archive', async () => {
+    const { ctl, post } = make({ threadPath: '/threads/th1' })
+
+    const result = await ctl.archive(false)
+
+    expect(result).toEqual({ ok: true })
+    expect(post).toHaveBeenCalledWith('/threads/th1/archive', {})
+  })
+})
