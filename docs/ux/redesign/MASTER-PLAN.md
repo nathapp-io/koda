@@ -78,6 +78,7 @@ Principles:
 | 29 | [Consolidated navigation](./NAVIGATION.md) | Implemented on `feat/consolidated-navigation` |
 | 30 | UX P2 narrow-screen fixes | Implemented locally — web-ux-p2-fixes US-008 constrains assignee text, wraps settled comments, keeps board scroll hints sticky, stacks timeline rows and sizes the log pane to remaining viewport height |
 | 31 | Full-width thread page with one scroll area | **Implemented** — thread-responsive-layout US-003: the layout's `fillHeight` page meta gives both thread detail pages the viewport height, so the page is a full-width flex column whose transcript is the only scroll area, the transcript scrollbar and the document `color-scheme` follow dark mode, and both new-thread forms start at a $10 cap |
+| 32 | Compact thread chrome for worktrees | **Implemented** on `fix/thread-strip-and-publish-dialog`: the mode control sits in the controls row (explanations as tooltips and screen-reader text), each worktree row is one line with its stale banner on its own line, and the strip is capped and scrolls once a thread has two or more worktrees. The publish dialog's PR switch resets to its default on every open. |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -250,3 +251,4 @@ Update these in Slice 3 (or sooner if you touch the area):
 | 2026-12-14 | Bring repository checks and automation to the project list. | Checks spend forge quota and require an explicit action. Keep global grants and credential management in Admin. |
 | 2026-12-14 | Group project search by source and show partial results. | KB hybrid ranking, repository relevance, symbol matches and text filters have different semantics. Keep each server order and permission. |
 | 2026-12-14 | Promote common workflows and reveal secondary links by route. | Supersedes the ordering of Agents before Threads and Fleet overview before Run history. Keep scoped grants, pinned threads and all direct URLs. |
+| 2026-12-18 | Compact the thread chrome when a PROJECT thread grows worktrees. | At 1440x900 the mode panel and a two-row strip pushed the transcript under the sticky composer (live check of #674). Disabled-action reasons stay visible under their buttons (earlier decision, pinned by `button-disabled.spec.ts`); tooltips are added, not swapped in. |

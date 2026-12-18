@@ -179,6 +179,39 @@ const twoWorktrees = (): ThreadDetailDto => thread({
 })
 
 describe('US-014 ThreadWorktreeStrip', () => {
+  test('compact layout: two or more worktrees cap the strip height and scroll inside it', () => {
+    const { app } = mountStrip({ thread: twoWorktrees() })
+    const strip = app.one('[data-testid="thread-worktree-strip"]')
+    expect(String(strip?.props.class)).toContain('overflow-y-auto')
+    expect(String(strip?.props.class)).toContain('max-h-')
+    app.unmount()
+  })
+
+  test('compact layout: a single worktree is not capped', () => {
+    const { app } = mountStrip({ thread: thread({ worktrees: [worktree()] }) })
+    const strip = app.one('[data-testid="thread-worktree-strip"]')
+    expect(String(strip?.props.class)).not.toContain('overflow-y-auto')
+    app.unmount()
+  })
+
+  test('compact layout: a disabled action keeps its visible reason and also shows it as its tooltip', () => {
+    const { app, row } = mountStrip({ thread: thread({ worktrees: [worktree({ specPublished: false })] }) })
+    const plan = app.find('[data-testid="thread-action-plan"]', row(0))[0]
+    const reason = app.find('[data-testid="thread-action-plan-reason"]', row(0))[0]
+    expect(reason).toBeDefined()
+    expect(String(reason?.props.class)).not.toContain('sr-only')
+    expect(plan?.props.title).toBe(reason && app.textOf(reason).trim())
+    app.unmount()
+  })
+
+  test('compact layout: the stale banner takes its own full-width line in the row', () => {
+    const { app, row } = mountStrip({ thread: twoWorktrees() })
+    const stale = app.find('[data-testid="thread-stale-banner"]', row(1))[0]
+    expect(stale).toBeDefined()
+    expect(String(stale?.props.class)).toContain('basis-full')
+    app.unmount()
+  })
+
   test('AC-1: two worktrees render two rows showing acme/app with feat/f and acme/lib with feat/g', () => {
     const m = mountStrip({ thread: twoWorktrees() })
     const rows = m.rows()

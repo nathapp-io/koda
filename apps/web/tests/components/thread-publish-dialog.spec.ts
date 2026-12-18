@@ -44,6 +44,19 @@ const mount = (value: ThreadDetailDto, worktreeOver: Partial<ThreadWorktreeDto> 
 const click = (node: FakeNode | undefined) => { if (typeof node?.props.onClick === 'function') (node.props.onClick as () => void)() }
 
 describe('US-011 ThreadPublishDialog', () => {
+  test('reopening the dialog resets the PR switch to its default, not the last choice', async () => {
+    const app = mount(thread())
+    const toggle = () => app.one('[data-testid="thread-publish-open-pr"]')
+    ;(toggle()?.props['onUpdate:checked'] as (value: boolean) => void)(false)
+    await nextTick()
+    expect(toggle()?.props.checked).toBe(false)
+    app.setProps({ open: false })
+    await nextTick()
+    app.setProps({ open: true })
+    await nextTick()
+    expect(toggle()?.props.checked).toBe(true)
+    app.unmount()
+  })
   test('AC-1 REPO full renders the enabled-by-default open PR switch', () => {
     const app = mount(thread())
     const toggle = app.one('[data-testid="thread-publish-open-pr"]')

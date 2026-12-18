@@ -20,10 +20,17 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const worktrees = computed(() => props.thread.worktrees ?? [])
+/**
+ * With two or more worktrees the strip is capped (about two compact rows, more on a tall window) and scrolls inside
+ * itself, so a growing PROJECT thread never pushes the transcript under the composer.
+ */
+const capped = computed(() => worktrees.value.length >= 2)
 </script>
 
 <template>
-  <section v-if="worktrees.length > 0" class="flex shrink-0 flex-col gap-2" :aria-label="t('fleet.threads.worktrees.title')" data-testid="thread-worktree-strip">
+  <section
+    v-if="worktrees.length > 0"
+    :class="['flex shrink-0 flex-col gap-2', capped ? 'max-h-[max(9.5rem,18dvh)] overflow-y-auto pe-1 [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent]' : '']" :aria-label="t('fleet.threads.worktrees.title')" data-testid="thread-worktree-strip">
     <FleetThreadsThreadWorktreeRow
       v-for="worktree in worktrees"
       :key="worktree.repoId"
