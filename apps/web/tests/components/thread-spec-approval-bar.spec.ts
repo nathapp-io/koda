@@ -456,8 +456,9 @@ describe('US-011 ThreadSpecApprovalBar', () => {
   test('W-L3: a cap the API would refuse shows a message and disables Start, and the entered value is kept', async () => {
     const { app, post } = await mount({ rows: [wt('r1'), wt('r2')] })
     const [first] = app.find('input')
+    const type = first.props.onInput as (event: unknown) => void
     for (const bad of ['', '0', '-1', '1001', '1.23456']) {
-      ;(first.props.onInput as (event: unknown) => void)({ target: { value: bad } })
+      type({ target: { value: bad } })
       await settle()
       expect(app.one('[data-testid="bundle-cap-error-r1"]')).toBeDefined()
       expect(app.one('[data-testid="bundle-cap-error-r2"]')).toBeUndefined()
@@ -466,7 +467,7 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     await click(app.one('[data-testid="bundle-action"]'))
     expect(post).not.toHaveBeenCalled()
 
-    ;(first.props.onInput as (event: unknown) => void)({ target: { value: '1000' } })
+    type({ target: { value: '1000' } })
     await settle()
     expect(app.one('[data-testid="bundle-cap-error-r1"]')).toBeUndefined()
     expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
