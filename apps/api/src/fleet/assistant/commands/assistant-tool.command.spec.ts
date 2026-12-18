@@ -51,6 +51,15 @@ describe('assistantToolCommand', () => {
   it('AC-11: masks and byte caps results', async () => { const s = setup(); const text = 'ghp_123456789012345678901234567890123456 ' + '界'.repeat(20000); vi.mocked(s.tool.execute).mockResolvedValue(text); const result = await s.run(); expect(result).toEqual({ text: capText(maskSecrets(text), RESULT_CAP_BYTES) }); expect(result.text).not.toContain('ghp_123456'); expect(Buffer.byteLength(result.text)).toBeLessThanOrEqual(RESULT_CAP_BYTES); });
   it.each([new NotFoundAppException({}, 'projects'), new ToolActionError('partial'), new Error('boom')])('AC-12: rethrows same error', async (error) => { const s = setup(); vi.mocked(s.tool.execute).mockRejectedValue(error); await expect(s.run()).rejects.toBe(error); });
   it('AC-13: returns result unchanged', () => { const s = setup(); const result = { text: 'ok' }; expect(s.command.toResult?.(result)).toBe(result); });
+  it('branch fix B2: keeps a frozen proposal through parse and hands it to execute', async () => {
+    const s = setup();
+    const proposal = { repos: [{ repoId: 'r1', specSha: 'a'.repeat(40), costCapUsd: '10' }] };
+    const withProposal = { ...input, proposal };
+    const parsed = s.command.parse(withProposal);
+    expect(parsed).toEqual({ ...withProposal, args: { body: 'hello' } });
+    await runWithActionContext({ actor: { type: 'SYSTEM', id: 'assistant' }, onBehalfOf: { type: 'USER', id: 'u1' }, origin: 'thread' }, () => s.command.execute(parsed));
+    expect(s.tool.execute).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'p1' }), { body: 'hello' }, proposal);
+  });
 
   it('F1: a write tool with prepare builds the command prepare hook, which runs no mutation itself', async () => {
     const prepared = vi.fn().mockResolvedValue('mutated');

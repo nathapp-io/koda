@@ -14,6 +14,8 @@ export interface AssistantCommandInput {
   threadId: string | null;
   jobId: string | null;
   args: unknown;
+  /** The immutable snapshot a write tool's `ToolPreview.proposal` froze with the request (branch fix B2). */
+  proposal?: unknown;
 }
 export interface AssistantCommandResult { text: string }
 export interface AssistantCommandDeps {
@@ -53,7 +55,13 @@ function parseCommandInput(input: unknown, tool: AssistantTool): AssistantComman
   if (typeof projectId !== 'string' || projectId.length === 0) throw new ToolInputError('projectId');
   if (threadId !== null && typeof threadId !== 'string') throw new ToolInputError('threadId');
   if (jobId !== null && typeof jobId !== 'string') throw new ToolInputError('jobId');
-  return { projectId, threadId: typeof threadId === 'string' ? threadId : null, jobId: typeof jobId === 'string' ? jobId : null, args: tool.parse(raw.args) };
+  return {
+    projectId,
+    threadId: typeof threadId === 'string' ? threadId : null,
+    jobId: typeof jobId === 'string' ? jobId : null,
+    args: tool.parse(raw.args),
+    ...(raw.proposal === undefined ? {} : { proposal: raw.proposal }),
+  };
 }
 /** A prepared tool run: the context a tool executes with, and the cap/mask the stored result goes through. */
 interface ToolRun {
@@ -62,7 +70,7 @@ interface ToolRun {
 }
 async function runToolCommand(tool: AssistantTool, input: AssistantCommandInput, deps: AssistantCommandDeps): Promise<AssistantCommandResult> {
   const run = await toolRun(tool, input, deps);
-  return run.present(await tool.execute(run.ctx, input.args));
+  return run.present(await tool.execute(run.ctx, input.args, input.proposal));
 }
 async function toolRun(tool: AssistantTool, input: AssistantCommandInput, deps: AssistantCommandDeps): Promise<ToolRun> {
   const context = currentContext();

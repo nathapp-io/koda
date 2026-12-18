@@ -77,6 +77,7 @@
     "logout": "Logout",
     "cancel": "Cancel",
     "confirm": "Confirm",
+    "close": "Close",
     "done": "Done",
     "loading": "Loading...",
     "unassigned": "Unassigned",
@@ -2327,7 +2328,11 @@
           "publish": "Publish specs",
           "start": "Approve & start flow",
           "waiting": "Waiting for approval.",
-          "publishFailed": "Could not publish every spec."
+          "publishFailed": "Could not publish every spec.",
+          "publishTimeout": "Timed out waiting for a publish to finish.",
+          "reviewer": "Reviewer model",
+          "supervisor": "Supervisor model",
+          "rolesRequired": "Enter a reviewer model and a supervisor model."
         }
       }
     },

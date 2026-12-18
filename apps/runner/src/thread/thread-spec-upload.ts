@@ -1,7 +1,9 @@
+import { constants } from 'node:fs';
+import { lstat, open, realpath } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ThreadSpecVersionUploadResponse } from '@nathapp/fleet-protocol';
+import { isStorableRecordText, type ThreadSpecVersionUploadResponse } from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import type { Logger } from '../logger';
 import { featureDirFor } from '../paths/safe-segment';
@@ -58,6 +60,144 @@ export interface ThreadSpecUploaderOptions {
   readonly sleep: Sleep;
   /** The whole budget `close` may spend; defaults to `THREAD_SPEC_UPLOAD_CLOSE_MS`. */
   readonly closeMs?: number;
+}
+
+/** Why a spec file could not be opened for upload (branch fix B3). */
+export type SpecOpenRefusal =
+  | 'refused-path'
+  | 'missing'
+  | 'symlink'
+  | 'not-file'
+  | 'too-large'
+  | 'changed'
+  | 'error';
+
+/** A checked spec file whose handle is the only way its bytes are read. */
+export type OpenSpecResult =
+  | {
+    readonly ok: true;
+    readonly size: number;
+    /** Reads exactly the checked size from the open handle; null when the file changed under it. */
+    readonly readBounded: () => Promise<Buffer | null>;
+    readonly close: () => Promise<void>;
+  }
+  | {
+    readonly ok: false;
+    readonly reason: SpecOpenRefusal;
+    readonly error?: string;
+    readonly bytes?: number;
+  };
+
+type PathCheck =
+  | { status: 'ok' }
+  | { status: 'missing' }
+  | { status: 'symlink' }
+  | { status: 'error'; error: string };
+
+/**
+ * Branch fix B3: opens a worktree's spec file without following a symlink anywhere on the path from the checkout
+ * root, verifies the opened inode is still the checked path inside that root, and reads a bounded number of bytes
+ * from the handle — never by reopening the pathname. A symlinked ancestor (`.nax`, `features` or the feature
+ * directory), a symlinked file, a non-regular file, an oversized file and a file swapped after the checks are all
+ * refused before any host content can become a project-visible draft.
+ */
+export async function openSpecForUpload(
+  dir: string,
+  feature: string,
+  maxBytes: number = THREAD_SPEC_MAX_BYTES,
+): Promise<OpenSpecResult> {
+  try {
+    // Refuses a feature that is not a plain path segment before any path is built.
+    featureDirFor(dir, feature);
+  } catch (error) {
+    return { ok: false, reason: 'refused-path', error: errorMessage(error) };
+  }
+  let root: string;
+  try {
+    root = await realpath(dir);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
+    return { ok: false, reason: 'error', error: errorMessage(error) };
+  }
+  const segments = ['.nax', 'features', feature, SPEC_FILE];
+  const checked = await checkComponents(root, segments);
+  if (checked.status !== 'ok') return refusalOf(checked);
+  const target = join(root, ...segments);
+  let handle: FileHandle;
+  try {
+    // O_NOFOLLOW refuses a symlink at the final component at open time (the ancestor walk above covers the rest).
+    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
+    if (code === 'ELOOP') return { ok: false, reason: 'symlink' };
+    return { ok: false, reason: 'error', error: errorMessage(error) };
+  }
+  let keep = false;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return { ok: false, reason: 'not-file' };
+    if (stat.size > maxBytes) return { ok: false, reason: 'too-large', bytes: stat.size };
+    // Re-check after the open: the path is still symlink-free and names the very file this handle holds.
+    const recheck = await checkComponents(root, segments);
+    if (recheck.status !== 'ok') return { ok: false, reason: 'changed' };
+    const current = await lstat(target).catch(() => null);
+    if (current === null || current.isSymbolicLink() || current.dev !== stat.dev || current.ino !== stat.ino) {
+      return { ok: false, reason: 'changed' };
+    }
+    const resolved = await realpath(target).catch(() => null);
+    if (resolved !== target) return { ok: false, reason: 'changed' };
+    const expectedSize = stat.size;
+    keep = true;
+    return {
+      ok: true,
+      size: expectedSize,
+      readBounded: () => readBounded(handle, expectedSize),
+      close: () => handle.close(),
+    };
+  } catch (error) {
+    return { ok: false, reason: 'error', error: errorMessage(error) };
+  } finally {
+    if (!keep) await handle.close().catch(() => undefined);
+  }
+}
+
+/** Walks every component from the canonical root, reporting the first symlink or missing component. */
+async function checkComponents(root: string, segments: readonly string[]): Promise<PathCheck> {
+  let current = root;
+  for (const segment of segments) {
+    current = join(current, segment);
+    try {
+      const info = await lstat(current);
+      if (info.isSymbolicLink()) return { status: 'symlink' };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return { status: 'missing' };
+      return { status: 'error', error: errorMessage(error) };
+    }
+  }
+  return { status: 'ok' };
+}
+
+function refusalOf(check: Exclude<PathCheck, { status: 'ok' }>): OpenSpecResult {
+  if (check.status === 'error') return { ok: false, reason: 'error', error: check.error };
+  return { ok: false, reason: check.status };
+}
+
+/** Reads exactly `expectedSize` bytes from the handle and refuses any growth (the file changed under the checks). */
+async function readBounded(handle: FileHandle, expectedSize: number): Promise<Buffer | null> {
+  const buffer = Buffer.allocUnsafe(expectedSize);
+  let offset = 0;
+  while (offset < expectedSize) {
+    const { bytesRead } = await handle.read(buffer, offset, expectedSize - offset, offset);
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  if (offset !== expectedSize) return null;
+  const probe = Buffer.allocUnsafe(1);
+  const { bytesRead } = await handle.read(probe, 0, 1, offset);
+  return bytesRead > 0 ? null : buffer;
 }
 
 /**
@@ -147,38 +287,37 @@ export class ThreadSpecUploader {
       jobId: this.options.jobId, feature: target.feature,
       ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
     };
-    let path: string;
+    let opened: OpenSpecResult;
     try {
-      // The feature is a server-supplied path segment: `featureDirFor` refuses one that is not a plain segment.
-      path = join(featureDirFor(target.dir, target.feature), SPEC_FILE);
+      opened = await openSpecForUpload(target.dir, target.feature);
     } catch (error) {
-      this.options.log.warn('thread spec path refused', { ...fields, error: errorMessage(error) });
+      this.options.log.warn('thread spec could not be read', { ...fields, error: errorMessage(error) });
+      return;
+    }
+    if (!opened.ok) {
+      this.logRefusal(opened, fields);
       return;
     }
     let bytes: Buffer;
     try {
-      const stat = await lstat(path);
-      if (!stat.isFile()) {
-        this.options.log.warn('thread spec is not a regular file', fields);
+      const read = await opened.readBounded();
+      if (read === null) {
+        this.options.log.warn('thread spec changed while it was read', fields);
         return;
       }
-      if (stat.size > THREAD_SPEC_MAX_BYTES) {
-        this.options.log.warn('thread spec is too large to upload', { ...fields, bytes: stat.size });
-        return;
-      }
-      bytes = await readFile(path);
+      bytes = read;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') this.options.log.warn('thread spec is missing', fields);
-      else this.options.log.warn('thread spec could not be read', { ...fields, error: errorMessage(error) });
+      this.options.log.warn('thread spec could not be read', { ...fields, error: errorMessage(error) });
       return;
-    }
-    if (bytes.byteLength > THREAD_SPEC_MAX_BYTES) {
-      this.options.log.warn('thread spec is too large to upload', { ...fields, bytes: bytes.byteLength });
-      return;
+    } finally {
+      await opened.close().catch(() => undefined);
     }
     // The API validates `sha256` against the content it receives, so hash the text that is sent, not the raw file.
     const content = bytes.toString('utf8');
+    if (!isStorableRecordText(content)) {
+      this.options.log.warn('thread spec is not storable text', fields);
+      return;
+    }
     const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
     const key = target.repoId ?? '';
     if (!force && this.acknowledged.get(key) === sha256) return;
@@ -194,6 +333,33 @@ export class ThreadSpecUploader {
       this.options.log.warn('thread spec upload refused', { ...fields, reason: answer.reason, sha256 });
     } catch (error) {
       this.options.log.warn('thread spec upload failed', { ...fields, error: errorMessage(error) });
+    }
+  }
+
+  /** One warning per refusal reason, worded for the operator reading the runner log. */
+  private logRefusal(opened: Extract<OpenSpecResult, { ok: false }>, fields: Record<string, unknown>): void {
+    switch (opened.reason) {
+      case 'refused-path':
+        this.options.log.warn('thread spec path refused', { ...fields, ...(opened.error === undefined ? {} : { error: opened.error }) });
+        return;
+      case 'missing':
+        this.options.log.warn('thread spec is missing', fields);
+        return;
+      case 'symlink':
+        this.options.log.warn('thread spec path contains a symlink', fields);
+        return;
+      case 'not-file':
+        this.options.log.warn('thread spec is not a regular file', fields);
+        return;
+      case 'too-large':
+        this.options.log.warn('thread spec is too large to upload', { ...fields, bytes: opened.bytes ?? 0 });
+        return;
+      case 'changed':
+        this.options.log.warn('thread spec changed while it was read', fields);
+        return;
+      case 'error':
+        this.options.log.warn('thread spec could not be read', { ...fields, ...(opened.error === undefined ? {} : { error: opened.error }) });
+        return;
     }
   }
 }

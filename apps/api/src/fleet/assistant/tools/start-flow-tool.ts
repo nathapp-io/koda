@@ -52,6 +52,16 @@ export interface StartFlowInput {
 /** One covered worktree and its cost cap, in 1/10000 USD. */
 interface CoveredWorktree { worktree: ThreadWorktreeRecord; capUnits: number }
 
+/**
+ * Branch fix B2: the immutable bundle the approval card showed. Preview resolves the worktrees, their published
+ * commits, their effective caps and the roles once; the proposal is frozen into the approval request and handed back
+ * to `execute`, which refuses when the thread's coverage or any pinned commit no longer matches it.
+ */
+export interface StartFlowProposal {
+  repos: Array<{ repoId: string; specSha: string; costCapUsd: string }>;
+  roles: { reviewer: string; supervisor: string };
+}
+
 export function startFlowTool(
   threads: ThreadsService,
   bundle: FleetFlowBundleService,
@@ -76,23 +86,24 @@ export function startFlowTool(
      * its cap — and the total. Every refusal comes first, so a request that cannot start never becomes an action
      * in the inbox. `fleet.flow.create` is the key the caller must already hold to start a flow.
      */
-    async preview(ctx: ToolContext, input: StartFlowInput): Promise<string> {
+    async preview(ctx: ToolContext, input: StartFlowInput): Promise<{ text: string; proposal: StartFlowProposal }> {
       if (!(await ctx.can('fleet.flow.create'))) throw new ToolInputError('forbidden');
       const thread = await loadThread(threads, ctx);
       const covered = cover(thread, input.repos);
       for (const { worktree } of covered) assertPublished(worktree);
       // Refuses an ACP thread that named no roles; the preview itself words no roles.
-      rolesOf(thread, input.roles);
+      const roles = rolesOf(thread, input.roles);
       await assertNotBusy(bundle, thread.id, covered);
-      return maskSecrets(cardText(covered));
+      return { text: maskSecrets(cardText(covered)), proposal: proposalOf(covered, roles) };
     },
     /**
      * What an approve runs, inside the approval engine's execution transaction: the request it came from and its
-     * approver are read off the action context, the worktrees are read again so the pins are the published commits
-     * of the moment, a spec republished while the request waited is refused, and the bundle is started with that
-     * approval — its flows are never asked for again.
+     * approver are read off the action context, the worktrees are read again and compared with the proposal the
+     * owner approved (a changed repository set or published commit is `stale`), a spec republished while the request
+     * waited is refused, and the bundle is started from the frozen pins with that approval — its flows are never
+     * asked for again.
      */
-    async execute(ctx: ToolContext, input: StartFlowInput): Promise<string> {
+    async execute(ctx: ToolContext, input: StartFlowInput, proposalRaw?: unknown): Promise<string> {
       const approval = currentContext()?.approval;
       const requestId = approval?.requestId;
       const approverId = approval?.approverId;
@@ -101,27 +112,26 @@ export function startFlowTool(
       }
       const request = await approvals.findById(requestId);
       if (!request) throw new Error(`koda_start_flow approval request ${requestId} is gone`);
+      const proposal = parseProposal(proposalRaw);
       const thread = await loadThread(threads, ctx);
       const covered = cover(thread, input.repos);
       for (const { worktree } of covered) assertPublished(worktree);
       assertFresh(covered, request.createdAt);
-      const roles = rolesOf(thread, input.roles);
+      assertMatchesProposal(covered, proposal);
       try {
         const started = await bundle.start(
           {
             projectId: ctx.projectId,
             threadId: thread.id,
-            repos: covered.map(({ worktree, capUnits }) => ({
-              repoId: worktree.repoId,
-              specSha: worktree.publishedSha ?? '',
-              costCapUsd: usdString(capUnits),
-            })),
-            roles,
+            repos: proposal.repos.map(pin => ({ ...pin })),
+            roles: proposal.roles,
           },
           creatorOf(ctx),
           { approverId, requestId },
         );
-        const names = covered.map(({ worktree }) => worktree.repo ?? worktree.repoId).join(', ');
+        const names = proposal.repos
+          .map(pin => covered.find(({ worktree }) => worktree.repoId === pin.repoId)?.worktree.repo ?? pin.repoId)
+          .join(', ');
         return `started ${started.flows.length} flows: ${names}`;
       } catch (error) {
         const refusal = flowRefusal(error);
@@ -223,6 +233,76 @@ function cardText(covered: CoveredWorktree[]): string {
   const total = covered.reduce((sum, entry) => sum + entry.capUnits, 0);
   lines.push(`total $${usdString(total)}`);
   return lines.join('\n');
+}
+
+/** The immutable pins and roles the card showed, frozen into the approval request. */
+function proposalOf(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }): StartFlowProposal {
+  return {
+    repos: covered.map(({ worktree, capUnits }) => ({
+      repoId: worktree.repoId,
+      specSha: worktree.publishedSha ?? '',
+      costCapUsd: usdString(capUnits),
+    })),
+    roles,
+  };
+}
+
+const PROPOSAL_SHA = /^[a-f0-9]{40}$/;
+
+/**
+ * The proposal the approval request stored. It is server-written and frozen; a request without one (or with a value
+ * this tool never produced) cannot be executed safely, so it fails rather than falling back to a fresh resolution.
+ */
+function parseProposal(value: unknown): StartFlowProposal {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('koda_start_flow execution needs its frozen proposal');
+  }
+  const raw = value as Record<string, unknown>;
+  const repos = raw['repos'];
+  if (!Array.isArray(repos) || repos.length === 0 || repos.length > MAX_REPOS) {
+    throw new Error('koda_start_flow proposal has no repositories');
+  }
+  const pins = repos.map((item) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('koda_start_flow proposal pin is malformed');
+    }
+    const pin = item as Record<string, unknown>;
+    const { repoId, specSha, costCapUsd } = pin;
+    if (
+      typeof repoId !== 'string' || repoId.length === 0
+      || typeof specSha !== 'string' || !PROPOSAL_SHA.test(specSha)
+      || typeof costCapUsd !== 'string' || !isValidCostCapUsd(costCapUsd)
+    ) {
+      throw new Error('koda_start_flow proposal pin is malformed');
+    }
+    return { repoId, specSha, costCapUsd };
+  });
+  const roles = parseFlowRoles(raw['roles'], () => {
+    throw new Error('koda_start_flow proposal roles are malformed');
+  });
+  return { repos: pins, roles };
+}
+
+/**
+ * Branch fix B2: execution starts exactly the bundle the owner approved. A repository set, published commit or
+ * effective cap that differs from the proposal is `stale` — the card the owner approved is not what would run.
+ */
+function assertMatchesProposal(covered: CoveredWorktree[], proposal: StartFlowProposal): void {
+  if (covered.length !== proposal.repos.length) throw new ToolInputError('stale');
+  const currentByRepo = new Map(covered.map(entry => [entry.worktree.repoId, entry]));
+  for (const pin of proposal.repos) {
+    const current = currentByRepo.get(pin.repoId);
+    if (!current) throw new ToolInputError('stale', pin.repoId);
+    const name = current.worktree.repo ?? pin.repoId;
+    if ((current.worktree.publishedSha ?? '') !== pin.specSha) throw new ToolInputError('stale', name);
+    if (usdString(current.capUnits) !== pin.costCapUsd) throw new ToolInputError('stale', name);
+  }
+  const proposed = new Set(proposal.repos.map(pin => pin.repoId));
+  for (const entry of covered) {
+    if (!proposed.has(entry.worktree.repoId)) {
+      throw new ToolInputError('stale', entry.worktree.repo ?? entry.worktree.repoId);
+    }
+  }
 }
 
 /**

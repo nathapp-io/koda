@@ -3,7 +3,8 @@ import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
-import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
+import { projectPermissionsStub } from '../helpers/permission-nav'
+import type { ThreadDetailDto, ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thread-types'
 
 const file = webFile('components', 'fleet', 'threads', 'ThreadSpecApprovalBar.vue')
 const wt = (repoId: string, over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
@@ -12,35 +13,81 @@ const wt = (repoId: string, over: Partial<ThreadWorktreeDto> = {}): ThreadWorktr
   prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null }, latestSpecSha256: 'hash',
   publishedSpecSha256: 'hash', latestSpecVersion: 1, ...over,
 })
-const thread = (rows: ThreadWorktreeDto[]): ThreadDetailDto => ({
+const thread = (rows: ThreadWorktreeDto[], over: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
   id: 'th', kind: 'PROJECT', repoId: null, baseRef: null, feature: null, title: 'Thread', createdById: 'u', runnerId: null,
   backend: { kind: 'native', model: 'model-x' }, status: 'ACTIVE', archivedAt: null, skills: [], maxCostUsd: '5', costUsd: '0',
   tokens: null, specPath: null, pendingQuestion: null, session: null, lastActivityAt: '', createdAt: '', activeJob: null,
-  preApproval: null, sendRefusal: null, handoff: { plan: null, run: null }, worktrees: rows,
+  preApproval: null, sendRefusal: null, handoff: { plan: null, run: null }, worktrees: rows, ...over,
 })
-const settle = async () => { await Vue.nextTick(); await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
-const click = async (node: FakeNode | undefined) => { (node?.props.onClick as () => void)(); await settle() }
+const publishedWrite = (jobId: string, at = '2026-12-18T10:00:00.000Z'): ThreadWriteResult => ({
+  kind: 'published', jobId, at, sha: 'sha', paths: [], ignored: [],
+})
+const confirmedPublished = (repoId: string, jobId = `job-${repoId}`): ThreadWorktreeDto =>
+  wt(repoId, { writtenPaths: [], publishedSha: 'sha', lastWrite: publishedWrite(jobId) })
+const settle = async () => {
+  for (let i = 0; i < 4; i += 1) {
+    await Vue.nextTick()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  await Vue.nextTick()
+}
+const click = async (node: FakeNode | undefined) => {
+  expect(node).toBeDefined()
+  ;(node?.props.onClick as (() => void) | undefined)?.()
+  await settle()
+}
 
-async function mount(rows: ThreadWorktreeDto[], response: unknown = {}) {
+interface MountOptions {
+  rows?: ThreadWorktreeDto[]
+  response?: unknown
+  publish?: jest.Mock
+  keys?: string[]
+  userId?: string
+  thread?: ThreadDetailDto
+  publishTimeoutMs?: number
+}
+
+async function mount(over: MountOptions = {}) {
+  const rows = over.rows ?? [wt('r1')]
+  const response = over.response ?? {}
   const post = jest.fn(async (_path: string, _body: Record<string, unknown>) => {
-    if (response instanceof Error || (response !== null && typeof response === 'object' && 'status' in response && typeof response.status === 'number')) throw response
+    if (response instanceof Error || (response !== null && typeof response === 'object' && 'status' in response && typeof (response as { status: number }).status === 'number')) throw response
     return response
   })
-  const publish = jest.fn(async (_repoId: string) => ({ ok: true }))
+  const publish = over.publish ?? jest.fn(async (_repoId: string) => ({ ok: true }))
+  const keys = over.keys ?? ['thread.publish', 'fleet.flow.create', 'fleet.flow.start']
+  const userId = over.userId ?? 'u'
   const app = mountSfc(file, {
-    props: { slug: 'proj', thread: thread(rows), publish }, components: { ...uiStubs },
-    alias: { '~/composables/useApi': { useApi: () => ({ $api: { post } }), extractApiError: (error: unknown) => error instanceof Error ? error.message : (error as { data?: { message?: string } })?.data?.message ?? 'API error' } },
-    globals: { useI18n: () => enI18n() },
+    props: {
+      slug: 'proj',
+      thread: over.thread ?? thread(rows),
+      publish,
+      ...(over.publishTimeoutMs === undefined ? {} : { publishTimeoutMs: over.publishTimeoutMs }),
+    },
+    components: { ...uiStubs },
+    alias: {
+      '~/composables/useApi': {
+        useApi: () => ({ $api: { post } }),
+        extractApiError: (error: unknown) => error instanceof Error
+          ? error.message
+          : (error as { data?: { message?: string } })?.data?.message ?? 'API error',
+      },
+    },
+    globals: {
+      useI18n: () => enI18n(),
+      useAuth: () => ({ user: Vue.ref({ id: userId }) }),
+      useProjectPermissions: () => projectPermissionsStub(keys),
+    },
   })
   await settle()
-  return { app, post, publish }
+  return { app, post, publish, setThread: (next: ThreadDetailDto) => { app.setProps({ thread: next }) } }
 }
 
 describe('US-011 ThreadSpecApprovalBar', () => {
   test('AC-5, AC-10: renders repository rows with default caps and total; editing a cap updates total', async () => {
-    const { app } = await mount([wt('r1'), wt('r2')])
+    const { app } = await mount({ rows: [wt('r1'), wt('r2')] })
     expect(app.find('input').map(input => input.props.value)).toEqual([10, 10])
-    expect(app.find('[data-testid="bundle-total"]')[0] && app.textOf(app.find('[data-testid="bundle-total"]')[0])).toContain('20.00')
+    expect(app.textOf(app.find('[data-testid="bundle-total"]')[0])).toContain('20.00')
     expect(app.textOf(app.root)).toContain('owner/r1')
     expect(app.textOf(app.root)).toContain('feat/f-r2')
     const input = app.find('input')[0]
@@ -49,8 +96,9 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.textOf(app.find('[data-testid="bundle-total"]')[0])).toContain('14.00')
     app.unmount()
   })
+
   test('AC-5: only worktrees with stored specs render and enter the bundle body', async () => {
-    const { app, post } = await mount([wt('visible'), wt('hidden', { latestSpecVersion: null })])
+    const { app, post } = await mount({ rows: [wt('visible'), wt('hidden', { latestSpecVersion: null })] })
     expect(app.find('input')).toHaveLength(1)
     expect(app.textOf(app.root)).not.toContain('owner/hidden')
     await click(app.one('[data-testid="bundle-action"]'))
@@ -59,19 +107,105 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     })
     app.unmount()
   })
+
   test('AC-6, AC-11: publish step invokes each unpublished repo only; refreshed thread shows start step', async () => {
-    const { app, publish } = await mount([wt('r1', { writtenPaths: ['spec.md'] }), wt('r2')])
+    const { app, publish, setThread } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2')] })
     expect(app.textOf(app.one('[data-testid="bundle-action"]') as FakeNode)).toBe('Publish specs')
     await click(app.one('[data-testid="bundle-action"]'))
     expect(publish).toHaveBeenCalledTimes(1)
     expect(publish).toHaveBeenCalledWith('r1')
-    app.setProps({ thread: thread([wt('r1'), wt('r2')]) })
+    setThread(thread([confirmedPublished('r1'), wt('r2')]))
     await settle()
     expect(app.textOf(app.one('[data-testid="bundle-action"]') as FakeNode)).toBe('Approve & start flow')
     app.unmount()
   })
+
+  test('branch fix B4: two unpublished worktrees publish one at a time, waiting for the confirmed outcome', async () => {
+    let resolveR1!: (value: unknown) => void
+    let resolveR2!: (value: unknown) => void
+    const publish = jest.fn((repoId: string) => new Promise(resolve => {
+      if (repoId === 'r1') resolveR1 = resolve
+      else resolveR2 = resolve
+    })) as unknown as jest.Mock
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { writtenPaths: ['spec.md'] })]
+    const { app, publish: publishMock, setThread } = await mount({ rows, publish })
+
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(publishMock.mock.calls.map(call => call[0])).toEqual(['r1'])
+
+    resolveR1({ ok: true })
+    await settle()
+    // The POST answered, but the publish is not confirmed yet: the second repository must wait.
+    expect(publishMock.mock.calls.map(call => call[0])).toEqual(['r1'])
+
+    setThread(thread([confirmedPublished('r1'), (rows[1] as ThreadWorktreeDto)]))
+    await settle()
+    expect(publishMock.mock.calls.map(call => call[0])).toEqual(['r1', 'r2'])
+
+    resolveR2({ ok: true })
+    await settle()
+    setThread(thread([confirmedPublished('r1'), confirmedPublished('r2')]))
+    await settle()
+    expect(app.textOf(app.one('[data-testid="bundle-action"]') as FakeNode)).toBe('Approve & start flow')
+    app.unmount()
+  })
+
+  test('branch fix B4: a failed publish result stops the sequence and renders the API error', async () => {
+    const publish = jest.fn(async () => ({ ok: false, error: new Error('publish denied') })) as unknown as jest.Mock
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { writtenPaths: ['spec.md'] })]
+
+    const { app, publish: publishMock } = await mount({ rows, publish })
+    await click(app.one('[data-testid="bundle-action"]'))
+
+    expect(publishMock).toHaveBeenCalledTimes(1)
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('publish denied')
+    app.unmount()
+  })
+
+  test('branch fix B4: a publish that ends publish_failed stops before the next repository', async () => {
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { writtenPaths: ['spec.md'] })]
+
+    const { app, publish, setThread } = await mount({ rows })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(publish).toHaveBeenCalledTimes(1)
+    setThread(thread([
+      wt('r1', { writtenPaths: ['spec.md'], lastWrite: { kind: 'publish_failed', jobId: 'job-r1', at: '2026-12-18T10:00:00.000Z', reason: 'git_error' } }),
+      (rows[1] as ThreadWorktreeDto),
+    ]))
+    await settle()
+
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('Could not publish every spec.')
+    app.unmount()
+  })
+
+  test('branch fix B4: a pending publish approval stops the sequence and shows the waiting note', async () => {
+    const publish = jest.fn(async () => ({ ok: false, pendingApproval: 'req-1' })) as unknown as jest.Mock
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { writtenPaths: ['spec.md'] })]
+
+    const { app, publish: publishMock } = await mount({ rows, publish })
+    await click(app.one('[data-testid="bundle-action"]'))
+
+    expect(publishMock).toHaveBeenCalledTimes(1)
+    expect(app.one('[data-testid="bundle-waiting"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('branch fix B4: a publication that never confirms times out without dispatching the next repository', async () => {
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { writtenPaths: ['spec.md'] })]
+
+    const { app, publish } = await mount({ rows, publishTimeoutMs: 20 })
+    await click(app.one('[data-testid="bundle-action"]'))
+    await new Promise(resolve => setTimeout(resolve, 60))
+    await settle()
+
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('Timed out waiting for a publish to finish.')
+    app.unmount()
+  })
+
   test('AC-7, AC-9: sends one bundle with default roles and shows the approval wait response', async () => {
-    const { app, post } = await mount([wt('r1')], { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' })
+    const { app, post } = await mount({ rows: [wt('r1')], response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
     await click(app.one('[data-testid="bundle-action"]'))
     expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
       repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
@@ -79,8 +213,9 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.one('[data-testid="bundle-waiting"]')).toBeDefined()
     app.unmount()
   })
+
   test('AC-8: a status-409 API message is rendered without resetting entered caps', async () => {
-    const { app } = await mount([wt('r1')], { status: 409, data: { message: 'Bundle is stale for owner/r1' } })
+    const { app } = await mount({ rows: [wt('r1')], response: { status: 409, data: { message: 'Bundle is stale for owner/r1' } } })
     const input = app.find('input')[0]
     ;(input.props.onInput as (event: unknown) => void)({ target: { value: '4' } })
     await settle()
@@ -88,5 +223,65 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('Bundle is stale for owner/r1')
     expect(app.find('input')[0].props.value).toBe(4)
     app.unmount()
+  })
+
+  test('branch fix B5: an ACP-backed thread requires explicit reviewer and supervisor roles before submitting', async () => {
+    const acpThread = thread([wt('r1')], { backend: { kind: 'acp', agent: 'claude', model: 'claude-sonnet' } })
+    const { app, post } = await mount({ thread: acpThread })
+
+    expect(app.one('[data-testid="bundle-reviewer"]')).toBeDefined()
+    expect(app.one('[data-testid="bundle-supervisor"]')).toBeDefined()
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(post).not.toHaveBeenCalled()
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('Enter a reviewer model and a supervisor model.')
+
+    const reviewer = app.one('[data-testid="bundle-reviewer"]')
+    const supervisor = app.one('[data-testid="bundle-supervisor"]')
+    ;(reviewer?.props.onInput as (event: unknown) => void)({ target: { value: 'sonnet' } })
+    ;(supervisor?.props.onInput as (event: unknown) => void)({ target: { value: 'opus' } })
+    await settle()
+    await click(app.one('[data-testid="bundle-action"]'))
+
+    expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
+      repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10 }],
+      roles: { reviewer: 'sonnet', supervisor: 'opus' },
+    })
+    app.unmount()
+  })
+
+  test('branch fix B8: the start step needs both fleet.flow.create and fleet.flow.start', async () => {
+    const cases: Array<[string[], boolean]> = [
+      [[], true],
+      [['fleet.flow.create'], true],
+      [['fleet.flow.start'], true],
+      [['fleet.flow.create', 'fleet.flow.start'], false],
+      [['thread.publish', 'fleet.flow.create'], true],
+    ]
+    for (const [keys, disabled] of cases) {
+      const { app } = await mount({ rows: [wt('r1')], keys })
+      expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(disabled)
+      app.unmount()
+    }
+  })
+
+  test('branch fix B8: the publish step follows thread.publish with the creator/own-row rule', async () => {
+    const cases: Array<{ keys: string[]; userId: string; disabled: boolean; label: string }> = [
+      { keys: [], userId: 'u', disabled: true, label: 'no keys' },
+      { keys: ['fleet.flow.create', 'fleet.flow.start'], userId: 'u', disabled: true, label: 'flow keys do not publish' },
+      { keys: ['thread.publish.own'], userId: 'u', disabled: false, label: 'creator with own key' },
+      { keys: ['thread.publish.own'], userId: 'other', disabled: true, label: 'non-creator with own-only key' },
+      { keys: ['thread.publish'], userId: 'u', disabled: false, label: 'creator with any-row key' },
+      { keys: ['thread.publish'], userId: 'other', disabled: false, label: 'non-creator with any-row key' },
+    ]
+    for (const { keys, userId, disabled, label } of cases) {
+      const { app, publish } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] })], keys, userId })
+      const action = app.one('[data-testid="bundle-action"]')
+      expect({ label, disabled: action?.props.disabled }).toEqual({ label, disabled })
+      if (disabled) {
+        await click(action)
+        expect(publish).not.toHaveBeenCalled()
+      }
+      app.unmount()
+    }
   })
 })

@@ -1,4 +1,4 @@
-import { ValidationAppException } from '@nathapp/nestjs-common';
+import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { describe, expect, it, vi } from 'vitest';
 import { runWithActionContext } from '../../action-context/action-context';
 import type { ApprovalRequestRecord } from '../../approvals/domain/approval.domain';
@@ -77,12 +77,21 @@ describe('FleetFlowBundleCommand', () => {
 
   it('details answers null when the thread or one of its repositories no longer exists', async () => {
     const missingThread = setup();
-    missingThread.threads.get.mockRejectedValue(new Error('threads.notFound'));
+    missingThread.threads.get.mockRejectedValue(new NotFoundAppException({}, 'threads.notFound'));
     await expect(missingThread.command.details(requestFor(routeInput()))).resolves.toBeNull();
 
     const missingRepo = setup();
     missingRepo.repos.findIdentity.mockResolvedValue(null);
     await expect(missingRepo.command.details(requestFor(routeInput()))).resolves.toBeNull();
+  });
+
+  it('details rethrows an unexpected thread lookup failure instead of reading it as a missing thread (branch fix B10)', async () => {
+    const { command, threads, repos } = setup();
+    const failure = new Error('database unavailable');
+    threads.get.mockRejectedValue(failure);
+
+    await expect(command.details(requestFor(routeInput()))).rejects.toBe(failure);
+    expect(repos.findIdentity).not.toHaveBeenCalled();
   });
 
   it('parse normalizes the pins and roles and accepts its own JSON round-trip', () => {

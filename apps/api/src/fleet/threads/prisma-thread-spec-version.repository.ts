@@ -11,12 +11,11 @@ import type {
 } from './domain/thread-spec-version.domain';
 
 /**
- * The rows one page of a worktree's version list reads, and the pages one list read walks before it stops and logs.
- * The read answers the worktree's whole history: the loop walks every page, and the bound is only a safety stop —
- * 100 000 drafts, far past any real history, and a hit is logged rather than passed off as the whole list.
+ * The rows one page of a worktree's version list reads. The read answers the worktree's whole history: the keyset
+ * walk runs until a short page, and the only stop is a cursor that fails to move strictly below the previous one,
+ * which logs a warning instead of looping or answering a truncated list (branch fix B6).
  */
 const LIST_PAGE_SIZE = 200;
-const LIST_MAX_PAGES = 500;
 
 /**
  * thread-spec-panel-flow US-002: the `ThreadSpecVersion` table and the two mirror columns it owns on the worktree.
@@ -112,12 +111,13 @@ export class PrismaThreadSpecVersionRepository
    *
    * The read walks the history in pages keyed by `version` (`@@unique([worktreeId, version])`), so no stored draft is
    * left out however long the history is — an older draft the panel cannot reach would be a draft nobody can read.
-   * The page cap is a safety stop only: reaching it logs a warning instead of answering a truncated list silently.
+   * There is no page cap: every page must move the `version < cursor` lower bound strictly down, and a cursor that
+   * does not is logged and ends the walk instead of looping or answering a silently truncated list.
    */
   async listVersions(worktreeId: string): Promise<ThreadSpecVersionSummary[]> {
     const versions: ThreadSpecVersionSummary[] = [];
     let before: number | null = null;
-    for (let page = 1; page <= LIST_MAX_PAGES; page += 1) {
+    for (;;) {
       const rows = await this.prisma.client.threadSpecVersion.findMany({
         where: before === null ? { worktreeId } : { worktreeId, version: { lt: before } },
         orderBy: { version: 'desc' },
@@ -128,10 +128,16 @@ export class PrismaThreadSpecVersionRepository
         versions.push({ version: row.version, sha256: row.sha256, bytes: row.bytes, createdAt: row.createdAt });
       }
       if (rows.length < LIST_PAGE_SIZE) return versions;
-      before = rows[rows.length - 1].version;
+      const next = rows[rows.length - 1].version;
+      // Strict cursor progress is the termination proof: every version is a positive integer, so a cursor strictly
+      // below the previous bound walks a finite set. A page that does not move it (a broken query or a mutated row)
+      // stops instead of looping forever.
+      if (before !== null && next >= before) {
+        this.logger.warn(`thread spec versions: cursor did not advance for worktree ${worktreeId}`);
+        return versions;
+      }
+      before = next;
     }
-    this.logger.warn(`thread spec versions: list stopped after ${LIST_MAX_PAGES} pages for worktree ${worktreeId}`);
-    return versions;
   }
 
   /** US-003: one draft of the worktree, with its text, or null when that version is not stored. */

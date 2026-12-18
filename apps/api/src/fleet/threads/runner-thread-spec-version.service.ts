@@ -7,6 +7,7 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { FleetFenceException } from '../artifacts/bundle.exceptions';
+import { isStorableRecordText } from '../common/handoff-record';
 import { isThreadKind } from '../common/thread-jobs';
 import { FleetCommandType } from '../../common/enums';
 import { FLEET_JOB_REPOSITORY, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
@@ -135,9 +136,9 @@ function pickWorktree(worktrees: ThreadWorktreeRecord[], repoId: string | undefi
 
 /**
  * The query and body contract: `leaseEpoch` a non-negative integer, the body `{ repoId?, sha256, content }` with
- * `sha256` and `content` strings and `repoId` a non-empty string when present. A missing or unusable field is the
- * route's own 400; the value rules (`too_large`, `hash_mismatch`, `no_worktree`) are the route's domain refusals,
- * answered in the transaction below.
+ * `sha256` and `content` strings (content storable text: no NUL and no unpaired surrogate) and `repoId` a non-empty
+ * string when present. A missing or unusable field is the route's own 400; the value rules (`too_large`,
+ * `hash_mismatch`, `no_worktree`) are the route's domain refusals, answered in the transaction below.
  */
 function parseUpload(leaseEpochRaw: string | undefined, body: unknown): ParsedUpload {
   const bad = (reason: string): never => {
@@ -147,7 +148,9 @@ function parseUpload(leaseEpochRaw: string | undefined, body: unknown): ParsedUp
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return bad('body');
   const { repoId, sha256, content } = body as Record<string, unknown>;
   if (typeof sha256 !== 'string') return bad('sha256');
-  if (typeof content !== 'string') return bad('content');
+  // PostgreSQL TEXT cannot store a NUL, and an unpaired surrogate would be silently rewritten to U+FFFD by the
+  // driver, so the stored text (and its hash) would no longer be the text the runner sent (branch fix B7).
+  if (typeof content !== 'string' || !isStorableRecordText(content)) return bad('content');
   if (repoId !== undefined && repoId !== null && (typeof repoId !== 'string' || repoId.length === 0)) return bad('repoId');
   return {
     leaseEpoch: Number(leaseEpochRaw),

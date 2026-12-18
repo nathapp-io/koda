@@ -60,6 +60,9 @@ function setup(over: Setup = {}) {
 }
 
 const ABC = { sha256: sha('abc'), content: 'abc' };
+/** Branch fix B7: PostgreSQL TEXT and UTF-8 both refuse these, so the route rejects them as unusable input. */
+const NUL_CONTENT = 'a\0b';
+const SURROGATE_CONTENT = `a${String.fromCharCode(0xd800)}b`;
 const upload = (
   h: ReturnType<typeof setup>,
   over: { leaseEpoch?: string; body?: unknown } = {},
@@ -175,6 +178,12 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     ['a body without sha256', {}, { body: { content: 'abc' } }, 'threads.input', 400],
     ['a non-string sha256', {}, { body: { sha256: 1, content: 'abc' } }, 'threads.input', 400],
     ['a body without content', {}, { body: { sha256: sha('abc') } }, 'threads.input', 400],
+    ['a correct digest over content holding a NUL', {}, {
+      body: { sha256: sha(NUL_CONTENT), content: NUL_CONTENT },
+    }, 'threads.input', 400],
+    ['a correct digest over content holding an unpaired surrogate', {}, {
+      body: { sha256: sha(SURROGATE_CONTENT), content: SURROGATE_CONTENT },
+    }, 'threads.input', 400],
     ['an empty repoId', {}, { body: { ...ABC, repoId: '' } }, 'threads.input', 400],
     ['a job id that does not exist', { missingJob: true }, {}, 'fleet.jobs', 404],
   ] as Array<[string, Setup, { leaseEpoch?: string; body?: unknown }, string, number]>)(

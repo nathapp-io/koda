@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ValidationAppException } from '@nathapp/nestjs-common';
+import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { currentContext, type ActionContext } from '../../action-context/action-context';
 import type { ApprovalCommand } from '../../approvals/approval-command.registry';
 import { parseRouteInput } from '../../approvals/route/parse-route-input';
@@ -106,12 +106,18 @@ export class FleetFlowBundleCommand implements ApprovalCommand<FlowBundleRouteIn
   /**
    * The bundle card: one entry per pin, by `owner/name` and the worktree's own feature, with the
    * bundle's total cap as the four-place decimal every USD column holds. A repository or a thread that
-   * no longer exists answers null, so the request reads as one without a preview instead of failing.
+   * no longer exists answers null, so the request reads as one without a preview instead of failing;
+   * any other lookup failure is rethrown rather than disguised as a missing thread (branch fix B10).
    */
   async details(request: ApprovalRequestRecord): Promise<Record<string, unknown> | null> {
     const input = this.parse(request.input);
-    const thread = await this.threads.get(input.projectId, input.threadId).catch(() => null);
-    if (!thread) return null;
+    let thread: Awaited<ReturnType<ThreadsService['get']>>;
+    try {
+      thread = await this.threads.get(input.projectId, input.threadId);
+    } catch (error) {
+      if (error instanceof NotFoundAppException) return null;
+      throw error;
+    }
 
     const identities = await Promise.all(input.body.repos.map((pin) => this.repos.findIdentity(pin.repoId)));
     const repos: Array<Record<string, unknown>> = [];

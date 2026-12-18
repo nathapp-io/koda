@@ -48,6 +48,15 @@ describe('MCP writes through the approval gate', () => {
     expect(links.insert).not.toHaveBeenCalled();
     expect(tool.execute).not.toHaveBeenCalled();
   });
+  it('branch fix B2: stores a preview proposal in the gate input', async () => {
+    const { executor, gate, preview } = setup();
+    preview.mockResolvedValue({ text: 'Add comment preview', proposal: { repoIds: ['r1'] } } as never);
+    gate.mockResolvedValue({ status: 'executed', result: { text } } as never);
+    expect(await executor.executeFor(caller, call)).toEqual({ content: text, isError: false });
+    expect(gate).toHaveBeenCalledWith('comment.create', {
+      projectId: 'p1', threadId: null, jobId: null, args: { ref: 'WEB-1', body: 'from mcp' }, proposal: { repoIds: ['r1'] },
+    }, { projectId: 'p1' });
+  });
   it('answers a pending gate result without error and audits pending', async () => {
     const { executor, gate, rows, links } = setup();
     gate.mockResolvedValue({ status: 'pending', request: { id: 'r1' } } as never);

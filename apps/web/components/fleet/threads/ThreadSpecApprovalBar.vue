@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { extractApiError, useApi } from '~/composables/useApi'
 import { pendingApproval } from '~/lib/approval-requests'
 import { apiPath } from '~/lib/api-path'
-import { bundleBarState, bundleBody, bundleTotal } from '~/lib/thread-flow-bundle'
+import { bundleBarState, bundleBody, bundleTotal, publishOutcomeKey, PUBLISH_CONFIRM_TIMEOUT_MS } from '~/lib/thread-flow-bundle'
 import { panelWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -12,9 +12,13 @@ const props = defineProps<{
   slug: string
   thread: ThreadDetailDto
   publish: (repoId: string, openPr?: boolean) => Promise<unknown>
+  /** How long one publish may wait for its confirmed outcome; defaults to PUBLISH_CONFIRM_TIMEOUT_MS (branch fix B4). */
+  publishTimeoutMs?: number
 }>()
 const { t } = useI18n()
 const { $api } = useApi()
+const { permissions } = useProjectPermissions(props.slug)
+const auth = useAuth()
 const caps = reactive<Record<string, number>>({})
 const busy = ref(false)
 const error = ref('')
@@ -23,25 +27,136 @@ const worktrees = computed(() => panelWorktrees(props.thread))
 const step = computed(() => bundleBarState(worktrees.value))
 const total = computed(() => bundleTotal(worktrees.value.map(worktree => caps[worktree.repoId] ?? 10)))
 const unpublished = (worktree: ThreadWorktreeDto) => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || (worktree.latestSpecSha256 != null && worktree.latestSpecSha256 !== worktree.publishedSpecSha256)
+
+// Branch fix B8: each step needs the keys its route requires, with the creator/any-row ownership rule the publish
+// route applies. A gate only hides or disables the control; every API refusal still renders through extractApiError.
+const isCreator = computed(() => props.thread.createdById === auth.user.value?.id)
+const canPublish = computed(() => isCreator.value
+  ? permissions.value.hasOwn('thread.publish')
+  : permissions.value.has('thread.publish'))
+const canStart = computed(() => permissions.value.has('fleet.flow.create') && permissions.value.has('fleet.flow.start'))
+const canAct = computed(() => (step.value === 'publish' ? canPublish.value : canStart.value))
+
+// Branch fix B5: native threads inherit their model for both roles; an ACP-backed thread names them explicitly.
+const roleDefaults = computed(() => defaultFlowRoles(props.thread))
+const needsRoles = computed(() => roleDefaults.value.reviewer === '' || roleDefaults.value.supervisor === '')
+const roles = reactive({ reviewer: roleDefaults.value.reviewer, supervisor: roleDefaults.value.supervisor })
+const roleDefaultsKey = computed(() => `${props.thread.id}\u0000${roleDefaults.value.reviewer}\u0000${roleDefaults.value.supervisor}`)
+watch(roleDefaultsKey, () => {
+  roles.reviewer = roleDefaults.value.reviewer
+  roles.supervisor = roleDefaults.value.supervisor
+}, { immediate: true })
+/** The bundle route's role pattern (apps/api `flow-input.ts` `ROLE_RE`). */
+const ROLE_PATTERN = /^[A-Za-z0-9._:/\x5b\x5d=,-]{1,200}$/
+
 watch(worktrees, (rows) => {
   for (const worktree of rows) caps[worktree.repoId] ??= 10
 }, { immediate: true })
 
+/** The roles a submission carries, or null when an ACP thread's role inputs are missing or malformed. */
+function effectiveRoles(): { reviewer: string; supervisor: string } | null {
+  if (!needsRoles.value) return roleDefaults.value
+  const reviewer = roles.reviewer.trim()
+  const supervisor = roles.supervisor.trim()
+  if (!ROLE_PATTERN.test(reviewer) || !ROLE_PATTERN.test(supervisor)) return null
+  return { reviewer, supervisor }
+}
+
+/** Cancels any waiter still parked on a thread update when the bar disappears. */
+const publishWaiters = new Set<() => void>()
+onBeforeUnmount(() => {
+  for (const cancel of publishWaiters) cancel()
+})
+
+/** Resolves true when the thread prop is replaced before `timeoutMs`, false on timeout, cancellation or unmount. */
+function nextThreadChange(timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    let stop: (() => void) | null = null
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const finish = (changed: boolean): void => {
+      if (settled) return
+      settled = true
+      stop?.()
+      if (timer !== null) clearTimeout(timer)
+      publishWaiters.delete(cancel)
+      resolve(changed)
+    }
+    const cancel = (): void => finish(false)
+    publishWaiters.add(cancel)
+    stop = watch(() => props.thread, () => finish(true))
+    timer = setTimeout(() => finish(false), timeoutMs)
+  })
+}
+
+type PublishOutcome = { ok: true } | { ok: false; timedOut?: boolean }
+
+/**
+ * Branch fix B4: waits until the thread reports a new publish outcome for this worktree. The POST answering only
+ * means the runner was told to publish; the next repository must wait for the confirmed outcome (or its failure).
+ */
+async function awaitPublishOutcome(repoId: string, before: string): Promise<PublishOutcome> {
+  const timeoutMs = props.publishTimeoutMs ?? PUBLISH_CONFIRM_TIMEOUT_MS
+  const deadline = Date.now() + Math.max(1, timeoutMs)
+  for (;;) {
+    const current = worktrees.value.find(worktree => worktree.repoId === repoId)
+    if (current !== undefined && publishOutcomeKey(current) !== before) {
+      return current.lastWrite?.kind === 'published' ? { ok: true } : { ok: false }
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) return { ok: false, timedOut: true }
+    const changed = await nextThreadChange(remaining)
+    if (!changed) return { ok: false, timedOut: true }
+  }
+}
+
+function isPendingApprovalResult(result: unknown): boolean {
+  return result !== null && typeof result === 'object'
+    && typeof (result as { pendingApproval?: unknown }).pendingApproval === 'string'
+}
+
+function isFailedResult(result: unknown): result is { ok: false; error?: unknown } {
+  return result !== null && typeof result === 'object' && 'ok' in result && (result as { ok?: unknown }).ok === false
+}
+
+/** Branch fix B4: publish each unpublished worktree in turn, each only after the previous outcome is confirmed. */
+async function publishUnpublished(): Promise<void> {
+  for (const worktree of worktrees.value.filter(unpublished)) {
+    const before = publishOutcomeKey(worktree)
+    const result = await props.publish(worktree.repoId)
+    if (isPendingApprovalResult(result)) {
+      waiting.value = true
+      return
+    }
+    if (isFailedResult(result)) {
+      throw ('error' in result && result.error !== undefined
+        ? result.error
+        : new Error(t('fleet.threads.specPanel.bar.publishFailed')))
+    }
+    const outcome = await awaitPublishOutcome(worktree.repoId, before)
+    if (outcome.ok) continue
+    throw new Error(t(outcome.timedOut === true
+      ? 'fleet.threads.specPanel.bar.publishTimeout'
+      : 'fleet.threads.specPanel.bar.publishFailed'))
+  }
+}
+
 async function submit(): Promise<void> {
+  if (busy.value || worktrees.value.length === 0 || !canAct.value) return
   error.value = ''
   waiting.value = false
   busy.value = true
   try {
     if (step.value === 'publish') {
-      for (const worktree of worktrees.value.filter(unpublished)) {
-        const result = await props.publish(worktree.repoId)
-        if (result !== null && typeof result === 'object' && 'ok' in result && result.ok === false) {
-          throw ('error' in result ? result.error : new Error(t('fleet.threads.specPanel.bar.publishFailed')))
-        }
-      }
+      await publishUnpublished()
       return
     }
-    const body = bundleBody(worktrees.value, caps, defaultFlowRoles(props.thread))
+    const roleValues = effectiveRoles()
+    if (roleValues === null) {
+      error.value = t('fleet.threads.specPanel.bar.rolesRequired')
+      return
+    }
+    const body = bundleBody(worktrees.value, caps, roleValues)
     const result = await $api.post<unknown>(apiPath`/projects/${props.slug}/threads/${props.thread.id}/flow-bundles`, body)
     waiting.value = pendingApproval(result, 'fleet.flow.start')
   }
@@ -62,10 +177,18 @@ async function submit(): Promise<void> {
         <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
       </label>
     </div>
+    <div v-if="needsRoles" class="flex flex-wrap gap-2 text-xs">
+      <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.reviewer') }}
+        <input :value="roles.reviewer" type="text" data-testid="bundle-reviewer" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.reviewer = ($event.target as HTMLInputElement).value" />
+      </label>
+      <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.supervisor') }}
+        <input :value="roles.supervisor" type="text" data-testid="bundle-supervisor" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.supervisor = ($event.target as HTMLInputElement).value" />
+      </label>
+    </div>
     <p class="text-xs text-muted-foreground" data-testid="bundle-total">{{ t('fleet.threads.specPanel.bar.total', { total }) }}</p>
     <p v-if="error" role="alert" data-testid="bundle-error">{{ error }}</p>
     <p v-if="waiting" role="status" data-testid="bundle-waiting">{{ t('fleet.threads.specPanel.bar.waiting') }}</p>
-    <Button type="button" :disabled="busy || worktrees.length === 0" data-testid="bundle-action" @click="submit">
+    <Button type="button" :disabled="busy || worktrees.length === 0 || !canAct" data-testid="bundle-action" @click="submit">
       {{ step === 'publish' ? t('fleet.threads.specPanel.bar.publish') : t('fleet.threads.specPanel.bar.start') }}
     </Button>
   </section>

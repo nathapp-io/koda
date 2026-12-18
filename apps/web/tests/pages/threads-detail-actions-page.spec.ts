@@ -166,6 +166,8 @@ function mountPage(over: {
         setup: () => () => h('aside', { 'data-testid': 'thread-pr-status' }),
       }),
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" />' },
+      ThreadSpecPanel: inertThreadStub,
+      FleetThreadsThreadSpecPanel: inertThreadStub,
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" @click="$emit(\'changed\')" />' },
       ThreadTimeline: inertThreadStub,
       FleetThreadsThreadTimeline: inertThreadStub,

@@ -395,6 +395,31 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     expect(res.body.message).toBe(sentence('threads.input.400', { reason: 'content' }));
   });
 
+  it('branch fix B7: a correctly hashed draft holding a NUL answers 400 threads.input and stores nothing', async () => {
+    const s = await projectJobWithWorktree();
+    const content = 'a\0b';
+
+    const res = await upload(runner.apiKey, s.jobId, {
+      body: { repoId: world.repoId, sha256: sha(content), content },
+    }).expect(400);
+
+    expect(res.body.message).toBe(sentence('threads.input.400', { reason: 'content' }));
+    expect(await specVersionsOf(s.worktreeId)).toEqual([]);
+    expect((await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } })).latestSpecVersion).toBeNull();
+  });
+
+  it('branch fix B7: a correctly hashed draft holding an unpaired surrogate answers 400 threads.input and stores nothing', async () => {
+    const s = await projectJobWithWorktree();
+    const content = `a${String.fromCharCode(0xd800)}b`;
+
+    const res = await upload(runner.apiKey, s.jobId, {
+      body: { repoId: world.repoId, sha256: sha(content), content },
+    }).expect(400);
+
+    expect(res.body.message).toBe(sentence('threads.input.400', { reason: 'content' }));
+    expect(await specVersionsOf(s.worktreeId)).toEqual([]);
+  });
+
   it('a job id that does not exist answers 404 fleet.jobs', async () => {
     const res = await upload(runner.apiKey, 'no-such-job').expect(404);
 

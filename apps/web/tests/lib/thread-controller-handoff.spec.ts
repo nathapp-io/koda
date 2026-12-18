@@ -87,6 +87,17 @@ describe('US-002 thread-controller handoff actions', () => {
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
   })
 
+  test('branch fix B4: publish(repoId) reports a pending publish approval without reloading the thread', async () => {
+    const get = jest.fn(async () => thread())
+    const post = jest.fn(async () => ({ id: 'req-1', permissionKey: 'thread.publish', status: 'pending' }))
+    const h = makeHarness({ get, post })
+
+    const result = await h.ctl.publish('r1')
+
+    expect(result).toEqual({ ok: false, pendingApproval: 'req-1' })
+    expect(get).not.toHaveBeenCalled()
+  })
+
   test('US-002 AC-3: discard(repoId) posts that repository to the discard route', async () => {
     const h = makeHarness()
 

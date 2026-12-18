@@ -629,9 +629,21 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
    * Fleet S5a handoff (US-002): Publish and Discard post the worktree's repository; Plan and Run post their form body
    * with it. thread-grow-in-place US-014: every one of the four carries `repoId` — the repository of the row the
    * person acted on — because the routes resolve their worktree from it (`threads.noWorktree` when it names none).
+   *
+   * Branch fix B4: publish is approval-gated, so a held publish answers the approval-request summary (202) instead
+   * of dispatching a job; report it as `pendingApproval` exactly as send/discard do, so the approval bar stops
+   * before dispatching the next repository.
    */
-  const publish = (repoId: string, openPr?: boolean): Promise<ThreadActionResult> =>
-    postAction(`${threadPath}/publish`, openPr === true ? { repoId, openPr: true } : { repoId })
+  const publish = async (repoId: string, openPr?: boolean): Promise<ThreadActionResult> => {
+    try {
+      const answer = await deps.api.post(`${threadPath}/publish`, openPr === true ? { repoId, openPr: true } : { repoId })
+      if (pendingApproval(answer, 'thread.publish')) return { ok: false, pendingApproval: answer.id }
+      await reloadThread()
+      return { ok: true }
+    } catch (error: unknown) {
+      return { ok: false, error }
+    }
+  }
   const discard = (repoId: string): Promise<ThreadActionResult> => postAction(`${threadPath}/discard`, { repoId })
   const plan = (repoId: string, body: ThreadHandoffBody): Promise<ThreadActionResult> =>
     postAction(`${threadPath}/plan`, { ...body, repoId })
