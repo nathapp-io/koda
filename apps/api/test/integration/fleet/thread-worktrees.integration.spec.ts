@@ -45,6 +45,10 @@ interface WorktreeBody {
   writtenPaths: string[];
   specPublished: boolean;
   stale: boolean;
+  /** worktree-cleanup US-004: the cleanup fields every thread read now carries. */
+  unpublished: boolean;
+  removedAt: string | null;
+  removedReason: 'pr_done' | 'idle' | null;
 }
 
 describeIntegration('thread worktrees (PG, US-002)', () => {
@@ -288,6 +292,112 @@ describeIntegration('thread worktrees (PG, US-002)', () => {
     expect(await repo.findActiveWorktreeHolder(project.repoId, 'f', 'someone-else')).toBe(holder.id);
     expect(await repo.findActiveWorktreeHolder(project.repoId, 'f', holder.id)).toBeNull();
     expect(await repo.findActiveWorktreeHolder(project.repoId, 'another-feature', 'someone-else')).toBeNull();
+  });
+
+  /**
+   * worktree-cleanup US-004: a removed row holds nothing. A feature whose only holder row was removed is free again.
+   */
+  it('US-004 AC-5: findActiveWorktreeHolder answers null once the only row holding the feature was removed', async () => {
+    const project = await seedProjectRepo('removed-holder');
+    const holder = data<{ id: string }>(await createThread(project.slug, {
+      kind: 'PROJECT', title: 'Removed holder', backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    await prisma.threadWorktree.create({ data: {
+      threadId: holder.id, repoId: project.repoId, feature: 'f', baseRef: 'main', specPath: '.nax/features/f/spec.md',
+      removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'pr_done',
+    } });
+
+    expect(await repo.findActiveWorktreeHolder(project.repoId, 'f', null)).toBeNull();
+  });
+
+  it('US-004 AC-8: the thread read answers every worktree, removed ones included, with removedAt and removedReason', async () => {
+    const project = await seedProjectRepo('detail-removed');
+    const extra = (name: string) => prisma.fleetRepo.create({ data: {
+      projectId: project.projectId, provider: 'github', owner: 'acme', name, defaultBranch: 'main',
+      githubInstallationId: BigInt(77), createdById: world.ids.root,
+    } });
+    const second = await extra(`${project.repoName}-done`);
+    const third = await extra(`${project.repoName}-idle`);
+    const thread = data<{ id: string }>(await createThread(project.slug, {
+      kind: 'PROJECT', title: 'Removed rows', backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    const base = (repoId: string, feature: string, createdAt: string) => ({
+      threadId: thread.id, repoId, feature, baseRef: 'main', specPath: `.nax/features/${feature}/spec.md`, createdAt: new Date(createdAt),
+    });
+    await prisma.threadWorktree.create({ data: { ...base(project.repoId, 'live', '2026-10-14T00:00:00.000Z') } });
+    await prisma.threadWorktree.create({ data: {
+      ...base(second.id, 'done', '2026-10-15T00:00:00.000Z'),
+      removedAt: new Date('2026-10-16T10:00:00.000Z'), removedReason: 'pr_done',
+    } });
+    await prisma.threadWorktree.create({ data: {
+      ...base(third.id, 'idle', '2026-10-16T00:00:00.000Z'),
+      removedAt: new Date('2026-10-17T09:00:00.000Z'), removedReason: 'idle',
+    } });
+
+    const read = data<{ worktrees: WorktreeBody[] }>(
+      await request(server).get(`/api/projects/${project.slug}/threads/${thread.id}`).set(asDev()).expect(200),
+    );
+
+    expect(read.worktrees.map((row) => ({ repoId: row.repoId, removedAt: row.removedAt, removedReason: row.removedReason }))).toEqual([
+      { repoId: project.repoId, removedAt: null, removedReason: null },
+      { repoId: second.id, removedAt: '2026-10-16T10:00:00.000Z', removedReason: 'pr_done' },
+      { repoId: third.id, removedAt: '2026-10-17T09:00:00.000Z', removedReason: 'idle' },
+    ]);
+  });
+
+  it('US-004 AC-9: the thread read answers unpublished true for a live worktree with written paths', async () => {
+    const project = await seedProjectRepo('unpublished-paths');
+    const thread = data<{ id: string }>(await createThread(project.slug, {
+      kind: 'PROJECT', title: 'Draft paths', backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    await prisma.threadWorktree.create({ data: {
+      threadId: thread.id, repoId: project.repoId, feature: 'f', baseRef: 'main',
+      specPath: '.nax/features/f/spec.md', writtenPaths: ['docs/a.md'],
+    } });
+
+    const read = data<{ worktrees: WorktreeBody[] }>(
+      await request(server).get(`/api/projects/${project.slug}/threads/${thread.id}`).set(asDev()).expect(200),
+    );
+
+    expect(read.worktrees).toHaveLength(1);
+    expect(read.worktrees[0]).toMatchObject({ unpublished: true, removedAt: null, removedReason: null });
+  });
+
+  it('US-004 AC-10: the thread read answers unpublished false for a live worktree with no written paths and equal spec hashes', async () => {
+    const project = await seedProjectRepo('published-spec');
+    const thread = data<{ id: string }>(await createThread(project.slug, {
+      kind: 'PROJECT', title: 'Published spec', backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    await prisma.threadWorktree.create({ data: {
+      threadId: thread.id, repoId: project.repoId, feature: 'f', baseRef: 'main', specPath: '.nax/features/f/spec.md',
+      writtenPaths: [], publishedSha: 'a'.repeat(40), specPublished: true,
+      latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: 'c'.repeat(64),
+    } });
+
+    const read = data<{ worktrees: WorktreeBody[] }>(
+      await request(server).get(`/api/projects/${project.slug}/threads/${thread.id}`).set(asDev()).expect(200),
+    );
+
+    expect(read.worktrees).toHaveLength(1);
+    expect(read.worktrees[0]?.unpublished).toBe(false);
+  });
+
+  it('US-004: the thread read answers unpublished true when the newest draft differs from the published spec', async () => {
+    const project = await seedProjectRepo('draft-differs');
+    const thread = data<{ id: string }>(await createThread(project.slug, {
+      kind: 'PROJECT', title: 'Newer draft', backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    await prisma.threadWorktree.create({ data: {
+      threadId: thread.id, repoId: project.repoId, feature: 'f', baseRef: 'main', specPath: '.nax/features/f/spec.md',
+      writtenPaths: [], publishedSha: 'a'.repeat(40), specPublished: true,
+      latestSpecVersion: 2, latestSpecSha256: 'd'.repeat(64), publishedSpecSha256: 'c'.repeat(64),
+    } });
+
+    const read = data<{ worktrees: WorktreeBody[] }>(
+      await request(server).get(`/api/projects/${project.slug}/threads/${thread.id}`).set(asDev()).expect(200),
+    );
+
+    expect(read.worktrees[0]?.unpublished).toBe(true);
   });
 
   it('AC-12: a FleetThreadTurn row stores the repository it publishes or discards', async () => {

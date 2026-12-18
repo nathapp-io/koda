@@ -27498,6 +27498,23 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "diskUsage": {
+            "type": "object",
+            "nullable": true,
+            "description": "The last disk measurement the runner reported: thread directory bytes, workspace bytes and when it measured them; null until it reports one (worktree-cleanup US-004)",
+            "properties": {
+              "threadsBytes": {
+                "type": "number"
+              },
+              "workspaceBytes": {
+                "type": "number"
+              },
+              "measuredAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         },
         "required": [
@@ -27516,7 +27533,8 @@
           "online",
           "enabled",
           "lastSeenAt",
-          "createdAt"
+          "createdAt",
+          "diskUsage"
         ]
       },
       "UpdateRunnerDto": {
@@ -29862,6 +29880,24 @@
             "type": "string",
             "nullable": true
           },
+          "unpublished": {
+            "type": "boolean",
+            "description": "Whether the checkout holds work the owner has not published: a live worktree with written paths, or whose newest draft differs from the published spec (worktree-cleanup US-004)"
+          },
+          "removedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the runner reported this worktree removed, as an ISO instant; null while it is live (worktree-cleanup US-004)"
+          },
+          "removedReason": {
+            "nullable": true,
+            "enum": [
+              "pr_done",
+              "idle"
+            ],
+            "type": "string",
+            "description": "Why the worktree was removed: `pr_done` after a merged PR, `idle` after the TTL; null while it is live (worktree-cleanup US-004)"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -29892,6 +29928,9 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "unpublished",
+          "removedAt",
+          "removedReason",
           "createdAt",
           "updatedAt"
         ]
@@ -35033,7 +35072,7 @@
           "result": {
             "type": "object",
             "nullable": true,
-            "description": "The executed command's recorded result, null until the request executes; the shape is the command's own. An executed `vcs.sync.all` records the approved full import's fetch metadata, not a completed import: `syncType` `manual`, `issuesSynced` 0, `issuesSkipped` 0 and `tickets` always `[]` (the import itself runs after this commit), plus `fetchedIssues` (issues the import will process, after the allowedAuthors filter) and `capped` (the provider had more issues than the fetch returned). A request that failed records `{ error }` instead — the pre-check code, or `execution-failed` with the thrown error's `name`.",
+            "description": "The executed command's recorded result, null until the request executes; the shape is the command's own. An executed `vcs.sync.all` records the approved full import's fetch metadata, not a completed import: `syncType` `manual`, `issuesSynced` 0, `issuesSkipped` 0 and `tickets` always `[]` (the import itself runs after this commit), plus `fetchedIssues` (issues the import will process, after the allowedAuthors filter) and `capped` (the provider had more issues than the fetch returned). A request that failed records `{ error }` instead — the pre-check code, or `execution-failed` with the thrown error's `name` (and, for a tool input refusal, its `reason` and `detail`).",
             "example": {
               "syncType": "manual",
               "issuesSynced": 0,

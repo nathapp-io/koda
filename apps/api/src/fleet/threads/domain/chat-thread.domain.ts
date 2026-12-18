@@ -46,16 +46,21 @@ export const CHAT_THREAD_REPOSITORY = Symbol('CHAT_THREAD_REPOSITORY');
 /** One user's advance approval for the next flow created from this thread. */
 export interface ThreadPreApproval { userId: string; at: string; costCapUsd: string }
 
-/** Resolves an action's repository, never guessing between multiple checkouts. */
+/**
+ * Resolves an action's repository, never guessing between multiple checkouts. worktree-cleanup US-004: a removed
+ * row (`removedAt` set) is history, not a checkout the thread acts on, so it resolves to nothing — a route that
+ * addresses it answers 409 `threads.noWorktree`.
+ */
 export function resolveThreadWorktree(worktrees: ThreadWorktreeRecord[], repoId?: string): ThreadWorktreeRecord {
+  const live = worktrees.filter((row) => row.removedAt === null);
   if (repoId !== undefined) {
-    const worktree = worktrees.find((row) => row.repoId === repoId);
+    const worktree = live.find((row) => row.repoId === repoId);
     if (!worktree) throw new ConflictAppException({ repoId }, 'threads.noWorktree');
     return worktree;
   }
-  if (worktrees.length > 1) throw new ValidationAppException({ reason: 'repoId' }, 'threads.worktreeRequired');
-  if (!worktrees[0]) throw new ConflictAppException({}, 'threads.noWorktree');
-  return worktrees[0];
+  if (live.length > 1) throw new ValidationAppException({ reason: 'repoId' }, 'threads.worktreeRequired');
+  if (!live[0]) throw new ConflictAppException({}, 'threads.noWorktree');
+  return live[0];
 }
 
 /** Counter-based sequence allocation with a fallback past existing rows; caller holds the thread row lock. */
@@ -494,6 +499,7 @@ export interface ChatThreadRepository {
    * thread-grow-in-place US-002: the id of another ACTIVE thread holding a worktree of this repository and feature, or
    * null when none does. `exceptThreadId` excludes one thread (the opener's own, so a retried open is idempotent);
    * pass null to check every thread (a create has no id yet). Run inside the transaction that took `lockRepo`.
+   * worktree-cleanup US-004: a removed row (`removedAt` set) holds nothing.
    */
   findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null>;
   /**
@@ -502,6 +508,12 @@ export interface ChatThreadRepository {
    * holds; the (threadId, repoId) unique index answers a second row for the same repository.
    */
   insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord>;
+  /**
+   * worktree-cleanup US-004: deletes a removed worktree row so the repository can be opened fresh. Only a removed
+   * row is ever deleted (its spec versions cascade with it); a live row is left alone. The caller holds the job,
+   * thread and repository locks of its transaction, as the open path does.
+   */
+  deleteWorktree(id: string): Promise<void>;
   /**
    * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next — `prNumber` set,
    * `removedAt` null and `prState` not already `merged` or `closed` — each with its repository, least recently updated

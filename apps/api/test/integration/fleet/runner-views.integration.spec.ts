@@ -6,7 +6,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
  */
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
-import { PrismaClient } from '../../../src/generated/prisma/client';
+import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld, syncBody } from '../../helpers/fleet-fixtures';
@@ -128,6 +128,26 @@ describeIntegration('fleet runner views (PG)', () => {
     await request(server).get('/api/projects/web/fleet/runners').set(auth(world.tokens.outsider)).expect(403);
     await request(server).get('/api/projects/web/fleet/runners').set(auth(runner.apiKey)).expect(401);
     await request(server).get('/api/projects/nope/fleet/runners').set(auth(world.tokens.root)).expect(404);
+  });
+
+  /** worktree-cleanup US-004 AC-11: the admin runner list carries the stored disk measurement, or null. */
+  it('US-004 AC-11: lists diskUsage as stored for a runner that reported one and null for one that has not', async () => {
+    const usage = { threadsBytes: 4096, workspaceBytes: 8192, measuredAt: '2026-10-01T11:30:00.000Z' };
+    type Listed = { id: string; diskUsage: unknown };
+    const recordOf = async (id: string) => {
+      const page = data<{ records: Listed[] }>(
+        await request(server).get('/api/fleet/runners').set(auth(world.tokens.root)).expect(200),
+      );
+      return page.records.find((row) => row.id === id)?.diskUsage;
+    };
+    expect(await recordOf(runner.runnerId)).toBeNull();
+    await prisma.runner.update({ where: { id: runner.runnerId }, data: { diskUsage: usage } });
+    try {
+      expect(await recordOf(runner.runnerId)).toEqual(usage);
+    } finally {
+      await prisma.runner.update({ where: { id: runner.runnerId }, data: { diskUsage: Prisma.DbNull } });
+    }
+    expect(await recordOf(runner.runnerId)).toBeNull();
   });
 
   it('reports offline once lastSeenAt is older than FLEET_RUNNER_OFFLINE_SEC, whatever enabled says', async () => {

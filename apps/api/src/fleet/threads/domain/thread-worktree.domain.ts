@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client';
+import type { WorktreeRemovalReason } from '../../common/protocol';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
 
 /**
@@ -47,6 +48,23 @@ export interface ThreadWorktreeRecord {
    * its `published` line, or null when that publish had no committed spec.
    */
   publishedSpecSha256: string | null;
+  /**
+   * worktree-cleanup US-002: the PR state the refresher last read for this checkout's PR (open | draft | merged |
+   * closed), or null before a read.
+   */
+  prState: string | null;
+  /**
+   * worktree-cleanup US-004: when the runner reported this checkout removed, as an ISO instant — null while the
+   * checkout is live. A removed row stays for history and is left out of every execution consumer.
+   */
+  removedAt: string | null;
+  /** worktree-cleanup US-004: why it was removed (`pr_done` after a merged PR, `idle` after the TTL), null while live. */
+  removedReason: WorktreeRemovalReason | null;
+  /**
+   * worktree-cleanup US-004: the checkout holds work the owner has not published — a live row with written paths,
+   * or a live row whose newest draft hash differs from the published spec hash. A removed row never counts.
+   */
+  unpublished: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -74,6 +92,10 @@ export interface ThreadWorktreeRow {
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
   publishedSpecSha256: string | null;
+  prState: string | null;
+  removedAt: Date | null;
+  /** The column is a plain string; `mapThreadWorktree` narrows it to the two reasons this API writes. */
+  removedReason: string | null;
   createdAt: Date;
   updatedAt: Date;
   repo?: { owner: string; name: string } | null;
@@ -84,11 +106,25 @@ export interface ThreadWorktreeRow {
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
 export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord {
-  const { repo, lastWrite, ...rest } = row;
+  const { repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason, ...rest } = row;
+  const removedAt = storedRemovedAt ?? null;
+  const latestSpecSha256 = row.latestSpecSha256 ?? null;
+  const publishedSpecSha256 = row.publishedSpecSha256 ?? null;
+  const removedReason: WorktreeRemovalReason | null =
+    storedRemovedReason === 'pr_done' || storedRemovedReason === 'idle' ? storedRemovedReason : null;
   return {
     ...rest,
     repo: repo ? `${repo.owner}/${repo.name}` : null,
     lastWrite: (lastWrite as ThreadWriteResult | null) ?? null,
+    removedReason,
+    // worktree-cleanup US-004: the persistence instant as an ISO string; null while the checkout is live.
+    removedAt: removedAt === null ? null : removedAt.toISOString(),
+    // Unpublished work: a live checkout the owner wrote into, or whose newest uploaded draft is not the published
+    // spec. A removed row counts as nothing (US-005 owns the named archive helper).
+    unpublished: removedAt === null && (
+      (row.writtenPaths ?? []).length > 0
+      || (latestSpecSha256 !== null && latestSpecSha256 !== publishedSpecSha256)
+    ),
   };
 }
 

@@ -9,6 +9,7 @@ const a: ThreadWorktreeRecord = {
   lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null,
   prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  prState: null, removedAt: null, removedReason: null, unpublished: false,
   createdAt: new Date(), updatedAt: new Date(),
 };
 
@@ -29,5 +30,35 @@ describe('resolveThreadWorktree', () => {
   it('requires a repository for an ambiguous target', () => {
     expect(() => resolveThreadWorktree([a, { ...a, repoId: 'r2' }])).toThrow(ValidationAppException);
     expect(() => resolveThreadWorktree([a, { ...a, repoId: 'r2' }])).toThrow(expect.objectContaining({ prefix: 'threads.worktreeRequired', args: { reason: 'repoId' } }));
+  });
+});
+
+/**
+ * worktree-cleanup US-004: a removed row stays listed for history but resolves to nothing — a route addressing it
+ * answers 409 `threads.noWorktree` exactly as if the thread had no worktree on that repository.
+ */
+describe('resolveThreadWorktree with removed rows (worktree-cleanup US-004)', () => {
+  const removed = (over: Partial<ThreadWorktreeRecord> = {}): ThreadWorktreeRecord => ({
+    ...a, removedAt: '2026-10-17T00:00:00.000Z', removedReason: 'pr_done', ...over,
+  });
+
+  it('refuses 409 threads.noWorktree for a thread whose only worktree is removed', () => {
+    expect(() => resolveThreadWorktree([removed()])).toThrow(ConflictAppException);
+    expect(() => resolveThreadWorktree([removed()])).toThrow(expect.objectContaining({ prefix: 'threads.noWorktree', args: {} }));
+  });
+
+  it('refuses 409 threads.noWorktree with the repoId for a named removed worktree', () => {
+    const live = { ...a, id: 'w2', repoId: 'r2' };
+    const gone = removed({ id: 'w3', repoId: 'r3' });
+    expect(() => resolveThreadWorktree([live, gone], 'r3')).toThrow(expect.objectContaining({
+      prefix: 'threads.noWorktree', args: { repoId: 'r3' },
+    }));
+  });
+
+  it('resolves the live row beside a removed one, named or sole live', () => {
+    const live = { ...a, id: 'w2', repoId: 'r2' };
+    const gone = removed({ id: 'w3', repoId: 'r3' });
+    expect(resolveThreadWorktree([gone, live])).toBe(live);
+    expect(resolveThreadWorktree([gone, live], 'r2')).toBe(live);
   });
 });

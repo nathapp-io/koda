@@ -1546,7 +1546,9 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
     writtenPaths: ['a.md'], publishedSha: 's1', specPublished: true, lastWrite: null, stale: false,
     prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-    prReviewJobId: null, prReviewError: null, createdAt: new Date(0), updatedAt: new Date(0),
+    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+    prState: null, removedAt: null, removedReason: null,
+    createdAt: new Date(0), updatedAt: new Date(0),
     repo: { owner: 'acme', name: 'app' }, ...over,
   });
 
@@ -1616,7 +1618,8 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     await expect(repo.findActiveWorktreeHolder('R', 'f', 'T')).resolves.toBe('other');
     expect(findFirst).toHaveBeenCalledWith({
-      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, threadId: { not: 'T' } },
+      // worktree-cleanup US-004: a removed row holds nothing, so it never answers as a holder.
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, threadId: { not: 'T' }, removedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { threadId: true },
     });
@@ -1628,8 +1631,24 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     await expect(repo.findActiveWorktreeHolder('R', 'f', null)).resolves.toBeNull();
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' } },
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, removedAt: null },
     }));
+  });
+
+  it('US-004: findActiveWorktreeHolder answers null for the only holder once its row is removed', async () => {
+    const findFirst = vi.fn(async (args: { where: { removedAt?: unknown } }) => (args.where.removedAt === null ? null : { threadId: 'T' }));
+    const repo = repositoryOf({ threadWorktree: { findFirst } });
+
+    await expect(repo.findActiveWorktreeHolder('R', 'f', null)).resolves.toBeNull();
+  });
+
+  it('US-004: deleteWorktree deletes only the removed row it names, so a live row is never deleted', async () => {
+    const deleteMany = vi.fn(async () => ({ count: 1 }));
+    const repo = repositoryOf({ threadWorktree: { deleteMany } });
+
+    await repo.deleteWorktree('tw1');
+
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'tw1', removedAt: { not: null } } });
   });
 
   it('listWorktrees reads the thread\'s rows with the shared worktree include', async () => {
@@ -1640,6 +1659,21 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     expect(findMany).toHaveBeenCalledWith({ where: { threadId: 'T' }, ...worktreesInclude.worktrees });
     expect(worktree).toMatchObject({ id: 'tw1', repo: 'acme/app', feature: 'f' });
+  });
+
+  it('US-004: listWorktrees keeps returning removed rows, mapping removedAt to an ISO string and the reason', async () => {
+    const findMany = vi.fn(async () => [worktreeRow({
+      removedAt: new Date('2026-10-17T03:04:05.000Z'), removedReason: 'idle', prState: 'merged',
+    })]);
+    const repo = repositoryOf({ threadWorktree: { findMany } });
+
+    const [worktree] = await repo.listWorktrees('T');
+
+    // No removedAt filter on the history read: a removed row stays listed.
+    expect(findMany).toHaveBeenCalledWith({ where: { threadId: 'T' }, ...worktreesInclude.worktrees });
+    expect(worktree).toMatchObject({
+      repo: 'acme/app', removedAt: '2026-10-17T03:04:05.000Z', removedReason: 'idle', prState: 'merged', unpublished: false,
+    });
   });
 
   it('threadGate answers the thread\'s kind and status for the open-worktree route', async () => {
@@ -1749,7 +1783,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     expect(queryRaw).toHaveBeenCalled();
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' } },
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, removedAt: null },
     }));
     expect(thread.worktrees).toEqual([expect.objectContaining({ id: 'tw1', repo: 'acme/app', feature: 'f' })]);
   });

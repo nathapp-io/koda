@@ -13,6 +13,8 @@ describe('thread-worktree domain mapping (US-002)', () => {
     prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
     // thread-spec-panel-flow US-002: a worktree with no uploaded draft and no published-spec hash.
     latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+    // worktree-cleanup US-002: PR state and removal columns, unset on a live checkout.
+    prState: null, removedAt: null, removedReason: null,
     createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     repo: { owner: 'acme', name: 'app' }, ...over,
   });
@@ -25,6 +27,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       stale: true, prUrl: 'https://github.com/acme/app/pull/7', prNumber: 7, prError: null,
       prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
       latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+      prState: null, removedAt: null, removedReason: null, unpublished: true,
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -46,6 +49,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       stale: true, prUrl: 'https://github.com/acme/app/pull/7', prNumber: 7, prError: null,
       prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
       latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+      prState: null, removedAt: null, removedReason: null, unpublished: true,
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -79,5 +83,71 @@ describe('thread-worktree domain mapping (US-002)', () => {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
     });
+  });
+
+  /**
+   * worktree-cleanup US-004 AC-13: adding the cleanup fields keeps every previously mapped value verbatim — the
+   * `owner/name` repository label, the stored `lastWrite` object and each column — and maps the persistence
+   * `removedAt` Date to an ISO string beside the removal reason and PR state.
+   */
+  it('US-004 AC-13: retains every previously mapped field when cleanup fields are added', () => {
+    const lastWrite = { kind: 'published', jobId: 'j9', at: '2026-10-15T06:30:00.000Z', sha: 's9', paths: ['docs/a.md'], ignored: ['tmp'] };
+    const removedAt = new Date('2026-10-16T12:00:00.000Z');
+    const mapped = mapThreadWorktree(row({
+      id: 'tw9', threadId: 'T9', repoId: 'R9', feature: 'auth', baseRef: 'develop',
+      specPath: '.nax/features/auth/spec.md', writtenPaths: ['docs/a.md'], publishedSha: 's9', specPublished: true,
+      lastWrite, stale: true, prUrl: 'https://github.com/acme/app/pull/9', prNumber: 9, prError: 'boom',
+      prRequestedById: 'U9', prRequestedByType: 'AGENT', prReviewJobId: 'j10', prReviewError: null,
+      latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: 'd'.repeat(64),
+      prState: 'merged', removedAt, removedReason: 'pr_done',
+      createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
+      repo: { owner: 'acme', name: 'app' },
+    }));
+
+    expect(mapped).toEqual({
+      id: 'tw9', threadId: 'T9', repoId: 'R9', repo: 'acme/app', feature: 'auth', baseRef: 'develop',
+      specPath: '.nax/features/auth/spec.md', writtenPaths: ['docs/a.md'], publishedSha: 's9', specPublished: true,
+      lastWrite, stale: true, prUrl: 'https://github.com/acme/app/pull/9', prNumber: 9, prError: 'boom',
+      prRequestedById: 'U9', prRequestedByType: 'AGENT', prReviewJobId: 'j10', prReviewError: null,
+      latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: 'd'.repeat(64),
+      prState: 'merged', removedAt: '2026-10-16T12:00:00.000Z', removedReason: 'pr_done', unpublished: false,
+      createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
+    });
+  });
+
+  it('US-004: keeps an idle removal with its ISO timestamp', () => {
+    const mapped = mapThreadWorktree(row({ removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'idle' }));
+    expect(mapped.removedAt).toBe('2026-10-17T00:00:00.000Z');
+    expect(mapped.removedReason).toBe('idle');
+  });
+
+  it('US-004 AC-9: a live worktree with written paths has unpublished work', () => {
+    expect(mapThreadWorktree(row({ writtenPaths: ['docs/a.md'], removedAt: null })).unpublished).toBe(true);
+  });
+
+  it('US-004 AC-10: a live worktree with no written paths and equal spec hashes has no unpublished work', () => {
+    const mapped = mapThreadWorktree(row({
+      writtenPaths: [], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: 'a'.repeat(64), removedAt: null,
+    }));
+    expect(mapped.unpublished).toBe(false);
+  });
+
+  it('US-004: a live worktree whose draft hash differs from the published spec hash has unpublished work', () => {
+    expect(mapThreadWorktree(row({
+      writtenPaths: [], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: 'b'.repeat(64), removedAt: null,
+    })).unpublished).toBe(true);
+  });
+
+  it('US-004: a live worktree with a draft and no published spec hash has unpublished work', () => {
+    expect(mapThreadWorktree(row({
+      writtenPaths: [], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: null, removedAt: null,
+    })).unpublished).toBe(true);
+  });
+
+  it('US-004: a removed worktree never has unpublished work, even with written paths or a newer draft', () => {
+    expect(mapThreadWorktree(row({
+      writtenPaths: ['docs/a.md'], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: null,
+      removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'idle',
+    })).unpublished).toBe(false);
   });
 });

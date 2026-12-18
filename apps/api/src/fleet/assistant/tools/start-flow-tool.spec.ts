@@ -35,6 +35,8 @@ interface WorktreeOptions {
   latestSpecSha256?: string | null;
   publishedSpecSha256?: string | null;
   lastWrite?: ThreadWorktreeRecord['lastWrite'];
+  /** worktree-cleanup US-004: an ISO removal instant, so the row is excluded from every cover. */
+  removedAt?: string | null;
 }
 
 /** One worktree of the thread: published with a matching spec hash unless the caller says otherwise. */
@@ -65,6 +67,10 @@ function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
     latestSpecVersion: options.latestSpecVersion === undefined ? 1 : options.latestSpecVersion,
     latestSpecSha256: options.latestSpecSha256 === undefined ? publishedSpecSha256 : options.latestSpecSha256,
     publishedSpecSha256,
+    prState: null,
+    removedAt: options.removedAt ?? null,
+    removedReason: options.removedAt === undefined || options.removedAt === null ? null : 'pr_done',
+    unpublished: false,
     createdAt: new Date('2026-12-18T09:00:00.000Z'),
     updatedAt: new Date('2026-12-18T09:00:00.000Z'),
   };
@@ -308,6 +314,41 @@ describe('koda_start_flow preview (US-008)', () => {
     const { tool, context } = harness({ thread });
 
     expect((await previewFailure(tool, context, {})).reason).toBe('unpublished');
+  });
+
+  /**
+   * worktree-cleanup US-004 AC-12: a removed worktree stays listed on the thread detail but is left out of the
+   * cover, so a start flow never pins the repository the runner already dropped — however it was published.
+   */
+  const removedLib = () => worktree({
+    repoId: 'r2', repo: 'acme/lib', feature: 'add-cache', publishedSha: SHA_LIB, publishedSpecSha256: SPEC_HASH_LIB,
+    removedAt: '2026-10-17T00:00:00.000Z',
+  });
+  const threadWithRemovedLib = () => threadOf({ worktrees: [worktree(), removedLib()] } as Partial<ChatThreadDetail>);
+
+  it('US-004 AC-12: covers only the live worktree when the other row is removed, though it holds a publishedSha', async () => {
+    const { tool, context } = harness({ thread: threadWithRemovedLib() });
+
+    const proposal = await proposalOf(tool, context, {});
+
+    expect(proposal.repos).toEqual([{ repoId: 'r1', specSha: SHA_APP, costCapUsd: '10' }]);
+    expect(await previewOf(tool, context, {})).not.toContain('acme/lib');
+  });
+
+  it('US-004 AC-12: refuses a named repository whose worktree row is removed as no_worktree', async () => {
+    const { tool, context } = harness({ thread: threadWithRemovedLib() });
+
+    const failure = await previewFailure(tool, context, { repos: [{ repo: 'acme/lib' }] });
+
+    expect(failure.reason).toBe('no_worktree');
+  });
+
+  it('US-004: refuses a thread whose only worktree row is removed as no_worktree, not unpublished', async () => {
+    const { tool, context } = harness({ thread: threadOf({ worktrees: [removedLib()] } as Partial<ChatThreadDetail>) });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('no_worktree');
   });
 
   it('AC-6: refuses a repo that is not a worktree of the thread', async () => {

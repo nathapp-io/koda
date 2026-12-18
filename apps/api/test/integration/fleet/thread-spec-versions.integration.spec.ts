@@ -152,6 +152,22 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     expect(body<UploadAnswer>(res)).toEqual({ ok: true, version: 1, created: true });
   });
 
+  it('US-004 AC-3: an upload naming a removed worktree answers no_worktree and stores nothing', async () => {
+    const s = await projectJobWithWorktree();
+    const second = await addRepo('removed-upload');
+    const removed = await addWorktree(s.threadId, second.id, 'gone');
+    await prisma.threadWorktree.update({
+      where: { id: removed.id }, data: { removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'pr_done' },
+    });
+
+    const res = await upload(runner.apiKey, s.jobId, { body: { repoId: second.id, ...AC1_BODY } }).expect(200);
+
+    expect(body<UploadAnswer>(res)).toEqual({ ok: false, reason: 'no_worktree' });
+    expect(await specVersionsOf(removed.id)).toEqual([]);
+    expect(await specVersionsOf(s.worktreeId)).toEqual([]);
+    expect((await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } })).latestSpecVersion).toBeNull();
+  });
+
   it('AC-2: the worktree mirrors version 1 and its one ThreadSpecVersion row holds the content', async () => {
     const s = await projectJobWithWorktree();
 

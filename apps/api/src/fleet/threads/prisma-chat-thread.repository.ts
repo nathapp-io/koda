@@ -387,11 +387,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * thread-grow-in-place US-002: the ACTIVE thread whose worktree already holds this repository and feature. The
    * `(repoId, feature)` index serves the lookup, and `exceptThreadId` leaves the opener's own row out so a retried
    * open is idempotent. A PROJECT thread's row counts: it is the one an open or a REPO create may collide with.
+   * worktree-cleanup US-004: a removed row (`removedAt` set) no longer holds the feature.
    */
   async findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null> {
     const row = await this.prisma.client.threadWorktree.findFirst({
       where: {
-        repoId, feature, thread: { status: 'ACTIVE' },
+        repoId, feature, removedAt: null, thread: { status: 'ACTIVE' },
         ...(exceptThreadId === null ? {} : { threadId: { not: exceptThreadId } }),
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -406,6 +407,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       data: input, include: THREAD_WITH_WORKTREES.worktrees.include,
     });
     return mapThreadWorktree(row);
+  }
+
+  /**
+   * worktree-cleanup US-004: deletes a removed worktree row so the repository can be opened fresh; its spec versions
+   * cascade with it. The `removedAt` guard keeps the statement from touching a live row, and a row already deleted
+   * by another path matches nothing.
+   */
+  async deleteWorktree(id: string): Promise<void> {
+    await this.prisma.client.threadWorktree.deleteMany({ where: { id, removedAt: { not: null } } });
   }
 
   /**
@@ -1897,6 +1907,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const aggregate = await this.prisma.client.chatThread.findUniqueOrThrow({
         where: { id: thread.id },
         select: { worktrees: {
+          // worktree-cleanup US-004: a removed checkout is history; the session is told only of the live ones.
+          where: { removedAt: null },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select: { feature: true, repo: { select: { owner: true, name: true } } },
         } },

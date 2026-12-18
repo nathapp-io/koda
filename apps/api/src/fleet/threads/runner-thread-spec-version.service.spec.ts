@@ -17,6 +17,7 @@ const WORKTREE = {
   stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
   prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  prState: null, removedAt: null, removedReason: null, unpublished: false,
   createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
 
@@ -150,6 +151,36 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     await expect(upload(h)).resolves.toEqual({ ok: false, reason: 'no_worktree' });
 
     expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  /** worktree-cleanup US-004 AC-3: a removed row is left out of the upload lookup. */
+  const REMOVED = {
+    ...WORKTREE, id: 'w2', repoId: 'R2', removedAt: '2026-10-17T00:00:00.000Z', removedReason: 'pr_done' as const,
+  };
+
+  it('US-004 AC-3: an upload naming a removed worktree answers no_worktree', async () => {
+    const h = setup({ worktrees: [WORKTREE, REMOVED] });
+
+    await expect(upload(h, { body: { ...ABC, repoId: 'R2' } })).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.lockLatest).not.toHaveBeenCalled();
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('US-004: without repoId, a thread whose only worktree is removed answers no_worktree', async () => {
+    const h = setup({ worktrees: [REMOVED] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('US-004: without repoId, one live row beside a removed one is addressed by the live row', async () => {
+    const h = setup({ worktrees: [WORKTREE, REMOVED] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(h.versions.lockLatest).toHaveBeenCalledExactlyOnceWith('w1');
   });
 
   it('answers too_large for 262145 UTF-8 bytes, before it looks at the digest or a worktree', async () => {

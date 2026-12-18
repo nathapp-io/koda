@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { WorktreeRemovalReason } from '../../common/protocol';
 import type { ChatThreadHandoff, ThreadWriteResult } from '../domain/chat-thread.domain';
 
 /**
@@ -50,6 +51,17 @@ export class ThreadWorktreeDto {
   @ApiProperty({ nullable: true, type: String }) prError: string | null;
   @ApiProperty({ nullable: true, type: String }) prReviewJobId: string | null;
   @ApiProperty({ nullable: true, type: String }) prReviewError: string | null;
+  @ApiProperty({
+    description: 'Whether the checkout holds work the owner has not published: a live worktree with written paths, or whose newest draft differs from the published spec (worktree-cleanup US-004)',
+  }) unpublished: boolean;
+  @ApiProperty({
+    nullable: true, type: String,
+    description: 'When the runner reported this worktree removed, as an ISO instant; null while it is live (worktree-cleanup US-004)',
+  }) removedAt: string | null;
+  @ApiProperty({
+    nullable: true, type: String, enum: ['pr_done', 'idle'],
+    description: 'Why the worktree was removed: `pr_done` after a merged PR, `idle` after the TTL; null while it is live (worktree-cleanup US-004)',
+  }) removedReason: WorktreeRemovalReason | null;
   @ApiProperty({ type: Date }) createdAt: Date;
   @ApiProperty({ type: Date }) updatedAt: Date;
 }

@@ -54,7 +54,7 @@ export class RunnerThreadWorktreeService {
     @Inject(FLEET_JOB_REPOSITORY) private readonly jobs: Pick<IFleetJobRepository,
       'lockById' | 'findPendingCommand' | 'findThreadTokenScope' | 'findProjectRepoByName'>,
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository,
-      'threadGate' | 'listWorktrees' | 'lockRepo' | 'findActiveWorktreeHolder' | 'insertWorktree'>,
+      'threadGate' | 'listWorktrees' | 'lockRepo' | 'findActiveWorktreeHolder' | 'insertWorktree' | 'deleteWorktree'>,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly fence: FenceService,
     private readonly permissions: PermissionService,
@@ -120,7 +120,7 @@ export class RunnerThreadWorktreeService {
     }
     await this.threads.lockRepo(repo.id);
     const existing = (await this.threads.listWorktrees(threadId)).find((row) => row.repoId === repo.id);
-    if (existing) {
+    if (existing && existing.removedAt === null) {
       // A retried open of the same feature is idempotent; another feature on the same repository is not one thread's
       // to hold — a thread keeps one worktree per repository of its project.
       return existing.feature === request.feature
@@ -130,6 +130,9 @@ export class RunnerThreadWorktreeService {
     if (await this.threads.findActiveWorktreeHolder(repo.id, request.feature, threadId) !== null) {
       return { ok: false, reason: 'feature_taken' };
     }
+    // worktree-cleanup US-004: a removed row is history. Opening the repository again deletes it (its spec versions
+    // cascade with it) and inserts a fresh row in this same transaction — whatever feature the removed row held.
+    if (existing) await this.threads.deleteWorktree(existing.id);
     const worktree = await this.threads.insertWorktree({
       threadId, repoId: repo.id, feature: request.feature, baseRef: request.baseRef ?? repo.defaultBranch,
       specPath: `.nax/features/${request.feature}/spec.md`,

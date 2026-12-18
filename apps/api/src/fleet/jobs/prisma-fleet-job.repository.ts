@@ -594,6 +594,8 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       select: {
         feature: true, title: true, kind: true,
         ...(turn.action === 'SESSION' ? { worktrees: {
+          // worktree-cleanup US-004: a removed worktree is history, never part of the runner's assignment.
+          where: { removedAt: null },
           orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
           select: ASSIGN_WORKTREE_SELECT,
         } } : {}),
@@ -626,9 +628,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     // One row per repository of this project: do not apply the mirror repository cap here.
     const sessionWorktrees = thread.kind === 'PROJECT' && turn.action === 'SESSION' ? thread.worktrees ?? [] : undefined;
     // US-013 (F1): the one worktree a PROJECT PUBLISH or DISCARD addresses, named by the turn's repository.
+    // worktree-cleanup US-004: a removed row is left out of the assignment, exactly as if the repository had no row.
     const actionWorktree = thread.kind === 'PROJECT' && turn.action !== 'SESSION' && turn.repoId
       ? await this.db.threadWorktree.findUnique({
-        where: { threadId_repoId: { threadId: turn.threadId, repoId: turn.repoId } },
+        where: { threadId_repoId: { threadId: turn.threadId, repoId: turn.repoId }, removedAt: null },
         select: ASSIGN_WORKTREE_SELECT,
       })
       : null;

@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import type { RunnerDiskUsage } from '../../common/protocol';
 import { isRunnerOnline } from '../../common/runner-online';
 import type { RunnerRecord } from '../domain/runner.domain';
 
@@ -26,6 +27,14 @@ export class RunnerDto {
   @ApiProperty() declare enabled: boolean;
   @ApiProperty() declare lastSeenAt: string;
   @ApiProperty() declare createdAt: string;
+  @ApiProperty({
+    nullable: true, type: 'object',
+    description: 'The last disk measurement the runner reported: thread directory bytes, workspace bytes and when it measured them; null until it reports one (worktree-cleanup US-004)',
+    properties: {
+      threadsBytes: { type: 'number' }, workspaceBytes: { type: 'number' }, measuredAt: { type: 'string', format: 'date-time' },
+    },
+  })
+  declare diskUsage: RunnerDiskUsage | null;
 
   static from(r: RunnerRecord, view: RunnerView): RunnerDto {
     return Object.assign(new RunnerDto(), {
@@ -34,6 +43,7 @@ export class RunnerDto {
       protocolVersion: r.protocolVersion, bootId: r.bootId, bootedAt: r.bootedAt ? r.bootedAt.toISOString() : null,
       online: isRunnerOnline(r.lastSeenAt, view.now, view.offlineSec), enabled: r.enabled,
       lastSeenAt: r.lastSeenAt.toISOString(), createdAt: r.createdAt.toISOString(),
+      diskUsage: r.diskUsage ?? null,
     });
   }
 }

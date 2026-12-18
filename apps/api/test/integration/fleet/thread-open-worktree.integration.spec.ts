@@ -187,6 +187,51 @@ describeIntegration('fleet runner open-worktree route (PG, US-009)', () => {
     expect(await worktreesOf(s.threadId)).toEqual([expect.objectContaining({ baseRef: 'develop' })]);
   });
 
+  /** worktree-cleanup US-004: a removed row on the repository the request opens, with one stored spec version. */
+  const removedWorktree = async (threadId: string, feature = 'f') => {
+    const row = await prisma.threadWorktree.create({ data: {
+      threadId, repoId: world.repoId, feature, baseRef: 'trunk', specPath: `.nax/features/${feature}/spec.md`,
+      publishedSha: 'a'.repeat(40), specPublished: true,
+      removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'pr_done',
+    } });
+    await prisma.threadSpecVersion.create({ data: {
+      worktreeId: row.id, version: 1, content: 'draft', sha256: 'b'.repeat(64), bytes: 5,
+    } });
+    return row;
+  };
+
+  it('US-004 AC-6: reopening a removed repository for another feature replaces the row and cascades its spec versions', async () => {
+    const s = await projectJob();
+    const removed = await removedWorktree(s.threadId);
+
+    const res = await open(runner.apiKey, s.jobId, { body: { repo: 'acme/app', feature: 'other' } }).expect(200);
+
+    expect(body<OpenAnswer>(res)).toMatchObject({ ok: true, created: true, worktree: { repoId: world.repoId, feature: 'other' } });
+    const rows = await worktreesOf(s.threadId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      repoId: world.repoId, feature: 'other', baseRef: 'trunk', removedAt: null, removedReason: null,
+      publishedSha: null, specPublished: false,
+    });
+    expect(rows[0]?.id).not.toBe(removed.id);
+    expect(await prisma.threadSpecVersion.count({ where: { worktreeId: removed.id } })).toBe(0);
+    expect(await prisma.threadSpecVersion.count({ where: { worktreeId: rows[0]?.id } })).toBe(0);
+  });
+
+  it('US-004 AC-7: reopening the removed row\'s own feature also answers created true with a fresh row', async () => {
+    const s = await projectJob();
+    const removed = await removedWorktree(s.threadId, 'f');
+
+    const res = await open(runner.apiKey, s.jobId, { body: { repo: 'acme/app', feature: 'f' } }).expect(200);
+
+    expect(body<OpenAnswer>(res)).toMatchObject({ ok: true, created: true, worktree: { repoId: world.repoId, feature: 'f' } });
+    const rows = await worktreesOf(s.threadId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ repoId: world.repoId, feature: 'f', removedAt: null, removedReason: null });
+    expect(rows[0]?.id).not.toBe(removed.id);
+    expect(await prisma.threadSpecVersion.count({ where: { worktreeId: removed.id } })).toBe(0);
+  });
+
   it('AC-6: a stale leaseEpoch answers 409 fleet.fence and writes no row', async () => {
     const s = await projectJob();
 
