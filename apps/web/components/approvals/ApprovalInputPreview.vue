@@ -1,5 +1,26 @@
 <template>
   <div class="min-w-0 space-y-3 text-sm" data-testid="approval-preview">
+    <!-- #684: the flow bundle's own summary, above the frozen input it was built from. -->
+    <section v-if="bundle !== null" class="min-w-0 space-y-2 rounded-lg border border-border p-3" data-testid="approval-preview-bundle">
+      <p class="text-xs font-medium text-muted-foreground">{{ t('approvals.preview.bundle.title') }}</p>
+      <ul class="min-w-0 space-y-1" data-testid="approval-preview-bundle-repos">
+        <li
+          v-for="(row, index) in bundle.rows"
+          :key="index"
+          class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
+          :data-testid="`approval-preview-bundle-repo-${index}`"
+        >
+          <span class="min-w-0 break-all font-medium">{{ row.repo }}</span>
+          <span class="min-w-0 break-all text-muted-foreground">{{ row.branch }}</span>
+          <span class="font-mono text-xs text-muted-foreground" :title="t('approvals.preview.bundle.specSha')">{{ row.shortSha }}</span>
+          <span class="ml-auto shrink-0 text-xs">{{ t('approvals.preview.bundle.cap', { amount: row.cap }) }}</span>
+        </li>
+      </ul>
+      <p class="text-xs font-medium" data-testid="approval-preview-bundle-total">{{ t('approvals.preview.bundle.total', { amount: bundle.total }) }}</p>
+      <NuxtLink v-if="bundleThreadPath !== null" class="text-xs underline" :to="bundleThreadPath" data-testid="approval-preview-bundle-thread">
+        {{ t('approvals.preview.bundle.thread') }}
+      </NuxtLink>
+    </section>
     <template v-if="creation !== null">
       <!-- US-004: the request's own scope — one decision covers every row below it. -->
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -219,6 +240,7 @@
  */
 import { computed, defineComponent, h, nextTick, ref, watch } from 'vue'
 import type { PropType } from 'vue'
+import { flowBundleSummaryOf, flowBundleThreadPath } from '~/lib/approval-flow-bundle'
 import { decodeApprovalPreview } from '~/lib/approval-preview'
 import type { ClosurePreview, CreationPreview, EditPreview, LinksPreview, PreviewContainerNode, PreviewEditFieldKey, PreviewNode, PriorityCount } from '~/lib/approval-preview'
 import type { ApprovalRequestDetail } from '~/lib/approval-requests'
@@ -237,6 +259,8 @@ const props = withDefaults(defineProps<{
 const { t } = useI18n()
 
 const preview = computed(() => decodeApprovalPreview(props.detail))
+const bundle = computed(() => flowBundleSummaryOf(props.detail.details))
+const bundleThreadPath = computed(() => bundle.value === null ? null : flowBundleThreadPath(props.detail.projectSlug, bundle.value.threadId))
 const creation = computed<CreationPreview | null>(() => (preview.value.kind === 'creation' ? preview.value : null))
 /** The batch's rows in input order; empty for anything that is not a ticket batch. */
 const rows = computed(() => creation.value?.rows ?? [])

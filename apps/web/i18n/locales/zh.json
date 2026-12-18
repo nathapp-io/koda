@@ -3132,7 +3132,7 @@
         "reject": "已拒绝，该操作不会执行。"
       },
       "assistant": {
-        "openThread": "打开会话",
+        "openThread": "打开线程",
         "requesterOnly": "只有发起人可以决定此操作。",
         "previewLoading": "正在加载预览…",
         "previewGone": "此操作已不再等待决定。",
@@ -4416,6 +4416,13 @@
       "expiryChecking": "正在检查请求状态"
     },
     "preview": {
+      "bundle": {
+        "title": "流程批次",
+        "specSha": "规格 sha（前 12 位）",
+        "cap": "上限 {amount}",
+        "total": "总上限 {amount}",
+        "thread": "打开线程"
+      },
       "creation": {
         "scopeOne": "创建 1 个工单",
         "scopeMany": "创建 {count} 个工单",

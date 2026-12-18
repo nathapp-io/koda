@@ -4416,6 +4416,13 @@
       "expiryChecking": "Checking request status"
     },
     "preview": {
+      "bundle": {
+        "title": "Flow bundle",
+        "specSha": "Spec sha (first 12 characters)",
+        "cap": "Cap {amount}",
+        "total": "Total cap {amount}",
+        "thread": "Open the thread"
+      },
       "creation": {
         "scopeOne": "Create 1 ticket",
         "scopeMany": "Create {count} tickets",
