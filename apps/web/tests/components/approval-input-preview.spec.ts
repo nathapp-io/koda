@@ -122,6 +122,13 @@ function mount(detail: ApprovalRequestDetail, props: Record<string, unknown> = {
   const container = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(container)
   const app = Vue.createApp(component as never, { detail, ...props } as never)
+  app.component('NuxtLink', Vue.defineComponent({
+    inheritAttrs: false,
+    props: { to: { type: String, default: '' } },
+    setup(props: { to: string }, { attrs, slots }: { attrs: Record<string, unknown>; slots: Record<string, (() => unknown) | undefined> }) {
+      return () => Vue.h('a', { ...attrs, href: props.to }, slots.default?.() as never)
+    },
+  }))
   // The real shadcn button renders a native <button>, which is what makes the control keyboard-operable.
   app.component('Button', Vue.defineComponent({
     inheritAttrs: false,
@@ -536,5 +543,59 @@ describe('ApprovalInputPreview — the labelled tree', () => {
     pressByKeyboard(m.byId('approval-preview-item-1'))
     await settle()
     expect(treeLines(m, 'approval-preview-row-remainder-1')).toEqual(['extra kept'])
+  })
+
+  describe('#684 flow bundle summary', () => {
+    const SHA = '51a23ecc0123456789abcdef0123456789abcdef'
+    const bundleDetails = {
+      kind: 'flowBundle',
+      threadId: 't9',
+      totalCostCapUsd: '2.0000',
+      repos: [
+        { repo: 'nathapp-io/a', feature: 'f4rc-a', specSha: SHA, costCapUsd: '1' },
+        { repo: 'nathapp-io/b', feature: 'f4rc-b', specSha: SHA, costCapUsd: '1' },
+      ],
+    }
+    const bundleRequest = (details: Record<string, unknown> | null): ApprovalRequestDetail => ({
+      ...summary,
+      permissionKey: 'rest:fleet-thread-flow.bundle',
+      input: { threadId: 't9', repoId: 'r1', specSha: SHA },
+      result: null,
+      details,
+      decisions: [],
+      projectSlug: 'proj',
+    })
+
+    test('renders one row per repo, the total and the thread link above the frozen input', () => {
+      const m = mount(bundleRequest(bundleDetails))
+      expect(m.byId('approval-preview-bundle')).not.toBeNull()
+      const rows = m.allId('approval-preview-bundle-repo-0').concat(m.allId('approval-preview-bundle-repo-1'))
+      expect(rows.map((row) => [...row.children].map((cell) => cell.textContent?.trim()).join(' '))).toEqual([
+        'nathapp-io/a feat/f4rc-a 51a23ecc0123 Cap $1.00',
+        'nathapp-io/b feat/f4rc-b 51a23ecc0123 Cap $1.00',
+      ])
+      expect(m.byId('approval-preview-bundle-total')?.textContent).toContain('Total cap $2.00')
+      expect(m.byId('approval-preview-bundle-thread')?.getAttribute('to') ?? m.byId('approval-preview-bundle-thread')?.getAttribute('href')).toBe('/proj/threads/t9')
+      // The frozen input stays below the summary.
+      expect(m.byId('approval-preview-tree')).not.toBeNull()
+      const root = m.byId('approval-preview') as HTMLElement
+      expect(root.firstElementChild?.getAttribute('data-testid')).toBe('approval-preview-bundle')
+    })
+
+    test('omits the thread link when the request has no project slug', () => {
+      const m = mount({ ...bundleRequest(bundleDetails), projectSlug: null })
+      expect(m.byId('approval-preview-bundle')).not.toBeNull()
+      expect(m.byId('approval-preview-bundle-thread')).toBeNull()
+    })
+
+    test.each([
+      ['no details', null],
+      ['another kind', { ...bundleDetails, kind: 'other' }],
+      ['malformed repos', { ...bundleDetails, repos: [{ repo: 'a/b' }] }],
+    ])('shows no summary for %s', (_name, details) => {
+      const m = mount(bundleRequest(details))
+      expect(m.byId('approval-preview-bundle')).toBeNull()
+      expect(m.byId('approval-preview-tree')).not.toBeNull()
+    })
   })
 })
