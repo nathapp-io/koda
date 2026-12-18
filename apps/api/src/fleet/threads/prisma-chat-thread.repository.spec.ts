@@ -1803,4 +1803,90 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(findFirst).not.toHaveBeenCalled();
     expect(thread.worktrees).toEqual([]);
   });
+
+  // ── branch fix B1/B3/B4: the worktree PR reader and the rotating done list ─────────────────────────────
+  it('B3: findRefreshableWorktreePrs orders by the last refresh attempt, never-attempted ahead of the rest', async () => {
+    const findMany = vi.fn(async () => []);
+    const repo = repositoryOf({ threadWorktree: { findMany } });
+
+    await repo.findRefreshableWorktreePrs(500);
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ prRefreshedAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }, { id: 'asc' }],
+      take: 500,
+    }));
+  });
+
+  it('B1: setWorktreePrState writes only while the row still names the PR that was read and is not removed', async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const repo = repositoryOf({ threadWorktree: { updateMany } });
+
+    await expect(repo.setWorktreePrState('w1', 7, 'merged', 'abc')).resolves.toBe(true);
+
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'w1', prNumber: 7, removedAt: null },
+      data: { prState: 'merged', prHeadSha: 'abc', prRefreshedAt: expect.any(Date) },
+    });
+  });
+
+  it('B1: setWorktreePrState answers false when a concurrent publish moved the row to another PR', async () => {
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const repo = repositoryOf({ threadWorktree: { updateMany } });
+
+    await expect(repo.setWorktreePrState('w1', 7, 'merged', 'abc')).resolves.toBe(false);
+  });
+
+  it('B3: touchWorktreePrRefresh records the attempt alone, and writes nothing for no ids', async () => {
+    const updateMany = vi.fn(async () => ({ count: 2 }));
+    const repo = repositoryOf({ threadWorktree: { updateMany } });
+
+    await repo.touchWorktreePrRefresh(['w1', 'w2']);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ['w1', 'w2'] }, removedAt: null }, data: { prRefreshedAt: expect.any(Date) },
+    });
+
+    await repo.touchWorktreePrRefresh([]);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('B4: doneWorktreesFor lists least recently offered first and stamps a full page', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      id: `w${i}`, threadId: `t${i}`, repoId: 'R', feature: `f${i}`, prHeadSha: null,
+    }));
+    const queryRaw = vi.fn(async () => rows);
+    const updateMany = vi.fn(async () => ({ count: 100 }));
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+
+    const done = await repo.doneWorktreesFor('run-1');
+
+    const strings = (queryRaw.mock.calls.at(0) ?? [])[0] as unknown as string[];
+    expect(strings.join(' ')).toContain('ORDER BY w."doneOfferedAt" ASC NULLS FIRST');
+    expect(done).toHaveLength(100);
+    expect(done[0]).toEqual({ threadId: 't0', repoId: 'R', feature: 'f0' });
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: rows.map((row) => row.id) } }, data: { doneOfferedAt: expect.any(Date) },
+    });
+  });
+
+  it('B4: doneWorktreesFor writes nothing for a page that is not full — every eligible row was listed', async () => {
+    const queryRaw = vi.fn(async () => [{ id: 'w0', threadId: 't0', repoId: 'R', feature: 'f0', prHeadSha: 'abc' }]);
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+
+    await expect(repo.doneWorktreesFor('run-1')).resolves.toEqual([
+      { threadId: 't0', repoId: 'R', feature: 'f0', headSha: 'abc' },
+    ]);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('B4: a rotation stamp that fails only warns, and the page is still answered', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      id: `w${i}`, threadId: `t${i}`, repoId: 'R', feature: `f${i}`, prHeadSha: null,
+    }));
+    const queryRaw = vi.fn(async () => rows);
+    const updateMany = vi.fn(async () => { throw new Error('stamp failed'); });
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+
+    await expect(repo.doneWorktreesFor('run-1')).resolves.toHaveLength(100);
+  });
 });

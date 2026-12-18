@@ -54,7 +54,7 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'sweepEnabled' | 'prRefreshMs'>,
     private readonly events: EventEmitter2,
     private readonly audit: AuditRecorder,
-    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'findRefreshableWorktreePrs' | 'setWorktreePrState'>,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'findRefreshableWorktreePrs' | 'setWorktreePrState' | 'touchWorktreePrRefresh'>,
   ) {}
 
   onModuleInit(): void {
@@ -153,7 +153,13 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     readerFor: (repo: RefreshRepo) => Promise<ReadPr | null>,
   ): Promise<{ checked: number; changed: number }> {
     const read = await readerFor(worktrees[0].repo);
-    if (read === null) return { checked: 0, changed: 0 };
+    // Branch fix B3: a row whose repository has no reader is skipped for this pass like the ticket phase skips its
+    // links, but its attempt is still recorded — otherwise a repository whose credentials are broken would hold the
+    // head of every batch forever and no worktree behind it would ever be read.
+    if (read === null) {
+      await this.touchWorktrees(worktrees.map((worktree) => worktree.id));
+      return { checked: 0, changed: 0 };
+    }
     let checked = 0;
     let changed = 0;
     for (const worktree of worktrees) {
@@ -163,21 +169,36 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
         if (await this.applyWorktree(worktree, pr)) changed += 1;
       } catch (error) {
         this.logger.debug(`Fleet PR refresh: worktree ${worktree.id} skipped (${errorName(error)})`);
+        await this.touchWorktrees([worktree.id]);
       }
     }
     return { checked, changed };
   }
 
+  /** Branch fix B3: record the attempt alone. A failure here only costs rotation, so it is logged, never raised. */
+  private async touchWorktrees(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    try {
+      await this.threads.touchWorktreePrRefresh(ids);
+    } catch (error) {
+      this.logger.debug(`Fleet PR refresh: worktree attempt not recorded (${errorName(error)})`);
+    }
+  }
+
   /**
    * True when this pass changed the worktree. A deleted PR (null) becomes `closed`, like the ticket link's 404; the
    * head is the forge's `headSha` or null when it reported none. No event is emitted for a worktree PR.
+   *
+   * Branch fix B3: the attempt is stored even when the state did not change, so an unchanged PR rotates behind the
+   * rest of the queue instead of filling every batch. Branch fix B1: the write is conditioned on the PR number the
+   * read was for, so a delayed read that raced a publish onto a new PR stores nothing and counts as unchanged.
    */
   private async applyWorktree(worktree: RefreshableWorktreePr, pr: VcsPrStatus | null): Promise<boolean> {
     const next = pr === null ? 'closed' : mapPrState(pr);
     const head = pr?.headSha ?? null;
-    if (next === worktree.prState && head === worktree.prHeadSha) return false;
-    await this.threads.setWorktreePrState(worktree.id, next, head);
-    return true;
+    const stateChanged = next !== worktree.prState || head !== worktree.prHeadSha;
+    const written = await this.threads.setWorktreePrState(worktree.id, worktree.prNumber, next, head);
+    return stateChanged && written;
   }
 
   private async readerFor(repo: RefreshRepo): Promise<ReadPr> {

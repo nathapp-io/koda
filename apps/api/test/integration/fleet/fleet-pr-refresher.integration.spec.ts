@@ -222,4 +222,54 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
 
     expect(await prStateOf(wt.id)).toEqual({ prState: 'open', prHeadSha: null });
   });
+
+  // Branch fix B1: the refresh stores its answer only while the row still names the PR that was read. A publish that
+  // lands while the forge read is in flight moves the row to a new PR (and resets its state); the delayed answer must
+  // not put the old PR's `merged` on the new one, which would make the sync declare the new PR done.
+  it('B1: a delayed read that raced a publish onto a new PR stores nothing', async () => {
+    const wt = await worktreeRow(world.repoId, { prNumber: 7, prState: 'open' });
+    getPullRequest.mockImplementation(async () => {
+      await prisma.threadWorktree.updateMany({
+        where: { id: wt.id }, data: { prNumber: 9, prState: null, prHeadSha: null, prRefreshedAt: null },
+      });
+      return status({ number: 7, state: 'closed', merged: true, headSha: 'abc' });
+    });
+
+    await expect(refresher.refresh()).resolves.toEqual(expect.objectContaining({ changed: 0 }));
+
+    expect(await prStateOf(wt.id)).toEqual({ prState: null, prHeadSha: null });
+    expect((await prisma.threadWorktree.findUniqueOrThrow({ where: { id: wt.id } })).prNumber).toBe(9);
+  });
+
+  // Branch fix B3: a full batch of stable open PRs must not hold the queue forever. The first pass reads a batch and
+  // records the attempt on every row; the merged PR behind it is reached by the next pass.
+  it('B3: a merged PR behind a whole batch of stable open PRs is reached by the next pass', async () => {
+    const batch = FleetPrStateRefresher.BATCH;
+    const rows = Array.from({ length: batch + 1 }, (_, i) => ({
+      worktreeId: `b3-wt-${String(i).padStart(4, '0')}`,
+      threadId: `b3-t-${String(i).padStart(4, '0')}`,
+      prNumber: 1000 + i,
+    }));
+    await prisma.chatThread.createMany({ data: rows.map(({ threadId }, i) => ({
+      id: threadId, projectId: world.projectId, kind: 'PROJECT', title: `B3 ${i}`, createdById: world.ids.dev,
+      backend: { kind: 'native', model: 'm1' }, skills: [],
+    })) });
+    await prisma.threadWorktree.createMany({ data: rows.map(({ worktreeId, threadId, prNumber }, i) => ({
+      id: worktreeId, threadId, repoId: world.repoId, feature: `b3-${i}`, baseRef: 'main',
+      specPath: `.nax/features/b3-${i}/spec.md`, prNumber, prState: 'open',
+    })) });
+    const mergedPr = rows[batch].prNumber;
+    getPullRequest.mockImplementation(async (_token: string, _owner: string, _name: string, number: number) =>
+      (number === mergedPr
+        ? status({ number, state: 'closed', merged: true, headSha: 'abc' })
+        : status({ number, state: 'open' })));
+
+    // First pass: the ids sort the merged PR last, so the batch of 500 stops before it.
+    await expect(refresher.refresh()).resolves.toEqual(expect.objectContaining({ checked: batch, changed: 0 }));
+    expect(await prStateOf(rows[batch].worktreeId)).toEqual({ prState: 'open', prHeadSha: null });
+
+    // Second pass: the rows read above now sort behind the merged PR, which is read and stored.
+    await expect(refresher.refresh()).resolves.toEqual(expect.objectContaining({ changed: 1 }));
+    expect(await prStateOf(rows[batch].worktreeId)).toEqual({ prState: 'merged', prHeadSha: 'abc' });
+  }, 60_000);
 });

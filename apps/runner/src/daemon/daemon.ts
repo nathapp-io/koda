@@ -376,14 +376,17 @@ async function startOwnedDaemon(
       log.warn('project code prune failed', { error: errorMessage(error) });
     }
     try {
-      const result = await pruneThreads({
+      await pruneThreads({
         git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
         activeThreadIds: [...currentActiveThreadIds()],
         mutex, doneWorktrees, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
         // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
         jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
+        // Review B2: record the removals the moment the worktree phase reports them. A later phase of the pass can
+        // throw — the pass then logs a warning and skips the rest of this function — and those worktrees are already
+        // gone from disk and `thread.json`, so nothing would ever report them again.
+        onRemoved: (removed) => housekeepingReport.recordAll(removed),
       });
-      housekeepingReport.recordAll(result.removed);
     } catch (error) {
       log.warn('thread prune failed', { error: errorMessage(error) });
     }

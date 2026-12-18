@@ -421,7 +421,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   /**
    * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next. `prState` is `notIn` only
    * alongside an explicit `OR prState IS NULL`, because a first read starts from a null state; the removal check keeps
-   * a checkout the runner reported gone out of every pass. Ordered least recently updated first, as the link query is.
+   * a checkout the runner reported gone out of every pass.
+   *
+   * Branch fix B3: least recently *attempted* first, not least recently updated. The refresher records every attempt
+   * (`setWorktreePrState` / `touchWorktreePrRefresh`), changed or not, so a prefix of stable open PRs rotates behind
+   * the rest instead of filling every batch of `limit` rows forever and starving a merged PR after them. Rows never
+   * attempted sort before rows attempted long ago; `updatedAt` then `id` keep the order deterministic.
    */
   async findRefreshableWorktreePrs(limit: number): Promise<RefreshableWorktreePr[]> {
     const rows = await this.prisma.client.threadWorktree.findMany({
@@ -436,7 +441,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true,
         } },
       },
-      orderBy: { updatedAt: 'asc' },
+      orderBy: [{ prRefreshedAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }, { id: 'asc' }],
       take: limit,
     });
     return rows.flatMap(({ repo, prNumber, ...rest }) => prNumber === null
@@ -445,12 +450,32 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
-   * worktree-cleanup US-002: stores the PR state and head the refresher read. The write is derived refresh state, so
-   * it is bookkeeping (`fleet.worktree-pr-refresh`), like the VCS extractor's link refresh.
+   * worktree-cleanup US-002: stores the PR state and head the refresher read, and the attempt that read made (branch
+   * fix B3), in one write. The write is derived refresh state, so it is bookkeeping (`fleet.worktree-pr-refresh`), like
+   * the VCS extractor's link refresh.
+   *
+   * Branch fix B1: the statement names the `prNumber` the read was for and requires the row to be still held
+   * (`removedAt` null), so a delayed read never overwrites the state of a PR a concurrent publish already put on the
+   * row — the publish resets `prState`/`prHeadSha` and changes `prNumber`, and this write then matches nothing.
+   * Answers whether the row was written (false means a concurrent publish or a removal got there first).
    */
-  async setWorktreePrState(id: string, prState: string, prHeadSha: string | null): Promise<void> {
+  async setWorktreePrState(id: string, prNumber: number, prState: string, prHeadSha: string | null): Promise<boolean> {
+    const { count } = await bookkeeping('fleet.worktree-pr-refresh', () => this.prisma.client.threadWorktree.updateMany({
+      where: { id, prNumber, removedAt: null },
+      data: { prState, prHeadSha, prRefreshedAt: new Date() },
+    }));
+    return count > 0;
+  }
+
+  /**
+   * Branch fix B3: records that the refresher attempted a worktree's PR without learning its state — the forge read
+   * that threw, or a repository whose reader could not be built. Without this a row whose read always fails would sit
+   * at the head of every batch forever; it is bookkeeping of the same kind as the state write.
+   */
+  async touchWorktreePrRefresh(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
     await bookkeeping('fleet.worktree-pr-refresh', () => this.prisma.client.threadWorktree.updateMany({
-      where: { id }, data: { prState, prHeadSha },
+      where: { id: { in: [...ids] }, removedAt: null }, data: { prRefreshedAt: new Date() },
     }));
   }
 
@@ -634,10 +659,18 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * worktree-cleanup US-003 (see `chat-thread.domain.ts`). The live-flow exclusion is part of the query, so the page
    * limit counts eligible rows only: a worktree held back by a live flow can never be reported for removal, so a
    * page of them must not fill the window and starve the eligible worktrees that sort after them on every sync.
+   *
+   * Branch fix B4: the window also rotates. A row the runner could not clean up — a dirty worktree, an active thread,
+   * a key it held at the time — stays eligible forever, so ordering by id alone let such a prefix fill all
+   * `MAX_DONE_WORKTREES` slots on every sync and hide every worktree behind it. Rows therefore sort least recently
+   * offered first, and a full page is stamped with `doneOfferedAt` so the next sync moves past it. A page that is not
+   * full listed every eligible row, so nothing needs rotating and nothing is written. The stamp is housekeeping
+   * (`runner.worktree-done-offer`); a failed stamp only delays rotation, and is answered as a warning.
    */
   async doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]> {
-    const rows = await this.prisma.client.$queryRaw<Array<{ threadId: string; repoId: string; feature: string; prHeadSha: string | null }>>`
-      SELECT w."threadId" AS "threadId", w."repoId" AS "repoId", w."feature" AS "feature", w."prHeadSha" AS "prHeadSha"
+    const rows = await this.prisma.client.$queryRaw<Array<{ id: string; threadId: string; repoId: string; feature: string; prHeadSha: string | null }>>`
+      SELECT w."id" AS "id", w."threadId" AS "threadId", w."repoId" AS "repoId",
+             w."feature" AS "feature", w."prHeadSha" AS "prHeadSha"
         FROM "ThreadWorktree" w
         JOIN "ChatThread" t ON t."id" = w."threadId"
        WHERE w."removedAt" IS NULL
@@ -651,8 +684,18 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
               AND f."repoId" = w."repoId"
               AND f."state" IN (${Prisma.join([...LIVE_FLOW_STATES])})
          )
-       ORDER BY w."threadId" ASC, w."repoId" ASC
+       ORDER BY w."doneOfferedAt" ASC NULLS FIRST, w."threadId" ASC, w."repoId" ASC
        LIMIT ${MAX_DONE_WORKTREES}`;
+    if (rows.length === MAX_DONE_WORKTREES) {
+      try {
+        const offered = new Date();
+        await bookkeeping('runner.worktree-done-offer', () => this.prisma.client.threadWorktree.updateMany({
+          where: { id: { in: rows.map((row) => row.id) } }, data: { doneOfferedAt: offered },
+        }));
+      } catch (error) {
+        this.logger.warn(`done worktrees of runner ${runnerId} were not rotated: ${error instanceof Error ? error.name : 'unknown'}`);
+      }
+    }
     return rows.map((row) => ({
       threadId: row.threadId,
       repoId: row.repoId,

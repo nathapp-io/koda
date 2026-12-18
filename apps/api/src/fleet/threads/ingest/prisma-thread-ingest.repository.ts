@@ -947,6 +947,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // worktree-cleanup US-002: a new PR number clears the previous PR's refreshed state in the same write.
     if (patch.prState !== undefined) data.prState = patch.prState;
     if (patch.prHeadSha !== undefined) data.prHeadSha = patch.prHeadSha;
+    // Branch fix B3: the refresh attempt is cleared with them, so the new PR is read like a never-attempted row.
+    if (patch.prRefreshedAt !== undefined) data.prRefreshedAt = patch.prRefreshedAt;
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
     // US-003: a published line always carries the key, null included, so a publish with no committed spec clears it.
     if (patch.publishedSpecSha256 !== undefined) data.publishedSpecSha256 = patch.publishedSpecSha256;

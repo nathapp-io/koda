@@ -10,6 +10,7 @@ import { threadDirFor, threadProjectWorktreeDir, threadWorktreeDir } from '../..
 import { pruneThreads, type PruneThreadsInput } from '../../src/thread/thread-prune';
 import { pruneArchivedThreads, updateThreadWorktrees } from '../../src/thread/thread-worktree';
 import * as threadWorktreePrune from '../../src/thread/thread-worktree-prune';
+import * as cloneGc from '../../src/thread/clone-gc';
 import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { makeTempDirs } from '../helpers/tmp';
 
@@ -313,5 +314,29 @@ describe('pruneThreads worktree phase and clone housekeeping (US-008)', () => {
 
     expect(existsSync(archived)).toBe(false);
     expect(existsSync(snapshot)).toBe(false);
+  });
+
+  // Branch fix B2: the worktree phase has already deleted the checkout and dropped its `thread.json` entry by the time
+  // the clone `git worktree prune`/`gc` or the skill-cache prune throws, so a removal that only reached the return
+  // value would be lost — no later pass can rediscover it, and its API row would stay live forever. `onRemoved`
+  // delivers the removals while the pass is still running.
+  test('B2: hands the worktree removal to onRemoved even when a later phase of the pass throws', async () => {
+    const f = await realFixture();
+    const clone = await f.cloneRepo('acme', 'app');
+    await f.addWorktree('T', 'r1', clone, 'acme', 'app', 1_000);
+    const delivered: unknown[] = [];
+    const blast = spyOn(cloneGc, 'pruneAndGcClones').mockRejectedValue(new Error('clone gc exploded'));
+    try {
+      await expect(pruneThreads(pruneInput({
+        homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, git: f.git, log: f.log,
+        doneWorktrees: [{ threadId: 'T', repoId: 'r1', feature: 'feat1' }],
+        onRemoved: (removed) => { delivered.push(...removed); },
+        // The skill-cache phase runs here too and finishes: only the clone phase fails.
+      }))).rejects.toThrow('clone gc exploded');
+    } finally {
+      blast.mockRestore();
+    }
+
+    expect(delivered).toEqual([{ threadId: 'T', repoId: 'r1', reason: 'pr_done' }]);
   });
 });

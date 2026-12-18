@@ -412,6 +412,50 @@ describe('worktree-cleanup US-009: the worktree row states', () => {
     m.app.unmount()
   })
 
+  // Branch fix B5: an ordinary unpublished worktree — no stale flag — is the common case, and it must still offer
+  // Discard from its own row. The stale banner was the only place Discard lived, and it needs `stale: true`.
+  test('B5: an unpublished row that is not stale offers its own confirmed Discard beside Publish', async () => {
+    const m = mountStrip({
+      thread: thread({
+        activeJob: null,
+        worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, stale: false, writtenPaths: ['src/a.ts'] })],
+      }),
+    })
+    const row = m.row(0)
+
+    expect(m.app.one('[data-testid="thread-draft-banner"]', row)).toBeDefined()
+    expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    // No stale banner, so the draft banner carries the row's one Discard.
+    expect(m.app.one('[data-testid="thread-stale-banner"]', row)).toBeUndefined()
+    const discard = m.app.one('[data-testid="thread-draft-discard"]', row)
+    expect(discard).toBeDefined()
+
+    click(discard)
+    await settle()
+    click(m.app.one('[data-testid="thread-discard-confirm"]', row))
+    await settle()
+    expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/discard`, { repoId: 'r1' })
+    m.app.unmount()
+  })
+
+  test('B5: the draft banner offers no Discard to a caller who may not act, and the stale row still shows only one', () => {
+    const notCreator = mountStrip({
+      isCreator: false,
+      thread: thread({ activeJob: null, worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, stale: false })] }),
+    })
+    expect(notCreator.app.one('[data-testid="thread-draft-banner"]', notCreator.row(0))).toBeDefined()
+    expect(notCreator.app.one('[data-testid="thread-draft-discard"]', notCreator.row(0))).toBeUndefined()
+    notCreator.app.unmount()
+
+    const stale = mountStrip({
+      thread: thread({ activeJob: null, worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, stale: true })] }),
+    })
+    // The stale banner already carries the Discard; the draft banner beside it does not add a second one.
+    expect(stale.app.find('[data-testid="thread-stale-discard"]', stale.row(0))).toHaveLength(1)
+    expect(stale.app.find('[data-testid="thread-draft-discard"]', stale.row(0))).toHaveLength(0)
+    stale.app.unmount()
+  })
+
   test('AC-11: a row removed after a merged PR says so and offers no Publish, Discard, Plan or Run', () => {
     const m = mountStrip({ thread: thread({ worktrees: [removedWorktree({ removedReason: 'pr_done' })] }) })
     const row = m.row(0)

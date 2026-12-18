@@ -20,7 +20,7 @@ const pr = (over: Record<string, unknown> = {}) => ({
 
 describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
   let repo: { findRefreshableFleetLinks: Mock };
-  let threads: { findRefreshableWorktreePrs: Mock; setWorktreePrState: Mock };
+  let threads: { findRefreshableWorktreePrs: Mock; setWorktreePrState: Mock; touchWorktreePrRefresh: Mock };
   let github: { mintInstallationToken: Mock; getPullRequest: Mock };
   let gitlab: { getMergeRequest: Mock };
   let credentials: { call: Mock };
@@ -31,7 +31,11 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
   beforeEach(() => {
     repo = { findRefreshableFleetLinks: vi.fn().mockResolvedValue([]) };
-    threads = { findRefreshableWorktreePrs: vi.fn().mockResolvedValue([]), setWorktreePrState: vi.fn().mockResolvedValue(undefined) };
+    threads = {
+      findRefreshableWorktreePrs: vi.fn().mockResolvedValue([]),
+      setWorktreePrState: vi.fn().mockResolvedValue(true),
+      touchWorktreePrRefresh: vi.fn().mockResolvedValue(undefined),
+    };
     github = { mintInstallationToken: vi.fn().mockResolvedValue({ token: 'ghs', expiresAt: new Date() }), getPullRequest: vi.fn().mockResolvedValue(pr()) };
     gitlab = { getMergeRequest: vi.fn().mockResolvedValue(pr()) };
     credentials = { call: vi.fn(async (_repo: unknown, _kind: unknown, fn: (a: unknown) => Promise<unknown>) => fn(access)) };
@@ -217,7 +221,8 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
 
     expect(github.getPullRequest).toHaveBeenCalledWith('ghs', 'acme', 'app', 7);
-    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 'merged', 'abc');
+    // Branch fix B1: the write names the PR the read was for.
+    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 7, 'merged', 'abc');
     expect(events.emit).not.toHaveBeenCalled();
     expect(prSync.applyMergedPr).not.toHaveBeenCalled();
     expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
@@ -229,26 +234,40 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
 
-    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 'closed', null);
+    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 7, 'closed', null);
   });
 
-  it('skips the worktree write when the PR state and head are unchanged', async () => {
+  // Branch fix B3: an unchanged read still records the attempt, which is what rotates a stable prefix of open PRs
+  // behind the rest of the queue. The summary counts no change.
+  it('records the attempt for an unchanged PR and counts it as unchanged', async () => {
     threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7, { prState: 'draft', prHeadSha: 'abc' })]);
     github.getPullRequest.mockResolvedValue(pr({ number: 7, draft: true, headSha: 'abc' }));
 
     await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 0, failedRepos: 0 });
 
-    expect(threads.setWorktreePrState).not.toHaveBeenCalled();
+    expect(threads.setWorktreePrState).toHaveBeenCalledExactlyOnceWith('w1', 7, 'draft', 'abc');
   });
 
-  it('skips a worktree whose PR read fails and refreshes the next one', async () => {
+  // Branch fix B1: a delayed read whose row now names another PR (a publish landed meanwhile) writes nothing and
+  // changes nothing, so it never marks the new PR's worktree done.
+  it('counts a write that matched no row as unchanged', async () => {
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7)]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 7, state: 'closed', merged: true, headSha: 'abc' }));
+    threads.setWorktreePrState.mockResolvedValue(false);
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 0, failedRepos: 0 });
+  });
+
+  it('skips a worktree whose PR read fails, records its attempt and refreshes the next one', async () => {
     threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7), worktree('w2', 8)]);
     github.getPullRequest.mockRejectedValueOnce(new RepoCheckException('provider_error'))
       .mockResolvedValueOnce(pr({ number: 8, state: 'closed' }));
 
     await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
 
-    expect(threads.setWorktreePrState.mock.calls).toEqual([['w2', 'closed', null]]);
+    expect(threads.setWorktreePrState.mock.calls).toEqual([['w2', 8, 'closed', null]]);
+    // Branch fix B3: the failed read's attempt is recorded, so it cannot hold the head of every batch.
+    expect(threads.touchWorktreePrRefresh.mock.calls).toEqual([[['w1']]]);
   });
 
   it('counts a repo whose reader cannot be built once, for its links and its worktrees alike', async () => {
@@ -261,6 +280,8 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     expect(threads.findRefreshableWorktreePrs).toHaveBeenCalled();
     expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
     expect(threads.setWorktreePrState).not.toHaveBeenCalled();
+    // Branch fix B3: the skipped worktrees still record the attempt, so a broken repository cannot starve the queue.
+    expect(threads.touchWorktreePrRefresh.mock.calls).toEqual([[['w1']]]);
   });
 
   it('reads a GitLab worktree PR with the repo credential', async () => {
@@ -271,6 +292,6 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', host: 'https://gitlab.example.com' }), 'read', expect.any(Function));
     expect(gitlab.getMergeRequest).toHaveBeenCalledWith(access, 4);
-    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 'draft', 'def');
+    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 4, 'draft', 'def');
   });
 });

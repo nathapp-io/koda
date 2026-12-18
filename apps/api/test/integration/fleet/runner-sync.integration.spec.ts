@@ -517,5 +517,32 @@ describeIntegration('runner sync (PG)', () => {
       // The blocked worktrees stay out: each one's (threadId, repoId) still holds a live flow.
       for (const id of [blocked[0], blocked[1], blocked[blocked.length - 1]]) expect(listed(res, id)).toEqual([]);
     });
+
+    it('rotates a full page of done worktrees, so worktrees behind it reach the runner (branch fix B4)', async () => {
+      // A retained candidate is a done worktree the runner will not clean up yet — a dirty checkout, a held key, a
+      // session running on it. It stays eligible on every sync, so ordering by id alone let a page of them fill the
+      // whole window forever and hide a safe worktree behind them, which could never drain.
+      const retained = Array.from({ length: 101 }, (_, i) => `zzz-b4-t-${String(i).padStart(3, '0')}`);
+      await prisma.chatThread.createMany({ data: retained.map((id, i) => ({
+        id, projectId: world.projectId, kind: 'PROJECT', repoId: null, baseRef: 'trunk', feature: `b4-${i}`,
+        title: `b4-${i}`, createdById: world.ids.dev, backend: { kind: 'native' }, skills: [],
+        specPath: `.nax/features/b4-${i}/spec.md`, runnerId: cleaner.runnerId,
+      })) });
+      await prisma.threadWorktree.createMany({ data: retained.map((threadId, i) => ({
+        threadId, repoId: world.repoId, feature: `b4-${i}`, baseRef: 'trunk',
+        specPath: `.nax/features/b4-${i}/spec.md`, prState: 'merged', prHeadSha: 'abc',
+      })) });
+      // The safe worktree sorts last of them: `zzz-b4-z` is the one the old page-order could never reach.
+      const safe = await seedWorktree({ threadId: 'zzz-b4-z', prState: 'merged', prHeadSha: 'abc' });
+      const wanted = [...retained, safe.thread.id];
+
+      const seen = new Set<string>();
+      for (let pass = 0; pass < 6 && wanted.some((id) => !seen.has(id)); pass += 1) {
+        const res = await cleanSync();
+        for (const entry of res.doneWorktrees ?? []) seen.add(entry.threadId);
+      }
+
+      expect(wanted.filter((id) => !seen.has(id))).toEqual([]);
+    });
   });
 });

@@ -1751,10 +1751,17 @@ model ThreadWorktree {
   /// first read, and reset together whenever a publish line names a different PR number.
   prState           String?
   prHeadSha         String?
+  /// Branch fix B3: when the refresher last *attempted* to read the PR above — written even when the read changed
+  /// nothing (or failed), so the batch query can order least-recently-attempted first and a stable prefix of open PRs
+  /// can no longer hold every batch forever. Null until the first attempt, and reset with `prState` on a new PR.
+  prRefreshedAt     DateTime?
   /// worktree-cleanup US-002: when the runner's housekeeping report recorded this checkout removed, and why (`pr_done`
   /// | `idle`). Null while the checkout is still held.
   removedAt         DateTime?
   removedReason     String?
+  /// Branch fix B4: when a sync last listed this done worktree to its runner, so the next sync lists the ones that
+  /// waited longest instead of repeating the same first rows forever.
+  doneOfferedAt     DateTime?
   prRequestedById   String?
   prRequestedByType String?
   prReviewJobId     String?

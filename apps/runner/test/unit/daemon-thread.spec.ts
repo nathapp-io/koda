@@ -229,7 +229,12 @@ describe('US-008 daemon housekeeping wiring', () => {
   test('US-008: startup prune removals ride the first sync with the disk measurement and settle after 2xx', async () => {
     const f = await fixture();
     const removal = { threadId: 't1', repoId: 'r1', reason: 'idle' as const };
-    const spy = spyOn(threadPrune, 'pruneThreads').mockResolvedValue({ removed: [removal] });
+    // Branch fix B2: the daemon records what the worktree phase hands to `onRemoved`, so a later phase of the pass
+    // failing cannot lose a removal that already happened.
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      input.onRemoved?.([removal]);
+      return { removed: [removal] };
+    });
     let daemon: DaemonHandle | undefined;
     try {
       daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 600_000 } });

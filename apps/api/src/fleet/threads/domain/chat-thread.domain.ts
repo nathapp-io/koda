@@ -456,6 +456,9 @@ export interface ChatThreadRepository {
    * worktree-cleanup US-003: the PROJECT thread worktrees a sync lists as done for the syncing runner: on an ACTIVE
    * thread pinned to it (`ChatThread.runnerId`), PR `merged` or `closed`, not already removed (`removedAt` null),
    * and with no live `FleetFlow` on its `(threadId, repoId)`. `headSha` travels only when `prHeadSha` is stored.
+   *
+   * Branch fix B4: the list is a rotating window of at most 100 — least recently listed first — and a full window is
+   * stamped as listed, so worktrees the runner cannot clean up never hold every place in it.
    */
   doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]>;
   /**
@@ -516,15 +519,23 @@ export interface ChatThreadRepository {
   deleteWorktree(id: string): Promise<void>;
   /**
    * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next — `prNumber` set,
-   * `removedAt` null and `prState` not already `merged` or `closed` — each with its repository, least recently updated
-   * first, at most `limit` rows.
+   * `removedAt` null and `prState` not already `merged` or `closed` — each with its repository, least recently
+   * attempted first (`prRefreshedAt`, branch fix B3), at most `limit` rows.
    */
   findRefreshableWorktreePrs(limit: number): Promise<RefreshableWorktreePr[]>;
   /**
    * worktree-cleanup US-002: stores the PR state (`open` | `draft` | `merged` | `closed`) and head commit the refresher
-   * read for one worktree. `prHeadSha` is null when the forge reported none.
+   * read for one worktree, together with the attempt (`prRefreshedAt`). `prHeadSha` is null when the forge reported
+   * none. Branch fix B1: the write applies only while the row still names the `prNumber` the read was for and is not
+   * removed, and answers whether it did — a delayed read never overwrites a newer PR the row now holds.
    */
-  setWorktreePrState(id: string, prState: string, prHeadSha: string | null): Promise<void>;
+  setWorktreePrState(id: string, prNumber: number, prState: string, prHeadSha: string | null): Promise<boolean>;
+  /**
+   * Branch fix B3: records the attempt alone for worktrees whose PR the refresher could not read (a failing read, or a
+   * repository whose reader could not be built), so an unreadable row rotates behind the rest instead of holding the
+   * head of every batch. Never touches `prState` or `prHeadSha`.
+   */
+  touchWorktreePrRefresh(ids: readonly string[]): Promise<void>;
   /**
    * Archives the thread and answers the id of the job still active on it (to be cancelled), or null when there is
    * none. worktree-cleanup US-005: `force` is the caller's acknowledgement of the archive warning — without it, a

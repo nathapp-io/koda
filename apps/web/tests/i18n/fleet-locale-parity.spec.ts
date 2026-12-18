@@ -347,6 +347,7 @@ test('US-009 archive warning, draft banner, removed rows and Disk column strings
     'fleet.threads.controls.unpublishedFiles',
     'fleet.threads.worktrees.draft.title',
     'fleet.threads.worktrees.draft.body',
+    'fleet.threads.worktrees.draft.discardBody',
     'fleet.threads.worktrees.removed.prDone',
     'fleet.threads.worktrees.removed.idle',
     'fleet.runners.table.disk',
@@ -368,7 +369,7 @@ test('US-009 archive warning, draft banner, removed rows and Disk column strings
   // The removed/draft sub-objects carry exactly the keys the row renders (dynamic lookups cannot be scanned).
   for (const locale of [en, zh]) {
     expect(Object.keys(at(locale, 'fleet.threads.worktrees.removed') as Tree).sort()).toEqual(['idle', 'prDone'])
-    expect(Object.keys(at(locale, 'fleet.threads.worktrees.draft') as Tree).sort()).toEqual(['body', 'title'])
+    expect(Object.keys(at(locale, 'fleet.threads.worktrees.draft') as Tree).sort()).toEqual(['body', 'discardBody', 'title'])
   }
   // The Chinese copy is written, not the English source copied over.
   for (const key of KEYS) {

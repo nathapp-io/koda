@@ -32,6 +32,13 @@ export interface PruneThreadsInput {
   readonly idleTtlMs: number;
   /** US-008: true when an active journal job holds the clone `owner/name`; its clone is not gc'd. */
   readonly jobHoldsRepo: (repoKey: string) => boolean;
+  /**
+   * Branch fix B2: receives the worktree phase's removals as soon as that phase reports them — before the clone
+   * `git worktree prune`/`gc` and the skill-cache prune run. Those phases' failures are re-raised below, so a caller
+   * that only read the return value would lose removals whose directories and `thread.json` entries are already gone
+   * and could never be rediscovered. The caller's reporting (`housekeepingReport.recordAll`) belongs here.
+   */
+  readonly onRemoved?: (removed: readonly RemovedWorktree[]) => void;
 }
 
 export interface PruneThreadsResult {
@@ -46,7 +53,8 @@ export interface PruneThreadsResult {
  *
  * Every phase always runs: one thread directory that cannot be withdrawn, or a worktree phase that throws, must
  * not starve the phases that follow. The first failure is re-raised, so the caller still reports the pass as
- * failed.
+ * failed — and the worktree removals are already delivered to `onRemoved` by then, so removals whose directories and
+ * `thread.json` entries are gone are still reported and recorded (branch fix B2).
  */
 export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThreadsResult> {
   const failures: unknown[] = [];
@@ -73,6 +81,9 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
       });
       removed.push(...result.removed);
       clones = result.clones;
+      // Branch fix B2: hand the removals over now, while the pass is still alive. Everything after this point can
+      // throw (the clone `prune`/`gc` and the skill-cache prune), and a throw skips the caller's reporting.
+      if (result.removed.length > 0) input.onRemoved?.(result.removed);
     } catch (error) {
       failures.push(error);
     }

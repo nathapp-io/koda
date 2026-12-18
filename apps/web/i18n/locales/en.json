@@ -2302,7 +2302,8 @@
         "writtenFiles": "{count} written files",
         "draft": {
           "title": "Draft not published",
-          "body": "This worktree holds changes you have not published. Archiving the thread discards them."
+          "body": "This worktree holds changes you have not published. Archiving the thread discards them.",
+          "discardBody": "Discard the unpublished changes in this worktree?"
         },
         "removed": {
           "prDone": "Removed: feature done",
