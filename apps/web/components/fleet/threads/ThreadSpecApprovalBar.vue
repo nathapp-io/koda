@@ -84,8 +84,10 @@ const threadStateKey = computed(() => JSON.stringify([
   props.thread.activeJob?.id ?? null,
   flowRecords.value.map(flow => `${flow.id}:${flow.state}`),
 ]))
-watch(threadStateKey, () => {
-  if (!busy.value) error.value = ''
+// `errorKey` is the thread state the error was shown against; only a different state makes it stale.
+let errorKey = ''
+watch(threadStateKey, (key) => {
+  if (!busy.value && key !== errorKey) error.value = ''
 })
 
 watch(worktrees, (rows) => {
@@ -212,9 +214,10 @@ async function submit(): Promise<void> {
   catch (cause) {
     error.value = extractApiError(cause)
     // A 409 means a live flow blocked the bundle: refresh the shared list so the Flow tab shows it.
-    if ((cause as { status?: unknown } | null)?.status === 409) void loadFlows()
+    if ((cause as { status?: unknown } | null)?.status === 409) await loadFlows()
   }
   finally {
+    errorKey = threadStateKey.value
     busy.value = false
   }
 }

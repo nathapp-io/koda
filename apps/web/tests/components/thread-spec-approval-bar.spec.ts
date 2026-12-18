@@ -303,8 +303,9 @@ describe('US-011 ThreadSpecApprovalBar', () => {
   })
 
   test('#682: a 409 shows the error and reloads the shared flows; a flow state change clears it', async () => {
-    const flowRecords = Vue.ref([{ id: 'f1', state: 'APPROVED' }])
-    const loadFlows = jest.fn(async () => undefined)
+    const flowRecords = Vue.ref<Array<{ id: string; state: string }>>([])
+    // The refresh after the 409 brings in the live flow that caused it; that must not clear the error it explains.
+    const loadFlows = jest.fn(async () => { flowRecords.value = [{ id: 'f1', state: 'APPROVED' }] })
     const { app } = await mount({
       rows: [wt('r1')], flowRecords, loadFlows,
       response: { status: 409, data: { message: 'This thread already has a live flow' } },
