@@ -9,12 +9,14 @@ export interface FlowBundleDetailsInput {
   projectId: string;
   threadId: string;
   repos: FlowBundlePin[];
+  /** The reviewer and supervisor every flow of the bundle runs with; the approver sees them (A-M1). */
+  roles: { reviewer: string; supervisor: string };
 }
 
 /**
  * The bundle card shared by every approval variant that starts a thread's flow bundle: one entry per pin, by
  * `owner/name` and the worktree's own feature, with the bundle's total cap as the four-place decimal every USD
- * column holds. A repository or a thread that no longer exists answers null, so the request reads as one without
+ * column holds, and the roles every flow of the bundle runs with. A repository or a thread that no longer exists answers null, so the request reads as one without
  * a preview instead of failing; any other lookup failure is rethrown rather than disguised as a missing thread.
  */
 export async function flowBundleDetails(
@@ -47,5 +49,5 @@ export async function flowBundleDetails(
   const totalCostCapUsd = input.repos
     .reduce((sum, pin) => sum.add(pin.costCapUsd), new Prisma.Decimal(0))
     .toFixed(4);
-  return { kind: 'flowBundle', threadId: input.threadId, totalCostCapUsd, repos: entries };
+  return { kind: 'flowBundle', threadId: input.threadId, totalCostCapUsd, repos: entries, roles: { ...input.roles } };
 }

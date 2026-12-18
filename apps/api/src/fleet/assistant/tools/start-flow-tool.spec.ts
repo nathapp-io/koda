@@ -244,6 +244,7 @@ describe('koda_start_flow preview (US-008)', () => {
     expect(text).toBe([
       'acme/app feat/add-auth @ ab12ab12ab12 cap $10',
       'acme/lib feat/add-cache @ cd34cd34cd34 cap $10',
+      `roles reviewer ${NATIVE_MODEL} supervisor ${NATIVE_MODEL}`,
       'total $20',
     ].join('\n'));
   });
@@ -255,6 +256,7 @@ describe('koda_start_flow preview (US-008)', () => {
 
     expect(text).toBe([
       'acme/app feat/add-auth @ ab12ab12ab12 cap $4',
+      `roles reviewer ${NATIVE_MODEL} supervisor ${NATIVE_MODEL}`,
       'total $4',
     ].join('\n'));
   });
@@ -352,6 +354,7 @@ describe('koda_start_flow preview (US-008)', () => {
 
     const text = await previewOf(tool, context, { roles: { reviewer: 'sonnet', supervisor: 'opus' } });
 
+    expect(text).toContain('roles reviewer sonnet supervisor opus');
     expect(text).toContain('total $20');
   });
 
@@ -544,6 +547,7 @@ describe('koda_start_flow refusal details and card (#679, #681)', () => {
         { repo: 'acme/app', feature: 'add-auth', specSha: SHA_APP, costCapUsd: '10' },
         { repo: 'acme/lib', feature: 'add-cache', specSha: SHA_LIB, costCapUsd: '10' },
       ],
+      roles: { reviewer: NATIVE_MODEL, supervisor: NATIVE_MODEL },
     });
   });
 
