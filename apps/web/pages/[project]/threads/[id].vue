@@ -251,14 +251,15 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           data-testid="thread-move"
           @click="onMove"
         >{{ t('fleet.threads.controls.move') }}</Button>
+        <!-- Compact mode control in the controls row (not its own panel), so the transcript keeps the height. -->
+        <FleetThreadsThreadModeControl
+          v-if="showModeControl"
+          class="sm:ms-auto"
+          :thread="controller.thread.value"
+          :allowed="allowedModes"
+          :change-mode="onChangeMode"
+        />
       </div>
-      <FleetThreadsThreadModeControl
-        v-if="showModeControl"
-        class="shrink-0"
-        :thread="controller.thread.value"
-        :allowed="allowedModes"
-        :change-mode="onChangeMode"
-      />
       <FleetThreadsThreadKodaToolsNotice
         class="shrink-0"
         :thread="controller.thread.value"

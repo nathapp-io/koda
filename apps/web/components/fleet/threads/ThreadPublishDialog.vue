@@ -27,6 +27,9 @@ const openPr = ref(supportsPr.value)
  */
 const showOpenPr = computed(() => props.thread.kind !== 'WORKSPACE' && (props.thread.mode === 'ask' || props.thread.mode === 'full'))
 watch(supportsPr, (supported) => { openPr.value = supported })
+// Each opening starts from the default: the dialog stays mounted between opens, so without this it would offer the
+// previous publish's choice instead of the runner's answer.
+watch(() => props.open, (open) => { if (open) openPr.value = supportsPr.value })
 /**
  * branch fix B8: the switch is locked off for two different reasons, and they are not the same answer. `false` means
  * the pinned runner reported no `threadPublishPr` capability (it is outdated); `null` means no runner is pinned at all

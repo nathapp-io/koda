@@ -30,7 +30,8 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
 </script>
 
 <template>
-  <section class="space-y-2 rounded-md border border-border bg-card p-3" data-testid="thread-worktree-row" :data-repo-id="props.worktree.repoId">
+  <!-- Compact: one line (repository, branch, files, PR status, actions); the stale banner wraps onto its own line. -->
+  <section class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2" data-testid="thread-worktree-row" :data-repo-id="props.worktree.repoId">
     <header class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium" data-testid="thread-worktree-repo">{{ repoLabel }}</span>
       <code class="rounded bg-muted px-1.5 py-0.5 text-xs" data-testid="thread-worktree-branch">{{ t('fleet.threads.worktrees.branch', { feature: props.worktree.feature }) }}</code>
@@ -45,14 +46,8 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       :pr-review-job-id="props.worktree.prReviewJobId"
       :pr-review-error="props.worktree.prReviewError"
     />
-    <FleetThreadsThreadStaleBanner
-      :thread="props.thread"
-      :worktree="props.worktree"
-      :messages="props.messages"
-      :is-creator="props.isCreator"
-      @discard="onDiscard"
-    />
     <FleetThreadsThreadActionBar
+      class="ms-auto"
       :thread="props.thread"
       :worktree="props.worktree"
       :messages="props.messages"
@@ -60,6 +55,14 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       @publish="onPublish"
       @plan="onPlan"
       @run="onRun"
+    />
+    <FleetThreadsThreadStaleBanner
+      class="basis-full"
+      :thread="props.thread"
+      :worktree="props.worktree"
+      :messages="props.messages"
+      :is-creator="props.isCreator"
+      @discard="onDiscard"
     />
   </section>
 </template>

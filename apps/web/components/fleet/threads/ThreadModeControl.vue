@@ -46,8 +46,10 @@ async function select(mode: ThreadMode): Promise<void> {
 </script>
 
 <template>
-  <div class="rounded-md border border-border bg-card p-3 text-sm" data-testid="thread-mode">
-    <div class="flex items-center gap-2" role="group" :aria-label="t('fleet.threads.mode.label')">
+  <!-- Compact: it sits in the thread's controls row, so the transcript keeps the height. The explanations stay in the
+       DOM for screen readers (the group is described by them) and each allowed button shows its own as a tooltip. -->
+  <div class="flex flex-wrap items-center gap-2 text-sm" data-testid="thread-mode">
+    <div class="flex items-center gap-2" role="group" :aria-label="t('fleet.threads.mode.label')" aria-describedby="thread-mode-hints">
       <span class="text-xs font-medium text-muted-foreground">{{ t('fleet.threads.mode.label') }}</span>
       <Button
         v-for="mode in MODES"
@@ -56,14 +58,14 @@ async function select(mode: ThreadMode): Promise<void> {
         size="sm"
         :disabled="busy || !props.allowed.includes(mode)"
         :aria-pressed="mode === current ? 'true' : 'false'"
-        :title="props.allowed.includes(mode) ? undefined : t('fleet.threads.mode.noPermission')"
+        :title="props.allowed.includes(mode) ? t(`fleet.threads.mode.${mode}Hint`) : t('fleet.threads.mode.noPermission')"
         :data-testid="`thread-mode-${mode}`"
         @click="select(mode)"
       >
         {{ t(`fleet.threads.mode.${mode}`) }}
       </Button>
     </div>
-    <ThreadModeHints class="mt-2" />
-    <p v-if="errorText" class="mt-1 text-xs text-status-rejected" role="alert" data-testid="thread-mode-error">{{ errorText }}</p>
+    <ThreadModeHints id="thread-mode-hints" class="sr-only" />
+    <p v-if="errorText" class="basis-full text-xs text-status-rejected" role="alert" data-testid="thread-mode-error">{{ errorText }}</p>
   </div>
 </template>

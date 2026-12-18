@@ -172,4 +172,18 @@ describe('R3-25: mode explanations', () => {
     expect(textOf('thread-mode-hint-full')).toContain('Edits code and runs commands without asking for approval.')
     app.unmount()
   })
+
+  test('compact layout: the explanations are screen-reader text and each allowed button carries its own as a tooltip', () => {
+    const { app, byId } = mountControl({ allowed: ['read', 'ask', 'full'] })
+    expect(String(byId('thread-mode-hints')?.props.class)).toContain('sr-only')
+    expect(byId('thread-mode-ask')?.props.title).toBe('Edits code and runs commands after you approve each action.')
+    expect(String(byId('thread-mode')?.props.class)).not.toContain('bg-card')
+    app.unmount()
+  })
+
+  test('compact layout: a mode the caller may not use keeps the no-permission tooltip', () => {
+    const { app, byId } = mountControl({ allowed: ['read'] })
+    expect(byId('thread-mode-full')?.props.title).not.toBe('Edits code and runs commands without asking for approval.')
+    app.unmount()
+  })
 })
