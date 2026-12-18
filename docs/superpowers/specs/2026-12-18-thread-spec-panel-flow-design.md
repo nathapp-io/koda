@@ -1,6 +1,6 @@
 # Thread spec panel and one-approval flow start (feature 4)
 
-Status: DRAFT, awaiting owner approval (2026-12-18); builder check done, owner rulings folded in
+Status: APPROVED by the owner 2026-12-18 (builder check done, owner rulings folded in)
 
 Feature 4 of the approved redesign `2026-12-17-thread-grow-in-place-design.md` (sections 6.2 and 6.5), narrowed by
 the owner on 2026-12-18. Features 1 to 3 are merged (#672, #673, #674, fix #676).
