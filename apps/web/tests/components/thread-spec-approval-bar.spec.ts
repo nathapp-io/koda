@@ -204,6 +204,58 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     app.unmount()
   })
 
+  test('branch fix B4: waits for the dispatched standalone publish job to cease being active', async () => {
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { writtenPaths: ['spec.md'] })]
+    const publish = jest.fn(async () => ({ ok: true, publishJobId: 'job-r1' })) as unknown as jest.Mock
+    const { app, publish: publishMock, setThread } = await mount({ rows, publish })
+
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(publishMock).toHaveBeenCalledTimes(1)
+
+    // The published write is visible, but its standalone job is still running: a POST now is refused threads.busy.
+    const running = { activeJob: { id: 'job-r1', state: 'RUNNING', requesterUserId: 'u' } }
+    setThread(thread([confirmedPublished('r1', 'job-r1'), rows[1] as ThreadWorktreeDto], running))
+    await settle()
+    expect(publishMock).toHaveBeenCalledTimes(1)
+
+    setThread(thread([confirmedPublished('r1', 'job-r1'), rows[1] as ThreadWorktreeDto], { activeJob: null }))
+    await settle()
+    expect(publishMock.mock.calls.map(call => call[0])).toEqual(['r1', 'r2'])
+    app.unmount()
+  })
+
+  test('branch fix B4: a moved writtenPaths does not confirm an older published write', async () => {
+    const rows = [
+      wt('r1', { writtenPaths: ['spec.md'], lastWrite: publishedWrite('job-old') }),
+      wt('r2', { writtenPaths: ['spec.md'] }),
+    ]
+    const { app, publish, setThread } = await mount({ rows, publishTimeoutMs: 20 })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    // Only writtenPaths moved: the newest write is still the one the bar saw before it dispatched this publish.
+    setThread(thread([wt('r1', { writtenPaths: [], lastWrite: publishedWrite('job-old') }), rows[1] as ThreadWorktreeDto]))
+    await new Promise(resolve => setTimeout(resolve, 60))
+    await settle()
+
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('Timed out waiting for a publish to finish.')
+    app.unmount()
+  })
+
+  test('branch fix B8: only the active live session requester may publish it, even holding thread.publish', async () => {
+    const liveSession = () => ({ activeJob: { id: 'job-1', state: 'RUNNING', requesterUserId: 'requester' } })
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] })]
+
+    const other = await mount({ rows, keys: ['thread.publish'], userId: 'other', thread: thread(rows, liveSession()) })
+    expect(other.app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(true)
+    other.app.unmount()
+
+    const own = await mount({ rows, keys: ['thread.publish'], userId: 'requester', thread: thread(rows, liveSession()) })
+    expect(own.app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    own.app.unmount()
+  })
+
   test('AC-7, AC-9: sends one bundle with default roles and shows the approval wait response', async () => {
     const { app, post } = await mount({ rows: [wt('r1')], response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
     await click(app.one('[data-testid="bundle-action"]'))

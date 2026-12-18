@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { access, lstat, open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -72,6 +72,14 @@ export type SpecOpenRefusal =
   | 'changed'
   | 'error';
 
+/** Why a spec read was refused, with operator-facing detail when the failure was not a refusal of the path. */
+export type SpecReadRefusal = {
+  readonly ok: false;
+  readonly reason: SpecOpenRefusal;
+  readonly error?: string;
+  readonly bytes?: number;
+};
+
 /** A checked spec file whose handle is the only way its bytes are read. */
 export type OpenSpecResult =
   | {
@@ -81,12 +89,26 @@ export type OpenSpecResult =
     readonly readBounded: () => Promise<Buffer | null>;
     readonly close: () => Promise<void>;
   }
-  | {
-    readonly ok: false;
-    readonly reason: SpecOpenRefusal;
-    readonly error?: string;
-    readonly bytes?: number;
-  };
+  | SpecReadRefusal;
+
+/**
+ * Branch fix B3: the checkout a spec is read from, opened once as a directory descriptor. Every component below it
+ * is opened relative to its parent descriptor (or, where the kernel cannot do that, through one path the kernel
+ * refuses to resolve through a symlink), so a pathname re-checked before an open can never be the thing that
+ * decides which file the read lands on.
+ */
+export interface SpecRootAnchor {
+  /** The canonical path the descriptor was opened from — `realpath` of the worktree directory. */
+  readonly path: string;
+  /** The open directory descriptor. */
+  readonly handle: FileHandle;
+  /** Closes the descriptor. */
+  readonly close: () => Promise<void>;
+}
+
+export type AnchorSpecRootResult =
+  | { readonly ok: true; readonly root: SpecRootAnchor }
+  | SpecReadRefusal;
 
 type PathCheck =
   | { status: 'ok' }
@@ -94,60 +116,78 @@ type PathCheck =
   | { status: 'symlink' }
   | { status: 'error'; error: string };
 
+type HandleOpen = { readonly ok: true; readonly handle: FileHandle } | SpecReadRefusal;
+
 /**
- * Branch fix B3: opens a worktree's spec file without following a symlink anywhere on the path from the checkout
- * root, verifies the opened inode is still the checked path inside that root, and reads a bounded number of bytes
- * from the handle — never by reopening the pathname. A symlinked ancestor (`.nax`, `features` or the feature
- * directory), a symlinked file, a non-regular file, an oversized file and a file swapped after the checks are all
- * refused before any host content can become a project-visible draft.
+ * XNU's `O_NOFOLLOW_ANY` (bsd/sys/fcntl.h): `open(2)` refuses a symlink in *any* component of the path, atomically,
+ * rather than only at the final one. Node does not export the flag, but the value reaches `open(2)` unchanged.
  */
-export async function openSpecForUpload(
-  dir: string,
+const O_NOFOLLOW_ANY = 0x20000000;
+
+/**
+ * A hostile or broken symlink anywhere on the spec's path is refused by the open itself, not by a later check.
+ * Darwin's flag covers the final component too and is rejected as EINVAL when combined with `O_NOFOLLOW`.
+ */
+function specOpenFlags(): number {
+  return process.platform === 'darwin'
+    ? constants.O_RDONLY | O_NOFOLLOW_ANY
+    : constants.O_RDONLY | constants.O_NOFOLLOW;
+}
+
+let procFdProbe: Promise<boolean> | null = null;
+
+/** Whether this host opens a path relative to an open descriptor (Linux `/proc/self/fd`), probed once. */
+function hasProcFd(): Promise<boolean> {
+  if (process.platform !== 'linux') return Promise.resolve(false);
+  procFdProbe ??= access('/proc/self/fd', constants.R_OK | constants.X_OK).then(() => true, () => false);
+  return procFdProbe;
+}
+
+/**
+ * Opens the checkout root as a directory descriptor. The canonical path is opened `O_DIRECTORY | O_NOFOLLOW`, so a
+ * symlink standing in for the worktree directory after the `realpath` is refused instead of followed; the
+ * descriptor that comes back is the anchor every component of the spec path is opened from.
+ */
+export async function anchorSpecRoot(dir: string): Promise<AnchorSpecRootResult> {
+  let canonical: string;
+  try {
+    canonical = await realpath(dir);
+  } catch (error) {
+    return refusal(error);
+  }
+  try {
+    const handle = await open(canonical, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    return { ok: true, root: { path: canonical, handle, close: () => handle.close() } };
+  } catch (error) {
+    return refusal(error);
+  }
+}
+
+/**
+ * Opens a worktree's spec inside an anchored checkout root, refusing a symlink anywhere on the way, then reads a
+ * bounded number of bytes from the handle — never by reopening the pathname. A symlinked ancestor (`.nax`,
+ * `features` or the feature directory), a symlinked file, a non-regular file and an oversized file are all refused
+ * before any host content can become a project-visible draft.
+ */
+export async function openSpecInRoot(
+  root: SpecRootAnchor,
   feature: string,
   maxBytes: number = THREAD_SPEC_MAX_BYTES,
 ): Promise<OpenSpecResult> {
   try {
     // Refuses a feature that is not a plain path segment before any path is built.
-    featureDirFor(dir, feature);
+    featureDirFor(root.path, feature);
   } catch (error) {
     return { ok: false, reason: 'refused-path', error: errorMessage(error) };
   }
-  let root: string;
-  try {
-    root = await realpath(dir);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
-    return { ok: false, reason: 'error', error: errorMessage(error) };
-  }
-  const segments = ['.nax', 'features', feature, SPEC_FILE];
-  const checked = await checkComponents(root, segments);
-  if (checked.status !== 'ok') return refusalOf(checked);
-  const target = join(root, ...segments);
-  let handle: FileHandle;
-  try {
-    // O_NOFOLLOW refuses a symlink at the final component at open time (the ancestor walk above covers the rest).
-    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
-    if (code === 'ELOOP') return { ok: false, reason: 'symlink' };
-    return { ok: false, reason: 'error', error: errorMessage(error) };
-  }
+  const opened = await openSpecHandle(root, ['.nax', 'features', feature], SPEC_FILE);
+  if (!opened.ok) return opened;
+  const handle = opened.handle;
   let keep = false;
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return { ok: false, reason: 'not-file' };
     if (stat.size > maxBytes) return { ok: false, reason: 'too-large', bytes: stat.size };
-    // Re-check after the open: the path is still symlink-free and names the very file this handle holds.
-    const recheck = await checkComponents(root, segments);
-    if (recheck.status !== 'ok') return { ok: false, reason: 'changed' };
-    const current = await lstat(target).catch(() => null);
-    if (current === null || current.isSymbolicLink() || current.dev !== stat.dev || current.ino !== stat.ino) {
-      return { ok: false, reason: 'changed' };
-    }
-    const resolved = await realpath(target).catch(() => null);
-    if (resolved !== target) return { ok: false, reason: 'changed' };
     const expectedSize = stat.size;
     keep = true;
     return {
@@ -161,6 +201,104 @@ export async function openSpecForUpload(
   } finally {
     if (!keep) await handle.close().catch(() => undefined);
   }
+}
+
+/**
+ * Branch fix B3: opens a worktree's spec file without following a symlink anywhere on the path from the checkout
+ * root, and reads a bounded number of bytes from the handle. The root is anchored once, so the descent below it
+ * never re-resolves a pathname the way the earlier per-component checks did.
+ */
+export async function openSpecForUpload(
+  dir: string,
+  feature: string,
+  maxBytes: number = THREAD_SPEC_MAX_BYTES,
+): Promise<OpenSpecResult> {
+  const anchored = await anchorSpecRoot(dir);
+  if (!anchored.ok) return anchored;
+  try {
+    return await openSpecInRoot(anchored.root, feature, maxBytes);
+  } finally {
+    await anchored.root.close().catch(() => undefined);
+  }
+}
+
+/** The descriptor chain where the host offers it, one symlink-refusing path open otherwise. */
+async function openSpecHandle(root: SpecRootAnchor, dirs: readonly string[], file: string): Promise<HandleOpen> {
+  if (!(await hasProcFd())) return openFromPath(root, dirs, file);
+  const chained = await openFromDescriptorChain(root, dirs, file);
+  // A host that cannot descend through `/proc/self/fd` at all is no better served by reporting the failure than by
+  // taking the path open: a missing path and a symlink are already refusals, so only an unexpected failure lands here.
+  return !chained.ok && chained.reason === 'error' ? openFromPath(root, dirs, file) : chained;
+}
+
+/**
+ * Opens each component relative to its parent's descriptor — `/proc/self/fd/<fd>/<name>` is openat(2) semantics, so
+ * the lookup runs inside the very directory the previous open returned and an ancestor replaced by a symlink
+ * afterwards cannot redirect it. `O_NOFOLLOW` refuses a symlink at each component itself.
+ */
+async function openFromDescriptorChain(root: SpecRootAnchor, dirs: readonly string[], file: string): Promise<HandleOpen> {
+  const opened: FileHandle[] = [];
+  try {
+    let parent = root.handle;
+    for (const segment of dirs) {
+      const child = await open(`${procFdPath(parent)}/${segment}`, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      opened.push(child);
+      parent = child;
+    }
+    const handle = await open(`${procFdPath(parent)}/${file}`, constants.O_RDONLY | constants.O_NOFOLLOW);
+    return { ok: true, handle };
+  } catch (error) {
+    return refusal(error);
+  } finally {
+    for (const handle of opened) await handle.close().catch(() => undefined);
+  }
+}
+
+/** `/proc/self/fd/<fd>` names the open directory itself, so a child below it is looked up inside that inode. */
+function procFdPath(handle: FileHandle): string {
+  return `/proc/self/fd/${handle.fd}`;
+}
+
+/**
+ * Opens the spec through one canonical path. On Darwin the kernel refuses a symlink in any component
+ * (`O_NOFOLLOW_ANY`); elsewhere the components are walked with `lstat` and the opened file's identity is compared
+ * with the checked path, which leaves a small window a concurrent replacement can win — that is why the descriptor
+ * chain above is preferred wherever the host offers it.
+ */
+async function openFromPath(root: SpecRootAnchor, dirs: readonly string[], file: string): Promise<HandleOpen> {
+  const segments = [...dirs, file];
+  const target = join(root.path, ...segments);
+  let handle: FileHandle;
+  try {
+    handle = await open(target, specOpenFlags());
+  } catch (error) {
+    return refusal(error);
+  }
+  let keep = false;
+  try {
+    const recheck = await verifyCheckedPath(root.path, segments, target, handle);
+    if (recheck !== null) return recheck;
+    keep = true;
+    return { ok: true, handle };
+  } catch (error) {
+    return refusal(error);
+  } finally {
+    if (!keep) await handle.close().catch(() => undefined);
+  }
+}
+
+/** Belt and braces for a path-based open: the path is still symlink-free and still names the file this handle holds. */
+async function verifyCheckedPath(rootPath: string, segments: readonly string[], target: string, handle: FileHandle): Promise<SpecReadRefusal | null> {
+  const walked = await checkComponents(rootPath, segments);
+  if (walked.status === 'symlink') return { ok: false, reason: 'changed' };
+  if (walked.status === 'missing') return { ok: false, reason: 'missing' };
+  if (walked.status === 'error') return { ok: false, reason: 'error', error: walked.error };
+  const stat = await handle.stat();
+  const current = await lstat(target).catch(() => null);
+  if (current === null || current.isSymbolicLink() || current.dev !== stat.dev || current.ino !== stat.ino) {
+    return { ok: false, reason: 'changed' };
+  }
+  return null;
 }
 
 /** Walks every component from the canonical root, reporting the first symlink or missing component. */
@@ -180,9 +318,12 @@ async function checkComponents(root: string, segments: readonly string[]): Promi
   return { status: 'ok' };
 }
 
-function refusalOf(check: Exclude<PathCheck, { status: 'ok' }>): OpenSpecResult {
-  if (check.status === 'error') return { ok: false, reason: 'error', error: check.error };
-  return { ok: false, reason: check.status };
+/** Maps a filesystem failure onto the refusal an operator reads: a missing path, a symlink, or the error itself. */
+function refusal(error: unknown): SpecReadRefusal {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
+  if (code === 'ELOOP') return { ok: false, reason: 'symlink' };
+  return { ok: false, reason: 'error', error: errorMessage(error) };
 }
 
 /** Reads exactly `expectedSize` bytes from the handle and refuses any growth (the file changed under the checks). */

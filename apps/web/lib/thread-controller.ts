@@ -50,6 +50,11 @@ export interface ThreadControllerDeps {
 export interface ThreadActionResult {
   /** The runner decision was accepted, but its follow-up detail read failed. */
   refreshFailed?: boolean
+  /**
+   * Branch fix B4: the standalone PUBLISH job `publish` dispatched, or null when the route steered the publish into a
+   * live session (or named no job). The approval bar waits for that job to finish before dispatching the next one.
+   */
+  publishJobId?: string | null
   ok: boolean
   /** Present exactly when `ok` is false; the page toasts `extractApiError(error)`. */
   error?: unknown
@@ -120,6 +125,16 @@ function errorCode(err: unknown): number | undefined {
   if (err === null || typeof err !== 'object') return undefined
   const code = (err as { code?: unknown }).code
   return typeof code === 'number' ? code : undefined
+}
+
+/**
+ * Branch fix B4: the standalone PUBLISH job the publish route dispatched (`{ jobId }`), so the approval bar can wait
+ * for that very job's outcome and for it to cease being the thread's active job. The route answers `jobId: null`
+ * when it steered the publish into a live session, and an answer carrying none is the same to the bar.
+ */
+function dispatchedPublishJobId(answer: unknown): string | null {
+  const jobId = (answer as { jobId?: unknown } | null)?.jobId
+  return typeof jobId === 'string' && jobId.length > 0 ? jobId : null
 }
 
 export function createThreadController(deps: ThreadControllerDeps): ThreadController {
@@ -639,7 +654,7 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
       const answer = await deps.api.post(`${threadPath}/publish`, openPr === true ? { repoId, openPr: true } : { repoId })
       if (pendingApproval(answer, 'thread.publish')) return { ok: false, pendingApproval: answer.id }
       await reloadThread()
-      return { ok: true }
+      return { ok: true, publishJobId: dispatchedPublishJobId(answer) }
     } catch (error: unknown) {
       return { ok: false, error }
     }

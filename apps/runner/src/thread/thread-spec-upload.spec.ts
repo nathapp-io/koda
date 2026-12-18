@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createMemoryLogger, type MemoryLogger } from '../logger';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import {
+  anchorSpecRoot,
   openSpecForUpload,
+  openSpecInRoot,
   ThreadSpecUploader,
   type ThreadSpecTarget,
   type ThreadSpecUploadCall,
@@ -140,5 +142,77 @@ describe('ThreadSpecUploader path safety (branch fix B3)', () => {
 
     expect(calls).toEqual([]);
     expect(log.lines.some((line) => line.level === 'warn' && /storable/i.test(line.message))).toBe(true);
+  });
+
+  /**
+   * Branch fix B3 (reviewer finding): the descent is anchored to the checkout root's directory descriptor, so an
+   * ancestor replaced *after* the anchor is refused rather than resolved through the new pathname.
+   */
+  test('refuses an ancestor replaced by a symlink after the checkout root is anchored', async () => {
+    const dir = await tmp.make('spec-anchor-real');
+    await writeSpec(dir, 'f', 'the checked draft');
+    const outside = await tmp.make('spec-anchor-outside');
+    await mkdir(join(outside, 'features', 'f'), { recursive: true });
+    await writeFile(join(outside, 'features', 'f', 'spec.md'), 'host secret');
+
+    const anchored = await anchorSpecRoot(dir);
+    expect(anchored.ok).toBe(true);
+    if (!anchored.ok) throw new Error('expected the checkout root to anchor');
+    try {
+      // Swap the ancestor for a symlink to the host tree while the descriptor is already held.
+      await rm(join(dir, '.nax'), { recursive: true, force: true });
+      await symlink(outside, join(dir, '.nax'));
+
+      const opened = await openSpecInRoot(anchored.root, 'f');
+      expect(opened.ok).toBe(false);
+      if (!opened.ok) expect(opened.reason).toBe('symlink');
+    } finally {
+      await anchored.root.close();
+    }
+  });
+
+  /**
+   * Branch fix B3: the pre-fix checks re-walked the pathname for every read, so an ancestor swapped to a symlink
+   * inside that window could redirect the read. The upload must never carry host content, however often the swap
+   * wins the race.
+   */
+  test('never reads outside the checkout while an ancestor is swapped concurrently', async () => {
+    const dir = await tmp.make('spec-race');
+    await writeSpec(dir, 'f', 'the checked draft');
+    const outside = await tmp.make('spec-race-outside');
+    await mkdir(join(outside, 'features', 'f'), { recursive: true });
+    await writeFile(join(outside, 'features', 'f', 'spec.md'), 'host secret');
+    const live = join(dir, '.nax');
+    const parked = join(dir, '.nax-parked');
+
+    let swapping = true;
+    const swapper = (async () => {
+      while (swapping) {
+        await rename(live, parked).catch(() => undefined);
+        await symlink(outside, live).catch(() => undefined);
+        await rm(live, { force: true }).catch(() => undefined);
+        await rename(parked, live).catch(() => undefined);
+      }
+    })();
+    try {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const opened = await openSpecForUpload(dir, 'f');
+        if (!opened.ok) {
+          expect(['missing', 'symlink', 'changed', 'error']).toContain(opened.reason);
+          continue;
+        }
+        try {
+          const bytes = await opened.readBounded();
+          expect(bytes?.toString('utf8')).toBe('the checked draft');
+        } finally {
+          await opened.close();
+        }
+      }
+    } finally {
+      swapping = false;
+      await swapper;
+      await rm(live, { force: true }).catch(() => undefined);
+      await rename(parked, live).catch(() => undefined);
+    }
   });
 });

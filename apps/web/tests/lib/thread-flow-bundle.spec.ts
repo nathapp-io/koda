@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
-import { bundleBarState, bundleBody, bundleTotal } from '~/lib/thread-flow-bundle'
-import type { ThreadWorktreeDto } from '~/lib/thread-types'
+import { bundleBarState, bundleBody, bundleTotal, publishJobActive, publishOutcomeCheck, publishOutcomeKey } from '~/lib/thread-flow-bundle'
+import type { ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thread-types'
 
 const wt = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: 'tw', threadId: 'th', repoId: 'r', repo: 'owner/repo', feature: 'feat', baseRef: 'main', specPath: 'spec.md',
@@ -27,5 +27,44 @@ describe('thread flow bundle helpers', () => {
       repos: [{ repoId: 'r', specSha: 'abc', costCapUsd: 2 }, { repoId: 'r2', specSha: 'def', costCapUsd: 4 }],
       roles: { reviewer: 'rev', supervisor: 'sup' },
     })
+  })
+})
+
+const published = (jobId: string, at = '2026-12-18T10:00:00.000Z'): ThreadWriteResult => ({
+  kind: 'published', jobId, at, sha: 'sha', paths: [], ignored: [],
+})
+
+describe('publish outcome identity (branch fix B4)', () => {
+  test('the identity is the newest write, so a moved writtenPaths or publishedSha is not an outcome', () => {
+    const before = publishOutcomeKey(wt({ lastWrite: published('job-1') }))
+    expect(publishOutcomeKey(wt({ lastWrite: published('job-1'), writtenPaths: [], publishedSha: 'other' }))).toBe(before)
+    expect(publishOutcomeKey(wt({ lastWrite: published('job-1', '2026-12-18T10:00:01.000Z') }))).not.toBe(before)
+    expect(publishOutcomeKey(wt({ lastWrite: published('job-2') }))).not.toBe(before)
+    expect(publishOutcomeKey(wt({ lastWrite: null }))).toBe('none')
+  })
+
+  test('only a new published write from the dispatched job confirms the publish', () => {
+    const dispatch = { before: publishOutcomeKey(wt({ lastWrite: published('job-old') })), jobId: 'job-1' }
+    // The write the bar saw before dispatching is not an outcome yet, even if writtenPaths moved with it.
+    expect(publishOutcomeCheck(wt({ lastWrite: published('job-old'), writtenPaths: ['spec.md'] }), dispatch)).toBe('wait')
+    // Another job's write is not this dispatch's outcome.
+    expect(publishOutcomeCheck(wt({ lastWrite: published('job-other', '2026-12-18T10:00:02.000Z') }), dispatch)).toBe('wait')
+    expect(publishOutcomeCheck(wt({ lastWrite: published('job-1') }), dispatch)).toBe('done')
+    expect(publishOutcomeCheck(wt({ lastWrite: { kind: 'publish_failed', jobId: 'job-1', at: '2026-12-18T10:00:00.000Z', reason: 'git_error' } }), dispatch)).toBe('failed')
+  })
+
+  test('a publish steered into a live session is confirmed by any new published write', () => {
+    const dispatch = { before: publishOutcomeKey(wt({ lastWrite: published('job-old') })), jobId: null }
+    expect(publishOutcomeCheck(wt({ lastWrite: published('job-old') }), dispatch)).toBe('wait')
+    expect(publishOutcomeCheck(wt({ lastWrite: published('job-session', '2026-12-18T10:00:05.000Z') }), dispatch)).toBe('done')
+    // No standalone job to wait out: the live session's own active job is not one this bar dispatched.
+    expect(publishJobActive({ activeJob: { id: 'job-session' } }, dispatch)).toBe(false)
+  })
+
+  test('the dispatched standalone job still active keeps the next repository waiting', () => {
+    const dispatch = { before: 'none', jobId: 'job-1' }
+    expect(publishJobActive({ activeJob: { id: 'job-1' } }, dispatch)).toBe(true)
+    expect(publishJobActive({ activeJob: { id: 'job-2' } }, dispatch)).toBe(false)
+    expect(publishJobActive({ activeJob: null }, dispatch)).toBe(false)
   })
 })

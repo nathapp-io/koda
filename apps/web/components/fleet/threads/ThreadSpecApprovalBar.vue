@@ -3,7 +3,16 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { extractApiError, useApi } from '~/composables/useApi'
 import { pendingApproval } from '~/lib/approval-requests'
 import { apiPath } from '~/lib/api-path'
-import { bundleBarState, bundleBody, bundleTotal, publishOutcomeKey, PUBLISH_CONFIRM_TIMEOUT_MS } from '~/lib/thread-flow-bundle'
+import {
+  bundleBarState,
+  bundleBody,
+  bundleTotal,
+  publishJobActive,
+  publishOutcomeCheck,
+  publishOutcomeKey,
+  PUBLISH_CONFIRM_TIMEOUT_MS,
+  type PublishDispatch,
+} from '~/lib/thread-flow-bundle'
 import { panelWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -29,11 +38,19 @@ const total = computed(() => bundleTotal(worktrees.value.map(worktree => caps[wo
 const unpublished = (worktree: ThreadWorktreeDto) => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || (worktree.latestSpecSha256 != null && worktree.latestSpecSha256 !== worktree.publishedSpecSha256)
 
 // Branch fix B8: each step needs the keys its route requires, with the creator/any-row ownership rule the publish
-// route applies. A gate only hides or disables the control; every API refusal still renders through extractApiError.
+// route applies. The publish route additionally steers a live session's publish into that turn and takes only its
+// requester's word for it (`threads.sessionOtherPrincipal` otherwise), so an otherwise authorized viewer who is not
+// that requester still gets a disabled control. A gate only hides or disables the control; every API refusal still
+// renders through extractApiError.
 const isCreator = computed(() => props.thread.createdById === auth.user.value?.id)
-const canPublish = computed(() => isCreator.value
+const liveSessionRequester = computed(() => {
+  const job = props.thread.activeJob
+  return job?.state === 'RUNNING' ? job.requesterUserId ?? null : null
+})
+const ownsLiveSession = computed(() => liveSessionRequester.value === null || liveSessionRequester.value === auth.user.value?.id)
+const canPublish = computed(() => ownsLiveSession.value && (isCreator.value
   ? permissions.value.hasOwn('thread.publish')
-  : permissions.value.has('thread.publish'))
+  : permissions.value.has('thread.publish')))
 const canStart = computed(() => permissions.value.has('fleet.flow.create') && permissions.value.has('fleet.flow.start'))
 const canAct = computed(() => (step.value === 'publish' ? canPublish.value : canStart.value))
 
@@ -92,22 +109,32 @@ function nextThreadChange(timeoutMs: number): Promise<boolean> {
 type PublishOutcome = { ok: true } | { ok: false; timedOut?: boolean }
 
 /**
- * Branch fix B4: waits until the thread reports a new publish outcome for this worktree. The POST answering only
- * means the runner was told to publish; the next repository must wait for the confirmed outcome (or its failure).
+ * Branch fix B4: waits until the thread reports a new, confirmed publish outcome for the job the route dispatched
+ * and — for a standalone publish — that job has ceased to be the thread's active job. The POST answering only means
+ * a publish job was dispatched: the `published` write can land while that job is still running, and a POST sent then
+ * is refused `threads.busy`, so the next repository waits for both.
  */
-async function awaitPublishOutcome(repoId: string, before: string): Promise<PublishOutcome> {
+async function awaitPublishOutcome(repoId: string, dispatch: PublishDispatch): Promise<PublishOutcome> {
   const timeoutMs = props.publishTimeoutMs ?? PUBLISH_CONFIRM_TIMEOUT_MS
   const deadline = Date.now() + Math.max(1, timeoutMs)
   for (;;) {
     const current = worktrees.value.find(worktree => worktree.repoId === repoId)
-    if (current !== undefined && publishOutcomeKey(current) !== before) {
-      return current.lastWrite?.kind === 'published' ? { ok: true } : { ok: false }
+    if (current !== undefined) {
+      const check = publishOutcomeCheck(current, dispatch)
+      if (check === 'failed') return { ok: false }
+      if (check === 'done' && !publishJobActive(props.thread, dispatch)) return { ok: true }
     }
     const remaining = deadline - Date.now()
     if (remaining <= 0) return { ok: false, timedOut: true }
     const changed = await nextThreadChange(remaining)
     if (!changed) return { ok: false, timedOut: true }
   }
+}
+
+/** Branch fix B4: the standalone PUBLISH job the publish route answered (`{ jobId }`), when it named one. */
+function dispatchedPublishJobId(result: unknown): string | null {
+  const jobId = (result as { publishJobId?: unknown } | null)?.publishJobId
+  return typeof jobId === 'string' && jobId.length > 0 ? jobId : null
 }
 
 function isPendingApprovalResult(result: unknown): boolean {
@@ -133,7 +160,7 @@ async function publishUnpublished(): Promise<void> {
         ? result.error
         : new Error(t('fleet.threads.specPanel.bar.publishFailed')))
     }
-    const outcome = await awaitPublishOutcome(worktree.repoId, before)
+    const outcome = await awaitPublishOutcome(worktree.repoId, { before, jobId: dispatchedPublishJobId(result) })
     if (outcome.ok) continue
     throw new Error(t(outcome.timedOut === true
       ? 'fleet.threads.specPanel.bar.publishTimeout'

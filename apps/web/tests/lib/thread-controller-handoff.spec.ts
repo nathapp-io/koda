@@ -82,9 +82,19 @@ describe('US-002 thread-controller handoff actions', () => {
 
     const result = await h.ctl.publish('r1')
 
-    expect(result).toEqual({ ok: true })
+    // Branch fix B4: the dispatched PUBLISH job travels with the result, so the approval bar can wait for that very
+    // job's outcome and for it to cease being the thread's active job.
+    expect(result).toEqual({ ok: true, publishJobId: 'j1' })
     expect(h.ctl.thread.value).toEqual(reloaded)
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
+  })
+
+  test('branch fix B4: publish(repoId) reports no job id when the route steered the publish into a live session', async () => {
+    const h = makeHarness({ post: jest.fn(async () => ({ jobId: null })) })
+
+    const result = await h.ctl.publish('r1')
+
+    expect(result).toEqual({ ok: true, publishJobId: null })
   })
 
   test('branch fix B4: publish(repoId) reports a pending publish approval without reloading the thread', async () => {
