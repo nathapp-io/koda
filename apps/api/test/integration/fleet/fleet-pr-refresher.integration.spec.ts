@@ -16,6 +16,7 @@ import { VcsPrSyncService } from '../../../src/vcs/vcs-pr-sync.service';
 import type { TicketLinkData } from '../../../src/vcs/domain/vcs.repository';
 import type { VcsPrStatus } from '../../../src/vcs/types';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import { createTestPrismaClient } from '../../helpers/test-prisma';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -23,6 +24,8 @@ const describeIntegration = canRunDbTests() ? describe : describe.skip;
 describeIntegration('fleet PR-state refresher (PG)', () => {
   let app: NathApplication;
   let prisma: PrismaClient;
+  /** A second, unguarded connection standing in for another request's write that lands mid-read. */
+  let publisher: PrismaClient;
   let world: FleetHttpWorld;
   let refresher: FleetPrStateRefresher;
   let getPullRequest: MockInstance;
@@ -72,6 +75,7 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
     prisma = fixtureDb(app);
+    publisher = createTestPrismaClient();
     world = await seedFleetHttpWorld(app.getHttpServer(), prisma);
     refresher = app.get(FleetPrStateRefresher);
     const github = app.get(GitHubAppClient);
@@ -84,6 +88,7 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
     await prisma.threadWorktree.updateMany({ data: { removedAt: new Date(0) } }); // isolate each test's worktrees
   });
   afterAll(async () => {
+    await publisher?.$disconnect();
     await app.close();
   });
 
@@ -229,7 +234,9 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
   it('B1: a delayed read that raced a publish onto a new PR stores nothing', async () => {
     const wt = await worktreeRow(world.repoId, { prNumber: 7, prState: 'open' });
     getPullRequest.mockImplementation(async () => {
-      await prisma.threadWorktree.updateMany({
+      // A separate connection stands in for the publish request that lands while the forge read is in flight: its
+      // write must not count toward the refresher's own audit scope.
+      await publisher.threadWorktree.updateMany({
         where: { id: wt.id }, data: { prNumber: 9, prState: null, prHeadSha: null, prRefreshedAt: null },
       });
       return status({ number: 7, state: 'closed', merged: true, headSha: 'abc' });
