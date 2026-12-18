@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService, AbstractPrismaRepository, type PrismaModelDelegate } from '@nathapp/nestjs-prisma';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import type { PrismaClient, ThreadSpecVersion as ThreadSpecVersionRow } from '../../generated/prisma/client';
@@ -9,7 +9,14 @@ import type {
   ThreadSpecVersionRepository,
   ThreadSpecVersionSummary,
 } from './domain/thread-spec-version.domain';
-import { THREAD_SPEC_VERSION_LIST_MAX } from './domain/thread-spec-version.domain';
+
+/**
+ * The rows one page of a worktree's version list reads, and the pages one list read walks before it stops and logs.
+ * The read answers the worktree's whole history: the loop walks every page, and the bound is only a safety stop —
+ * 100 000 drafts, far past any real history, and a hit is logged rather than passed off as the whole list.
+ */
+const LIST_PAGE_SIZE = 200;
+const LIST_MAX_PAGES = 500;
 
 /**
  * thread-spec-panel-flow US-002: the `ThreadSpecVersion` table and the two mirror columns it owns on the worktree.
@@ -24,6 +31,8 @@ export class PrismaThreadSpecVersionRepository
   extends AbstractPrismaRepository<ThreadSpecVersionRecord, ThreadSpecVersionRow, string>
   implements ThreadSpecVersionRepository
 {
+  private readonly logger = new Logger(PrismaThreadSpecVersionRepository.name);
+
   constructor(
     @Inject(TRANSACTION_MANAGER) tx: ITransactionManager,
     private readonly prisma: PrismaService<PrismaClient>,
@@ -98,18 +107,31 @@ export class PrismaThreadSpecVersionRepository
   }
 
   /**
-   * US-003: the worktree's drafts newest first, the text left in the database. `version` is the order: it is
-   * numbered +1 per stored change, so it never disagrees with the order the drafts were written in. The `take` is the
-   * read's bound — the panel never shows more than the newest `THREAD_SPEC_VERSION_LIST_MAX` drafts.
+   * US-003: the worktree's whole history, newest first, the text left in the database. `version` is the order: it is
+   * numbered +1 per stored change, so it never disagrees with the order the drafts were written in.
+   *
+   * The read walks the history in pages keyed by `version` (`@@unique([worktreeId, version])`), so no stored draft is
+   * left out however long the history is — an older draft the panel cannot reach would be a draft nobody can read.
+   * The page cap is a safety stop only: reaching it logs a warning instead of answering a truncated list silently.
    */
   async listVersions(worktreeId: string): Promise<ThreadSpecVersionSummary[]> {
-    const rows = await this.prisma.client.threadSpecVersion.findMany({
-      where: { worktreeId },
-      orderBy: { version: 'desc' },
-      take: THREAD_SPEC_VERSION_LIST_MAX,
-      select: { version: true, sha256: true, bytes: true, createdAt: true },
-    });
-    return rows.map((row) => ({ version: row.version, sha256: row.sha256, bytes: row.bytes, createdAt: row.createdAt }));
+    const versions: ThreadSpecVersionSummary[] = [];
+    let before: number | null = null;
+    for (let page = 1; page <= LIST_MAX_PAGES; page += 1) {
+      const rows = await this.prisma.client.threadSpecVersion.findMany({
+        where: before === null ? { worktreeId } : { worktreeId, version: { lt: before } },
+        orderBy: { version: 'desc' },
+        take: LIST_PAGE_SIZE,
+        select: { version: true, sha256: true, bytes: true, createdAt: true },
+      });
+      for (const row of rows) {
+        versions.push({ version: row.version, sha256: row.sha256, bytes: row.bytes, createdAt: row.createdAt });
+      }
+      if (rows.length < LIST_PAGE_SIZE) return versions;
+      before = rows[rows.length - 1].version;
+    }
+    this.logger.warn(`thread spec versions: list stopped after ${LIST_MAX_PAGES} pages for worktree ${worktreeId}`);
+    return versions;
   }
 
   /** US-003: one draft of the worktree, with its text, or null when that version is not stored. */

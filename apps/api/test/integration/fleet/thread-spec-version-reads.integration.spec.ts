@@ -259,6 +259,25 @@ describeIntegration('thread spec version reads (PG, US-003)', () => {
     expect(data<VersionEntry[]>(res)).toEqual([]);
   });
 
+  it('the list answers every stored draft, past one page of the read, newest first', async () => {
+    const seed = await threadWithWorktree();
+    // One more than a page of the read: an older draft must not fall off the end of the history.
+    const total = 201;
+    await prisma.threadSpecVersion.createMany({
+      data: Array.from({ length: total }, (_, i) => ({
+        worktreeId: seed.worktreeId, version: i + 1, content: `draft ${i + 1}`, sha256: `sha-${i + 1}`,
+        bytes: Buffer.byteLength(`draft ${i + 1}`, 'utf8'),
+      })),
+    });
+
+    const res = await request(server).get(versionsUrl(seed.threadId, world.repoId)).set(auth()).expect(200);
+
+    const entries = data<VersionEntry[]>(res);
+    expect(entries).toHaveLength(total);
+    expect(entries.map((entry) => entry.version)).toEqual(Array.from({ length: total }, (_, i) => total - i));
+    expect(entries[total - 1]).toEqual(expect.objectContaining({ version: 1, sha256: 'sha-1' }));
+  });
+
   it('a repository the thread has no worktree on answers an empty list', async () => {
     const seed = await threadWithWorktree();
     const otherRepo = await addRepo(`stranger-${++seq}`);
