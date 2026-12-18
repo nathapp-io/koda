@@ -282,6 +282,21 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     app.unmount()
   })
 
+  test('#682: the 409 message clears when the thread worktrees change, not on an identical refresh', async () => {
+    const { app, setThread } = await mount({ rows: [wt('r1')], response: { status: 409, data: { message: 'This thread already has a live flow' } } })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
+
+    setThread(thread([wt('r1')]))
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
+
+    setThread(thread([wt('r1', { handoff: { plan: null, run: { jobId: 'j9' } } as unknown as ThreadWorktreeDto['handoff'] })]))
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
+    app.unmount()
+  })
+
   test('AC-8: a status-409 API message is rendered without resetting entered caps', async () => {
     const { app } = await mount({ rows: [wt('r1')], response: { status: 409, data: { message: 'Bundle is stale for owner/r1' } } })
     const input = app.find('input')[0]

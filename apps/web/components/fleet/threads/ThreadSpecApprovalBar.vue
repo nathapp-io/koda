@@ -73,6 +73,13 @@ watch(roleDefaultsKey, () => {
 /** The bundle route's role pattern (apps/api `flow-input.ts` `ROLE_RE`). */
 const ROLE_PATTERN = /^[A-Za-z0-9._:/\x5b\x5d=,-]{1,200}$/
 
+// A refusal such as the 409 "already has a live flow" describes the thread as it was: once the thread's worktrees
+// or live session change, the message is stale. A running submission owns the field, so it is left alone.
+const threadStateKey = computed(() => JSON.stringify([props.thread.worktrees, props.thread.activeJob?.id ?? null]))
+watch(threadStateKey, () => {
+  if (!busy.value) error.value = ''
+})
+
 watch(worktrees, (rows) => {
   for (const worktree of rows) caps[worktree.repoId] ??= 10
 }, { immediate: true })

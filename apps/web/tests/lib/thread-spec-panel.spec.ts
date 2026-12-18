@@ -131,6 +131,29 @@ describe('US-009 askTargets', () => {
     expect(askTargets(content)).toEqual([{ kind: 'heading', text: '## Steps', quote: '> ## Steps' }])
   })
 
+  test('a bullet labelled AC-<n>, plain or bold, under Acceptance Criteria is a criterion target (#680)', () => {
+    const content = [
+      '## Acceptance Criteria',
+      '- AC-1: `multiply(a, b)` returns `a * b`.',
+      '  * **AC-2**: handles zero.',
+      '+ AC-3 negative numbers work.',
+      '- A plain bullet is not a criterion.',
+      '- Mentions AC-4 mid-line only.',
+      '1. A numbered item still is.',
+      '## Notes',
+      '- AC-9: outside the section.',
+    ].join('\n')
+
+    expect(askTargets(content)).toEqual([
+      { kind: 'heading', text: '## Acceptance Criteria', quote: '> ## Acceptance Criteria' },
+      { kind: 'criterion', text: '- AC-1: `multiply(a, b)` returns `a * b`.', quote: '> - AC-1: `multiply(a, b)` returns `a * b`.' },
+      { kind: 'criterion', text: '* **AC-2**: handles zero.', quote: '> * **AC-2**: handles zero.' },
+      { kind: 'criterion', text: '+ AC-3 negative numbers work.', quote: '> + AC-3 negative numbers work.' },
+      { kind: 'criterion', text: '1. A numbered item still is.', quote: '> 1. A numbered item still is.' },
+      { kind: 'heading', text: '## Notes', quote: '> ## Notes' },
+    ])
+  })
+
   test('a heading inside a fenced code block is not a target, and a spec with no heading answers none', () => {
     const fenced = ['## Goals', '', '```md', '## Inside the fence', '```'].join('\n')
 

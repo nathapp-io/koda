@@ -180,7 +180,7 @@ function chooseWorktree(repoId: string): void {
     </div>
 
     <div v-else role="tabpanel" class="min-w-0" data-testid="spec-pane-flow">
-      <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" />
+      <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" :repo-id="selected?.repoId" />
     </div>
 
     <div data-testid="spec-bar">
