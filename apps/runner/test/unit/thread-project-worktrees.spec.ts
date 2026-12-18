@@ -168,16 +168,22 @@ describe('PROJECT session worktree preparation (US-011)', () => {
     expect(await git(worktree, 'rev-parse', 'HEAD')).toBe(await git(c.origin.dir, 'rev-parse', 'main'));
   });
 
-  test('US-011 AC-8: thread.json holds one { repoId, repoDir, dir } entry per prepared worktree', async () => {
+  test('US-011 AC-8: thread.json holds registration fields and exact registration timestamp', async () => {
     const c = await setup();
-    c.start(); await c.opened();
+    const registeredAt = 1_800_000_000_000;
+    const actualDateNow = Date.now;
+    Date.now = () => registeredAt;
+    try {
+      c.start(); await c.opened();
+    } finally {
+      Date.now = actualDateNow;
+    }
     const meta = await c.meta() as { worktrees: { repoId: string; repoDir: string; dir: string; lastUsedAt?: number }[] };
     expect(meta.worktrees).toHaveLength(1);
     expect(meta.worktrees[0]).toMatchObject({
       repoId: 'r-app', repoDir: c.cloneDirFor('acme', 'app'), dir: c.worktreeDirFor('acme', 'app'),
     });
-    expect(typeof meta.worktrees[0]?.lastUsedAt).toBe('number');
-    expect(meta.worktrees[0]?.lastUsedAt).toBeGreaterThan(0);
+    expect(meta.worktrees[0]?.lastUsedAt).toBe(registeredAt);
   });
 });
 

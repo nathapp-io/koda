@@ -7,6 +7,7 @@ import type { Git } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { ThreadJobRun } from '../../src/thread/thread-job-run';
+import { writeThreadMeta } from '../../src/thread/thread-worktree';
 import { assignFor } from '../helpers/assign';
 import { manualClock } from '../helpers/manual-clock';
 
@@ -40,6 +41,7 @@ function setup(options: {
   hangClose?: boolean;
   /** US-003: the idle callback, handed the run that just armed its idle timer. Absent, the run has no `onIdle`. */
   onIdle?: (run: ThreadJobRun) => void;
+  projectWorktrees?: NonNullable<ThreadAssign['worktrees']>;
 } = {}) {
   const root = join(import.meta.dir, `.thread-job-run-turns-${crypto.randomUUID()}`);
   roots.push(root);
@@ -50,7 +52,10 @@ function setup(options: {
   const clock = manualClock(Date.parse('2026-01-01T00:00:00.000Z'));
   const journal = Journal.open(':memory:');
   const assign = assignFor('THREAD', {
-    jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321, thread: { ...thread, backend: options.backend ?? thread.backend },
+    jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321,
+    thread: options.projectWorktrees === undefined
+      ? { ...thread, backend: options.backend ?? thread.backend }
+      : { ...thread, kind: 'PROJECT', backend: options.backend ?? thread.backend, worktrees: options.projectWorktrees },
     ...(options.maxCostUsd === undefined ? {} : { maxCostUsd: options.maxCostUsd }),
   });
   journal.insertJob({ assign, leaseEpoch, repoKey: 'acme/app', jobDir });
@@ -98,7 +103,7 @@ function setup(options: {
   };
   const run = new ThreadJobRun(deps, jobId, leaseEpoch);
   return {
-    journal, clock, logs, session, jobDir, cancelCalls: () => cancelCalls, closeCalls: () => closeCalls, run,
+    journal, clock, logs, session, jobDir, homeDir, cancelCalls: () => cancelCalls, closeCalls: () => closeCalls, run,
   };
 }
 
@@ -175,6 +180,27 @@ describe('ThreadJobRun turns, idle, caps and failure (US-004)', () => {
     context.run.releaseIdle();
     await started;
     expect(stateEvents(context.journal).at(-1)).toEqual({ to: 'COMPLETED', reason: 'idle' });
+    context.journal.close();
+  });
+
+  test('US-006 AC-8: turn end stamps every assigned PROJECT worktree', async () => {
+    const assigned = [
+      { repoId: 'r1', owner: 'acme', name: 'one', cloneUrl: 'https://example.invalid/one.git', feature: 'f1', baseRef: 'main', defaultBranch: 'main' },
+      { repoId: 'r2', owner: 'acme', name: 'two', cloneUrl: 'https://example.invalid/two.git', feature: 'f2', baseRef: 'main', defaultBranch: 'main' },
+    ];
+    const context = setup({ projectWorktrees: assigned });
+    const lastUsedAt = context.clock.nowMs();
+    await writeThreadMeta(context.homeDir, 'thread-1', { worktrees: assigned.map((entry) => ({
+      repoId: entry.repoId, repoDir: join(context.homeDir, entry.name), dir: join(context.homeDir, entry.name, 'wt'), lastUsedAt: 1,
+    })) });
+    const { started } = await running(context);
+    const metaPath = join(context.homeDir, 'threads', 'thread-1', 'thread.json');
+    expect(await eventually(async () => {
+      const meta = JSON.parse(await readFile(metaPath, 'utf8')) as { worktrees: { lastUsedAt?: number }[] };
+      return meta.worktrees.length === 2 && meta.worktrees.every((entry) => entry.lastUsedAt === lastUsedAt);
+    })).toBe(true);
+    context.run.halt();
+    await started;
     context.journal.close();
   });
 
