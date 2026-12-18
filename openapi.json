@@ -33475,7 +33475,8 @@
           "mode": {
             "enum": [
               "REQUEST",
-              "PRE_APPROVED"
+              "PRE_APPROVED",
+              "BUNDLE"
             ],
             "type": "string"
           },

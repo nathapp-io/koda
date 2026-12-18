@@ -8,7 +8,12 @@ export const FLEET_FLOW_REPOSITORY = Symbol('FLEET_FLOW_REPOSITORY');
 
 export type FleetFlowEntry = 'THREAD' | 'NAX';
 export type FleetFlowCreatorType = 'USER' | 'AGENT';
-export type FleetFlowApprovalMode = 'REQUEST' | 'PRE_APPROVED';
+/**
+ * How a flow was approved: `REQUEST` through its own `fleet.flow.start` ask, `PRE_APPROVED` by the
+ * thread's tick, or `BUNDLE` together with every other flow of one already-approved repository bundle
+ * (thread-spec-panel-flow US-006).
+ */
+export type FleetFlowApprovalMode = 'REQUEST' | 'PRE_APPROVED' | 'BUNDLE';
 
 export interface FleetFlowFeatureRecord {
   id: string;

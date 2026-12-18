@@ -46,7 +46,7 @@ export class FleetFlowRolesDto {
 }
 
 export class FleetFlowApprovalDto {
-  @ApiProperty({ enum: ['REQUEST', 'PRE_APPROVED'] }) declare mode: FleetFlowApprovalMode;
+  @ApiProperty({ enum: ['REQUEST', 'PRE_APPROVED', 'BUNDLE'] }) declare mode: FleetFlowApprovalMode;
   @ApiPropertyOptional({ type: String, nullable: true }) declare approverId: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare approvedAt: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare approvalRequestId: string | null;
