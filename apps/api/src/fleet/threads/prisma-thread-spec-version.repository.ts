@@ -151,9 +151,14 @@ export class PrismaThreadSpecVersionRepository
   /**
    * worktree-cleanup US-005: the retention delete. The cutoff is read as the (keep+1)-th newest version, so the walk
    * is by `version` on the `(worktreeId, version)` index and does not assume the numbering has no gaps: everything at
-   * or below that cutoff is outside the retained window. `keepSha256` spares the published spec's own draft however
-   * old it is (a draft whose hash is the published one is the published spec). Runs on the caller's worktree row
-   * lock, inside the upload's transaction.
+   * or below that cutoff is outside the retained window.
+   *
+   * Exactly one row inside that retired range is spared: the *published version*. Its identity is the newest row at
+   * or below the cutoff whose hash is `keepSha256` — a thread that re-uploads a published spec and then drafts on
+   * leaves several rows with that hash, and sparing every one of them would exceed `keep + 1` rows (fix round 1).
+   * When no row of the range carries the hash (or nothing has been published) the whole range goes, so the worktree
+   * holds at most `keep + 1` rows: the newest `keep` plus that one published version. Runs on the caller's worktree
+   * row lock, inside the upload's transaction.
    */
   async pruneVersions(worktreeId: string, keep: number, keepSha256: string | null): Promise<number> {
     const cutoff = await this.prisma.client.threadSpecVersion.findFirst({
@@ -164,11 +169,18 @@ export class PrismaThreadSpecVersionRepository
       select: { version: true },
     });
     if (!cutoff) return 0;
+    const published = keepSha256 === null
+      ? null
+      : await this.prisma.client.threadSpecVersion.findFirst({
+        where: { worktreeId, sha256: keepSha256, version: { lte: cutoff.version } },
+        orderBy: { version: 'desc' },
+        take: 1,
+        select: { version: true },
+      });
     const { count } = await this.prisma.client.threadSpecVersion.deleteMany({
       where: {
         worktreeId,
-        version: { lte: cutoff.version },
-        ...(keepSha256 === null ? {} : { sha256: { not: keepSha256 } }),
+        version: published === null ? { lte: cutoff.version } : { lte: cutoff.version, not: published.version },
       },
     });
     return count;

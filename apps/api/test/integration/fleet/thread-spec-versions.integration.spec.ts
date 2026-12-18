@@ -395,6 +395,26 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     expect(entries[0].version).toBe(51);
     expect(entries[entries.length - 1].version).toBe(2);
   }, 60_000);
+
+  it('US-005 (fix round 1): repeated uploads of the published content retain one published version, not every old copy', async () => {
+    const s = await projectJobWithWorktree();
+    const published = 'the published spec';
+    await prisma.threadWorktree.update({ where: { id: s.worktreeId }, data: { publishedSpecSha256: sha(published) } });
+    // Odd versions are the published content again (each upload differs from the one before, so each is stored),
+    // even versions are distinct drafts. The retired range therefore holds several rows with the published hash.
+    for (let version = 1; version <= 55; version += 1) {
+      const content = version % 2 === 1 ? published : `draft ${version}`;
+      await upload(runner.apiKey, s.jobId, { body: { repoId: world.repoId, sha256: sha(content), content } }).expect(200);
+    }
+
+    const rows = await specVersionsOf(s.worktreeId);
+    const versions = rows.map((row) => row.version).sort((a, b) => a - b);
+    // Only one published version survives beside the newest 50: the newest copy of the published content (version 5).
+    expect(versions).toEqual(Array.from({ length: 51 }, (_, i) => i + 5));
+    expect(rows).toHaveLength(51);
+    expect(rows.find((row) => row.version === 5)?.sha256).toBe(sha(published));
+  }, 60_000);
+
   it('AC-15: a THREAD job that is ASSIGNED rather than RUNNING answers 409 fleet.jobState', async () => {
     const s = await projectJobWithWorktree();
     await prisma.fleetJob.update({ where: { id: s.jobId }, data: { state: 'ASSIGNED' } });

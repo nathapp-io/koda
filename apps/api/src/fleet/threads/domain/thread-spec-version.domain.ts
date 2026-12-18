@@ -84,10 +84,11 @@ export interface ThreadSpecVersionRepository {
   /** One stored draft of a worktree, its text included, or null when that version is not stored. */
   findVersion(worktreeId: string, version: number): Promise<ThreadSpecVersionRecord | null>;
   /**
-   * worktree-cleanup US-005: retention. Deletes the worktree's drafts older than its newest `keep` versions, except
-   * any whose `sha256` is `keepSha256` (the published spec's own draft, when one is known) — so a worktree keeps at
-   * most `keep + 1` rows. Answers how many rows were deleted. The caller holds the worktree row lock (`lockLatest`),
-   * so no concurrent upload can number a version the deletion would then take.
+   * worktree-cleanup US-005: retention. Deletes the worktree's drafts older than its newest `keep` versions, keeping
+   * one published version beside them: the newest deleted-range row whose `sha256` is `keepSha256` (when a row of
+   * that range carries the published hash). Every other old row goes, including other rows with the same hash, so a
+   * worktree always holds at most `keep + 1` rows. Answers how many rows were deleted. The caller holds the worktree
+   * row lock (`lockLatest`), so no concurrent upload can number a version the deletion would then take.
    */
   pruneVersions(worktreeId: string, keep: number, keepSha256: string | null): Promise<number>;
 }
