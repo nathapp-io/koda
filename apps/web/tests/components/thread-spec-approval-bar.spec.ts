@@ -45,6 +45,8 @@ interface MountOptions {
   userId?: string
   thread?: ThreadDetailDto
   publishTimeoutMs?: number
+  flowRecords?: Vue.Ref<Array<{ id: string; state: string }>>
+  loadFlows?: jest.Mock
 }
 
 async function mount(over: MountOptions = {}) {
@@ -66,6 +68,9 @@ async function mount(over: MountOptions = {}) {
     },
     components: { ...uiStubs },
     alias: {
+      '~/composables/useThreadFlows': {
+        useThreadFlows: () => ({ records: over.flowRecords ?? Vue.ref([]), load: over.loadFlows ?? jest.fn(async () => undefined) }),
+      },
       '~/composables/useApi': {
         useApi: () => ({ $api: { post } }),
         extractApiError: (error: unknown) => error instanceof Error
@@ -292,6 +297,28 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
 
     setThread(thread([wt('r1', { handoff: { plan: null, run: { jobId: 'j9' } } as unknown as ThreadWorktreeDto['handoff'] })]))
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('#682: a 409 shows the error and reloads the shared flows; a flow state change clears it', async () => {
+    const flowRecords = Vue.ref([{ id: 'f1', state: 'APPROVED' }])
+    const loadFlows = jest.fn(async () => undefined)
+    const { app } = await mount({
+      rows: [wt('r1')], flowRecords, loadFlows,
+      response: { status: 409, data: { message: 'This thread already has a live flow' } },
+    })
+    expect(loadFlows).not.toHaveBeenCalled()
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('This thread already has a live flow')
+    expect(loadFlows).toHaveBeenCalledTimes(1)
+
+    flowRecords.value = [{ id: 'f1', state: 'APPROVED' }]
+    await settle()
+    expect(app.one('[data-testid="bundle-error"]')).toBeDefined()
+
+    flowRecords.value = [{ id: 'f1', state: 'STOPPED' }]
     await settle()
     expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
     app.unmount()
