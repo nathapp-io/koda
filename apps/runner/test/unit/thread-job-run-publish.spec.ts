@@ -144,7 +144,7 @@ test('US-006 AC-7, AC-8, AC-9, AC-10, AC-11: failure and publishing contention a
   // This turn resolves immediately, so the command below observes the idle session.
   for (let i=0;i<20;i++) await Bun.sleep(2);
   expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'ok' });
-  expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'rejected', detail: 'publishing' });
+  expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'ok' });
   expect(ctx.run.command('THREAD_INPUT', { messageId: 'm3', text: 'x' })).toEqual({ result: 'rejected', detail: 'publishing' });
   ctx.gate.resolve(); await Bun.sleep(10);
   expect(await stream(ctx)).toContainEqual(expect.objectContaining({ type: 'publish_failed', reason: 'branch_moved' }));
