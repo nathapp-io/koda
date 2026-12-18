@@ -167,6 +167,14 @@ describe('buildProjectThreadInstructions (S5b US-004)', () => {
     for (const word of ['write_doc', 'Publish']) expect(text).not.toContain(word);
   });
 
+  it('AC-14: a read-mode turn with a worktree set still names no write_doc or Publish', () => {
+    for (const worktrees of [[], [{ owner: 'acme', name: 'app', feature: 'auth' }]] as const) {
+      const text = buildProjectThreadInstructions({ project: 'sandbox', skills: [source], mode: 'read', worktrees });
+      for (const word of ['write_doc', 'Publish']) expect(text).not.toContain(word);
+      expect(text).toContain('You have no shell');
+    }
+  });
+
   it('AC-14: the line before the skills block is the koda tools data-fence line', () => {
     expect(lineBeforeSkills(buildProjectThreadInstructions(projectInput))).toBe(KODA_TOOLS_LINE);
     expect(lineBeforeSkills(buildProjectThreadInstructions({ project: 'sandbox', skills: [source] }))).toBe(KODA_TOOLS_LINE);
