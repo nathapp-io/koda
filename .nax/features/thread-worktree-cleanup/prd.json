@@ -3,7 +3,7 @@
   "feature": "thread-worktree-cleanup",
   "branchName": "feat/thread-worktree-cleanup",
   "createdAt": "2026-12-18T16:37:18.022Z",
-  "updatedAt": "2026-12-18T17:54:19.363Z",
+  "updatedAt": "2026-12-18T18:08:33.097Z",
   "userStories": [
     {
       "id": "US-001",
@@ -378,14 +378,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Permission-preserving destructive archive, durable approval input and lease-fenced upload transactions require strict security-focused TDD."
+        "reasoning": "Permission-preserving destructive archive, durable approval input and lease-fenced upload transactions require strict security-focused TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/threads.service.ts",
@@ -455,7 +458,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3d8ac64f2ae25a96840c03029d56d225a2287e4b"
     },
     {
       "id": "US-006",
