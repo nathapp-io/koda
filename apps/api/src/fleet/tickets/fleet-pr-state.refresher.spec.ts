@@ -20,6 +20,7 @@ const pr = (over: Record<string, unknown> = {}) => ({
 
 describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
   let repo: { findRefreshableFleetLinks: Mock };
+  let threads: { findRefreshableWorktreePrs: Mock; setWorktreePrState: Mock };
   let github: { mintInstallationToken: Mock; getPullRequest: Mock };
   let gitlab: { getMergeRequest: Mock };
   let credentials: { call: Mock };
@@ -30,6 +31,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
   beforeEach(() => {
     repo = { findRefreshableFleetLinks: vi.fn().mockResolvedValue([]) };
+    threads = { findRefreshableWorktreePrs: vi.fn().mockResolvedValue([]), setWorktreePrState: vi.fn().mockResolvedValue(undefined) };
     github = { mintInstallationToken: vi.fn().mockResolvedValue({ token: 'ghs', expiresAt: new Date() }), getPullRequest: vi.fn().mockResolvedValue(pr()) };
     gitlab = { getMergeRequest: vi.fn().mockResolvedValue(pr()) };
     credentials = { call: vi.fn(async (_repo: unknown, _kind: unknown, fn: (a: unknown) => Promise<unknown>) => fn(access)) };
@@ -38,7 +40,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     events = { emit: vi.fn() };
     refresher = new FleetPrStateRefresher(
       repo as never, github as never, gitlab as never, credentials as never, vcsRepo as never, prSync as never,
-      testFleetConfig(), events as never, mockAuditRecorder,
+      testFleetConfig(), events as never, mockAuditRecorder, threads as never,
     );
   });
 
@@ -190,7 +192,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     });
     const on = new FleetPrStateRefresher(
       repo as never, github as never, gitlab as never, credentials as never, vcsRepo as never, prSync as never,
-      testFleetConfig({ sweepEnabled: true }), events as never, mockAuditRecorder,
+      testFleetConfig({ sweepEnabled: true }), events as never, mockAuditRecorder, threads as never,
     );
 
     on.onModuleInit();
@@ -201,5 +203,74 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('a', 'closed');
     expect(seen).toHaveLength(1);
     expect(seen[0]?.actor).toEqual({ type: 'SYSTEM', id: 'ticket-link' });
+  });
+
+  // ── worktree-cleanup US-002: the worktree-PR phase of the same pass ───────────────────────────────
+  const worktree = (id: string, prNumber: number, over: Record<string, unknown> = {}) => ({
+    id, prNumber, prState: null, prHeadSha: null, repo: gh, ...over,
+  });
+
+  it('refreshes a worktree PR state and head without events or a ticket-link write', async () => {
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7)]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 7, state: 'closed', merged: true, headSha: 'abc' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+
+    expect(github.getPullRequest).toHaveBeenCalledWith('ghs', 'acme', 'app', 7);
+    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 'merged', 'abc');
+    expect(events.emit).not.toHaveBeenCalled();
+    expect(prSync.applyMergedPr).not.toHaveBeenCalled();
+    expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
+  });
+
+  it('closes a worktree PR the forge reports gone (404) with no head', async () => {
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7, { prState: 'open', prHeadSha: 'abc' })]);
+    github.getPullRequest.mockResolvedValue(null);
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+
+    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 'closed', null);
+  });
+
+  it('skips the worktree write when the PR state and head are unchanged', async () => {
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7, { prState: 'draft', prHeadSha: 'abc' })]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 7, draft: true, headSha: 'abc' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 0, failedRepos: 0 });
+
+    expect(threads.setWorktreePrState).not.toHaveBeenCalled();
+  });
+
+  it('skips a worktree whose PR read fails and refreshes the next one', async () => {
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7), worktree('w2', 8)]);
+    github.getPullRequest.mockRejectedValueOnce(new RepoCheckException('provider_error'))
+      .mockResolvedValueOnce(pr({ number: 8, state: 'closed' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+
+    expect(threads.setWorktreePrState.mock.calls).toEqual([['w2', 'closed', null]]);
+  });
+
+  it('counts a repo whose reader cannot be built once, for its links and its worktrees alike', async () => {
+    repo.findRefreshableFleetLinks.mockResolvedValue([link('a', 1)]);
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7)]);
+    github.mintInstallationToken.mockRejectedValue(new RepoCheckException('app_not_installed'));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 0, changed: 0, failedRepos: 1 });
+
+    expect(threads.findRefreshableWorktreePrs).toHaveBeenCalled();
+    expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
+    expect(threads.setWorktreePrState).not.toHaveBeenCalled();
+  });
+
+  it('reads a GitLab worktree PR with the repo credential', async () => {
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 4, { repo: gl })]);
+    gitlab.getMergeRequest.mockResolvedValue(pr({ number: 4, state: 'open', draft: true, headSha: 'def' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+
+    expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', host: 'https://gitlab.example.com' }), 'read', expect.any(Function));
+    expect(gitlab.getMergeRequest).toHaveBeenCalledWith(access, 4);
+    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 'draft', 'def');
   });
 });

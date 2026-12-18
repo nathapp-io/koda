@@ -23,6 +23,7 @@ const EXPECTED_REASON_IDS = [
   'runner.boot-reconcile',
   'fleet.placement',
   'fleet.pr-link-job',
+  'fleet.worktree-pr-refresh',
   'fleet.ticket-comment-claim',
   'fleet.pr-attribution-claim',
   'fleet.log-chunk',

@@ -11,6 +11,7 @@ import { RepoConfigModule } from './repo-config/repo-config.module';
 import { RunnersModule } from './runners/runners.module';
 import { SchedulesModule } from './schedules/schedules.module';
 import { FleetTicketsModule } from './tickets/fleet-tickets.module';
+import { FleetPrStateModule } from './tickets/fleet-pr-state.module';
 import { SyncModule } from './sync/sync.module';
 import { LogsModule } from './logs/logs.module';
 import { IngestModule } from './ingest/ingest.module';
@@ -25,6 +26,6 @@ import { FlowsModule } from './flows/flows.module';
 
 /** Fleet S1 (spec docs/superpowers/specs/2026-09-29-fleet-s1-dispatch-design.md). */
 @Module({
-  imports: [FleetRulingsModule, FleetActivityModule, BudgetsModule, ApprovalsModule, SchedulesModule, FleetReposModule, FleetReviewsModule, FleetJobsModule, RepoConfigModule, FleetTicketsModule, RunnersModule, SyncModule, ArtifactsModule, LogsModule, IngestModule, AnalyticsModule, DashboardModule, ThreadsModule, ThreadIngestModule, AssistantModule, KnowledgeModule, ProviderCredentialsModule, FlowsModule],
+  imports: [FleetRulingsModule, FleetActivityModule, BudgetsModule, ApprovalsModule, SchedulesModule, FleetReposModule, FleetReviewsModule, FleetJobsModule, RepoConfigModule, FleetTicketsModule, FleetPrStateModule, RunnersModule, SyncModule, ArtifactsModule, LogsModule, IngestModule, AnalyticsModule, DashboardModule, ThreadsModule, ThreadIngestModule, AssistantModule, KnowledgeModule, ProviderCredentialsModule, FlowsModule],
 })
 export class FleetModule {}

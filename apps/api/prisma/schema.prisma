@@ -1043,6 +1043,9 @@ model Runner {
   lastSeenAt      DateTime
   /// US-005 (ACP probe): set by an operator's re-probe request, cleared atomically by the sync that delivers it.
   reprobeRequestedAt DateTime?
+  /// worktree-cleanup US-003: the disk usage the runner last reported (`RunnerDiskUsage`: threadsBytes, workspaceBytes,
+  /// measuredAt). Null until a runner reports one.
+  diskUsage       Json?
   createdById     String // User.id who issued the enrollment token
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -1743,6 +1746,15 @@ model ThreadWorktree {
   prUrl             String?
   prNumber          Int?
   prError           String?
+  /// worktree-cleanup US-002: the PR's last read state (`open` | `draft` | `merged` | `closed`, the VCS link states) and
+  /// its head commit, refreshed by `FleetPrStateRefresher` through the repository's forge reader. Both null until the
+  /// first read, and reset together whenever a publish line names a different PR number.
+  prState           String?
+  prHeadSha         String?
+  /// worktree-cleanup US-002: when the runner's housekeeping report recorded this checkout removed, and why (`pr_done`
+  /// | `idle`). Null while the checkout is still held.
+  removedAt         DateTime?
+  removedReason     String?
   prRequestedById   String?
   prRequestedByType String?
   prReviewJobId     String?

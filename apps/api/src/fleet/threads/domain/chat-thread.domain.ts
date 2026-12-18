@@ -16,6 +16,30 @@ export interface UnstartedTurn {
   projectId: string;
 }
 
+/**
+ * worktree-cleanup US-002: one thread worktree whose PR the fleet PR-state refresher reads next — `prNumber` set, not
+ * removed (`removedAt` null) and `prState` not already `merged` or `closed` — with the repository whose forge reader
+ * resolves the PR.
+ */
+export interface RefreshableWorktreePr {
+  id: string;
+  prNumber: number;
+  prState: string | null;
+  prHeadSha: string | null;
+  repo: RefreshableWorktreeRepo;
+}
+
+/** The repository columns the PR-state refresher builds a forge reader from (`RefreshRepo` structurally). */
+export interface RefreshableWorktreeRepo {
+  id: string;
+  projectId: string;
+  provider: 'github' | 'gitlab';
+  owner: string;
+  name: string;
+  githubInstallationId: bigint | null;
+  host: string;
+}
+
 export const CHAT_THREAD_REPOSITORY = Symbol('CHAT_THREAD_REPOSITORY');
 
 /** One user's advance approval for the next flow created from this thread. */
@@ -464,5 +488,16 @@ export interface ChatThreadRepository {
    * holds; the (threadId, repoId) unique index answers a second row for the same repository.
    */
   insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord>;
+  /**
+   * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next — `prNumber` set,
+   * `removedAt` null and `prState` not already `merged` or `closed` — each with its repository, least recently updated
+   * first, at most `limit` rows.
+   */
+  findRefreshableWorktreePrs(limit: number): Promise<RefreshableWorktreePr[]>;
+  /**
+   * worktree-cleanup US-002: stores the PR state (`open` | `draft` | `merged` | `closed`) and head commit the refresher
+   * read for one worktree. `prHeadSha` is null when the forge reported none.
+   */
+  setWorktreePrState(id: string, prState: string, prHeadSha: string | null): Promise<void>;
   archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null>;
 }

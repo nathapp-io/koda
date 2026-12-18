@@ -33,7 +33,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadHandoff, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadHandoffJob, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadHandoff, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type RefreshableWorktreePr, type ThreadHandoffJob, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -392,6 +392,42 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       data: input, include: THREAD_WITH_WORKTREES.worktrees.include,
     });
     return mapThreadWorktree(row);
+  }
+
+  /**
+   * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next. `prState` is `notIn` only
+   * alongside an explicit `OR prState IS NULL`, because a first read starts from a null state; the removal check keeps
+   * a checkout the runner reported gone out of every pass. Ordered least recently updated first, as the link query is.
+   */
+  async findRefreshableWorktreePrs(limit: number): Promise<RefreshableWorktreePr[]> {
+    const rows = await this.prisma.client.threadWorktree.findMany({
+      where: {
+        prNumber: { not: null },
+        removedAt: null,
+        OR: [{ prState: null }, { prState: { notIn: ['merged', 'closed'] } }],
+      },
+      select: {
+        id: true, prNumber: true, prState: true, prHeadSha: true,
+        repo: { select: {
+          id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true,
+        } },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    return rows.flatMap(({ repo, prNumber, ...rest }) => prNumber === null
+      ? []
+      : [{ ...rest, prNumber, repo: { ...repo, provider: repo.provider as 'github' | 'gitlab' } }]);
+  }
+
+  /**
+   * worktree-cleanup US-002: stores the PR state and head the refresher read. The write is derived refresh state, so
+   * it is bookkeeping (`fleet.worktree-pr-refresh`), like the VCS extractor's link refresh.
+   */
+  async setWorktreePrState(id: string, prState: string, prHeadSha: string | null): Promise<void> {
+    await bookkeeping('fleet.worktree-pr-refresh', () => this.prisma.client.threadWorktree.updateMany({
+      where: { id }, data: { prState, prHeadSha },
+    }));
   }
 
   async slotHolders(scope: ThreadScope, runnerIds: string[]) {

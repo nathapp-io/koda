@@ -16,6 +16,7 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { PrismaFleetTicketsRepository } from './prisma-fleet-tickets.repository';
 import type { RefreshableLink, RefreshRepo } from './prisma-fleet-tickets.repository';
 import { KNOWLEDGE_REPO_MERGED, type KnowledgeRepoMergedEvent } from '../common/knowledge-events';
+import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository, type RefreshableWorktreePr } from '../threads/domain/chat-thread.domain';
 
 export interface RefreshSummary {
   skipped: boolean;
@@ -53,6 +54,7 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'sweepEnabled' | 'prRefreshMs'>,
     private readonly events: EventEmitter2,
     private readonly audit: AuditRecorder,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'findRefreshableWorktreePrs' | 'setWorktreePrState'>,
   ) {}
 
   onModuleInit(): void {
@@ -76,17 +78,26 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     const summary: RefreshSummary = { skipped: false, checked: 0, changed: 0, failedRepos: 0 };
     try {
+      const readerFor = this.readersFor(summary);
       const byRepo = new Map<string, RefreshableLink[]>();
       for (const link of await this.repo.findRefreshableFleetLinks(FleetPrStateRefresher.BATCH)) {
         byRepo.set(link.repo.id, [...(byRepo.get(link.repo.id) ?? []), link]);
       }
       for (const links of byRepo.values()) {
-        const counts = await this.refreshRepo(links);
-        if (counts === null) summary.failedRepos += 1;
-        else {
-          summary.checked += counts.checked;
-          summary.changed += counts.changed;
-        }
+        const counts = await this.refreshRepo(links, readerFor);
+        summary.checked += counts.checked;
+        summary.changed += counts.changed;
+      }
+      // worktree-cleanup US-002: the worktree-PR phase, in the same pass through the same per-repository reader. It
+      // emits no events, so a worktree merge never triggers the repository-knowledge hook ticket links own.
+      const worktreesByRepo = new Map<string, RefreshableWorktreePr[]>();
+      for (const worktree of await this.threads.findRefreshableWorktreePrs(FleetPrStateRefresher.BATCH)) {
+        worktreesByRepo.set(worktree.repo.id, [...(worktreesByRepo.get(worktree.repo.id) ?? []), worktree]);
+      }
+      for (const worktrees of worktreesByRepo.values()) {
+        const counts = await this.refreshWorktreeRepo(worktrees, readerFor);
+        summary.checked += counts.checked;
+        summary.changed += counts.changed;
       }
     } catch (error) {
       this.logger.warn(`Fleet PR refresh failed: ${errorName(error)}`);
@@ -96,16 +107,32 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     return summary;
   }
 
-  /** Null when the repo could not be read at all (token or install missing). */
-  private async refreshRepo(links: readonly RefreshableLink[]): Promise<{ checked: number; changed: number } | null> {
-    const repo = links[0].repo;
-    let read: ReadPr;
-    try {
-      read = await this.readerFor(repo);
-    } catch (error) {
-      this.logger.warn(`Fleet PR refresh: ${repo.owner}/${repo.name} skipped (${errorName(error)})`);
-      return null;
-    }
+  /**
+   * One forge reader per repository for the whole pass, shared by both phases. A repository whose reader cannot be
+   * built answers `null`, logs once, and counts once in `failedRepos` — the worktree phase then skips it too, exactly
+   * as the ticket phase does. Only repositories with something to read ever build one.
+   */
+  private readersFor(summary: RefreshSummary): (repo: RefreshRepo) => Promise<ReadPr | null> {
+    const readers = new Map<string, Promise<ReadPr | null>>();
+    return (repo) => {
+      const existing = readers.get(repo.id);
+      if (existing) return existing;
+      const built = this.readerFor(repo).catch((error: unknown) => {
+        this.logger.warn(`Fleet PR refresh: ${repo.owner}/${repo.name} skipped (${errorName(error)})`);
+        summary.failedRepos += 1;
+        return null;
+      });
+      readers.set(repo.id, built);
+      return built;
+    };
+  }
+
+  private async refreshRepo(
+    links: readonly RefreshableLink[],
+    readerFor: (repo: RefreshRepo) => Promise<ReadPr | null>,
+  ): Promise<{ checked: number; changed: number }> {
+    const read = await readerFor(links[0].repo);
+    if (read === null) return { checked: 0, changed: 0 };
     let checked = 0;
     let changed = 0;
     for (const link of links) {
@@ -118,6 +145,39 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
       }
     }
     return { checked, changed };
+  }
+
+  /** worktree-cleanup US-002: one repository's worktree PRs, read with that repository's forge reader. */
+  private async refreshWorktreeRepo(
+    worktrees: readonly RefreshableWorktreePr[],
+    readerFor: (repo: RefreshRepo) => Promise<ReadPr | null>,
+  ): Promise<{ checked: number; changed: number }> {
+    const read = await readerFor(worktrees[0].repo);
+    if (read === null) return { checked: 0, changed: 0 };
+    let checked = 0;
+    let changed = 0;
+    for (const worktree of worktrees) {
+      try {
+        const pr = await read(worktree.prNumber);
+        checked += 1;
+        if (await this.applyWorktree(worktree, pr)) changed += 1;
+      } catch (error) {
+        this.logger.debug(`Fleet PR refresh: worktree ${worktree.id} skipped (${errorName(error)})`);
+      }
+    }
+    return { checked, changed };
+  }
+
+  /**
+   * True when this pass changed the worktree. A deleted PR (null) becomes `closed`, like the ticket link's 404; the
+   * head is the forge's `headSha` or null when it reported none. No event is emitted for a worktree PR.
+   */
+  private async applyWorktree(worktree: RefreshableWorktreePr, pr: VcsPrStatus | null): Promise<boolean> {
+    const next = pr === null ? 'closed' : mapPrState(pr);
+    const head = pr?.headSha ?? null;
+    if (next === worktree.prState && head === worktree.prHeadSha) return false;
+    await this.threads.setWorktreePrState(worktree.id, next, head);
+    return true;
   }
 
   private async readerFor(repo: RefreshRepo): Promise<ReadPr> {

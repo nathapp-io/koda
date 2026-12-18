@@ -112,4 +112,18 @@ describeIntegration('thread publish PR persistence and detail (US-002)', () => {
       expect.objectContaining({ prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null }),
     ]);
   });
+
+  // worktree-cleanup US-002 AC-10: a new PR on a worktree is never judged by the previous PR's state.
+  it('AC-10: a published line for a different PR number resets prState and prHeadSha', async () => {
+    const seed = await fresh('thread-pr-cleanup-ac10');
+    await prisma.threadWorktree.updateMany({
+      where: { threadId: seed.threadId }, data: { prUrl: URL, prNumber: 7, prState: 'merged', prHeadSha: 'abc' },
+    });
+
+    await ingest(seed, published({ url: 'https://github.com/o/r/pull/9', number: 9, created: true }));
+
+    expect(await prisma.threadWorktree.findFirstOrThrow({
+      where: { threadId: seed.threadId }, select: { prNumber: true, prState: true, prHeadSha: true },
+    })).toEqual({ prNumber: 9, prState: null, prHeadSha: null });
+  });
 });

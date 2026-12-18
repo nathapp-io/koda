@@ -14,6 +14,7 @@ export const BOOKKEEPING_REASONS = {
   'runner.boot-reconcile': "A pending ASSIGN's boot id moved to the runner's new boot.",
   'fleet.placement': 'A job or thread assigned to a runner: the lease, the ASSIGN command, the thread pin and the assigned row.',
   'fleet.pr-link-job': 'The job id refreshed on a PR link that already exists.',
+  'fleet.worktree-pr-refresh': "The PR state and head commit a thread worktree's PR refresh stores on the worktree row.",
   'fleet.ticket-comment-claim': 'The once-per-job-epoch claim before a failure comment; the comment records `comment.create`.',
   'fleet.pr-attribution-claim': 'The once-per-job claim before the attribution comment.',
   'fleet.log-chunk': 'The stream metadata of an uploaded log chunk.',

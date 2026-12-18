@@ -51,6 +51,23 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
   const linkState = async (id: string) => (await prisma.ticketLink.findUniqueOrThrow({ where: { id } })).prState;
   const fixReports = (ticketId: string) => prisma.comment.count({ where: { ticketId, type: 'FIX_REPORT' } });
 
+  /** One thread worktree on `repoId` with the PR columns the refresher reads. */
+  const worktreeRow = async (
+    repoId: string,
+    over: { prNumber?: number | null; prState?: string | null; prHeadSha?: string | null; removedAt?: Date | null } = {},
+  ) => {
+    n += 1;
+    const thread = await prisma.chatThread.create({
+      data: { projectId: world.projectId, kind: 'PROJECT', title: `WT ${n}`, createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [] },
+    });
+    return prisma.threadWorktree.create({
+      data: { threadId: thread.id, repoId, feature: `wt-${n}`, baseRef: 'main', specPath: `.nax/features/wt-${n}/spec.md`, ...over },
+    });
+  };
+  const prStateOf = (id: string) => prisma.threadWorktree.findUniqueOrThrow({
+    where: { id }, select: { prState: true, prHeadSha: true },
+  });
+
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
@@ -64,6 +81,7 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
   beforeEach(async () => {
     getPullRequest.mockReset();
     await prisma.ticketLink.updateMany({ where: { source: 'fleet' }, data: { prState: 'closed' } }); // isolate each test's links
+    await prisma.threadWorktree.updateMany({ data: { removedAt: new Date(0) } }); // isolate each test's worktrees
   });
   afterAll(async () => {
     await app.close();
@@ -109,5 +127,99 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
     expect(await linkState(link.id)).toBe('merged');
     expect(await fixReports(ticket.id)).toBe(1);
     expect(await prisma.ticketActivity.count({ where: { ticketId: ticket.id, action: 'VCS_PR_MERGED' } })).toBe(1);
+  });
+
+  // worktree-cleanup US-002: the worktree-PR phase of the same pass, through the same per-repository reader.
+  it('AC-2: a merged worktree PR sets prState merged and prHeadSha on its worktree', async () => {
+    const wt = await worktreeRow(world.repoId, { prNumber: 7 });
+    getPullRequest.mockResolvedValue(status({ number: 7, state: 'closed', merged: true, headSha: 'abc' }));
+
+    await expect(refresher.refresh()).resolves.toEqual(expect.objectContaining({ failedRepos: 0 }));
+
+    expect(getPullRequest).toHaveBeenCalledWith('ghs_test', 'acme', 'app', 7);
+    expect(await prStateOf(wt.id)).toEqual({ prState: 'merged', prHeadSha: 'abc' });
+  });
+
+  it('AC-3: a closed, unmerged worktree PR sets prState closed', async () => {
+    const wt = await worktreeRow(world.repoId, { prNumber: 7 });
+    getPullRequest.mockResolvedValue(status({ number: 7, state: 'closed', merged: false }));
+
+    await refresher.refresh();
+
+    expect(await prStateOf(wt.id)).toEqual({ prState: 'closed', prHeadSha: null });
+  });
+
+  it('AC-4: an open draft worktree PR sets draft and the next pass reads it again', async () => {
+    const wt = await worktreeRow(world.repoId, { prNumber: 7 });
+    getPullRequest.mockResolvedValue(status({ number: 7, state: 'open', draft: true }));
+
+    await refresher.refresh();
+    expect(await prStateOf(wt.id)).toEqual({ prState: 'draft', prHeadSha: null });
+
+    getPullRequest.mockClear();
+    await refresher.refresh();
+    expect(getPullRequest.mock.calls.map((call) => call[3])).toEqual([7]);
+  });
+
+  it('AC-5: a worktree with no PR number is never read', async () => {
+    await worktreeRow(world.repoId, { prNumber: null });
+    const open = await worktreeRow(world.repoId, { prNumber: 8, prState: 'open', prHeadSha: null });
+    getPullRequest.mockResolvedValue(status({ number: 8, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(getPullRequest.mock.calls.map((call) => call[3])).toEqual([8]);
+    expect(await prStateOf(open.id)).toEqual({ prState: 'open', prHeadSha: null });
+  });
+
+  it('AC-6: a worktree whose PR is already merged is not read again', async () => {
+    await worktreeRow(world.repoId, { prNumber: 7, prState: 'merged', prHeadSha: 'abc' });
+    const open = await worktreeRow(world.repoId, { prNumber: 8 });
+    getPullRequest.mockResolvedValue(status({ number: 8, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(getPullRequest.mock.calls.map((call) => call[3])).toEqual([8]);
+    expect(await prStateOf(open.id)).toEqual({ prState: 'open', prHeadSha: null });
+  });
+
+  it('AC-7: a removed worktree is not read', async () => {
+    const removed = await worktreeRow(world.repoId, { prNumber: 7, prState: 'open', removedAt: new Date() });
+    const live = await worktreeRow(world.repoId, { prNumber: 8 });
+    getPullRequest.mockResolvedValue(status({ number: 8, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(getPullRequest.mock.calls.map((call) => call[3])).toEqual([8]);
+    expect(await prStateOf(removed.id)).toEqual({ prState: 'open', prHeadSha: null });
+    expect(await prStateOf(live.id)).toEqual({ prState: 'open', prHeadSha: null });
+  });
+
+  it('AC-8: in the same pass a ticket link on PR 9 is refreshed to merged as before', async () => {
+    const { ticket, link } = await fleetLink(9);
+    const wt = await worktreeRow(world.repoId, { prNumber: 7 });
+    getPullRequest.mockImplementation(async (_token: string, _owner: string, _name: string, number: number) =>
+      number === 9
+        ? status({ number: 9, state: 'closed', merged: true, mergedBy: 'dev', mergeSha: 'abc', url: link.url })
+        : status({ number, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(await linkState(link.id)).toBe('merged');
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status).toBe('VERIFY_FIX');
+    expect(await prStateOf(wt.id)).toEqual({ prState: 'open', prHeadSha: null });
+  });
+
+  it('AC-9: an unbuildable reader counts its repo in failedRepos and leaves the worktree prState', async () => {
+    n += 1;
+    const repo = await prisma.fleetRepo.create({ data: {
+      projectId: world.projectId, provider: 'github', owner: 'acme', name: `noapp${n}`, defaultBranch: 'main',
+      githubInstallationId: null, createdById: world.ids.root,
+    } });
+    const wt = await worktreeRow(repo.id, { prNumber: 7, prState: 'open' });
+
+    await expect(refresher.refresh()).resolves.toEqual(expect.objectContaining({ failedRepos: 1, changed: 0 }));
+
+    expect(await prStateOf(wt.id)).toEqual({ prState: 'open', prHeadSha: null });
   });
 });
