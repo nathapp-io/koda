@@ -1,6 +1,6 @@
 {
   "name": "@nathapp/koda-cli",
-  "version": "0.5.13",
+  "version": "0.5.14",
   "description": "CLI for Koda — dev ticket tracker",
   "bin": {
     "koda": "./dist/index.js"
