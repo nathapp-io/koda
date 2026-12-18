@@ -41,9 +41,39 @@ describe('writeLinePatch (US-002)', () => {
       CTX,
     );
     expect(patch).toEqual({
-      publishedSha: SHA, specPublished: true, writtenPaths: [],
+      publishedSha: SHA, specPublished: true, writtenPaths: [], publishedSpecSha256: null,
       lastWrite: { kind: 'published', jobId: 'J', at: CTX.at, sha: SHA, paths: ['docs/a.md'], ignored: [] },
     });
+  });
+
+  it('US-003 AC-10: a legacy published line without specSha256 adds only publishedSpecSha256 null to the patch', () => {
+    const patch = writeLinePatch(
+      { writtenPaths: ['docs/a.md'] },
+      { type: 'published', sha: SHA, paths: ['docs/a.md'], ignored: [], specPresent: true },
+      CTX,
+    );
+    expect(patch).toEqual({
+      publishedSha: SHA, specPublished: true, writtenPaths: [], publishedSpecSha256: null,
+      lastWrite: { kind: 'published', jobId: 'J', at: CTX.at, sha: SHA, paths: ['docs/a.md'], ignored: [] },
+    });
+  });
+
+  it('US-003: a published line carrying specSha256 sets publishedSpecSha256 to it', () => {
+    const specSha256 = 'e'.repeat(64);
+    const patch = writeLinePatch(
+      EMPTY,
+      { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true, specSha256 },
+      CTX,
+    );
+    expect(patch).toEqual({
+      publishedSha: SHA, specPublished: true, writtenPaths: [], publishedSpecSha256: specSha256,
+      lastWrite: { kind: 'published', jobId: 'J', at: CTX.at, sha: SHA, paths: [], ignored: [] },
+    });
+  });
+
+  it('US-003: a published line with specPresent false and no hash clears publishedSpecSha256', () => {
+    const patch = writeLinePatch(EMPTY, { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: false }, CTX);
+    expect(patch).toMatchObject({ publishedSpecSha256: null, specPublished: false });
   });
 
   it('US-002 AC-1: published PR metadata sets URL and number and clears the prior error', () => {

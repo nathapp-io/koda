@@ -18,6 +18,12 @@
 /** The token the repository is provided under, inside `ThreadsModule`. */
 export const THREAD_SPEC_VERSION_REPOSITORY = Symbol('THREAD_SPEC_VERSION_REPOSITORY');
 
+/**
+ * The most drafts one worktree read answers. A worktree's history is unbounded (the runner uploads at every turn
+ * end that changed the spec), so the read is capped at the newest ones; pruning older drafts is out of scope.
+ */
+export const THREAD_SPEC_VERSION_LIST_MAX = 200;
+
 /** One stored draft, as every read path answers it. */
 export interface ThreadSpecVersionRecord {
   id: string;
@@ -43,6 +49,12 @@ export interface ThreadSpecVersionLatest {
   sha256: string | null;
 }
 
+/**
+ * One stored draft without its text, as the version list answers it (US-003). The list is what the panel's tabs read,
+ * so it carries only what a tab needs to name and compare a draft; the text comes from the single-version read.
+ */
+export type ThreadSpecVersionSummary = Pick<ThreadSpecVersionRecord, 'version' | 'sha256' | 'bytes' | 'createdAt'>;
+
 /** The columns a version insert writes; the id and the timestamp are the table's defaults. */
 export type NewThreadSpecVersion = Pick<
   ThreadSpecVersionRecord,
@@ -60,4 +72,12 @@ export interface ThreadSpecVersionRepository {
   insert(row: NewThreadSpecVersion): Promise<ThreadSpecVersionRecord>;
   /** Sets the worktree's `latestSpecVersion`/`latestSpecSha256` mirror. The caller holds `lockLatest`'s lock. */
   setLatest(worktreeId: string, latest: { version: number; sha256: string }): Promise<void>;
+  /**
+   * thread-spec-panel-flow US-003: a worktree's stored drafts, newest first (by version), each without its text. At
+   * most `THREAD_SPEC_VERSION_LIST_MAX` rows: a worktree's history is bounded by that read, and pruning older drafts
+   * is a later cleanup, not this read's job.
+   */
+  listVersions(worktreeId: string): Promise<ThreadSpecVersionSummary[]>;
+  /** One stored draft of a worktree, its text included, or null when that version is not stored. */
+  findVersion(worktreeId: string, version: number): Promise<ThreadSpecVersionRecord | null>;
 }

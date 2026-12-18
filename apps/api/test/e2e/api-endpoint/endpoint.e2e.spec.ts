@@ -6307,6 +6307,62 @@ describeIntegration('API Integration Tests', () => {
       });
     });
 
+    /**
+     * thread-spec-panel-flow US-003: the two spec-version read routes. The drafts are written straight into the table
+     * (the upload route is US-002's own suite), so this block pins the read contract: the list answer without text,
+     * the single-version answer with it, the absent-version refusal and the unauthenticated refusal.
+     */
+    describe('thread-spec-panel-flow US-003 spec-version reads', () => {
+      const versionsUrl = (id: string, repoId: string) => `/api/projects/${projectSlug}/threads/${id}/worktrees/${repoId}/spec-versions`;
+      const storeDraft = async (threadId: string, version: number, content: string) => {
+        const worktree = await db().threadWorktree.findFirstOrThrow({ where: { threadId, repoId: world.repoId } });
+        return db().threadSpecVersion.create({ data: {
+          worktreeId: worktree.id, version, content, sha256: `${version}`.repeat(64).slice(0, 64), bytes: Buffer.byteLength(content, 'utf8'),
+        } });
+      };
+
+      it('GET spec-versions lists the worktree drafts newest first without their text', async () => {
+        const thread = await newThread('spec-versions-list');
+        await storeDraft(thread.id, 1, 'one');
+        await storeDraft(thread.id, 2, 'two');
+
+        const res = await request(httpServer).get(versionsUrl(thread.id, world.repoId))
+          .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+
+        const entries = body<Array<Record<string, unknown>>>(res);
+        expect(entries.map((entry) => entry.version)).toEqual([2, 1]);
+        expect(entries[0]).toEqual(expect.objectContaining({ version: 2, bytes: 3 }));
+        expect(entries[0]).not.toHaveProperty('content');
+      });
+
+      it('GET spec-versions/:version answers the stored draft text', async () => {
+        const thread = await newThread('spec-versions-one');
+        await storeDraft(thread.id, 1, 'the drafted spec');
+
+        const res = await request(httpServer).get(`${versionsUrl(thread.id, world.repoId)}/1`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+
+        expect(body<Record<string, unknown>>(res)).toMatchObject({
+          version: 1, bytes: Buffer.byteLength('the drafted spec', 'utf8'), content: 'the drafted spec',
+        });
+      });
+
+      it('GET spec-versions/:version refuses an absent draft with threads.specVersionNotFound', async () => {
+        const thread = await newThread('spec-versions-absent');
+
+        const res = await request(httpServer).get(`${versionsUrl(thread.id, world.repoId)}/9`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`).expect(404);
+
+        refusal(res, 'threads.specVersionNotFound.404');
+      });
+
+      it('GET spec-versions answers 401 without a token', async () => {
+        const thread = await newThread('spec-versions-unauth');
+
+        await request(httpServer).get(versionsUrl(thread.id, world.repoId)).expect(401);
+      });
+    });
+
     it('US-001 AC1: thread detail answers a sendRefusal fact (null with nothing blocking)', async () => {
       const thread = await newThread('facts-detail');
       const res = await request(httpServer).get(`/api/projects/${projectSlug}/threads/${thread.id}`)

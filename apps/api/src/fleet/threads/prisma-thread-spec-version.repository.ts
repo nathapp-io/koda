@@ -7,7 +7,9 @@ import type {
   ThreadSpecVersionLatest,
   ThreadSpecVersionRecord,
   ThreadSpecVersionRepository,
+  ThreadSpecVersionSummary,
 } from './domain/thread-spec-version.domain';
+import { THREAD_SPEC_VERSION_LIST_MAX } from './domain/thread-spec-version.domain';
 
 /**
  * thread-spec-panel-flow US-002: the `ThreadSpecVersion` table and the two mirror columns it owns on the worktree.
@@ -93,5 +95,28 @@ export class PrismaThreadSpecVersionRepository
       where: { id: worktreeId },
       data: { latestSpecVersion: latest.version, latestSpecSha256: latest.sha256 },
     });
+  }
+
+  /**
+   * US-003: the worktree's drafts newest first, the text left in the database. `version` is the order: it is
+   * numbered +1 per stored change, so it never disagrees with the order the drafts were written in. The `take` is the
+   * read's bound — the panel never shows more than the newest `THREAD_SPEC_VERSION_LIST_MAX` drafts.
+   */
+  async listVersions(worktreeId: string): Promise<ThreadSpecVersionSummary[]> {
+    const rows = await this.prisma.client.threadSpecVersion.findMany({
+      where: { worktreeId },
+      orderBy: { version: 'desc' },
+      take: THREAD_SPEC_VERSION_LIST_MAX,
+      select: { version: true, sha256: true, bytes: true, createdAt: true },
+    });
+    return rows.map((row) => ({ version: row.version, sha256: row.sha256, bytes: row.bytes, createdAt: row.createdAt }));
+  }
+
+  /** US-003: one draft of the worktree, with its text, or null when that version is not stored. */
+  async findVersion(worktreeId: string, version: number): Promise<ThreadSpecVersionRecord | null> {
+    const row = await this.prisma.client.threadSpecVersion.findUnique({
+      where: { worktreeId_version: { worktreeId, version } },
+    });
+    return row ? this.toDomain(row) : null;
   }
 }

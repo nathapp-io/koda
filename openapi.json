@@ -16872,6 +16872,141 @@
         ]
       }
     },
+    "/api/projects/{slug}/threads/{id}/worktrees/{repoId}/spec-versions": {
+      "get": {
+        "operationId": "ThreadSpecVersionsController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The thread id"
+          },
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The repository of the worktree"
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ThreadSpecVersionDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound when the thread is not in the project"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List a worktree's stored spec drafts, newest first (thread.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/projects/{slug}/threads/{id}/worktrees/{repoId}/spec-versions/{version}": {
+      "get": {
+        "operationId": "ThreadSpecVersionsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The thread id"
+          },
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The repository of the worktree"
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadSpecVersionContentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "threads.input: the version is not a positive integer"
+          },
+          "403": {
+            "description": "thread.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or threads.specVersionNotFound when that version is not stored"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read one stored spec draft of a worktree, with its text (thread.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/admin/skills/sources": {
       "get": {
         "operationId": "AdminSkillsController_list",
@@ -29549,6 +29684,21 @@
             "type": "boolean",
             "description": "The runner reported this checkout stale"
           },
+          "latestSpecVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The newest spec draft the runner uploaded for this checkout; null before the first upload"
+          },
+          "latestSpecSha256": {
+            "type": "string",
+            "nullable": true,
+            "description": "Lowercase hex SHA-256 of the newest uploaded draft; null before the first upload"
+          },
+          "publishedSpecSha256": {
+            "type": "string",
+            "nullable": true,
+            "description": "Lowercase hex SHA-256 of the spec the last publish committed; null when that publish carried none"
+          },
           "prUrl": {
             "type": "string",
             "nullable": true
@@ -29591,6 +29741,9 @@
           "specPublished",
           "lastWrite",
           "stale",
+          "latestSpecVersion",
+          "latestSpecSha256",
+          "publishedSpecSha256",
           "prUrl",
           "prNumber",
           "prError",
@@ -32711,6 +32864,67 @@
           "sizeBytes",
           "width",
           "height"
+        ]
+      },
+      "ThreadSpecVersionDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "description": "The draft number, 1 for the first upload of the worktree and +1 per stored change"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 of the draft text"
+          },
+          "bytes": {
+            "type": "number",
+            "description": "UTF-8 length of the draft text in bytes"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When the draft was stored"
+          }
+        },
+        "required": [
+          "version",
+          "sha256",
+          "bytes",
+          "createdAt"
+        ]
+      },
+      "ThreadSpecVersionContentDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "description": "The draft number, 1 for the first upload of the worktree and +1 per stored change"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 of the draft text"
+          },
+          "bytes": {
+            "type": "number",
+            "description": "UTF-8 length of the draft text in bytes"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When the draft was stored"
+          },
+          "content": {
+            "type": "string",
+            "description": "The spec file text, exactly as the runner uploaded it"
+          }
+        },
+        "required": [
+          "version",
+          "sha256",
+          "bytes",
+          "createdAt",
+          "content"
         ]
       },
       "SkillDto": {

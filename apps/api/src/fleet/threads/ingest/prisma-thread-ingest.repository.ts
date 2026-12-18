@@ -945,6 +945,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (patch.prNumber !== undefined) data.prNumber = patch.prNumber;
     if (patch.prError !== undefined) data.prError = patch.prError;
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
+    // US-003: a published line always carries the key, null included, so a publish with no committed spec clears it.
+    if (patch.publishedSpecSha256 !== undefined) data.publishedSpecSha256 = patch.publishedSpecSha256;
     if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
     if (patch.stale !== undefined) data.stale = patch.stale;
     return data;
