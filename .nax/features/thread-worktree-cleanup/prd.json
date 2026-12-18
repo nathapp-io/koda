@@ -3,7 +3,7 @@
   "feature": "thread-worktree-cleanup",
   "branchName": "feat/thread-worktree-cleanup",
   "createdAt": "2026-12-18T16:37:18.022Z",
-  "updatedAt": "2026-12-18T18:30:37.453Z",
+  "updatedAt": "2026-12-18T18:47:15.642Z",
   "userStories": [
     {
       "id": "US-001",
@@ -560,14 +560,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "New destructive filesystem/Git algorithm combines fail-closed safety, under-lock liveness checks, atomic metadata updates, guarded refs and per-entry fault isolation."
+        "reasoning": "New destructive filesystem/Git algorithm combines fail-closed safety, under-lock liveness checks, atomic metadata updates, guarded refs and per-entry fault isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-worktree-cleanup.ts",
@@ -584,7 +587,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "35e591e94d2b3d0da340539a1ce4fb701777efa3"
     },
     {
       "id": "US-008",
