@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T07:53:50.946Z",
+  "updatedAt": "2026-12-18T08:11:03.773Z",
   "userStories": [
     {
       "id": "US-001",
@@ -729,14 +729,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "New composable, pure markdown targeting logic and tabbed Vue component span several modules; use Jest helper/component tests with stubbed reads and reuse the existing sanitizer rather than changing its security implementation."
+        "reasoning": "New composable, pure markdown targeting logic and tabbed Vue component span several modules; use Jest helper/component tests with stubbed reads and reuse the existing sanitizer rather than changing its security implementation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/lib/thread-types.ts",
@@ -779,7 +782,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "18396f1daf11cfa0e84fbe0ca7bbbcd1d348d012"
     },
     {
       "id": "US-010",
