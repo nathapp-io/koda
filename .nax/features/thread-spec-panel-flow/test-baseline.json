@@ -1,0 +1,19 @@
+{
+  "kind": "captured",
+  "source": "preflight",
+  "capturedAt": "2026-12-18T05:26:38.310Z",
+  "baseRef": "5e65214df37a2072ba42f3fcd2039da0344f74ce",
+  "packageDirs": [
+    "apps/api",
+    "apps/runner",
+    "apps/web",
+    "packages/fleet-protocol"
+  ],
+  "entries": [
+    {
+      "file": "src/thread/thread-publish-pr.spec.ts",
+      "testName": "publishThreadPullRequest over the real repository credential broker (branch fix B3) > B3: the PR step runs the forge with the worktree repository's own shims, answering its socket",
+      "packageDir": "apps/runner"
+    }
+  ]
+}
