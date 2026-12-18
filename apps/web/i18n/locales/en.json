@@ -2319,7 +2319,16 @@
         "loadFailed": "Could not load the stored spec drafts.",
         "draftAhead": "The latest draft is not published yet.",
         "missingBaseline": "The published version is not stored, so there is nothing to compare against.",
-        "approximate": "This draft changed too much to show a line diff; every line is shown as replaced."
+        "approximate": "This draft changed too much to show a line diff; every line is shown as replaced.",
+        "bar": {
+          "cap": "Cap (USD)",
+          "capFor": "Cost cap for {repo}",
+          "total": "Total cap: ${total}",
+          "publish": "Publish specs",
+          "start": "Approve & start flow",
+          "waiting": "Waiting for approval.",
+          "publishFailed": "Could not publish every spec."
+        }
       }
     },
     "common": {

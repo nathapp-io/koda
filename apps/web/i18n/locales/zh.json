@@ -2319,7 +2319,16 @@
         "loadFailed": "无法加载已存储的规格草稿。",
         "draftAhead": "最新草稿尚未发布。",
         "missingBaseline": "未存储已发布的版本，因此没有可对比的内容。",
-        "approximate": "草稿改动过大，无法显示逐行差异；每一行都按替换显示。"
+        "approximate": "草稿改动过大，无法显示逐行差异；每一行都按替换显示。",
+        "bar": {
+          "cap": "费用上限（美元）",
+          "capFor": "{repo} 的费用上限",
+          "total": "费用上限总计：${total}",
+          "publish": "发布规格",
+          "start": "批准并启动流程",
+          "waiting": "等待批准。",
+          "publishFailed": "无法发布所有规格。"
+        }
       }
     },
     "common": {

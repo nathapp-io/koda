@@ -338,13 +338,13 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadFlowsPanel v-if="!specAvailable" class="shrink-0" :slug="slug" :thread-id="threadId" />
       <div v-if="specSheetOpen && specAvailable" class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background p-4" data-testid="thread-spec-sheet">
         <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</h2><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
-        <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
+        <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
       </div>
       <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value" class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value" class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
     <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}
     </p>
