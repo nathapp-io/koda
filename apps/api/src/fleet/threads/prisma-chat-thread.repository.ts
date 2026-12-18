@@ -50,7 +50,7 @@ import { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
-import { mapThreadWorktree, THREAD_WITH_WORKTREES, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
+import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
@@ -969,11 +969,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     }));
   }
 
-  async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null> {
+  async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean, force = false): Promise<string | null> {
     return this.txManager.run(async () => {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       // Permissions P1 US-002: `canArchive` is the any-row `thread.archive` grant, never the project role.
+      // worktree-cleanup US-005: force bypasses the unpublished-work refusal below only, never this check.
       if (!canArchive && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.currentThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
@@ -981,6 +982,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       if (thread.status === 'ARCHIVED') return null;
+      // worktree-cleanup US-005: an unforced archive refuses (409) while any worktree of the thread still holds
+      // unpublished work — decided under the thread row lock, before the status changes. A WORKSPACE thread has no
+      // worktrees, so the read answers nothing there.
+      if (!force) {
+        const worktrees = await this.prisma.client.threadWorktree.findMany({
+          where: { threadId }, select: { writtenPaths: true, latestSpecSha256: true, publishedSpecSha256: true, removedAt: true },
+        });
+        if (worktrees.some(worktreeHasUnpublishedWork)) throw new ConflictAppException({}, 'threads.archiveUnpublished');
+      }
       const archived = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
       await this.audit.record({ key: threadAuditKey('archive', scope.kind === 'workspace'), resourceType: 'thread', resourceId: archived.id, projectId: archived.projectId, summary: 'archived' });
       // A send that took the locks first may have created a job the pre-lock read never saw, so

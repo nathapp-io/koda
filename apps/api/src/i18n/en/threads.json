@@ -46,6 +46,7 @@
   "imageNotFound": { "404": "Image not found" },
   "specVersionNotFound": { "404": "Spec version not found" },
   "imageExpired": { "410": "Image expired" },
+  "archiveUnpublished": { "409": "This thread has worktrees with unpublished work; archive again with force to discard them" },
   "noWorktree": { "409": "This thread has no worktree for the repository" },
   "sessionTurn": { "409": "Only a thread session turn can open a worktree" },
   "worktreeRequired": { "-2": "Choose a repository worktree for this action", "400": "Choose a repository worktree for this action" }

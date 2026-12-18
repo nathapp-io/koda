@@ -59,3 +59,51 @@ describe('PrismaThreadSpecVersionRepository.listVersions (US-003, branch fix B6)
     warn.mockRestore();
   });
 });
+
+/**
+ * worktree-cleanup US-005: the retention delete the upload route runs after storing a draft. The cutoff is the
+ * (keep+1)-th newest version, so everything at or below it is outside the retained window; the published spec's
+ * own version is spared whatever its age.
+ */
+interface PruneArgs {
+  where: { worktreeId: string; version?: { lte: number }; sha256?: { not: string } };
+}
+
+function repositoryForPrune(cutoff: { version: number } | null = { version: 1 }) {
+  const tx = { run: vi.fn((fn: () => Promise<unknown>) => fn()), getClient: vi.fn(), isInTransaction: vi.fn(() => false) };
+  const findFirst = vi.fn(async () => cutoff);
+  const deleteMany = vi.fn(async (_args: PruneArgs) => ({ count: 3 }));
+  const prisma = { client: { threadSpecVersion: { findFirst, deleteMany } } };
+  return { repo: new PrismaThreadSpecVersionRepository(tx as never, prisma as never), findFirst, deleteMany };
+}
+
+describe('PrismaThreadSpecVersionRepository.pruneVersions (US-005)', () => {
+  it('deletes the drafts below the newest keep versions, except the published spec', async () => {
+    const { repo, findFirst, deleteMany } = repositoryForPrune({ version: 2 });
+
+    await expect(repo.pruneVersions('w1', 50, 'pub')).resolves.toBe(3);
+
+    expect(findFirst).toHaveBeenCalledExactlyOnceWith({
+      where: { worktreeId: 'w1' }, orderBy: { version: 'desc' }, skip: 50, take: 1, select: { version: true },
+    });
+    expect(deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { worktreeId: 'w1', version: { lte: 2 }, sha256: { not: 'pub' } },
+    });
+  });
+
+  it('spares no hash when nothing has been published yet', async () => {
+    const { repo, deleteMany } = repositoryForPrune();
+
+    await repo.pruneVersions('w1', 50, null);
+
+    expect(deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { worktreeId: 'w1', version: { lte: 1 } } });
+  });
+
+  it('deletes nothing when the worktree holds no more than the retained versions', async () => {
+    const { repo, deleteMany } = repositoryForPrune(null);
+
+    await expect(repo.pruneVersions('w1', 50, 'pub')).resolves.toBe(0);
+
+    expect(deleteMany).not.toHaveBeenCalled();
+  });
+});

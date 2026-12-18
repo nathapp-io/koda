@@ -18,6 +18,15 @@
 /** The token the repository is provided under, inside `ThreadsModule`. */
 export const THREAD_SPEC_VERSION_REPOSITORY = Symbol('THREAD_SPEC_VERSION_REPOSITORY');
 
+/**
+ * worktree-cleanup US-005 (review finding A-L4): how many uploaded drafts one worktree keeps. After a new draft is
+ * stored, everything older than the newest `SPEC_VERSION_KEEP` goes — except the draft whose hash is the worktree's
+ * published spec, which is kept however old it is. A worktree therefore holds at most `SPEC_VERSION_KEEP + 1` rows,
+ * which is what bounds the (unchanged) version list route: a fixed retention, never configurable per project or
+ * runner (out of scope of this story).
+ */
+export const SPEC_VERSION_KEEP = 50;
+
 /** One stored draft, as every read path answers it. */
 export interface ThreadSpecVersionRecord {
   id: string;
@@ -74,4 +83,11 @@ export interface ThreadSpecVersionRepository {
   listVersions(worktreeId: string): Promise<ThreadSpecVersionSummary[]>;
   /** One stored draft of a worktree, its text included, or null when that version is not stored. */
   findVersion(worktreeId: string, version: number): Promise<ThreadSpecVersionRecord | null>;
+  /**
+   * worktree-cleanup US-005: retention. Deletes the worktree's drafts older than its newest `keep` versions, except
+   * any whose `sha256` is `keepSha256` (the published spec's own draft, when one is known) — so a worktree keeps at
+   * most `keep + 1` rows. Answers how many rows were deleted. The caller holds the worktree row lock (`lockLatest`),
+   * so no concurrent upload can number a version the deletion would then take.
+   */
+  pruneVersions(worktreeId: string, keep: number, keepSha256: string | null): Promise<number>;
 }

@@ -354,6 +354,18 @@ describeIntegration('project thread keys and ownership (US-002)', () => {
     expect((await reload(thread.id)).status).toBe('ARCHIVED');
   }, TIMEOUT);
 
+  it('US-005 AC-14: force does not bypass the archive permission rule', async () => {
+    // Unpublished work, so an unforced archive would answer 409 rather than reaching the permission answer.
+    const thread = await threadRow({ writtenPaths: ['docs/a.md'] });
+
+    // A viewer binding holds no thread.archive key at all.
+    expectPermissionsRefusal(await as('viewerBind', 'post', threadsUrl(`/${thread.id}/archive`), { force: true }));
+    // A developer holds thread.archive.own only: the repository's creator compare still refuses another user's thread.
+    expectPermissionsRefusal(await as('devBind', 'post', threadsUrl(`/${thread.id}/archive`), { force: true }));
+
+    expect((await reload(thread.id)).status).toBe('ACTIVE');
+  }, TIMEOUT);
+
   // -------------------------------------------------------------------------
   // AC-13 — an answer and an in-session publish belong to the session's requester
   // -------------------------------------------------------------------------

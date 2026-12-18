@@ -15961,6 +15961,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveThreadDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -15992,6 +16002,9 @@
           },
           "403": {
             "description": "The caller neither holds thread.archive nor created the thread"
+          },
+          "409": {
+            "description": "threads.archiveUnpublished: a worktree of the thread holds unpublished work and the body did not pass force: true"
           }
         },
         "security": [
@@ -32979,6 +32992,15 @@
           },
           "acknowledgeOpenPr": {
             "type": "boolean"
+          }
+        }
+      },
+      "ArchiveThreadDto": {
+        "type": "object",
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "Archive even when a worktree holds unpublished work"
           }
         }
       },

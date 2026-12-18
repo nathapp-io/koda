@@ -266,7 +266,9 @@ export class WorkspaceThreadsService {
 
   async archive(principal: UserPrincipal | AgentPrincipal, id: string): Promise<void> {
     const thread = await this.requireOwnedThread(principal.id, id);
-    const jobId = await this.threads.archive({ kind: 'workspace', userId: principal.id }, id, principal.id, false);
+    // worktree-cleanup US-005: a WORKSPACE thread has no worktrees, so there is nothing to warn about and the
+    // WORKSPACE archive route stays as it was (`force` false).
+    const jobId = await this.threads.archive({ kind: 'workspace', userId: principal.id }, id, principal.id, false, false);
     if (!jobId) return;
     const cancel = async () => {
       try { await this.fleetJobs.cancel(principal.id, thread.projectId, jobId, true); }

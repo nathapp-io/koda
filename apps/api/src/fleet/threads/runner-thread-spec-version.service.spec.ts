@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { RunnerThreadSpecVersionService } from './runner-thread-spec-version.service';
-import type { ThreadSpecVersionLatest } from './domain/thread-spec-version.domain';
+import { SPEC_VERSION_KEEP, type ThreadSpecVersionLatest } from './domain/thread-spec-version.domain';
 
 /**
  * thread-spec-panel-flow US-002: the upload route's own gates and the version numbering, over collaborators that
@@ -51,6 +51,7 @@ function setup(over: Setup = {}) {
     lockLatest: vi.fn(async () => (over.latest === undefined ? { version: null, sha256: null } : over.latest)),
     insert: vi.fn(async (row: Record<string, unknown>) => ({ id: 'v1', createdAt: new Date('2027-01-22T00:00:00.000Z'), ...row })),
     setLatest: vi.fn(async () => undefined),
+    pruneVersions: vi.fn(async () => 0),
   };
   const fence = { holds: vi.fn((candidate: { runnerId: string; leaseEpoch: number }, runnerId: string, epoch: number) => candidate.runnerId === runnerId && candidate.leaseEpoch === epoch) };
   const txManager = { run: vi.fn(async (fn: () => Promise<unknown>) => await fn()), isInTransaction: () => true, getClient: () => undefined };
@@ -116,6 +117,35 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     expect(h.versions.insert).toHaveBeenCalledExactlyOnceWith({
       worktreeId: 'w1', version: 3, content, sha256: sha(content), bytes: 6, jobId: 'J',
     });
+  });
+
+  it('US-005: prunes the worktree to its newest 50 drafts after storing one, keeping the published spec', async () => {
+    const published = 'a'.repeat(64);
+    const h = setup({ worktrees: [{ ...WORKTREE, publishedSpecSha256: published }] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(SPEC_VERSION_KEEP).toBe(50);
+    expect(h.versions.pruneVersions).toHaveBeenCalledExactlyOnceWith('w1', SPEC_VERSION_KEEP, published);
+  });
+
+  it('US-005: retention runs after the draft is stored and mirrored, inside the upload\'s one transaction', async () => {
+    const h = setup();
+
+    await upload(h);
+
+    expect(h.txManager.run).toHaveBeenCalledOnce();
+    expect(h.versions.pruneVersions).toHaveBeenCalledOnce();
+    expect(h.versions.insert.mock.invocationCallOrder[0]).toBeLessThan(h.versions.pruneVersions.mock.invocationCallOrder[0] ?? Infinity);
+    expect(h.versions.setLatest.mock.invocationCallOrder[0]).toBeLessThan(h.versions.pruneVersions.mock.invocationCallOrder[0] ?? Infinity);
+  });
+
+  it('US-005: an unchanged digest writes nothing, so it prunes nothing either', async () => {
+    const h = setup({ latest: { version: 2, sha256: sha('abc') } });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
+
+    expect(h.versions.pruneVersions).not.toHaveBeenCalled();
   });
 
   it('addresses the named worktree of a thread that holds more than one', async () => {

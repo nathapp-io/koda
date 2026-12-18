@@ -111,12 +111,18 @@ export class ThreadRouteCommands implements OnModuleInit {
       toResult: (result) => result,
     }, this.loader));
 
-    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string }, Awaited<ReturnType<ThreadsService['get']>>>({
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; force: boolean }, Awaited<ReturnType<ThreadsService['get']>>>({
       key: 'thread.archive', variant: THREAD_ROUTE_VARIANTS.archive,
-      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
+      // worktree-cleanup US-005: `force` rides the frozen input beside the route ids, so a held request keeps the
+      // caller's acknowledgement of the archive warning until it executes. Only an explicit `true` is one.
+      parse: (input) => {
+        const route = parseRouteInput(input, ['slug', 'projectId', 'id']);
+        const value = input as Record<string, unknown>;
+        return { ...route, force: value.force === true };
+      },
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.archive', { projectId: input.projectId })).allowed;
-        await this.threads.archive(input.projectId, input.id, principal.id, canOperate);
+        await this.threads.archive(input.projectId, input.id, principal.id, canOperate, input.force);
         return this.threads.get(input.projectId, input.id);
       },
       toResult: (result) => result,

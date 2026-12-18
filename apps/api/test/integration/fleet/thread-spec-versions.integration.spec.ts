@@ -348,6 +348,53 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     expect(await specVersionsOf(s.worktreeId)).toEqual([]);
   });
 
+  /** Uploads the drafts `from`..`to` as distinct contents on one worktree of a PROJECT thread. */
+  const uploadDrafts = async (jobId: string, repoId: string, from: number, to: number) => {
+    for (let version = from; version <= to; version += 1) {
+      const content = `draft ${version}`;
+      await upload(runner.apiKey, jobId, { body: { repoId, sha256: sha(content), content } }).expect(200);
+    }
+  };
+
+  it('US-005 AC-11: after 52 distinct uploads the worktree holds the published version 1 and versions 3 through 52', async () => {
+    const s = await projectJobWithWorktree();
+
+    await uploadDrafts(s.jobId, world.repoId, 1, 1);
+    // The ingest records version 1's hash as the published spec, as a publish line's `specSha256` would.
+    await prisma.threadWorktree.update({ where: { id: s.worktreeId }, data: { publishedSpecSha256: sha('draft 1') } });
+    await uploadDrafts(s.jobId, world.repoId, 2, 52);
+
+    const versions = (await specVersionsOf(s.worktreeId)).map((row) => row.version).sort((a, b) => a - b);
+    expect(versions).toEqual([1, ...Array.from({ length: 50 }, (_, i) => i + 3)]);
+    expect(await specVersionsOf(s.worktreeId)).toHaveLength(51);
+    expect((await specVersionsOf(s.worktreeId)).find((row) => row.version === 1)?.sha256).toBe(sha('draft 1'));
+    expect((await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } })).latestSpecVersion).toBe(52);
+  }, 60_000);
+
+  it('US-005 AC-12: after 51 distinct uploads with no published spec the worktree holds versions 2 through 51', async () => {
+    const s = await projectJobWithWorktree();
+
+    await uploadDrafts(s.jobId, world.repoId, 1, 51);
+
+    const versions = (await specVersionsOf(s.worktreeId)).map((row) => row.version).sort((a, b) => a - b);
+    expect(versions).toEqual(Array.from({ length: 50 }, (_, i) => i + 2));
+    expect(await specVersionsOf(s.worktreeId)).toHaveLength(50);
+  }, 60_000);
+
+  it('US-005 AC-13: the spec-version list route answers the retained versions 51 through 2, newest first', async () => {
+    const s = await projectJobWithWorktree();
+    await uploadDrafts(s.jobId, world.repoId, 1, 51);
+
+    const res = await request(server)
+      .get(`/api/projects/web/threads/${s.threadId}/worktrees/${world.repoId}/spec-versions`)
+      .set({ Authorization: `Bearer ${world.tokens.dev}` })
+      .expect(200);
+
+    const entries = body<Array<{ version: number }>>(res);
+    expect(entries.map((entry) => entry.version)).toEqual(Array.from({ length: 50 }, (_, i) => 51 - i));
+    expect(entries[0].version).toBe(51);
+    expect(entries[entries.length - 1].version).toBe(2);
+  }, 60_000);
   it('AC-15: a THREAD job that is ASSIGNED rather than RUNNING answers 409 fleet.jobState', async () => {
     const s = await projectJobWithWorktree();
     await prisma.fleetJob.update({ where: { id: s.jobId }, data: { state: 'ASSIGNED' } });

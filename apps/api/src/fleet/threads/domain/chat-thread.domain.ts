@@ -525,5 +525,12 @@ export interface ChatThreadRepository {
    * read for one worktree. `prHeadSha` is null when the forge reported none.
    */
   setWorktreePrState(id: string, prState: string, prHeadSha: string | null): Promise<void>;
-  archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null>;
+  /**
+   * Archives the thread and answers the id of the job still active on it (to be cancelled), or null when there is
+   * none. worktree-cleanup US-005: `force` is the caller's acknowledgement of the archive warning — without it, a
+   * worktree of the thread holding unpublished work (`worktreeHasUnpublishedWork`) refuses the archive with 409
+   * `threads.archiveUnpublished` inside the same transaction, before the status changes. A WORKSPACE thread has no
+   * worktrees, so its route passes `false` and behaves as before.
+   */
+  archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean, force: boolean): Promise<string | null>;
 }

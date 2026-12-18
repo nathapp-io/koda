@@ -12,7 +12,7 @@ import { isThreadKind } from '../common/thread-jobs';
 import { FLEET_JOB_REPOSITORY, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { FenceService } from '../sync/fence.service';
 import { CHAT_THREAD_REPOSITORY, ChatThreadRepository } from './domain/chat-thread.domain';
-import { THREAD_SPEC_VERSION_REPOSITORY, ThreadSpecVersionRepository } from './domain/thread-spec-version.domain';
+import { THREAD_SPEC_VERSION_REPOSITORY, ThreadSpecVersionRepository, SPEC_VERSION_KEEP } from './domain/thread-spec-version.domain';
 import type { ThreadWorktreeRecord } from './domain/thread-worktree.domain';
 
 /** The same bound the open-worktree and koda tool routes enforce on their `leaseEpoch` query. */
@@ -115,6 +115,9 @@ export class RunnerThreadSpecVersionService {
         worktreeId: worktree.id, version, content: request.content, sha256: request.sha256, bytes, jobId: job.id,
       });
       await this.versions.setLatest(worktree.id, { version, sha256: request.sha256 });
+      // worktree-cleanup US-005 (A-L4): retention, in the same locked transaction as the insert — the newest
+      // SPEC_VERSION_KEEP drafts plus the published spec's own draft, which is spared however old it is.
+      await this.versions.pruneVersions(worktree.id, SPEC_VERSION_KEEP, worktree.publishedSpecSha256);
     });
     return { ok: true, version, created: true };
   }

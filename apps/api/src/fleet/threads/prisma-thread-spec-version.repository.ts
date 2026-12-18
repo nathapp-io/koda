@@ -147,4 +147,30 @@ export class PrismaThreadSpecVersionRepository
     });
     return row ? this.toDomain(row) : null;
   }
+
+  /**
+   * worktree-cleanup US-005: the retention delete. The cutoff is read as the (keep+1)-th newest version, so the walk
+   * is by `version` on the `(worktreeId, version)` index and does not assume the numbering has no gaps: everything at
+   * or below that cutoff is outside the retained window. `keepSha256` spares the published spec's own draft however
+   * old it is (a draft whose hash is the published one is the published spec). Runs on the caller's worktree row
+   * lock, inside the upload's transaction.
+   */
+  async pruneVersions(worktreeId: string, keep: number, keepSha256: string | null): Promise<number> {
+    const cutoff = await this.prisma.client.threadSpecVersion.findFirst({
+      where: { worktreeId },
+      orderBy: { version: 'desc' },
+      skip: keep,
+      take: 1,
+      select: { version: true },
+    });
+    if (!cutoff) return 0;
+    const { count } = await this.prisma.client.threadSpecVersion.deleteMany({
+      where: {
+        worktreeId,
+        version: { lte: cutoff.version },
+        ...(keepSha256 === null ? {} : { sha256: { not: keepSha256 } }),
+      },
+    });
+    return count;
+  }
 }

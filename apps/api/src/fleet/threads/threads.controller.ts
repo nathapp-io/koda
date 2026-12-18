@@ -21,6 +21,7 @@ import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto,
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
 import { DiscardThreadDto } from './dto/discard-thread.dto';
 import { PublishThreadDto } from './dto/publish-thread.dto';
+import { ArchiveThreadDto } from './dto/archive-thread.dto';
 import { DispatchResultDto } from '../jobs/dto/fleet-job.dto';
 
 /**
@@ -303,13 +304,16 @@ export class ThreadsController {
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
   @Requires('thread.archive')
   @ApiOperation({ summary: 'Archive a chat thread (thread.archive: the creator, or the any-row key)' })
+  @ApiBody({ type: ArchiveThreadDto, required: false })
   @ApiResponse({ status: 200, type: ThreadDetailDto })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.archive nor created the thread' })
+  @ApiResponse({ status: 409, description: 'threads.archiveUnpublished: a worktree of the thread holds unpublished work and the body did not pass force: true' })
   @ApprovalGated()
-  async archive(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+  async archive(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: ArchiveThreadDto = {}) {
     const outcome = await this.routeGate.run<ChatThreadDetail>({
       key: 'thread.archive', variant: THREAD_ROUTE_VARIANTS.archive, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+      // worktree-cleanup US-005: the acknowledgement is part of the frozen input, so a held request keeps it.
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.force === true ? { force: true } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

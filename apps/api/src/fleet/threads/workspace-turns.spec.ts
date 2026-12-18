@@ -37,7 +37,7 @@ describe('workspace turn boundaries', () => {
     const { service, repository, cancel } = setup();
     cancel.mockRejectedValue(new ConflictAppException({}, 'fleet.jobs.terminal'));
     await expect(service.archive(principal, 't')).resolves.toBeUndefined();
-    expect(repository.archive).toHaveBeenCalledWith({ kind: 'workspace', userId: 'u' }, 't', 'u', false);
+    expect(repository.archive).toHaveBeenCalledWith({ kind: 'workspace', userId: 'u' }, 't', 'u', false, false);
     expect(cancel).toHaveBeenCalledWith('u', 'home', 'job', true);
   });
   it('does not cancel without a live job and propagates unexpected cancel failures', async () => {

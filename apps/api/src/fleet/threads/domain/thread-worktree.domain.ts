@@ -102,14 +102,37 @@ export interface ThreadWorktreeRow {
 }
 
 /**
+ * worktree-cleanup US-005: the columns the unpublished-work rule reads — a stored row, or the same four fields read
+ * on their own by the archive check, which never loads the whole worktree list.
+ */
+export type WorktreeUnpublishedFields = Pick<
+  ThreadWorktreeRow,
+  'writtenPaths' | 'latestSpecSha256' | 'publishedSpecSha256' | 'removedAt'
+>;
+
+/**
+ * worktree-cleanup US-005: the archive warning's rule (rule 2). A checkout holds *unpublished work* when it is still
+ * live and the owner has written into it (`writtenPaths` is not empty) or its newest uploaded draft is not the
+ * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`). A removed row is history and
+ * never counts, so archiving a thread whose worktrees the runner already cleaned up is never refused.
+ *
+ * The grouping is the rule itself: `removedAt is null AND (written paths OR a non-null differing latest hash)`.
+ */
+export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields): boolean {
+  if ((row.removedAt ?? null) !== null) return false;
+  const writtenPaths = row.writtenPaths ?? [];
+  const latestSpecSha256 = row.latestSpecSha256 ?? null;
+  const publishedSpecSha256 = row.publishedSpecSha256 ?? null;
+  return writtenPaths.length > 0 || (latestSpecSha256 !== null && latestSpecSha256 !== publishedSpecSha256);
+}
+
+/**
  * One stored worktree as the API answers it. Synchronous by design: every thread read loads its worktrees in the
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
 export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord {
   const { repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason, ...rest } = row;
   const removedAt = storedRemovedAt ?? null;
-  const latestSpecSha256 = row.latestSpecSha256 ?? null;
-  const publishedSpecSha256 = row.publishedSpecSha256 ?? null;
   const removedReason: WorktreeRemovalReason | null =
     storedRemovedReason === 'pr_done' || storedRemovedReason === 'idle' ? storedRemovedReason : null;
   return {
@@ -119,12 +142,8 @@ export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord 
     removedReason,
     // worktree-cleanup US-004: the persistence instant as an ISO string; null while the checkout is live.
     removedAt: removedAt === null ? null : removedAt.toISOString(),
-    // Unpublished work: a live checkout the owner wrote into, or whose newest uploaded draft is not the published
-    // spec. A removed row counts as nothing (US-005 owns the named archive helper).
-    unpublished: removedAt === null && (
-      (row.writtenPaths ?? []).length > 0
-      || (latestSpecSha256 !== null && latestSpecSha256 !== publishedSpecSha256)
-    ),
+    // Unpublished work: the same rule the archive route refuses on (US-005).
+    unpublished: worktreeHasUnpublishedWork({ ...row, removedAt }),
   };
 }
 

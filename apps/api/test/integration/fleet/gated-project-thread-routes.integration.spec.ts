@@ -116,6 +116,36 @@ describeIntegration('gated project thread routes', () => {
     expect(await db.fleetCommand.count({ where: { jobId: job.id, type: 'CANCEL' } })).toBe(1);
   });
 
+  /** A thread of the web project whose one worktree holds unpublished work (write_doc touched a path). */
+  const unpublished = async () => {
+    const row = await make();
+    await db.threadWorktree.updateMany({ where: { threadId: row.id }, data: { writtenPaths: ['docs/a.md'] } });
+    return row;
+  };
+
+  it('US-005 AC-8: a held archive carrying force true archives a thread with unpublished work when it executes', async () => {
+    const row = await unpublished();
+    await seedWaitPolicy(db, 'thread.archive', world.projectId);
+
+    const ask = pending(await request(server()).post(`${path}/${row.id}/archive`).set(auth(keyed.apiKey)).send({ force: true }), 'thread.archive');
+    expect((await reload(row.id)).status).toBe('ACTIVE');
+    expect((await approve(ask.id)).status).toBe('executed');
+    expect((await reload(row.id)).status).toBe('ARCHIVED');
+  });
+
+  it('US-005 AC-9: a held archive with no force fails with threads.archiveUnpublished and leaves the thread ACTIVE', async () => {
+    const row = await unpublished();
+    await seedWaitPolicy(db, 'thread.archive', world.projectId);
+
+    const ask = pending(await request(server()).post(`${path}/${row.id}/archive`).set(auth(keyed.apiKey)), 'thread.archive');
+    expect((await approve(ask.id)).status).toBe('failed');
+    expect((await reload(row.id)).status).toBe('ACTIVE');
+    // The stored failure keeps the error's name: a ConflictAppException is the archive refusal the direct route
+    // answers as 409 threads.archiveUnpublished (`thread-archive-unpublished.integration.spec.ts`), never a 403.
+    expect((await db.approvalRequest.findUniqueOrThrow({ where: { id: ask.id } })).result)
+      .toEqual({ error: 'execution-failed', name: 'ConflictAppException' });
+  });
+
   it('AC-7: human with wait policy and agent without policy create immediately without requests', async () => {
     await seedWaitPolicy(db, 'thread.create', world.projectId);
     await request(server()).post(path).set(auth(world.tokens.dev)).send(body()).expect(201);

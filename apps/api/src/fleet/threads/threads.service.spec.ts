@@ -1000,10 +1000,21 @@ describe('ThreadsService archive after commit', () => {
       await service.archive('p1', 't1', 'u1', true);
       expect(cancel).not.toHaveBeenCalled();
     });
-    expect(archive).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', true);
+    expect(archive).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', true, false);
     expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
     cancel.mockClear();
     await service.archive('p1', 't1', 'u1', true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
+  });
+
+  it('US-005 AC-15: a forced archive cancels the live job J after commit like any other and passes force to the repository', async () => {
+    const { afterCommit, archive, cancel, service } = build('j1');
+    await service.archive('p1', 't1', 'u1', true, true);
+    expect(archive).toHaveBeenCalledExactlyOnceWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', true, true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
+    cancel.mockClear();
+    await afterCommit.scope(() => service.archive('p1', 't1', 'u1', true, true));
+    expect(archive).toHaveBeenCalledTimes(2);
     expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
   });
 
