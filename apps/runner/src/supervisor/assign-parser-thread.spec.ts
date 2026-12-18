@@ -235,8 +235,13 @@ describe('parseAssign THREAD (US-001)', () => {
     if (parsed.ok) expect(parsed.assign.thread?.kind).toBe('PROJECT');
   });
 
-  test('US-006 AC-2: PROJECT PUBLISH thread returns invalid thread action', () => {
+  test('#675: PROJECT PUBLISH without targetRepoId returns invalid thread action (no worktree to address)', () => {
     const { assign } = threadFixture({ kind: 'PROJECT', action: 'PUBLISH', initialMessage: null as never });
+    expect(parseAssign(cmd(assign))).toEqual({ ok: false, detail: 'invalid thread action' });
+  });
+
+  test('#675: PROJECT DISCARD without targetRepoId returns invalid thread action', () => {
+    const { assign } = threadFixture({ kind: 'PROJECT', action: 'DISCARD', initialMessage: null as never });
     expect(parseAssign(cmd(assign))).toEqual({ ok: false, detail: 'invalid thread action' });
   });
 
@@ -420,6 +425,29 @@ describe('PROJECT worktree ASSIGN (US-011)', () => {
     if (!parsed.ok) throw new Error(parsed.detail);
     expect(parsed.assign.thread?.worktrees).toEqual([WORKTREE]);
     expect(parsed.assign.thread?.targetRepoId).toBe('r1');
+  });
+
+  test.each(['PUBLISH', 'DISCARD'] as const)('#675: PROJECT %s naming its worktree by targetRepoId parses', (action) => {
+    const { assign } = threadFixture({ kind: 'PROJECT', action, initialMessage: null, worktrees: [WORKTREE], targetRepoId: 'r1' } as never);
+    const parsed = parseAssign(cmd(assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.kind).toBe('PROJECT');
+    expect(parsed.assign.thread?.action).toBe(action);
+    expect(parsed.assign.thread?.targetRepoId).toBe('r1');
+    expect(parsed.assign.thread?.worktrees).toEqual([WORKTREE]);
+  });
+
+  test('#675: PROJECT PUBLISH with a PR request and targetRepoId parses', () => {
+    const { assign } = threadFixture({ kind: 'PROJECT', action: 'PUBLISH', initialMessage: null, worktrees: [WORKTREE], targetRepoId: 'r1', openPr: true, prBody: 'body' } as never);
+    const parsed = parseAssign(cmd(assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.openPr).toBe(true);
+    expect(parsed.assign.thread?.prBody).toBe('body');
+  });
+
+  test('#675: WORKSPACE PUBLISH stays invalid even with a targetRepoId', () => {
+    const { assign } = threadFixture({ kind: 'WORKSPACE', action: 'PUBLISH', initialMessage: null, targetRepoId: 'r1' } as never);
+    expect(parseAssign(cmd(assign))).toEqual({ ok: false, detail: 'invalid thread action' });
   });
 
   test('US-011 AC-1: copies only the validated fields of a worktree entry', () => {

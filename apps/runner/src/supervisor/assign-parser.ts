@@ -432,10 +432,13 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   if (action !== 'SESSION' && action !== 'PUBLISH' && action !== 'DISCARD') return bad('thread action');
   const rawMode = t['mode'];
   if (rawMode !== undefined && rawMode !== 'read' && rawMode !== 'ask' && rawMode !== 'full') return bad('thread mode');
-  // Fleet S5b: `kind` is optional (absent means REPO); a PROJECT or WORKSPACE thread only ever runs a SESSION.
+  // Fleet S5b: `kind` is optional (absent means REPO). A WORKSPACE thread only ever runs a SESSION. A PROJECT thread
+  // (thread-grow-in-place, #675) may also PUBLISH or DISCARD one of its worktrees, but only when the ASSIGN names it
+  // by `targetRepoId` (validated below): without it there is no worktree to act on.
   const rawKind = t['kind'];
   if (rawKind !== undefined && rawKind !== 'REPO' && rawKind !== 'PROJECT' && rawKind !== 'WORKSPACE') return bad('thread kind');
-  if ((rawKind === 'PROJECT' || rawKind === 'WORKSPACE') && action !== 'SESSION') return bad('thread action');
+  if (rawKind === 'WORKSPACE' && action !== 'SESSION') return bad('thread action');
+  if (rawKind === 'PROJECT' && action !== 'SESSION' && t['targetRepoId'] === undefined) return bad('thread action');
   const hasOpenPr = Object.hasOwn(t, 'openPr');
   const hasPrBody = Object.hasOwn(t, 'prBody');
   if (hasOpenPr || hasPrBody) {
