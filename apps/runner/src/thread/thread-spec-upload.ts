@@ -241,16 +241,35 @@ async function openFromDescriptorChain(root: SpecRootAnchor, dirs: readonly stri
   try {
     let parent = root.handle;
     for (const segment of dirs) {
-      const child = await open(`${procFdPath(parent)}/${segment}`, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      opened.push(child);
-      parent = child;
+      const child = await openBelow(parent, segment, constants.O_DIRECTORY);
+      if (!child.ok) return child;
+      opened.push(child.handle);
+      parent = child.handle;
     }
-    const handle = await open(`${procFdPath(parent)}/${file}`, constants.O_RDONLY | constants.O_NOFOLLOW);
-    return { ok: true, handle };
-  } catch (error) {
-    return refusal(error);
+    // Awaited so the file handle exists before the directory descriptors are closed below.
+    return await openBelow(parent, file, 0);
   } finally {
     for (const handle of opened) await handle.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Opens one component below an open directory descriptor (`extra` is `O_DIRECTORY` for a directory component). The
+ * open itself refuses a symlink; but a host does not always name that refusal `ELOOP` — `O_NOFOLLOW` combined with
+ * `O_DIRECTORY` is reported as `ENOTDIR` by some kernels — so a refused component is classified by asking the same
+ * parent descriptor what stands there. The refusal stands either way: the `lstat` only decides which refusal the
+ * operator reads, so a symlinked ancestor warns "symlink" wherever the host runs.
+ */
+async function openBelow(parent: FileHandle, name: string, extra: number): Promise<HandleOpen> {
+  const path = `${procFdPath(parent)}/${name}`;
+  try {
+    return { ok: true, handle: await open(path, constants.O_RDONLY | extra | constants.O_NOFOLLOW) };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') return refusal(error);
+    const info = await lstat(path).catch(() => null);
+    if (info !== null && info.isSymbolicLink()) return { ok: false, reason: 'symlink' };
+    return { ok: false, reason: code === 'ELOOP' ? 'symlink' : 'missing' };
   }
 }
 
@@ -290,7 +309,7 @@ async function openFromPath(root: SpecRootAnchor, dirs: readonly string[], file:
 /** Belt and braces for a path-based open: the path is still symlink-free and still names the file this handle holds. */
 async function verifyCheckedPath(rootPath: string, segments: readonly string[], target: string, handle: FileHandle): Promise<SpecReadRefusal | null> {
   const walked = await checkComponents(rootPath, segments);
-  if (walked.status === 'symlink') return { ok: false, reason: 'changed' };
+  if (walked.status === 'symlink') return { ok: false, reason: 'symlink' };
   if (walked.status === 'missing') return { ok: false, reason: 'missing' };
   if (walked.status === 'error') return { ok: false, reason: 'error', error: walked.error };
   const stat = await handle.stat();
