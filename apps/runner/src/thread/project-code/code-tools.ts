@@ -1,5 +1,7 @@
 import type { EmbedderTool } from '@nathapp/nax-agent';
+import { constants } from 'node:fs';
 import { open, lstat } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { Git, GitOptions } from '../../executor/git';
@@ -34,6 +36,8 @@ export interface ProjectCodeToolContext {
   readonly nowMs: () => number;
 }
 
+/** R-L6: the most bytes of one worktree file a read scans; the rest is not read and the answer is marked cut. */
+export const WORKTREE_READ_MAX_BYTES = 8 * 1024 * 1024;
 const LIST_MAX_ENTRIES = 2_000;
 const LIST_MAX_BYTES = 262_144;
 /** A NUL in this many leading characters marks the content binary. */
@@ -208,8 +212,16 @@ async function readWorktreeFile(
     bytes = next;
   };
 
-  const handle = await open(full, 'r');
+  // R-L6: `O_NONBLOCK` keeps a FIFO swapped in after the `lstat` from parking the open, `O_NOFOLLOW` refuses a symlink
+  // swapped in at the last component, and the opened handle (not the path) is what is checked and read.
+  let handle: FileHandle;
   try {
+    handle = await open(full, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  } catch (error) {
+    return { ok: false, reason: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'not a file' };
+  }
+  try {
+    if (!(await handle.stat()).isFile()) return { ok: false, reason: 'not a file' };
     const decoder = new StringDecoder('utf8');
     const buffer = new Uint8Array(WORKTREE_READ_CHUNK);
     let scanned = '';
@@ -238,9 +250,13 @@ async function readWorktreeFile(
         offset = end + 1;
       }
     };
+    let readBytes = 0;
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
       if (bytesRead === 0) break;
+      readBytes += bytesRead;
+      // R-L6: a file past the cap is read no further; the window so far is returned as cut.
+      if (readBytes > WORKTREE_READ_MAX_BYTES) { cut = true; break; }
       const text = decoder.write(Buffer.from(buffer.buffer, buffer.byteOffset, bytesRead));
       if (scanned.length < BINARY_SCAN_CHARS) {
         scanned += text.slice(0, BINARY_SCAN_CHARS - scanned.length);
