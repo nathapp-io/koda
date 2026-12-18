@@ -38,15 +38,36 @@ export interface NormalizedFlowCommonInput {
   branch?: string;
 }
 
+/**
+ * The one cost-cap rule every flow body shares (create, handoff and the thread bundle's pins): a
+ * positive number or decimal string, at most 1000 USD and at most four decimal places.
+ */
+export function isValidCostCapUsd(value: unknown): boolean {
+  return (typeof value === 'number' || typeof value === 'string')
+    && Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 1000 && COST_RE.test(String(value));
+}
+
+/**
+ * The reviewer/supervisor pair every flow body carries. `fail` is the caller's own refusal, so a
+ * bundle pin list and a flow create body each answer under their own i18n prefix.
+ */
+export function parseFlowRoles(
+  roles: unknown,
+  fail: (property: string) => never,
+): { reviewer: string; supervisor: string } {
+  if (!isRecord(roles) || typeof roles.reviewer !== 'string' || !ROLE_RE.test(roles.reviewer)) fail('roles.reviewer');
+  if (!isRecord(roles) || typeof roles.supervisor !== 'string' || !ROLE_RE.test(roles.supervisor)) fail('roles.supervisor');
+  return { reviewer: roles.reviewer, supervisor: roles.supervisor };
+}
+
 /** Validate the fields shared by spec and handoff create bodies. */
 export function parseFlowCommonInput(body: Record<string, unknown>, requireRemote = false): NormalizedFlowCommonInput {
-  if (!isRecord(body.roles) || typeof body.roles.reviewer !== 'string' || !ROLE_RE.test(body.roles.reviewer)) fail('roles.reviewer');
-  if (!isRecord(body.roles) || typeof body.roles.supervisor !== 'string' || !ROLE_RE.test(body.roles.supervisor)) fail('roles.supervisor');
+  const roles = parseFlowRoles(body.roles, fail);
   const costCap = body.costCapUsd;
-  if ((typeof costCap !== 'number' && typeof costCap !== 'string') || !Number.isFinite(Number(costCap)) || Number(costCap) <= 0 || Number(costCap) > 1000 || !COST_RE.test(String(costCap))) fail('costCapUsd');
+  if (!isValidCostCapUsd(costCap)) fail('costCapUsd');
 
   const normalized: NormalizedFlowCommonInput = {
-    roles: { reviewer: body.roles.reviewer, supervisor: body.roles.supervisor },
+    roles,
     costCapUsd: String(costCap),
   };
   if (requireRemote) {

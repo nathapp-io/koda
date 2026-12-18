@@ -24,13 +24,18 @@ function setup() {
     create: vi.fn().mockResolvedValue({ flow: { id: 'flow-1' }, approvalRequestId: null }),
     answer: vi.fn().mockResolvedValue({ id: 'flow-1', state: 'RUNNING' }),
   };
-  new FlowRouteCommands(registry as never, threads as never, loader as never, flows as never).onModuleInit();
+  // The bundle variant is its own hand-built command (US-007): FlowRouteCommands only registers it.
+  const bundle = {
+    key: 'fleet.flow.start', variant: 'rest:fleet-thread-flow.bundle',
+    parse: vi.fn(), execute: vi.fn(),
+  };
+  new FlowRouteCommands(registry as never, threads as never, loader as never, flows as never, bundle as never).onModuleInit();
   const command = (variant: string) => {
     const registered = commands.get(variant);
     if (!registered) throw new Error(`missing route command ${variant}`);
     return registered;
   };
-  return { command, commands, registry, threads, user, loader, flows };
+  return { command, commands, registry, threads, user, loader, flows, bundle };
 }
 
 describe('FlowRouteCommands', () => {
@@ -143,6 +148,23 @@ describe('FlowRouteCommands', () => {
     const command = registeredCommand(THREAD_FLOW_CREATE_VARIANT);
     expect(() => command.parse({ projectId: 'project-1', threadId: 'thread-1', body: { features: [], roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: 25 } })).toThrow(ValidationAppException);
     expect(flows.create).not.toHaveBeenCalled();
+  });
+
+  it('AC-11: the registered bundle variant leaves the thread create variant delegating as before', async () => {
+    const { command: registeredCommand, commands, bundle, loader, flows } = setup();
+    loader.forContext.mockResolvedValue({ actorType: 'user', id: 'user-1' });
+    expect(commands.has('rest:fleet-thread-flow.bundle')).toBe(true);
+    expect(commands.has(THREAD_FLOW_CREATE_VARIANT)).toBe(true);
+    const body = { features: [{ feature: 'flow-x', specPath: '.nax/features/flow-x/spec.md' }], roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: 25 };
+    const command = registeredCommand(THREAD_FLOW_CREATE_VARIANT);
+    await command.execute(command.parse({ projectId: 'project-1', threadId: 'thread-1', body }));
+    expect(flows.create).toHaveBeenCalledOnce();
+    expect(flows.create).toHaveBeenCalledWith({
+      entry: 'THREAD', threadId: 'thread-1',
+      features: [{ feature: 'flow-x', specPath: '.nax/features/flow-x/spec.md', dependsOn: [] }],
+      roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '25',
+    }, { type: 'USER', id: 'user-1' }, { projectId: 'project-1' });
+    expect(bundle.execute).not.toHaveBeenCalled();
   });
 
   it('AC-2: delegates thread create with the pinned project, thread, parsed body, and requesting principal', async () => {

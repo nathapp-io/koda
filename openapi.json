@@ -17956,6 +17956,148 @@
         ]
       }
     },
+    "/api/projects/{slug}/threads/{id}/flow-bundles": {
+      "post": {
+        "operationId": "ThreadFlowBundlesController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The thread id"
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "repos",
+                  "roles"
+                ],
+                "properties": {
+                  "repos": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "repoId",
+                        "specSha",
+                        "costCapUsd"
+                      ],
+                      "properties": {
+                        "repoId": {
+                          "type": "string"
+                        },
+                        "specSha": {
+                          "type": "string",
+                          "minLength": 40,
+                          "maxLength": 40
+                        },
+                        "costCapUsd": {
+                          "oneOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "roles": {
+                    "type": "object",
+                    "required": [
+                      "reviewer",
+                      "supervisor"
+                    ],
+                    "properties": {
+                      "reviewer": {
+                        "type": "string"
+                      },
+                      "supervisor": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The flows the bundle started, in pin order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FleetFlowDto"
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.flow.start\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid flow bundle input"
+          },
+          "403": {
+            "description": "fleet.flow.create or fleet.flow.start is missing"
+          },
+          "404": {
+            "description": "threads.notFound"
+          },
+          "409": {
+            "description": "Thread is not eligible, a repository already carries a live flow, or a pin is stale"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start one already-approved flow per repository pin of a thread (fleet.flow.create)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/flows/{flowId}": {
       "get": {
         "operationId": "FleetFlowsController_get",

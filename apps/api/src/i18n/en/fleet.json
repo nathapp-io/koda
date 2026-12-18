@@ -61,6 +61,7 @@
   "dispatchOpenPr": { "409": "Ticket(s) already have an open pull request: {refs}" },
   "dispatchInput": { "-2": "Invalid dispatch: {reason}" },
   "flowInput": { "-2": "Invalid flow input: {reason}" },
+  "flowBundleInput": { "-2": "Invalid flow bundle input: {reason}" },
   "flows": {
     "threadBusy": { "409": "This thread already has a live flow" },
     "bundleStale": { "409": "The published spec of repository {repoId} changed; start the flows again" },

@@ -7,6 +7,7 @@ import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import { routeCommand } from '../../approvals/route/route-command';
 import type { ThreadPreApproval } from '../threads/domain/chat-thread.domain';
 import { FleetFlowsService, type FlowCreator } from './fleet-flows.service';
+import { FleetFlowBundleCommand } from './fleet-flow-bundle.command';
 import { parseFlowAnswers, type FlowAnswersInput } from './flow-answers';
 import { parseFlowInput, type NormalizedFlowInput, type NormalizedNaxFlowInput } from './flow-input';
 import { parseFlowHandoffInput, type NormalizedHandoffFlowInput } from './flow-handoff-input';
@@ -37,9 +38,16 @@ export class FlowRouteCommands implements OnModuleInit {
     private readonly threads: ThreadsService,
     private readonly loader: ActorPrincipalLoader,
     private readonly flows: FleetFlowsService,
+    /**
+     * thread-spec-panel-flow US-007: the bundle route's own command. It is hand-built (the route's
+     * card is read from its `details` hook, which `routeCommand` does not carry), so it is registered
+     * as it is rather than wrapped here.
+     */
+    private readonly bundle: FleetFlowBundleCommand,
   ) {}
 
   onModuleInit(): void {
+    this.registry.register(this.bundle);
     this.registry.register(routeCommand<{ projectId: string; flowId: string }, Awaited<ReturnType<FleetFlowsService['stop']>>>({
       key: 'fleet.flow.stop', variant: FLOW_STOP_VARIANT,
       parse: (input) => parseRouteInput(input, ['projectId', 'flowId']),

@@ -6218,6 +6218,66 @@ describeIntegration('API Integration Tests', () => {
       });
     });
 
+    describe('US-007 thread flow bundle route', () => {
+      const bundleUrl = (id: string) => `/api/projects/${projectSlug}/threads/${id}/flow-bundles`;
+      const SHA_A = 'a'.repeat(40);
+      const SHA_B = 'b'.repeat(40);
+      const roles = { reviewer: 'acp:claude', supervisor: 'native:fast' };
+      let bundleSeq = 0;
+
+      /** A PROJECT thread with two published worktrees, on the fixtures' repo and a second repo of the project. */
+      const bundleThread = async () => {
+        const project = await db().project.findUniqueOrThrow({ where: { slug: projectSlug } });
+        const second = await db().fleetRepo.create({ data: {
+          projectId: project.id, provider: 'github', owner: 'acme', name: `threads-app-bundle-${++bundleSeq}`,
+          defaultBranch: 'main', githubInstallationId: BigInt(77), createdById: world.ids.root,
+        } });
+        const thread = await db().chatThread.create({ data: {
+          projectId: project.id, kind: 'PROJECT', title: 'bundle', createdById: world.ids.dev, createdByType: 'USER',
+          backend: { kind: 'native', model: 'm1' }, skills: [],
+          worktrees: { create: [
+            { repoId: world.repoId, feature: 'bundle-alpha', baseRef: 'trunk', specPath: '.nax/features/bundle-alpha/spec.md', specPublished: true, publishedSha: SHA_A },
+            { repoId: second.id, feature: 'bundle-beta', baseRef: 'main', specPath: '.nax/features/bundle-beta/spec.md', specPublished: true, publishedSha: SHA_B },
+          ] },
+        } });
+        await attachThreadRunner(thread.id);
+        return { threadId: thread.id, secondRepoId: second.id };
+      };
+
+      it('POST /threads/:id/flow-bundles returns 201 with one BUNDLE-approved flow per pin', async () => {
+        const { threadId, secondRepoId } = await bundleThread();
+        const startsBefore = await db().approvalRequest.count({ where: { permissionKey: 'fleet.flow.start' } });
+        const response = await request(httpServer).post(bundleUrl(threadId)).set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ repos: [
+            { repoId: world.repoId, specSha: SHA_A, costCapUsd: 10 },
+            { repoId: secondRepoId, specSha: SHA_B, costCapUsd: 5 },
+          ], roles }).expect(201);
+        const flows = body<Array<{ id: string; repoId: string; state: string; approval: { mode: string; approvalRequestId: string | null } }>>(response);
+        expect(flows).toHaveLength(2);
+        expect(flows.map((flow) => ({ repoId: flow.repoId, state: flow.state, mode: flow.approval.mode, requestId: flow.approval.approvalRequestId }))).toEqual([
+          { repoId: world.repoId, state: 'APPROVED', mode: 'BUNDLE', requestId: null },
+          { repoId: secondRepoId, state: 'APPROVED', mode: 'BUNDLE', requestId: null },
+        ]);
+        expect(await db().fleetFlow.findMany({ where: { threadId } })).toMatchObject([
+          { repoId: world.repoId, state: 'APPROVED', approvalMode: 'BUNDLE', approverId: world.ids.dev, approvalRequestId: null },
+          { repoId: secondRepoId, state: 'APPROVED', approvalMode: 'BUNDLE', approverId: world.ids.dev, approvalRequestId: null },
+        ]);
+        expect(await db().approvalRequest.count({ where: { permissionKey: 'fleet.flow.start' } })).toBe(startsBefore);
+      });
+
+      it('POST /threads/:id/flow-bundles returns 400 naming repos for a duplicated repository', async () => {
+        const { threadId, secondRepoId } = await bundleThread();
+        const response = await request(httpServer).post(bundleUrl(threadId)).set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ repos: [
+            { repoId: world.repoId, specSha: SHA_A, costCapUsd: 10 },
+            { repoId: secondRepoId, specSha: SHA_B, costCapUsd: 5 },
+            { repoId: secondRepoId, specSha: SHA_B, costCapUsd: 5 },
+          ], roles }).expect(400);
+        refusal(response, 'fleet.flowBundleInput.-2', { reason: 'repos.2.repoId' });
+        expect(await db().fleetFlow.count({ where: { threadId } })).toBe(0);
+      });
+    });
+
     describe('US-008 thread pre-approval routes', () => {
       const preapprovalUrl = (id: string) => `/api/projects/${projectSlug}/threads/${id}/preapproval`;
 

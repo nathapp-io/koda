@@ -61,6 +61,7 @@
   "dispatchOpenPr": { "409": "工单已有打开的拉取请求：{refs}" },
   "dispatchInput": { "-2": "无效的派发请求：{reason}" },
   "flowInput": { "-2": "流程输入无效：{reason}" },
+  "flowBundleInput": { "-2": "流程捆绑输入无效：{reason}" },
   "flows": {
     "threadBusy": { "409": "此线程已有进行中的流程" },
     "bundleStale": { "409": "仓库 {repoId} 已发布的规格已变更，请重新启动流程" },
