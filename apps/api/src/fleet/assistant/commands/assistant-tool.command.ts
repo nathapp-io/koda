@@ -36,6 +36,8 @@ export function assistantToolCommand(tool: AssistantTool, deps: AssistantCommand
     execute: (input) => runToolCommand(tool, input, deps),
     toResult: (result) => result,
   };
+  const details = tool.details?.bind(tool);
+  if (details !== undefined) command.details = (request) => details(request.input);
   const prepare = tool.kind === 'write' ? tool.prepare : undefined;
   if (prepare !== undefined) {
     // US-014 F1: the engine calls this before it opens the execution transaction, so a tool's external reads

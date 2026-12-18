@@ -91,7 +91,7 @@ export class ApprovalRequestDto extends ApprovalRequestFields {
       + '(the import itself runs after this commit), plus `fetchedIssues` (issues the import will process, '
       + 'after the allowedAuthors filter) and `capped` (the provider had more issues than the fetch '
       + 'returned). A request that failed records `{ error }` instead — the pre-check code, or '
-      + '`execution-failed` with the thrown error\'s `name`.',
+      + '`execution-failed` with the thrown error\'s `name` (and, for a tool input refusal, its `reason` and `detail`).',
     example: {
       syncType: 'manual',
       issuesSynced: 0,

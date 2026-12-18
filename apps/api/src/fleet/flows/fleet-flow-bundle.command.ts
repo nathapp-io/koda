@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { currentContext, type ActionContext } from '../../action-context/action-context';
 import type { ApprovalCommand } from '../../approvals/approval-command.registry';
 import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import type { ApprovalRequestRecord } from '../../approvals/domain/approval.domain';
-import { Prisma } from '../../generated/prisma/client';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { ThreadsService } from '../threads/threads.service';
 import {
@@ -13,6 +12,7 @@ import {
   type StartedFlowBundle,
 } from './fleet-flow-bundle.service';
 import type { FlowBundleApproval, FlowCreator } from './fleet-flows.service';
+import { flowBundleDetails } from './fleet-flow-bundle-details';
 import { isValidCostCapUsd, parseFlowRoles } from './flow-input';
 
 /** The route variant of the thread bundle write, under the `fleet.flow.start` key it asks for. */
@@ -111,32 +111,9 @@ export class FleetFlowBundleCommand implements ApprovalCommand<FlowBundleRouteIn
    */
   async details(request: ApprovalRequestRecord): Promise<Record<string, unknown> | null> {
     const input = this.parse(request.input);
-    let thread: Awaited<ReturnType<ThreadsService['get']>>;
-    try {
-      thread = await this.threads.get(input.projectId, input.threadId);
-    } catch (error) {
-      if (error instanceof NotFoundAppException) return null;
-      throw error;
-    }
-
-    const identities = await Promise.all(input.body.repos.map((pin) => this.repos.findIdentity(pin.repoId)));
-    const repos: Array<Record<string, unknown>> = [];
-    for (const [index, pin] of input.body.repos.entries()) {
-      const identity = identities[index];
-      const worktree = thread.worktrees.find((candidate) => candidate.repoId === pin.repoId);
-      if (!identity || !worktree) return null;
-      repos.push({
-        repo: `${identity.owner}/${identity.name}`,
-        feature: worktree.feature,
-        specSha: pin.specSha,
-        costCapUsd: pin.costCapUsd,
-      });
-    }
-
-    const totalCostCapUsd = input.body.repos
-      .reduce((sum, pin) => sum.add(pin.costCapUsd), new Prisma.Decimal(0))
-      .toFixed(4);
-    return { kind: 'flowBundle', threadId: input.threadId, totalCostCapUsd, repos };
+    return flowBundleDetails(this.threads, this.repos, {
+      projectId: input.projectId, threadId: input.threadId, repos: input.body.repos,
+    });
   }
 
   async execute(input: FlowBundleRouteInput): Promise<StartedFlowBundle> {

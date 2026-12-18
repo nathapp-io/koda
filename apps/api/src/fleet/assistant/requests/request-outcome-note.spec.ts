@@ -10,6 +10,12 @@ describe('requestOutcomeNote', () => {
     expect(requestOutcomeNote({ ...base, status: 'failed', result: { error: 'permission-revoked' } }))
       .toBe('Action r1 (koda_add_comment) was approved but failed: error: koda_add_comment failed');
   });
+  it('keeps a ToolInputError reason and detail', () => {
+    expect(requestOutcomeNote({ ...base, tool: 'koda_start_flow', status: 'failed', result: { error: 'execution-failed', name: 'ToolInputError', reason: 'stale', detail: 'o/n' } }))
+      .toBe('Action r1 (koda_start_flow) was approved but failed: stale: o/n');
+    expect(requestOutcomeNote({ ...base, status: 'failed', result: { error: 'execution-failed', name: 'ToolInputError', reason: 'no_worktree' } }))
+      .toBe('Action r1 (koda_add_comment) was approved but failed: no_worktree');
+  });
   it.each([
     ['rejected', 'was rejected.'],
     ['expired', 'expired without a decision.'],

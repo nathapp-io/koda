@@ -3,6 +3,8 @@ import { currentContext } from '../../../action-context/action-context';
 import type { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
 import { isValidCostCapUsd, parseFlowRoles } from '../../flows/flow-input';
 import type { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
+import { flowBundleDetails } from '../../flows/fleet-flow-bundle-details';
+import type { FleetReposService } from '../../repos/fleet-repos.service';
 import type { FlowCreator } from '../../flows/fleet-flows.service';
 import type { ChatThreadDetail } from '../../threads/domain/chat-thread.domain';
 import type { ThreadWorktreeRecord } from '../../threads/domain/thread-worktree.domain';
@@ -66,6 +68,7 @@ export function startFlowTool(
   threads: ThreadsService,
   bundle: FleetFlowBundleService,
   approvals: ApprovalRequestQueries,
+  repos: Pick<FleetReposService, 'findIdentity'>,
 ): AssistantTool<StartFlowInput> {
   return {
     descriptor: KODA_START_FLOW,
@@ -90,11 +93,26 @@ export function startFlowTool(
       if (!(await ctx.can('fleet.flow.create'))) throw new ToolInputError('forbidden');
       const thread = await loadThread(threads, ctx);
       const covered = cover(thread, input.repos);
-      for (const { worktree } of covered) assertPublished(worktree);
+      assertAllPublished(covered);
       // Refuses an ACP thread that named no roles; the preview itself words no roles.
       const roles = rolesOf(thread, input.roles);
       await assertNotBusy(bundle, thread.id, covered);
       return { text: maskSecrets(cardText(covered)), proposal: proposalOf(covered, roles) };
+    },
+    /**
+     * The inbox card's summary: the same `flowBundle` details the REST bundle request shows, built from the pins the
+     * preview froze. A request without a readable proposal has none.
+     */
+    async details(input: unknown): Promise<Record<string, unknown> | null> {
+      const { projectId, threadId, proposal } = asRecord(input);
+      if (typeof projectId !== 'string' || typeof threadId !== 'string') return null;
+      let pins: StartFlowProposal['repos'];
+      try {
+        pins = parseProposal(proposal).repos;
+      } catch {
+        return null;
+      }
+      return flowBundleDetails(threads, repos, { projectId, threadId, repos: pins });
     },
     /**
      * What an approve runs, inside the approval engine's execution transaction: the request it came from and its
@@ -115,7 +133,7 @@ export function startFlowTool(
       const proposal = parseProposal(proposalRaw);
       const thread = await loadThread(threads, ctx);
       const covered = cover(thread, input.repos);
-      for (const { worktree } of covered) assertPublished(worktree);
+      assertAllPublished(covered);
       assertFresh(covered, request.createdAt);
       assertMatchesProposal(covered, proposal);
       try {
@@ -197,12 +215,19 @@ function worktreeOf(thread: ChatThreadDetail, repo: string): ThreadWorktreeRecor
  * A covered worktree must be a published spec with nothing drafted on top of it: untouched paths, a published
  * commit, a published flag, and — when the runner reports one — the newest draft hashed as the published spec.
  */
-function assertPublished(worktree: ThreadWorktreeRecord): void {
-  const unpublished = worktree.writtenPaths.length > 0
+function isUnpublished(worktree: ThreadWorktreeRecord): boolean {
+  return worktree.writtenPaths.length > 0
     || worktree.publishedSha === null
     || !worktree.specPublished
     || worktree.latestSpecSha256 !== worktree.publishedSpecSha256;
-  if (unpublished) throw new ToolInputError('unpublished', worktree.repo ?? worktree.repoId);
+}
+
+/** Refuses once, naming every covered repository that is not published, in cover order. */
+function assertAllPublished(covered: CoveredWorktree[]): void {
+  const names = covered
+    .filter(({ worktree }) => isUnpublished(worktree))
+    .map(({ worktree }) => worktree.repo ?? worktree.repoId);
+  if (names.length > 0) throw new ToolInputError('unpublished', names.join(', '));
 }
 
 /**
@@ -288,7 +313,6 @@ function parseProposal(value: unknown): StartFlowProposal {
  * effective cap that differs from the proposal is `stale` — the card the owner approved is not what would run.
  */
 function assertMatchesProposal(covered: CoveredWorktree[], proposal: StartFlowProposal): void {
-  if (covered.length !== proposal.repos.length) throw new ToolInputError('stale');
   const currentByRepo = new Map(covered.map(entry => [entry.worktree.repoId, entry]));
   for (const pin of proposal.repos) {
     const current = currentByRepo.get(pin.repoId);
@@ -302,6 +326,9 @@ function assertMatchesProposal(covered: CoveredWorktree[], proposal: StartFlowPr
     if (!proposed.has(entry.worktree.repoId)) {
       throw new ToolInputError('stale', entry.worktree.repo ?? entry.worktree.repoId);
     }
+  }
+  if (covered.length !== proposal.repos.length) {
+    throw new ToolInputError('stale', covered.map(({ worktree }) => worktree.repo ?? worktree.repoId).join(', '));
   }
 }
 

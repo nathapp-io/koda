@@ -16,8 +16,11 @@ import {
 } from './domain/approval.errors';
 import { PrismaApprovalRequestRepository } from './prisma-approval-request.repository';
 import { ApprovalRequestEvents } from './approval-request-events';
+import { ToolInputError } from '../fleet/assistant/assistant-tool.types';
 
 const OWN_SUFFIX = '.own';
+/** The longest `detail` a stored `ToolInputError` failure keeps; matches the agent-facing refusal cap. */
+const MAX_FAILURE_DETAIL_CHARS = 200;
 
 /**
  * What a requester sends to redeem an approved redeem request (US-004 of `gate-secret`): the pair it
@@ -268,7 +271,7 @@ export class ApprovalExecutionService {
     } catch (error) {
       return {
         settled: await this.settle(request.id, {
-          status: 'failed', settledAt: now, result: { error: 'execution-failed', name: errorName(error) },
+          status: 'failed', settledAt: now, result: executionFailure(error),
         }),
         failure: { error },
       };
@@ -329,7 +332,7 @@ export class ApprovalExecutionService {
       this.logger.warn(`approval request ${request.id} failed to execute: ${errorMessage(error)}`);
       return {
         settled: await this.settle(request.id, {
-          status: 'failed', settledAt: now, result: { error: 'execution-failed', name: errorName(error) },
+          status: 'failed', settledAt: now, result: executionFailure(error),
         }),
         failure: { error },
       };
@@ -414,6 +417,16 @@ function requestContext(request: ApprovalRequestRecord): ActionContextInput {
     actor: request.actor, origin: request.origin, correlationId: request.correlationId, approval: approvalOf(request),
     ...(request.onBehalfOf !== null ? { onBehalfOf: request.onBehalfOf } : {}),
   };
+}
+
+/**
+ * The result a failed execution stores: the error's `name`, plus the `reason` and `detail` of a `ToolInputError`,
+ * which are written for the agent to read (server-side values only). Any other error keeps just its name.
+ */
+function executionFailure(error: unknown): Record<string, unknown> {
+  const base = { error: 'execution-failed', name: errorName(error) };
+  if (!(error instanceof ToolInputError)) return base;
+  return { ...base, reason: error.reason, ...(error.detail ? { detail: error.detail.slice(0, MAX_FAILURE_DETAIL_CHARS) } : {}) };
 }
 
 function errorName(error: unknown): string {

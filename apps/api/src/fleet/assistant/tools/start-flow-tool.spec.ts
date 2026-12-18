@@ -127,6 +127,7 @@ function harness(options: HarnessOptions = {}) {
     { get } as unknown as ThreadsService,
     { findLive, start } as unknown as FleetFlowBundleService,
     { findById } as unknown as ApprovalRequestQueries,
+    { findIdentity: vi.fn(async (id: string) => (id === 'r1' ? { provider: 'github', owner: 'acme', name: 'app' } : id === 'r2' ? { provider: 'github', owner: 'acme', name: 'lib' } : null)) },
   );
   const context: ToolContext = { ...ctx, can: async () => options.allowed ?? true };
   return { tool, context, get, findLive, start, findById, thread };
@@ -280,6 +281,22 @@ describe('koda_start_flow preview (US-008)', () => {
 
     expect(failure.reason).toBe('unpublished');
     expect(failure.refusalText).toContain('acme/app');
+  });
+
+  it('names every unpublished worktree once, comma separated in cover order (#681)', async () => {
+    const thread = threadOf({
+      worktrees: [
+        worktree({ repoId: 'r1', repo: 'acme/app', writtenPaths: ['a.md'] }),
+        worktree({ repoId: 'r2', repo: 'acme/lib' }),
+        worktree({ repoId: 'r3', repo: 'acme/web', publishedSha: null }),
+      ],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('unpublished');
+    expect(failure.detail).toBe('acme/app, acme/web');
   });
 
   it('AC-5: refuses a worktree with no published sha', async () => {
@@ -458,5 +475,64 @@ describe('koda_start_flow execute (US-008)', () => {
     expect(failure).toBeInstanceOf(ToolInputError);
     expect((failure as ToolInputError).reason).toBe('stale');
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe('koda_start_flow refusal details and card (#679, #681)', () => {
+  it('names the repository when the repository set changed since the proposal', async () => {
+    const thread = threadOf();
+    const { tool, context } = harness({ thread });
+    const proposal = await proposalOf(tool, context, {});
+    thread.worktrees.pop();
+
+    const failure = await insideApproval(() => tool.execute(context, {}, proposal)).then(() => null, (error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ToolInputError);
+    expect((failure as ToolInputError).reason).toBe('stale');
+    expect((failure as ToolInputError).detail).toBeTruthy();
+  });
+
+  it('names the repository when a published commit moved since the proposal', async () => {
+    const thread = threadOf();
+    const { tool, context } = harness({ thread });
+    const proposal = await proposalOf(tool, context, {});
+    (thread.worktrees[1] as ThreadWorktreeRecord).publishedSha = '8'.repeat(40);
+
+    const failure = await insideApproval(() => tool.execute(context, {}, proposal)).then(() => null, (error: unknown) => error);
+
+    expect((failure as ToolInputError).detail).toBe('acme/lib');
+  });
+
+  it('names the busy repository in the preview refusal', async () => {
+    const { tool, context } = harness({ liveRepoIds: ['r2'] });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('busy');
+    expect(failure.detail).toBe('acme/lib');
+  });
+
+  it('details answers the flowBundle card from the frozen proposal', async () => {
+    const { tool, context, thread } = harness();
+    const proposal = await proposalOf(tool, context, {});
+
+    const details = await tool.details?.({ projectId: 'p-web', threadId: thread.id, jobId: null, args: {}, proposal });
+
+    expect(details).toEqual({
+      kind: 'flowBundle',
+      threadId: 't1',
+      totalCostCapUsd: '20.0000',
+      repos: [
+        { repo: 'acme/app', feature: 'add-auth', specSha: SHA_APP, costCapUsd: '10' },
+        { repo: 'acme/lib', feature: 'add-cache', specSha: SHA_LIB, costCapUsd: '10' },
+      ],
+    });
+  });
+
+  it('details answers null for a request without a readable proposal', async () => {
+    const { tool } = harness();
+
+    await expect(tool.details?.({ projectId: 'p-web', threadId: 't1', args: {} })).resolves.toBeNull();
+    await expect(tool.details?.({ projectId: 'p-web', threadId: 't1', proposal: { repos: [] } })).resolves.toBeNull();
   });
 });
