@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -352,8 +352,10 @@ describe('publishThreadPullRequest over the real repository credential broker (b
 
   test('B3: the PR step runs the forge with the worktree repository\'s own shims, answering its socket', async () => {
     const base = await tmp.make('pr-broker');
-    const socketDir = join(base, 's');
-    await mkdir(socketDir, { mode: 0o700 });
+    // A unix socket path is capped at 100 bytes, and a child of `base` is over that cap under a deep $TMPDIR (the nax
+    // sandbox's is 67 bytes): the broker would refuse the directory and answer `no_credentials` before reaching git.
+    // The socket directory is therefore made directly in `tmpdir()` with the shortest name that still fits.
+    const socketDir = await mkdtemp(join(tmpdir(), 'ps'));
     // A transport substitute: the shims and their scripts are the production ones, the listen is not bound.
     const listen = spyOn(CredentialServer, 'listen').mockImplementation(async (path) =>
       ({ path, close: async () => undefined }) as CredentialServer);
@@ -409,6 +411,7 @@ describe('publishThreadPullRequest over the real repository credential broker (b
       await broker.closeAll();
       listen.mockRestore();
       journal.close();
+      await rm(socketDir, { recursive: true, force: true });
     }
   });
 });

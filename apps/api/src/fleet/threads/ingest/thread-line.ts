@@ -259,6 +259,12 @@ export interface PublishedThreadLine {
   paths: string[];
   ignored: string[];
   specPresent: boolean;
+  /**
+   * thread-spec-panel-flow US-003: the lowercase hex SHA-256 of the committed spec file, as the runner hashed it at
+   * publish time. Absent on a runner that could not hash it (and on every line written before this feature), which
+   * the fold reads as "no published spec" — a publish never pushes, so the forge cannot serve one.
+   */
+  specSha256?: string;
   pr?: ThreadPublishedPr;
 }
 
@@ -337,6 +343,12 @@ const REASON_MAX = 64;
 const PATHS_MAX = 200;
 /** A commit sha as git writes it: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters. */
 const isCommitSha = (value: unknown): value is string => isString(value) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+/**
+ * thread-spec-panel-flow US-003: a spec file digest as the runner hashes it — exactly 64 lowercase hex characters. A
+ * published line that carries anything else here is a bad line, so a mangled hash never becomes the worktree's
+ * published spec identity.
+ */
+const isSpecSha256 = (value: unknown): value is string => isString(value) && /^[0-9a-f]{64}$/.test(value);
 
 const isPathList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= PATHS_MAX && value.every((entry) => isNonEmptyString(entry, PATH_MAX));
@@ -790,7 +802,12 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
         : { bad: true };
     case 'published': {
       if (!isCommitSha(value.sha) || !isPathList(value.paths) || !isPathList(value.ignored) || typeof value.specPresent !== 'boolean') return { bad: true };
-      const line: PublishedThreadLine = { type: 'published', sha: value.sha, paths: value.paths, ignored: value.ignored, specPresent: value.specPresent };
+      // US-003: the spec hash is optional (a legacy runner sends none), but a value that is there has to be one.
+      if (value.specSha256 !== undefined && !isSpecSha256(value.specSha256)) return { bad: true };
+      const line: PublishedThreadLine = {
+        type: 'published', sha: value.sha, paths: value.paths, ignored: value.ignored, specPresent: value.specPresent,
+        ...(isSpecSha256(value.specSha256) ? { specSha256: value.specSha256 } : {}),
+      };
       if (value.pr !== undefined) {
         const pr = parsePublishedPr(value.pr);
         if (pr) line.pr = pr;

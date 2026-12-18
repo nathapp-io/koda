@@ -739,6 +739,79 @@ export const KODA_RULE_PR_ITEM: KodaToolDescriptor = {
   },
 };
 
+/** How many repositories one `koda_start_flow` call may cover, and how long a flow role may be. */
+const START_FLOW_MAX_REPOS = 10;
+const START_FLOW_ROLE_MAX_CHARS = 200;
+/** The flow cost-cap bounds the flow body accepts (`isValidCostCapUsd`): more than 0, at most 1000 USD. */
+const START_FLOW_MIN_COST_USD = 0.0001;
+const START_FLOW_MAX_COST_USD = 1000;
+
+/**
+ * `koda_start_flow` (thread-spec-panel-flow US-008): the one-approval bundle of flows for the thread's published
+ * specs — the write counterpart of `POST /projects/:slug/threads/:id/flow-bundles`. Offered to REPO and PROJECT
+ * threads only (`kodaToolDescriptorsFor`), so a WORKSPACE thread, and every MCP client, never sees it.
+ */
+export const KODA_START_FLOW: KodaToolDescriptor = {
+  name: 'koda_start_flow',
+  description:
+    'Start one fleet flow per repository of this thread from the specs the owner has published. Use this tool, ' +
+    'not koda_dispatch_job, to start work on a drafted spec: the owner must publish the spec first, and a ' +
+    'repository whose draft is unpublished is refused. Without `repos` it covers every repository of the thread ' +
+    'that has a published or drafted spec. Each flow keeps its own `costCapUsd`, at most 1000 USD and 10 when ' +
+    'absent. `roles` names the reviewer and supervisor models of every flow; it is required on a thread that ' +
+    'does not run a native model, and on a native thread it defaults to the thread\'s own model. The flows are ' +
+    'started only after the user approves it: this call proposes them and the user decides it, so tell the user ' +
+    'they are waiting for their approval and do not call this tool again for the same flows.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      repos: {
+        type: 'array',
+        minItems: 1,
+        maxItems: START_FLOW_MAX_REPOS,
+        description:
+          'The repositories to start, as owner/name, each with its own cap; every published or drafted repository ' +
+          'of the thread when absent',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['repo'],
+          properties: {
+            repo: { type: 'string', pattern: REPO_PATTERN_SOURCE, description: 'A repository of this thread, as owner/name' },
+            costCapUsd: {
+              type: 'number',
+              minimum: START_FLOW_MIN_COST_USD,
+              maximum: START_FLOW_MAX_COST_USD,
+              description: `Cost cap of this repository's flow in USD, at most 4 decimal places (default 10)`,
+            },
+          },
+        },
+      },
+      roles: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['reviewer', 'supervisor'],
+        description: "The models every flow of the bundle runs with; the thread's native model for both when absent",
+        properties: {
+          reviewer: {
+            type: 'string',
+            minLength: 1,
+            maxLength: START_FLOW_ROLE_MAX_CHARS,
+            description: 'Model of the reviewer role',
+          },
+          supervisor: {
+            type: 'string',
+            minLength: 1,
+            maxLength: START_FLOW_ROLE_MAX_CHARS,
+            description: 'Model of the supervisor role',
+          },
+        },
+      },
+    },
+  },
+};
+
 /** The descriptors S5b 2b2 US-001 contributes, in catalog order (2b2-D1). */
 export const FLEET_WRITE_TOOL_DESCRIPTORS: readonly KodaToolDescriptor[] = [
   KODA_DISPATCH_JOB, KODA_REQUEUE_JOB, KODA_CANCEL_JOB, KODA_RULE_PR_ITEM,
@@ -797,7 +870,12 @@ export function withProjectArgument(d: KodaToolDescriptor): KodaToolDescriptor {
  * 1d2-D2: the koda tool descriptors an ASSIGN carries for a thread of this kind. A WORKSPACE thread has no project
  * of its own, so its session lists the projects it can reach (`koda_my_projects`) and names one on every other
  * call; REPO and PROJECT sessions keep the catalog as it is (their project comes from the job).
+ *
+ * thread-spec-panel-flow US-008: `koda_start_flow` is appended for REPO and PROJECT only. A WORKSPACE thread has
+ * no worktree and no spec panel, so its catalog — which is also what MCP projects — carries no start-flow tool.
  */
 export function kodaToolDescriptorsFor(kind: ChatThreadKind): readonly KodaToolDescriptor[] {
-  return kind === 'WORKSPACE' ? [KODA_MY_PROJECTS, ...KODA_TOOL_DESCRIPTORS.map(withProjectArgument)] : KODA_TOOL_DESCRIPTORS;
+  return kind === 'WORKSPACE'
+    ? [KODA_MY_PROJECTS, ...KODA_TOOL_DESCRIPTORS.map(withProjectArgument)]
+    : [...KODA_TOOL_DESCRIPTORS, KODA_START_FLOW];
 }

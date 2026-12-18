@@ -41,7 +41,9 @@ describe('ThreadEventWriter write-path lines (US-002)', () => {
     const { path, writer } = makeWriter();
     const repoId = 'r'.repeat(36);
     const paths = Array.from({ length: 200 }, (_, i) => `docs/${i}`);
-    const result = { sha: 'a'.repeat(64), paths, ignored: [], specPresent: false, repoId, ...(pr ? { pr } : {}) };
+    // US-004: the reservation now covers a published line that carries the committed spec's hash, so the exact-fit
+    // fixture carries one too; the 65536-byte expectation below is unchanged.
+    const result = { sha: 'a'.repeat(64), paths, ignored: [], specPresent: true, specSha256: 'f'.repeat(64), repoId, ...(pr ? { pr } : {}) };
     const line = { type: 'published', at: CLOCK, ...result };
     let remaining = 65_536 - Buffer.byteLength(`${JSON.stringify(line)}\n`);
     for (let i = 0; remaining > 0; i++) {

@@ -234,6 +234,18 @@ export interface ThreadWorktreeDto {
   lastWrite: ThreadWriteResult | null
   /** The runner reported this checkout stale; shown as that row's stale banner. */
   stale: boolean
+  /**
+   * thread-spec-panel-flow US-003: the newest spec draft the runner uploaded for this checkout, and its sha256 —
+   * null before the first upload. Optional here so a payload from an older API still type-checks, and a worktree
+   * without one is offered by no spec panel.
+   */
+  latestSpecVersion?: number | null
+  latestSpecSha256?: string | null
+  /**
+   * The sha256 of the spec the last publish committed, or null when that publish carried none. It is the panel's
+   * only link to the published spec: a thread publish never pushes, so the forge cannot serve one.
+   */
+  publishedSpecSha256?: string | null
   prUrl: string | null
   prNumber: number | null
   prError: string | null
@@ -246,6 +258,27 @@ export interface ThreadPreApproval {
   userId: string
   at: string
   costCapUsd: string
+}
+
+/**
+ * thread-spec-panel-flow US-003/US-009: one stored spec draft of a worktree, as the list route answers it
+ * (`GET /projects/:slug/threads/:id/worktrees/:repoId/spec-versions`, newest first). The text is not in the list
+ * answer — the panel names a version from here and reads its text from the single-version route.
+ */
+export interface ThreadSpecVersionSummary {
+  /** The draft number, 1 for the first upload of the worktree and +1 per stored change. */
+  version: number
+  /** Lowercase hex SHA-256 of the draft text. */
+  sha256: string
+  /** UTF-8 length of the draft text in bytes. */
+  bytes: number
+  createdAt: string
+}
+
+/** One stored spec draft with its text, as the single-version route answers it. */
+export interface ThreadSpecVersionDto extends ThreadSpecVersionSummary {
+  /** The spec file text, exactly as the runner uploaded it. */
+  content: string
 }
 
 /**

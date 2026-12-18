@@ -259,8 +259,15 @@ export class AssistantToolExecutor {
       return { ...refusal('error', `error: ${name} failed`), projectId: scope.id };
     }
     let preview: string;
+    let proposal: unknown;
     try {
-      preview = await prepare(ctx, scope.input);
+      const prepared = await prepare(ctx, scope.input);
+      if (typeof prepared === 'string') {
+        preview = prepared;
+      } else {
+        preview = prepared.text;
+        proposal = prepared.proposal;
+      }
     } catch (error) {
       if (error instanceof NotFoundAppException) return { ...refusal('not_found', 'not_found'), projectId: scope.id };
       // 2b1-D1: a preview's own refusals are data for the agent, and both stop before `propose`, so no action exists.
@@ -271,19 +278,17 @@ export class AssistantToolExecutor {
       this.logger.error(`koda tool ${name} failed for job ${call.jobId}`, error instanceof Error ? error.stack : String(error));
       return { ...refusal('error', `error: ${name} failed`), projectId: scope.id };
     }
-    if (caller.origin.kind === 'mcp') return this.mcpWrite(call, tool, scope);
+    if (caller.origin.kind === 'mcp') return this.mcpWrite(call, tool, scope, proposal);
     const mode = (await this.resolver.resolve({ key: tool.key, projectId: scope.id, subject: { type: 'ASSISTANT', id: 'assistant' } })).mode;
-    if (mode !== 'none') return this.waitingWrite(call, tool, caller, scope, preview);
-    return this.directThreadWrite(call, tool, caller, scope, preview);
+    if (mode !== 'none') return this.waitingWrite(call, tool, caller, scope, preview, proposal);
+    return this.directThreadWrite(call, tool, caller, scope, preview, proposal);
   }
 
   /** MCP writes are the calling agent's own actions; pending requests need no thread bookkeeping. */
-  private async mcpWrite(call: RunCall, tool: AssistantTool, scope: ToolScope): Promise<RunOutcome> {
+  private async mcpWrite(call: RunCall, tool: AssistantTool, scope: ToolScope, proposal: unknown): Promise<RunOutcome> {
     const name = tool.descriptor.name;
     try {
-      const gated = await this.gate.gate<{ text: string }>(tool.key, {
-        projectId: scope.id, threadId: null, jobId: null, args: scope.input,
-      }, { projectId: scope.id });
+      const gated = await this.gate.gate<{ text: string }>(tool.key, toolGateInput(scope.id, null, null, scope.input, proposal), { projectId: scope.id, ...variantOf(tool) });
       if (gated.status === 'executed') return { outcome: 'ok', content: gated.result.text, projectId: scope.id };
       return { ...refusal('pending', `pending ${gated.request.id}: awaiting approval; do not retry`), projectId: scope.id };
     } catch (error) {
@@ -295,14 +300,12 @@ export class AssistantToolExecutor {
   }
 
   /** A none-mode thread write executes through the gate without an enclosing transaction or thread lock. */
-  private async directThreadWrite(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope, preview: string): Promise<RunOutcome> {
+  private async directThreadWrite(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope, preview: string, proposal: unknown): Promise<RunOutcome> {
     const name = tool.descriptor.name;
     if (caller.origin.kind !== 'thread') return { ...refusal('error', `error: ${name} failed`), projectId: scope.id };
     const thread = caller.origin;
     try {
-      const gated = await this.gate.gate<{ text: string }>(tool.key, {
-        projectId: scope.id, threadId: thread.threadId, jobId: thread.jobId, args: scope.input,
-      }, { projectId: scope.id });
+      const gated = await this.gate.gate<{ text: string }>(tool.key, toolGateInput(scope.id, thread.threadId, thread.jobId, scope.input, proposal), { projectId: scope.id, ...variantOf(tool) });
       if (gated.status === 'executed') return { outcome: 'ok', content: gated.result.text, projectId: scope.id };
       const requestId = gated.request.id;
       if (!(await this.links.findByRequest(requestId))) {
@@ -328,7 +331,7 @@ export class AssistantToolExecutor {
   }
 
   /** Waiting writes normally run no tool: the lock protects the cap and request link together. */
-  private async waitingWrite(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope, preview: string): Promise<RunOutcome> {
+  private async waitingWrite(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope, preview: string, proposal: unknown): Promise<RunOutcome> {
     const name = tool.descriptor.name;
     const origin = caller.origin;
     if (origin.kind !== 'thread') return { ...refusal('error', `error: ${name} failed`), projectId: scope.id };
@@ -337,9 +340,7 @@ export class AssistantToolExecutor {
       const outcome = await withCommittedEffects(() => this.txManager.run(async (): Promise<RunOutcome> => {
         if (!(await this.links.lockThread(origin.threadId))) return refusal('not_found', 'not_found');
         if (await this.links.countPendingInThread(origin.threadId) >= MAX_PENDING_ACTIONS) return refusal('refused', REFUSED_CONTENT);
-        const gated = await this.gate.gate<{ text: string }>(tool.key, {
-          projectId: scope.id, threadId: origin.threadId, jobId: origin.jobId, args: scope.input,
-        }, { projectId: scope.id });
+        const gated = await this.gate.gate<{ text: string }>(tool.key, toolGateInput(scope.id, origin.threadId, origin.jobId, scope.input, proposal), { projectId: scope.id, ...variantOf(tool) });
         // Policy may have changed since resolution. An executed result is not a pending request.
         if (gated.status === 'executed') return { outcome: 'ok', content: gated.result.text };
         const requestId = gated.request.id;
@@ -392,6 +393,27 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 const replayKey = (jobId: string, toolCallId: string): string => `${jobId}/${toolCallId}`;
 
 const refusal = (outcome: ToolCallOutcome, content: string): RunOutcome => ({ outcome, content });
+
+/**
+ * thread-spec-panel-flow US-008: the gate option that selects the tool's approval command. A tool whose key's
+ * primary command belongs to another writer (`koda_start_flow` on `fleet.flow.start`) carries its own variant, so
+ * the request is opened — and later executed — against that command; every other tool answers no variant.
+ */
+const variantOf = (tool: AssistantTool): { variant?: string } =>
+  tool.commandVariant === undefined ? {} : { variant: tool.commandVariant };
+
+/**
+ * The approval gate's input for a tool write. A write whose preview answered a `ToolPreview.proposal` stores it
+ * beside the parsed arguments, so the frozen request carries what the card showed (branch fix B2); a tool that
+ * answered a plain string keeps the exact input it always had.
+ */
+function toolGateInput(
+  projectId: string, threadId: string | null, jobId: string | null, args: unknown, proposal: unknown,
+): Record<string, unknown> {
+  const input: Record<string, unknown> = { projectId, threadId, jobId, args };
+  if (proposal !== undefined) input['proposal'] = proposal;
+  return input;
+}
 
 /** 2a-D4: the agent must not retry a write call the user has yet to decide, so `pending` is not an error. */
 const isErrorOutcome = (outcome: ToolCallOutcome): boolean => outcome !== 'ok' && outcome !== 'pending';

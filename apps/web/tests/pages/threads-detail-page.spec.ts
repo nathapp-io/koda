@@ -223,8 +223,10 @@ function composerMarker(): unknown {
   return Vue.defineComponent({
     name: 'ComposerMarker',
     props: ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage', 'mcpCatalog'],
-    setup(props: Record<string, unknown>) {
-      return () => Vue.h('div', {
+    setup(props: Record<string, unknown>, { expose }: { expose: (value: Record<string, unknown>) => void }) {
+      const draft = ref('')
+      expose({ insertQuote: (text: string) => { draft.value = `${draft.value ? `${draft.value}\n\n` : ''}${text}\n\n` } })
+      return () => Vue.h('div', [Vue.h('div', {
         'data-testid': 'thread-composer',
         'data-upload-path': String(props.uploadPath ?? ''),
         'data-can-upload-images': String(props.canUploadImages),
@@ -232,7 +234,7 @@ function composerMarker(): unknown {
         'data-backend-kind': String(props.backendKind ?? ''),
         'data-has-waiting-message': String(props.hasWaitingMessage),
         'data-mcp-catalog': JSON.stringify(props.mcpCatalog ?? null),
-      })
+      }), Vue.h('textarea', { 'data-testid': 'thread-composer-input', value: draft.value })])
     },
   })
 }
@@ -264,6 +266,7 @@ function mountPage(over: {
    * upload wiring is observable without mounting the upload control. Default false keeps the real composer.
    */
   composerMarker?: boolean
+  specPanelMarker?: boolean
   timelineMarker?: boolean
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
@@ -348,6 +351,9 @@ function mountPage(over: {
       FleetThreadsThreadHeader: header,
       FleetThreadsThreadPrStatus: { props: ['prErrorDetail'], template: '<div data-testid="page-pr-error-detail" :data-detail="prErrorDetail" />' },
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
+      FleetThreadsThreadSpecPanel: over.specPanelMarker
+        ? { props: ['slug', 'thread'], emits: ['ask'], template: '<aside data-testid="thread-spec-panel-marker"><button data-testid="spec-ask" @click="$emit(\'ask\', \'> AC-3\')">Ask</button></aside>' }
+        : { props: ['slug', 'thread'], template: '<aside data-testid="thread-spec-panel-marker" />' },
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
       FleetThreadsThreadControls: { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
@@ -432,6 +438,51 @@ function mountPage(over: {
 function headTitle(head: CapturedHead): unknown {
   return typeof head.title === 'function' ? (head.title as () => unknown)() : head.title
 }
+
+describe('US-010 spec panel placement and Ask interactions', () => {
+  const withSpec = () => threadDetail({ worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
+  const click = async (app: ReturnType<typeof mountPage>['app'], selector: string) => {
+    const node = app.one(selector)
+    expect(node).toBeDefined()
+    const onClick = node?.props.onClick
+    expect(typeof onClick).toBe('function')
+    ;(onClick as (() => void) | undefined)?.()
+    await Vue.nextTick()
+  }
+
+  test('desktop with a stored spec renders it beside the conversation; no spec has no panel or opener', () => {
+    const withPanel = mountPage({ thread: withSpec(), specPanelMarker: true })
+    try {
+      const root = withPanel.app.one('[data-testid="thread-page"]')
+      const panel = withPanel.app.one('[data-testid="thread-spec-panel-marker"]')
+      expect(root?.props.class).toContain('lg:flex-row')
+      expect(panel?.props.class).toContain('lg:flex')
+      expect(panel?.props.class).toContain('lg:w-[32rem]')
+      expect(withPanel.app.one('[data-testid="thread-flows-panel"]')).toBeUndefined()
+      expect(withPanel.app.one('[data-testid="thread-start-flow"]')).toBeDefined()
+
+      const noSpec = mountPage({ specPanelMarker: true })
+      try {
+        expect(noSpec.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+        expect(noSpec.app.one('[data-testid="thread-spec-open"]')).toBeUndefined()
+      } finally { noSpec.app.unmount() }
+    } finally { withPanel.app.unmount() }
+  })
+
+  test('narrow Spec opener starts closed, opens the sheet, Ask appends into draft and close dismisses it', async () => {
+    const page = mountPage({ thread: withSpec(), specPanelMarker: true, composerMarker: true })
+    try {
+      expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+      await click(page.app, '[data-testid="thread-spec-open"]')
+      expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeDefined()
+      await click(page.app, '[data-testid="spec-ask"]')
+      await Vue.nextTick()
+      expect(page.app.one('[data-testid="thread-composer-input"]')?.props.value).toBe('> AC-3\n\n')
+      await click(page.app, '[data-testid="thread-spec-close"]')
+      expect(page.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+    } finally { page.app.unmount() }
+  })
+})
 
 describe('US-016 published PR error detail wiring', () => {
   test('passes detail from lastWrite.pr to the status component', () => {

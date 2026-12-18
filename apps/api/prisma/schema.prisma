@@ -1747,16 +1747,44 @@ model ThreadWorktree {
   prRequestedByType String?
   prReviewJobId     String?
   prReviewError     String?
+  /// thread-spec-panel-flow US-002: the newest spec draft the runner uploaded for this checkout, and its lowercase hex
+  /// SHA-256. Both null until the first upload; `latestSpecVersion` numbers the version whose content the runner
+  /// sent, never the published one (that is `publishedSha`).
+  latestSpecVersion   Int?
+  latestSpecSha256    String?
+  /// thread-spec-panel-flow US-003/US-004: the SHA-256 of the spec the last publish committed, as the runner reported
+  /// it on its `published` line. Null when the publish had no committed spec (or before this feature).
+  publishedSpecSha256 String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  repo   FleetRepo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  thread       ChatThread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  repo         FleetRepo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  specVersions ThreadSpecVersion[]
 
   /// One worktree per repository per thread.
   @@unique([threadId, repoId])
   /// The active-holder lookup the feature-uniqueness rule makes under the FleetRepo row lock.
   @@index([repoId, feature])
+}
+
+/// thread-spec-panel-flow US-002: one uploaded draft of a worktree's `.nax/features/<feature>/spec.md`. Versions are
+/// numbered per worktree from 1 and never reused (the (worktreeId, version) unique index holds that); `bytes` is the
+/// UTF-8 length of `content` and `sha256` its lowercase hex digest. `jobId` names the turn that uploaded the draft
+/// and carries no foreign key: a draft outlives the job whose session drafted it.
+model ThreadSpecVersion {
+  id         String   @id @default(cuid())
+  worktreeId String
+  version    Int
+  content    String   @db.Text
+  sha256     String
+  bytes      Int
+  jobId      String?
+  createdAt  DateTime @default(now())
+
+  worktree ThreadWorktree @relation(fields: [worktreeId], references: [id], onDelete: Cascade)
+
+  @@unique([worktreeId, version])
 }
 
 /// Fleet S5a §1: one message in a chat thread. seq orders the transcript; clientMessageId dedups a retried send.

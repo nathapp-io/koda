@@ -307,6 +307,18 @@ describe('US-019 composer listbox states and accessibility', () => {
 })
 
 describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
+  test('US-010 AC-6 exposed insertQuote sets empty draft with trailing blank line', async () => {
+    const app = mountComposer({ canSend: true, reason: null })
+    try {
+      const insertQuote = app.exposed?.insertQuote
+      expect(typeof insertQuote).toBe('function')
+      ;(insertQuote as (text: string) => void)('> AC-3')
+      await nextTick()
+      expect(textarea(app)?.props['model-value']).toBe('> AC-3\n\n')
+    } finally {
+      app.unmount()
+    }
+  })
   test('AC-1: successful send clears the draft and does not render an error', async () => {
     const send = jest.fn(async () => ({ ok: true }))
     const app = mountComposer({ canSend: true, reason: null }, send)

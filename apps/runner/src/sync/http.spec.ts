@@ -139,6 +139,65 @@ describe('uploadBundle', () => {
   });
 });
 
+describe('uploadThreadSpecVersion (US-004)', () => {
+  test('AC-8: POSTs the fenced spec-version route with the JSON body', async () => {
+    let seen = null as { url: string; init: RequestInit | undefined } | null;
+    const answer = { ok: true, version: 1, created: true };
+    const c = client(async (url, init) => { seen = { url, init }; return ok(answer); });
+    await c.uploadThreadSpecVersion({ jobId: 'j1', leaseEpoch: 3, repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
+    expect(seen?.url).toBe('https://koda.example.com/koda/api/fleet/runner/jobs/j1/thread-spec-versions?leaseEpoch=3');
+    expect(seen?.init?.method).toBe('POST');
+    const headers = seen?.init?.headers as Record<string, string>;
+    expect(headers['authorization']).toBe('Bearer kr_secret');
+    expect(headers['content-type']).toBe('application/json');
+    expect(headers['accept-language']).toBe('en');
+    expect(JSON.parse(String(seen?.init?.body))).toEqual({ repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
+  });
+
+  test('AC-9: answers the server\'s { ok: true, version: 1, created: true }, and a REPO upload sends no repoId', async () => {
+    let body = 'null';
+    const c = client(async (_url, init) => {
+      body = String(init?.body);
+      return ok({ ok: true, version: 1, created: true });
+    });
+    await expect(c.uploadThreadSpecVersion({ jobId: 'j1', leaseEpoch: 3, sha256: 'a'.repeat(64), content: 'abc' }))
+      .resolves.toEqual({ ok: true, version: 1, created: true });
+    expect(JSON.parse(body)).toEqual({ sha256: 'a'.repeat(64), content: 'abc' });
+  });
+
+  // The nax sandbox withholds real TCP/Unix socket binding.
+  test.skipIf(isNaxSandboxed())('AC-8/9 over a listening stub HTTP server: the route, the body and its answer travel over the socket', async () => {
+    let seen = null as { method: string; url: URL; body: unknown } | null;
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen = { method: req.method, url: new URL(req.url), body: await req.json() };
+        return new Response(JSON.stringify({ ret: 0, data: { ok: true, version: 1, created: true } }), { status: 201 });
+      },
+    });
+    try {
+      const c = new ServerClient({ serverUrl: `http://127.0.0.1:${server.port}`, apiKey: 'kr_x' });
+      const answer = await c.uploadThreadSpecVersion({ jobId: 'j1', leaseEpoch: 3, repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
+      expect(answer).toEqual({ ok: true, version: 1, created: true });
+      expect(seen?.method).toBe('POST');
+      expect(seen?.url.pathname).toBe('/api/fleet/runner/jobs/j1/thread-spec-versions');
+      expect(seen?.url.searchParams.get('leaseEpoch')).toBe('3');
+      expect(seen?.body).toEqual({ repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test('a fence or a transport failure rejects, so the pass logs it and retries at the next turn end', async () => {
+    const fenced = await client(async () => new Response(JSON.stringify({ ret: 1, message: 'stale lease' }), { status: 409 }))
+      .uploadThreadSpecVersion({ jobId: 'j1', leaseEpoch: 1, sha256: 'a'.repeat(64), content: 'abc' }).catch((e) => e);
+    expect(fenced).toBeInstanceOf(ServerError);
+    expect(fenced).toMatchObject({ status: 409 });
+    await expect(client(async () => { throw new TypeError('down'); })
+      .uploadThreadSpecVersion({ jobId: 'j1', leaseEpoch: 1, sha256: 'a'.repeat(64), content: 'abc' })).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
 describe('putLog (S2a §2.4, plan D322)', () => {
   // The nax sandbox withholds real TCP/Unix socket binding or ps.
   test.skipIf(isNaxSandboxed())('PUTs the bytes with octet-stream type, their sha256, the bearer key, en, and the epoch/offset/final query', async () => {

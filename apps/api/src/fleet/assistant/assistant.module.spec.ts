@@ -8,8 +8,9 @@ import { AssistantToolExecutor } from './assistant-tool.executor';
 import { AssistantToolRegistry } from './assistant-tool.registry';
 import type { AssistantTool } from './assistant-tool.types';
 import { McpController } from './mcp/mcp.controller';
-import { KODA_GET_ACTION, KODA_MY_PROJECTS, KODA_TOOL_DESCRIPTORS } from './koda-tool-descriptors';
+import { KODA_GET_ACTION, KODA_MY_PROJECTS, KODA_START_FLOW, KODA_TOOL_DESCRIPTORS } from './koda-tool-descriptors';
 import { FleetWriteTools } from './tools/fleet-write-tools';
+import { FleetFlowWriteTools } from './tools/fleet-flow-write-tools';
 import { KnowledgeTools } from './tools/knowledge-tools';
 import { MemoryWriteTools } from './tools/memory-write-tools';
 
@@ -26,6 +27,7 @@ const commandSamples: Record<string, unknown> = {
   'fleet.job.cancel': { jobId: 'j1' },
   'fleet.job.requeue': { jobId: 'j1' },
   'fleet.job.rule': { jobId: 'j1', itemId: 'D-1', text: 'confirm: ok' },
+  'fleet.flow.start': {},
 };
 
 describe('AssistantModule', () => {
@@ -39,13 +41,13 @@ describe('AssistantModule', () => {
     await module.close();
   });
 
-  it('AC-1 / AC-7: registers exactly ten write commands whose parsers accept their own outputs', async () => {
+  it('AC-1 / AC-7: registers exactly eleven write commands whose parsers accept their own outputs', async () => {
     await module.init();
     const registry = module.get(ApprovalCommandRegistry);
     const tools = module.get(AssistantToolRegistry).list().filter((tool) => tool.kind === 'write');
     expect(tools.map((tool) => tool.key).sort()).toEqual(Object.keys(commandSamples).sort());
     for (const tool of tools) {
-      const command = registry.get(tool.key);
+      const command = registry.get(tool.key, tool.commandVariant);
       expect(command, tool.key).toBeDefined();
       if (!command) throw new Error(`missing command: ${tool.key}`);
       const parsed = command.parse({ projectId: 'p1', threadId: null, jobId: null, args: commandSamples[tool.key] });
@@ -65,8 +67,11 @@ describe('AssistantModule', () => {
       const tools = registered.mock.calls.flat() as AssistantTool[];
       const registry = module.get(AssistantToolRegistry);
 
-      expect(tools.map((tool) => tool.descriptor.name).sort())
-        .toEqual([...KODA_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name), KODA_MY_PROJECTS.name].sort());
+      expect(tools.map((tool) => tool.descriptor.name).sort()).toEqual([
+        ...KODA_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name),
+        KODA_MY_PROJECTS.name,
+        KODA_START_FLOW.name,
+      ].sort());
       for (const tool of tools) expect(findCatalogEntry(tool.key), tool.descriptor.name).toBeDefined();
 
       expect(registry.get('koda_add_comment')?.key).toBe('comment.create');
@@ -202,6 +207,19 @@ describe('AssistantModule', () => {
     expect(tool?.descriptor).toBe(KODA_GET_ACTION);
     expect(tool?.kind).toBeUndefined();
     expect(tool?.key).toBe('assistant.action.read');
+  });
+
+  it('AC-14 (US-008): init() answers koda_start_flow with key fleet.flow.start', async () => {
+    // The flow write group is what fills the entry: resolving it proves the provider is registered and that
+    // ThreadsModule and FlowsModule (the services the tool reads and starts through) are in the module graph.
+    expect(module.get(FleetFlowWriteTools)).toBeInstanceOf(FleetFlowWriteTools);
+
+    await module.init();
+
+    const tool = module.get(AssistantToolRegistry).get('koda_start_flow');
+    expect(tool?.kind).toBe('write');
+    expect(tool?.key).toBe('fleet.flow.start');
+    expect(tool?.descriptor).toBe(KODA_START_FLOW);
   });
 
 });

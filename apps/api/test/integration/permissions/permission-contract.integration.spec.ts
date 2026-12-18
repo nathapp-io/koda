@@ -77,10 +77,11 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // 164 after the repo comment-commands switch (pr-commands US-002) and the two thread move routes,
   // project and workspace (pr-commands US-012); 168 after the four per-repo issue-import writes
   // (repo-issue-import US-006..US-008: create, update, delete and sync); 166 after US-012 removed the
-  // PAT create and update routes, whose keys the per-repo writes above now serve alone.
+  // PAT create and update routes, whose keys the per-repo writes above now serve alone; 167 after the
+  // thread flow-bundle route (thread-spec-panel-flow US-007).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 166 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(166);
+  it('AC-12 (US-007): collects exactly 167 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(167);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

@@ -1,20 +1,24 @@
-import { KODA_TOOL_LIMITS } from '@nathapp/fleet-protocol';
+import { KODA_TOOL_LIMITS, type KodaToolDescriptor } from '@nathapp/fleet-protocol';
 import {
   MEMORY_NOTE_BODY_MAX_BYTES, MEMORY_NOTE_DESCRIPTION_MAX_CHARS, MEMORY_NOTE_SLUG_RE, MEMORY_NOTE_TYPES,
 } from '../../memory/memory-note';
 import {
   ACTION_TOOL_DESCRIPTORS, FLEET_TOOL_DESCRIPTORS, FLEET_WRITE_TOOL_DESCRIPTORS, KODA_ADD_COMMENT, KODA_ADD_MEMORY,
   KODA_CANCEL_JOB, KODA_RULE_PR_ITEM, KODA_CREATE_TICKETS, KODA_DISPATCH_JOB, KODA_GET_ACTION, KODA_GET_TICKET, KODA_LINK_TICKETS,
-  KODA_MY_PROJECTS, KODA_RECORD_DECISION, KODA_REQUEUE_JOB, KODA_SEARCH_TICKETS, KODA_TOOL_DESCRIPTORS,
+  KODA_MY_PROJECTS, KODA_RECORD_DECISION, KODA_REQUEUE_JOB, KODA_SEARCH_TICKETS, KODA_START_FLOW, KODA_TOOL_DESCRIPTORS,
   KODA_UPDATE_TICKET, KNOWLEDGE_TOOL_DESCRIPTORS, TICKET_TOOL_DESCRIPTORS, WRITE_TOOL_DESCRIPTORS,
   kodaToolDescriptorsFor,
 } from './koda-tool-descriptors';
+import { mcpToolDescriptors } from './mcp/mcp-tool-catalog';
 
 /**
- * US-001 (1d2-D2): the per-kind koda tool catalog. REPO and PROJECT answer `KODA_TOOL_DESCRIPTORS` unchanged;
- * WORKSPACE puts `koda_my_projects` first and rewrites every catalog descriptor with the required `project`
- * argument. The catalog's own descriptors are never mutated.
+ * US-001 (1d2-D2): the per-kind koda tool catalog. REPO and PROJECT answer `KODA_TOOL_DESCRIPTORS`, with
+ * `koda_start_flow` appended (thread-spec-panel-flow US-008); WORKSPACE puts `koda_my_projects` first and rewrites
+ * every catalog descriptor with the required `project` argument. The catalog's own descriptors are never mutated.
  */
+/** US-008: the one descriptor REPO and PROJECT append after the catalog; WORKSPACE — and so MCP — carries none. */
+const START_FLOW_TAIL: readonly KodaToolDescriptor[] = [KODA_START_FLOW];
+const TAIL_LENGTH = START_FLOW_TAIL.length;
 const WORKSPACE_SENTENCE = 'In a workspace thread, name the project with `project` (a slug koda_my_projects lists).';
 const SLUG_PATTERN = '^[a-z0-9]+(-[a-z0-9]+)*$';
 /** The `owner/name` rule (1c-c-D12) and the ticket ref rule (1b-D5) the fleet write schemas spell out. */
@@ -45,15 +49,16 @@ const itemsOf = (descriptor: { inputSchema: Record<string, unknown> }, name: str
 const itemPropertiesOf = (descriptor: { inputSchema: Record<string, unknown> }, name: string): Record<string, unknown> =>
   (itemsOf(descriptor, name).properties ?? {}) as Record<string, unknown>;
 
-describe('US-001 AC-1, AC-2: REPO and PROJECT answer the catalog unchanged', () => {
+describe('US-001 AC-1, AC-2: REPO and PROJECT answer the catalog unchanged, with koda_start_flow appended (US-008)', () => {
   it.each(['REPO', 'PROJECT'] as const)('AC-%s: answers KODA_TOOL_DESCRIPTORS element by element, in order', (kind) => {
-    expect(kodaToolDescriptorsFor(kind)).toEqual([...KODA_TOOL_DESCRIPTORS]);
+    expect(kodaToolDescriptorsFor(kind)).toEqual([...KODA_TOOL_DESCRIPTORS, ...START_FLOW_TAIL]);
   });
 
   it.each(['REPO', 'PROJECT'] as const)('%s: shares the catalog descriptors, none rewritten', (kind) => {
     const returned = kodaToolDescriptorsFor(kind);
-    expect(returned).toHaveLength(KODA_TOOL_DESCRIPTORS.length);
-    for (const [index, descriptor] of returned.entries()) expect(descriptor).toBe(KODA_TOOL_DESCRIPTORS[index]);
+    expect(returned).toHaveLength(KODA_TOOL_DESCRIPTORS.length + TAIL_LENGTH);
+    for (const [index, descriptor] of KODA_TOOL_DESCRIPTORS.entries()) expect(returned[index]).toBe(descriptor);
+    expect(returned.at(-1)).toBe(KODA_START_FLOW);
   });
 });
 
@@ -168,7 +173,7 @@ describe('US-003 (2a-D15): the action group is appended, never woven in', () => 
   it('AC-15: the action group directly precedes the write group', () => {
     const descriptors = kodaToolDescriptorsFor('REPO');
     const writeGroup = WRITE_TOOL_DESCRIPTORS.length + FLEET_WRITE_TOOL_DESCRIPTORS.length;
-    const beforeWrite = descriptors.slice(-(writeGroup + 2), -writeGroup);
+    const beforeWrite = descriptors.slice(-(writeGroup + 2 + TAIL_LENGTH), -(writeGroup + TAIL_LENGTH));
     expect(beforeWrite.map((descriptor) => descriptor.name)).toEqual(['koda_get_action', 'koda_add_comment']);
     expect(beforeWrite[0]).toBe(KODA_GET_ACTION);
     expect(beforeWrite[1]).toBe(KODA_ADD_COMMENT);
@@ -176,7 +181,7 @@ describe('US-003 (2a-D15): the action group is appended, never woven in', () => 
 
   it.each(['REPO', 'PROJECT'] as const)('AC-22: %s keeps the three existing groups, in their existing order', (kind) => {
     const trailing = ACTION_TOOL_DESCRIPTORS.length + WRITE_TOOL_DESCRIPTORS.length + FLEET_WRITE_TOOL_DESCRIPTORS.length;
-    expect(kodaToolDescriptorsFor(kind).slice(0, -trailing)).toEqual([
+    expect(kodaToolDescriptorsFor(kind).slice(0, -(trailing + TAIL_LENGTH))).toEqual([
       ...TICKET_TOOL_DESCRIPTORS, ...FLEET_TOOL_DESCRIPTORS, ...KNOWLEDGE_TOOL_DESCRIPTORS,
     ]);
   });
@@ -192,10 +197,11 @@ describe('US-003 (2a-D15): the action group is appended, never woven in', () => 
     ]);
   });
 
-  it('gives REPO and PROJECT 25 descriptors and WORKSPACE 26, all under the runner limit', () => {
-    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(25);
-    expect(kodaToolDescriptorsFor('PROJECT')).toHaveLength(25);
+  it('gives REPO and PROJECT 26 descriptors and WORKSPACE 26, all under the runner limit', () => {
+    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(26);
+    expect(kodaToolDescriptorsFor('PROJECT')).toHaveLength(26);
     expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(26);
+    expect(kodaToolDescriptorsFor('REPO').at(-1)?.name).toBe('koda_start_flow');
     expect(kodaToolDescriptorsFor('WORKSPACE').at(-1)?.name).toBe('koda_rule_pr_item');
     for (const kind of ['REPO', 'PROJECT', 'WORKSPACE'] as const) {
       expect(kodaToolDescriptorsFor(kind).length).toBeLessThan(KODA_TOOL_LIMITS.maxTools);
@@ -221,7 +227,7 @@ describe('US-002 (2b1-D3): the five write descriptors form the last group', () =
 
   it('AC-2: the WRITE_TOOL_DESCRIPTORS entries directly precede the FLEET_WRITE_TOOL_DESCRIPTORS entries', () => {
     const descriptors = kodaToolDescriptorsFor('REPO');
-    const end = FLEET_WRITE_TOOL_DESCRIPTORS.length;
+    const end = FLEET_WRITE_TOOL_DESCRIPTORS.length + TAIL_LENGTH;
     const before = descriptors.slice(-(end + WRITE_TOOL_DESCRIPTORS.length), -end);
     expect(before).toEqual([...WRITE_TOOL_DESCRIPTORS]);
     for (const [index, original] of WRITE_TOOL_DESCRIPTORS.entries()) expect(before[index]).toBe(original);
@@ -229,13 +235,13 @@ describe('US-002 (2b1-D3): the five write descriptors form the last group', () =
 
   it('AC-3: the two entries before them are koda_get_action and koda_add_comment', () => {
     const descriptors = kodaToolDescriptorsFor('REPO');
-    const end = WRITE_TOOL_DESCRIPTORS.length + FLEET_WRITE_TOOL_DESCRIPTORS.length;
+    const end = WRITE_TOOL_DESCRIPTORS.length + FLEET_WRITE_TOOL_DESCRIPTORS.length + TAIL_LENGTH;
     const before = descriptors.slice(-(end + 2), -end);
     expect(before.map((descriptor) => descriptor.name)).toEqual(['koda_get_action', 'koda_add_comment']);
   });
 
-  it('AC-4: REPO answers 25 descriptors', () => {
-    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(25);
+  it('AC-4: REPO answers 26 descriptors', () => {
+    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(26);
   });
 
   it('AC-5: WORKSPACE answers 26 descriptors', () => {
@@ -370,13 +376,13 @@ describe('US-001 (2b2-D1, 2b2-D3): the fleet write descriptors are appended last
   });
 
   it.each(['REPO', 'PROJECT'] as const)('AC-2: %s ends with the FLEET_WRITE_TOOL_DESCRIPTORS entries, in order', (kind) => {
-    const tail = kodaToolDescriptorsFor(kind).slice(-FLEET_WRITE_TOOL_DESCRIPTORS.length);
+    const tail = kodaToolDescriptorsFor(kind).slice(-(FLEET_WRITE_TOOL_DESCRIPTORS.length + TAIL_LENGTH), -TAIL_LENGTH);
     expect(tail).toEqual([...FLEET_WRITE_TOOL_DESCRIPTORS]);
     for (const [index, original] of FLEET_WRITE_TOOL_DESCRIPTORS.entries()) expect(tail[index]).toBe(original);
   });
 
   it('AC-3: the five entries before them are the WRITE_TOOL_DESCRIPTORS entries, in order', () => {
-    const end = FLEET_WRITE_TOOL_DESCRIPTORS.length;
+    const end = FLEET_WRITE_TOOL_DESCRIPTORS.length + TAIL_LENGTH;
     const before = kodaToolDescriptorsFor('REPO').slice(-(end + WRITE_TOOL_DESCRIPTORS.length), -end);
     expect(before.map((descriptor) => descriptor.name)).toEqual(
       WRITE_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name),
@@ -384,8 +390,8 @@ describe('US-001 (2b2-D1, 2b2-D3): the fleet write descriptors are appended last
     for (const [index, original] of WRITE_TOOL_DESCRIPTORS.entries()) expect(before[index]).toBe(original);
   });
 
-  it('AC-4: REPO answers 25 descriptors', () => {
-    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(25);
+  it('AC-4: REPO answers 26 descriptors', () => {
+    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(26);
   });
 
   it('AC-5: WORKSPACE answers 26 descriptors', () => {
@@ -468,3 +474,47 @@ describe('US-001 (2b2-D1, 2b2-D3): the fleet write descriptors are appended last
   });
 });
 
+describe('US-008: koda_start_flow is appended for REPO and PROJECT only', () => {
+  it('AC-13: REPO and PROJECT include koda_start_flow, WORKSPACE and MCP do not', () => {
+    const named = (descriptors: readonly KodaToolDescriptor[]): string[] => descriptors.map((descriptor) => descriptor.name);
+
+    expect(named(kodaToolDescriptorsFor('REPO'))).toContain(KODA_START_FLOW.name);
+    expect(named(kodaToolDescriptorsFor('PROJECT'))).toContain(KODA_START_FLOW.name);
+    expect(named(kodaToolDescriptorsFor('WORKSPACE'))).not.toContain(KODA_START_FLOW.name);
+    expect(named(mcpToolDescriptors())).not.toContain(KODA_START_FLOW.name);
+  });
+
+  it('AC-15: WORKSPACE still returns 26 descriptors with koda_rule_pr_item last', () => {
+    const workspace = kodaToolDescriptorsFor('WORKSPACE');
+
+    expect(workspace).toHaveLength(26);
+    expect(workspace.at(-1)?.name).toBe(KODA_RULE_PR_ITEM.name);
+    // The shared catalog is untouched: the WORKSPACE projection is still koda_my_projects plus every catalog tool.
+    expect(workspace.slice(1).map((descriptor) => descriptor.name)).toEqual(
+      KODA_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name),
+    );
+    // The preservation claim itself: the one descriptor REPO carries and WORKSPACE does not is koda_start_flow.
+    const workspaceNames = workspace.map((descriptor) => descriptor.name);
+    expect(kodaToolDescriptorsFor('REPO').filter((descriptor) => !workspaceNames.includes(descriptor.name))
+      .map((descriptor) => descriptor.name)).toEqual([KODA_START_FLOW.name]);
+  });
+
+  it('keeps the catalog itself and the fleet write group free of koda_start_flow', () => {
+    expect(KODA_TOOL_DESCRIPTORS).not.toContain(KODA_START_FLOW);
+    expect(FLEET_WRITE_TOOL_DESCRIPTORS).not.toContain(KODA_START_FLOW);
+    expect(KODA_START_FLOW.inputSchema).toMatchObject({ additionalProperties: false });
+  });
+
+  it('bounds the start-flow input as its parser does: 1 to 10 repositories of owner/name and an optional cap', () => {
+    expect(propertyOf(KODA_START_FLOW, 'repos')).toMatchObject({ type: 'array', minItems: 1, maxItems: 10 });
+    expect(itemsOf(KODA_START_FLOW, 'repos')).toMatchObject({ type: 'object', additionalProperties: false, required: ['repo'] });
+    expect(itemPropertiesOf(KODA_START_FLOW, 'repos')).toMatchObject({
+      repo: { pattern: REPO_PATTERN },
+      costCapUsd: { type: 'number', minimum: 0.0001, maximum: 1000 },
+    });
+    expect(propertyOf(KODA_START_FLOW, 'roles')).toMatchObject({ type: 'object', required: ['reviewer', 'supervisor'] });
+    expect(KODA_START_FLOW.description.length).toBeLessThanOrEqual(KODA_TOOL_DESCRIPTION_MAX_CHARS);
+    expect(KODA_START_FLOW.description).toContain('only after the user approves it');
+    expect(KODA_START_FLOW.description).toContain('do not call this tool again');
+  });
+});

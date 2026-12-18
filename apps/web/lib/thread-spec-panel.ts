@@ -1,0 +1,132 @@
+import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
+
+/**
+ * thread-spec-panel-flow US-009: the pure logic of the read-only spec panel.
+ *
+ * A worktree's drafts live in `ThreadSpecVersion` rows (US-002/US-003) and are read through the thread's own
+ * permission-scoped routes, never the forge: a thread publish does not push, so nothing serves a published spec
+ * from the repository. Everything this module answers is a function of the thread and the spec text, so the panel
+ * component stays a thin renderer and the rules are testable without mounting anything.
+ */
+
+/** The four views of the selected worktree's draft. */
+export type SpecPanelTab = 'spec' | 'source' | 'changes' | 'flow'
+
+/** The tabs in the order the panel shows them. */
+export const SPEC_PANEL_TABS: readonly SpecPanelTab[] = ['spec', 'source', 'changes', 'flow']
+
+/**
+ * One line of the draft a person may Ask about. `quote` is what the composer receives (`> ` followed by the line
+ * as the spec writes it), so a heading's `## ` marker and an acceptance criterion's number survive the quote.
+ */
+export interface AskTarget {
+  kind: 'heading' | 'criterion'
+  /** The line as the draft writes it, trimmed. */
+  text: string
+  /** The quote the Ask button emits: `> ` followed by that line. */
+  quote: string
+}
+
+/** The heading whose numbered items are the acceptance criteria a person asks about. */
+const ACCEPTANCE_CRITERIA = 'Acceptance Criteria'
+
+/** A numbered list item (`1. …`), with or without the indentation of a nested list. */
+const NUMBERED_ITEM = /^\s*\d+\.\s+\S/
+
+/** A markdown ATX heading, up to three spaces of indentation. */
+const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/
+
+/** A code fence opening (` ``` ` or `~~~`), which is what keeps a `## ` inside an example from reading as a heading. */
+const FENCE = /^\s*(`{3,}|~{3,})/
+
+interface SpecLine {
+  text: string
+  /** True inside a fenced code block (the fence lines themselves included): never a heading, never a section end. */
+  fenced: boolean
+}
+
+/** The lines of a spec, each flagged when it lies inside a fenced code block. */
+function specLines(content: string): SpecLine[] {
+  const lines: SpecLine[] = []
+  let fence: { marker: string; length: number } | null = null
+  for (const raw of content.split(/\r?\n/)) {
+    const run = FENCE.exec(raw)?.[1] ?? null
+    if (fence === null) {
+      if (run !== null) fence = { marker: run[0], length: run.length }
+      lines.push({ text: raw, fenced: run !== null })
+      continue
+    }
+    lines.push({ text: raw, fenced: true })
+    // A closing fence is that marker alone, at least as long as the one that opened the block.
+    if (run !== null && run[0] === fence.marker && run.length >= fence.length && raw.trim() === run) fence = null
+  }
+  return lines
+}
+
+/** The level and text of a markdown heading line, or null when the line is not one. */
+function headingOf(line: SpecLine): { level: number; text: string } | null {
+  if (line.fenced) return null
+  const match = HEADING.exec(line.text)
+  return match === null ? null : { level: match[1].length, text: match[2].trim() }
+}
+
+/**
+ * The worktrees the panel offers: those with a stored draft, in the thread's order. A worktree whose runner has not
+ * uploaded a draft yet (or whose runner predates the upload) has nothing to show, so it is left out rather than
+ * rendered as an empty panel.
+ */
+export function panelWorktrees(thread: Pick<ThreadDetailDto, 'worktrees'> | null | undefined): ThreadWorktreeDto[] {
+  return (thread?.worktrees ?? []).filter((worktree) => worktree.latestSpecVersion !== null && worktree.latestSpecVersion !== undefined)
+}
+
+/**
+ * Whether the newest draft is unpublished. A worktree that never published anything with the newest draft is ahead
+ * of the published spec too: the publish committed a different spec, or none.
+ */
+export function draftAhead(worktree: Pick<ThreadWorktreeDto, 'latestSpecSha256' | 'publishedSpecSha256'>): boolean {
+  const latest = worktree.latestSpecSha256 ?? null
+  return latest !== null && latest !== (worktree.publishedSpecSha256 ?? null)
+}
+
+/**
+ * The body of the spec's `## Open Questions` section, up to the next heading of the same or a higher level — the
+ * next `## ` heading, or a `# ` one — and null when the spec has no such section. The body is trimmed, so an
+ * existing but empty section answers an empty string.
+ */
+export function openQuestions(content: string): string | null {
+  const lines = specLines(content)
+  const start = lines.findIndex((line) => {
+    const heading = headingOf(line)
+    return heading !== null && heading.level === 2 && heading.text === 'Open Questions'
+  })
+  if (start === -1) return null
+  const body: string[] = []
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const heading = headingOf(lines[index])
+    if (heading !== null && heading.level <= 2) break
+    body.push(lines[index].text)
+  }
+  return body.join('\n').trim()
+}
+
+/**
+ * One target per markdown heading, plus one per numbered acceptance-criterion line (a numbered list item under
+ * `## Acceptance Criteria`, sub-sections and all — the criteria of a feature spec sit under `### US-…` headings).
+ */
+export function askTargets(content: string): AskTarget[] {
+  const targets: AskTarget[] = []
+  let inCriteria = false
+  for (const line of specLines(content)) {
+    const heading = headingOf(line)
+    if (heading !== null) {
+      targets.push(targetOf('heading', line.text.trim()))
+      // Only a level-two heading moves the acceptance-criteria section in or out.
+      if (heading.level === 2) inCriteria = heading.text === ACCEPTANCE_CRITERIA
+      continue
+    }
+    if (inCriteria && NUMBERED_ITEM.test(line.text)) targets.push(targetOf('criterion', line.text.trim()))
+  }
+  return targets
+}
+
+const targetOf = (kind: AskTarget['kind'], text: string): AskTarget => ({ kind, text, quote: `> ${text}` })

@@ -10,7 +10,8 @@ import { costText, estimatedCostText, isUnmeteredThread, sessionLabel } from '~/
  * the runner summaries loaded with the page (no live-updating stream of its own), skills, money
  * exactly as received (`costText`, A7) and the total token spend.
  */
-const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[]; projectSlug?: string }>()
+const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[]; projectSlug?: string; specAvailable?: boolean }>()
+const emit = defineEmits<{ (event: 'open-spec'): void }>()
 const { t } = useI18n()
 
 const pendingCount = computed(() => (props.thread.pendingActions?.length ?? 0) + (props.thread.pendingApprovals?.length ?? 0))
@@ -41,6 +42,7 @@ const featureLabel = computed(() => {
     <div class="flex flex-wrap items-center gap-2">
       <h1 class="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{{ props.thread.title }}</h1>
       <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{{ featureLabel }}</span>
+      <Button v-if="props.specAvailable" type="button" variant="outline" class="lg:hidden" data-testid="thread-spec-open" @click="emit('open-spec')">{{ t('fleet.threads.specPanel.title') }}</Button>
       <span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ props.thread.backend.kind }}<span v-if="props.thread.backend.model"> · {{ props.thread.backend.model }}</span></span>
       <Button v-if="pendingCount" class="ml-auto" size="sm" variant="outline" data-testid="thread-review-jump" @click="jumpToReview">
         {{ t('threadReview.jump', { count: pendingCount }) }}

@@ -27,6 +27,7 @@ const EXPECTED_REASON_IDS = [
   'fleet.pr-attribution-claim',
   'fleet.log-chunk',
   'thread.transcript',
+  'thread.spec-version',
   'fleet.ingest-queue',
   'fleet.schedule-bookkeeping',
   'fleet.pr-review-bookkeeping',

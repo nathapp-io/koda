@@ -6218,6 +6218,66 @@ describeIntegration('API Integration Tests', () => {
       });
     });
 
+    describe('US-007 thread flow bundle route', () => {
+      const bundleUrl = (id: string) => `/api/projects/${projectSlug}/threads/${id}/flow-bundles`;
+      const SHA_A = 'a'.repeat(40);
+      const SHA_B = 'b'.repeat(40);
+      const roles = { reviewer: 'acp:claude', supervisor: 'native:fast' };
+      let bundleSeq = 0;
+
+      /** A PROJECT thread with two published worktrees, on the fixtures' repo and a second repo of the project. */
+      const bundleThread = async () => {
+        const project = await db().project.findUniqueOrThrow({ where: { slug: projectSlug } });
+        const second = await db().fleetRepo.create({ data: {
+          projectId: project.id, provider: 'github', owner: 'acme', name: `threads-app-bundle-${++bundleSeq}`,
+          defaultBranch: 'main', githubInstallationId: BigInt(77), createdById: world.ids.root,
+        } });
+        const thread = await db().chatThread.create({ data: {
+          projectId: project.id, kind: 'PROJECT', title: 'bundle', createdById: world.ids.dev, createdByType: 'USER',
+          backend: { kind: 'native', model: 'm1' }, skills: [],
+          worktrees: { create: [
+            { repoId: world.repoId, feature: 'bundle-alpha', baseRef: 'trunk', specPath: '.nax/features/bundle-alpha/spec.md', specPublished: true, publishedSha: SHA_A },
+            { repoId: second.id, feature: 'bundle-beta', baseRef: 'main', specPath: '.nax/features/bundle-beta/spec.md', specPublished: true, publishedSha: SHA_B },
+          ] },
+        } });
+        await attachThreadRunner(thread.id);
+        return { threadId: thread.id, secondRepoId: second.id };
+      };
+
+      it('POST /threads/:id/flow-bundles returns 201 with one BUNDLE-approved flow per pin', async () => {
+        const { threadId, secondRepoId } = await bundleThread();
+        const startsBefore = await db().approvalRequest.count({ where: { permissionKey: 'fleet.flow.start' } });
+        const response = await request(httpServer).post(bundleUrl(threadId)).set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ repos: [
+            { repoId: world.repoId, specSha: SHA_A, costCapUsd: 10 },
+            { repoId: secondRepoId, specSha: SHA_B, costCapUsd: 5 },
+          ], roles }).expect(201);
+        const flows = body<Array<{ id: string; repoId: string; state: string; approval: { mode: string; approvalRequestId: string | null } }>>(response);
+        expect(flows).toHaveLength(2);
+        expect(flows.map((flow) => ({ repoId: flow.repoId, state: flow.state, mode: flow.approval.mode, requestId: flow.approval.approvalRequestId }))).toEqual([
+          { repoId: world.repoId, state: 'APPROVED', mode: 'BUNDLE', requestId: null },
+          { repoId: secondRepoId, state: 'APPROVED', mode: 'BUNDLE', requestId: null },
+        ]);
+        expect(await db().fleetFlow.findMany({ where: { threadId } })).toMatchObject([
+          { repoId: world.repoId, state: 'APPROVED', approvalMode: 'BUNDLE', approverId: world.ids.dev, approvalRequestId: null },
+          { repoId: secondRepoId, state: 'APPROVED', approvalMode: 'BUNDLE', approverId: world.ids.dev, approvalRequestId: null },
+        ]);
+        expect(await db().approvalRequest.count({ where: { permissionKey: 'fleet.flow.start' } })).toBe(startsBefore);
+      });
+
+      it('POST /threads/:id/flow-bundles returns 400 naming repos for a duplicated repository', async () => {
+        const { threadId, secondRepoId } = await bundleThread();
+        const response = await request(httpServer).post(bundleUrl(threadId)).set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ repos: [
+            { repoId: world.repoId, specSha: SHA_A, costCapUsd: 10 },
+            { repoId: secondRepoId, specSha: SHA_B, costCapUsd: 5 },
+            { repoId: secondRepoId, specSha: SHA_B, costCapUsd: 5 },
+          ], roles }).expect(400);
+        refusal(response, 'fleet.flowBundleInput.-2', { reason: 'repos.2.repoId' });
+        expect(await db().fleetFlow.count({ where: { threadId } })).toBe(0);
+      });
+    });
+
     describe('US-008 thread pre-approval routes', () => {
       const preapprovalUrl = (id: string) => `/api/projects/${projectSlug}/threads/${id}/preapproval`;
 
@@ -6304,6 +6364,62 @@ describeIntegration('API Integration Tests', () => {
         await request(httpServer).delete(preapprovalUrl(thread.id)).set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
         expect((await db().chatThread.findUniqueOrThrow({ where: { id: thread.id } })).preApproval).toBeNull();
         await request(httpServer).delete(preapprovalUrl(thread.id)).set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+      });
+    });
+
+    /**
+     * thread-spec-panel-flow US-003: the two spec-version read routes. The drafts are written straight into the table
+     * (the upload route is US-002's own suite), so this block pins the read contract: the list answer without text,
+     * the single-version answer with it, the absent-version refusal and the unauthenticated refusal.
+     */
+    describe('thread-spec-panel-flow US-003 spec-version reads', () => {
+      const versionsUrl = (id: string, repoId: string) => `/api/projects/${projectSlug}/threads/${id}/worktrees/${repoId}/spec-versions`;
+      const storeDraft = async (threadId: string, version: number, content: string) => {
+        const worktree = await db().threadWorktree.findFirstOrThrow({ where: { threadId, repoId: world.repoId } });
+        return db().threadSpecVersion.create({ data: {
+          worktreeId: worktree.id, version, content, sha256: `${version}`.repeat(64).slice(0, 64), bytes: Buffer.byteLength(content, 'utf8'),
+        } });
+      };
+
+      it('GET spec-versions lists the worktree drafts newest first without their text', async () => {
+        const thread = await newThread('spec-versions-list');
+        await storeDraft(thread.id, 1, 'one');
+        await storeDraft(thread.id, 2, 'two');
+
+        const res = await request(httpServer).get(versionsUrl(thread.id, world.repoId))
+          .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+
+        const entries = body<Array<Record<string, unknown>>>(res);
+        expect(entries.map((entry) => entry.version)).toEqual([2, 1]);
+        expect(entries[0]).toEqual(expect.objectContaining({ version: 2, bytes: 3 }));
+        expect(entries[0]).not.toHaveProperty('content');
+      });
+
+      it('GET spec-versions/:version answers the stored draft text', async () => {
+        const thread = await newThread('spec-versions-one');
+        await storeDraft(thread.id, 1, 'the drafted spec');
+
+        const res = await request(httpServer).get(`${versionsUrl(thread.id, world.repoId)}/1`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+
+        expect(body<Record<string, unknown>>(res)).toMatchObject({
+          version: 1, bytes: Buffer.byteLength('the drafted spec', 'utf8'), content: 'the drafted spec',
+        });
+      });
+
+      it('GET spec-versions/:version refuses an absent draft with threads.specVersionNotFound', async () => {
+        const thread = await newThread('spec-versions-absent');
+
+        const res = await request(httpServer).get(`${versionsUrl(thread.id, world.repoId)}/9`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`).expect(404);
+
+        refusal(res, 'threads.specVersionNotFound.404');
+      });
+
+      it('GET spec-versions answers 401 without a token', async () => {
+        const thread = await newThread('spec-versions-unauth');
+
+        await request(httpServer).get(versionsUrl(thread.id, world.repoId)).expect(401);
       });
     });
 
@@ -6541,6 +6657,20 @@ describeIntegration('API Integration Tests', () => {
         .post('/api/fleet/runner/jobs/does-not-exist/thread-worktrees?leaseEpoch=1')
         .set('Authorization', `Bearer ${userAccessToken}`)
         .send({ repo: 'acme/app', feature: 'f' })
+        .expect(401);
+      refusal(res, 'fleet.runnerAuth.40000');
+    });
+  });
+
+  describe('US-002 Spec-version upload runner route', () => {
+    it('refuses a user token on the spec-version upload route with 401 fleet.runnerAuth', async () => {
+      // Like the open-worktree route above: the happy path needs a runner key holding a job (the DB-backed route
+      // tests live in test/integration/fleet/thread-spec-versions.integration.spec.ts); this pins the failure
+      // direction of the fail-closed guard on the new route — a user JWT is refused as a runner credential.
+      const res = await request(httpServer)
+        .post('/api/fleet/runner/jobs/does-not-exist/thread-spec-versions?leaseEpoch=1')
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ sha256: 'a'.repeat(64), content: 'abc' })
         .expect(401);
       refusal(res, 'fleet.runnerAuth.40000');
     });

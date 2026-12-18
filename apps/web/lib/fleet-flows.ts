@@ -12,7 +12,8 @@ export interface FleetFlowRolesDto {
 }
 
 export interface FleetFlowApprovalDto {
-  mode: 'REQUEST' | 'PRE_APPROVED'
+  /** `BUNDLE` is thread-spec-panel-flow US-006: one approval started the flows of several repositories. */
+  mode: 'REQUEST' | 'PRE_APPROVED' | 'BUNDLE'
   approverId: string | null
   approvedAt: string | null
   approvalRequestId: string | null

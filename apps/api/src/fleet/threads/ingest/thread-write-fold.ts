@@ -39,6 +39,12 @@ export interface WriteFoldPatch {
   prNumber?: number;
   prError?: string | null;
   specPublished?: boolean;
+  /**
+   * thread-spec-panel-flow US-003: the SHA-256 of the spec the last publish committed, as the runner reported it, or
+   * null when the line carried none (a publish with no committed spec, or a legacy runner) — the publish never
+   * pushes, so the forge cannot serve one and this is the panel's only link to the published text.
+   */
+  publishedSpecSha256?: string | null;
   lastWrite?: ThreadWriteResult;
   stale?: boolean;
 }
@@ -63,6 +69,8 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
         // US-011 (PUBLISH-ENH-2): no `pr` at all on a turn that asked for one, so the runner could not try.
         ...(!line.pr && state.openPr ? { prError: RUNNER_OUTDATED_PR_ERROR } : {}),
         specPublished: line.specPresent,
+        // US-003: an absent hash clears it, so a publish that carried no committed spec leaves no stale identity.
+        publishedSpecSha256: line.specSha256 ?? null,
         writtenPaths: [],
         lastWrite: {
           kind: 'published', jobId, at, sha: line.sha, paths: line.paths, ignored: line.ignored,

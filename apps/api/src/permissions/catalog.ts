@@ -70,7 +70,8 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
-  'fleet.flow.start',
+  // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
+  // left this list.
   // thread-mcp US-007 declared `project.mcp.connect` on the OAuth Connect route, so it left this list.
   // thread-images US-004 declared the two image upload routes, so `thread.image.upload` and
   // `thread.workspace.image.upload` left this list.

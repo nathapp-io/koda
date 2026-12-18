@@ -214,6 +214,7 @@ const pageChildStubs = (): Record<string, unknown> => {
     FleetThreadsThreadTodoPanel: child,
     FleetThreadsThreadComposer: child,
     FleetThreadsThreadFlowsPanel: child,
+    FleetThreadsThreadSpecPanel: child,
     FleetThreadsThreadStartFlow: child,
     FleetThreadsThreadPreApprovalCard: child,
   }

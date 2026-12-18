@@ -303,6 +303,55 @@ describe('US-006 daemon koda tools wiring', () => {
   });
 });
 
+describe('US-004 daemon thread spec version wiring', () => {
+  const envelope = (data: unknown): Response =>
+    new Response(JSON.stringify({ ret: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } });
+
+  /** The daemon's own fetch seam: /me and /sync answer, so the start needs no listening server. */
+  const daemonFetch = (): FetchFn => async (url) => {
+    if (url.endsWith('/me')) return envelope({ id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true });
+    if (url.endsWith('/sync')) return envelope({ jobAcks: [], commands: [], gitTokens: [], gitTokenErrors: [], unknownJobIds: [] });
+    return envelope({ content: 'unexpected', isError: true });
+  };
+
+  test('US-004: the thread host spec upload reaches ServerClient.uploadThreadSpecVersion with the same arguments', async () => {
+    const base = await tmp.make('thread-spec-wiring');
+    const home = resolveHome({}, join(base, 'home'));
+    // The unix socket path cap (100 bytes) rules out a child of the sandbox's deep $TMPDIR.
+    const socketDir = join(tmpdir(), 'ks');
+    // No capabilities block: the runner asks nax, which is what gives it a thread host at all.
+    const config = parseRunnerConfig({
+      serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'),
+      jobRetentionDays: 1, socketDir,
+    }, {});
+    const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
+    const seen: Array<{ jobId: string; leaseEpoch: number; repoId?: string; sha256: string; content: string }> = [];
+    const original = ServerClient.prototype.uploadThreadSpecVersion;
+    ServerClient.prototype.uploadThreadSpecVersion = async function (args) {
+      seen.push(args);
+      return { ok: true, version: 1, created: true };
+    };
+    const daemon = await startDaemon({
+      home, config, identity, log: createMemoryLogger(), fetchFn: daemonFetch(), nax: new FakeNaxCli({ version: '0.83.1' }),
+      tuning: { syncMinGapMs: 5, statusPollMs: 5, syncTimeoutMs: 2_000, ackPollMs: 5 }, executorFactory: () => new FakeExecutor(),
+    });
+    try {
+      const deps = Reflect.get(daemon.supervisor, 'deps') as { threads?: { host: ThreadHostDeps } };
+      const upload = deps.threads?.host.uploadThreadSpecVersion;
+      expect(typeof upload).toBe('function');
+      if (upload === undefined) return;
+      const answer = await upload({ jobId: 'j1', leaseEpoch: 3, repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ jobId: 'j1', leaseEpoch: 3, repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
+      expect(answer).toEqual({ ok: true, version: 1, created: true });
+    } finally {
+      ServerClient.prototype.uploadThreadSpecVersion = original;
+      await daemon.stop();
+      await rm(socketDir, { recursive: true, force: true });
+    }
+  });
+});
+
 /**
  * US-004 AC-5..AC-8: the idle wake through the production seam. `startDaemon` builds the real `SyncLoop` and the
  * real `Supervisor`; only the thread session and the server are fakes. The session's turn is held open until the

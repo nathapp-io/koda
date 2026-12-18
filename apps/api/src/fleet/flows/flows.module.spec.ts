@@ -22,7 +22,10 @@ import { PermissionService } from '../../permissions/permission.service';
 import { ThreadsService } from '../threads/threads.service';
 import { ApprovalCommandRegistry, type ApprovalCommand } from '../../approvals/approval-command.registry';
 import { FleetFlowStartCommand } from './fleet-flow-start.command';
+import { FleetFlowBundleCommand } from './fleet-flow-bundle.command';
+import { ThreadFlowBundlesController } from './thread-flow-bundles.controller';
 import { FleetFlowsService } from './fleet-flows.service';
+import { FleetFlowBundleService } from './fleet-flow-bundle.service';
 import { FlowsModule } from './flows.module';
 import { FLEET_FLOW_REPOSITORY } from './domain/fleet-flow.domain';
 import { PrismaFleetFlowRepository } from './prisma-fleet-flow.repository';
@@ -196,7 +199,13 @@ describe('FlowsModule', () => {
     // The create service is wired with the thread and repo services another module exports, not with
     // their repositories: a flows service that read either repository would break the layering.
     expect(testingModule.get(FleetFlowsService, { strict: false })).toBeInstanceOf(FleetFlowsService);
+    expect(testingModule.get(FleetFlowBundleService, { strict: false })).toBeInstanceOf(FleetFlowBundleService);
     expect(testingModule.get(FleetFlowsController, { strict: false })).toBeInstanceOf(FleetFlowsController);
+    // US-007: the bundle route's own command is wired beside the primary start command, under its variant.
+    expect(testingModule.get(ThreadFlowBundlesController)).toBeInstanceOf(ThreadFlowBundlesController);
+    expect(testingModule.get(FleetFlowBundleCommand, { strict: false })).toBeInstanceOf(FleetFlowBundleCommand);
+    expect(testingModule.get(ApprovalCommandRegistry).get('fleet.flow.start', 'rest:fleet-thread-flow.bundle'))
+      .toBeInstanceOf(FleetFlowBundleCommand);
     expect(testingModule.get(ApprovalCommandRegistry).get('fleet.flow.create', NAX_FLOW_CREATE_VARIANT)).toBeDefined();
     expect(testingModule.get(ProjectFlowsController)).toBeInstanceOf(ProjectFlowsController);
     expect(testingModule.get(FleetFlowOverviewService)).toBeInstanceOf(FleetFlowOverviewService);

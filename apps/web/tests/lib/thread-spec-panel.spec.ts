@@ -1,0 +1,140 @@
+import { describe, expect, test } from '@jest/globals'
+import { askTargets, draftAhead, openQuestions, panelWorktrees } from '~/lib/thread-spec-panel'
+import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
+
+/**
+ * thread-spec-panel-flow US-009: the pure panel logic — which worktrees the panel offers, whether the draft is
+ * ahead of the published spec, the spec's open questions and the lines a person can Ask about.
+ */
+
+const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 'th1',
+  repoId: 'r1',
+  repo: 'acme/app',
+  feature: 'f',
+  baseRef: 'main',
+  specPath: '.nax/features/f/spec.md',
+  writtenPaths: [],
+  publishedSha: null,
+  specPublished: false,
+  lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
+  handoff: { plan: null, run: null },
+  ...over,
+})
+
+const thread = (worktrees: ThreadWorktreeDto[] | undefined): Pick<ThreadDetailDto, 'worktrees'> =>
+  worktrees === undefined ? {} : { worktrees }
+
+/** One spec that exercises every ask target: headings, two AC lines, an open-questions section and a later section. */
+const SPEC = [
+  '# Draft spec',
+  '',
+  '## Goals',
+  '',
+  'The owner reads the draft.',
+  '',
+  '## Open Questions',
+  '',
+  '- Should the panel be read-only?',
+  '- Is the amber block enough?',
+  '',
+  '## Acceptance Criteria',
+  '',
+  '### US-001',
+  '',
+  '1. [unit] the panel shows the latest version.',
+  '2. [unit] the Ask button quotes the line.',
+  '',
+  '## Notes',
+  '',
+  '1. Not an acceptance criterion.',
+].join('\n')
+
+describe('US-009 panelWorktrees', () => {
+  test('AC-1: answers only the worktrees with a stored draft, in the thread order', () => {
+    const app = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2 })
+    const lib = worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: 1 })
+    const bare = worktree({ id: 'tw3', repoId: 'r3', repo: 'acme/bare', latestSpecVersion: null })
+
+    // The thread order is what the API sent, not the order the drafts arrived in.
+    expect(panelWorktrees(thread([app, bare, lib]))).toEqual([app, lib])
+    expect(panelWorktrees(thread([bare]))).toEqual([])
+    expect(panelWorktrees(thread([]))).toEqual([])
+  })
+
+  test('AC-14: answers [] for a thread whose worktrees are absent', () => {
+    expect(panelWorktrees(thread(undefined))).toEqual([])
+    expect(panelWorktrees({})).toEqual([])
+    expect(panelWorktrees(null)).toEqual([])
+  })
+})
+
+describe('US-009 draftAhead', () => {
+  test('AC-2: true when the latest draft differs from the published spec, false when they are equal', () => {
+    expect(draftAhead(worktree({ latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: 'b'.repeat(64) }))).toBe(true)
+    expect(draftAhead(worktree({ latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: 'a'.repeat(64) }))).toBe(false)
+  })
+
+  test('a draft is ahead while nothing has been published yet, and absent drafts are never ahead', () => {
+    expect(draftAhead(worktree({ latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: null }))).toBe(true)
+    expect(draftAhead(worktree({ latestSpecSha256: null, publishedSpecSha256: 'a'.repeat(64) }))).toBe(false)
+    expect(draftAhead(worktree())).toBe(false)
+  })
+})
+
+describe('US-009 openQuestions', () => {
+  test('AC-3: answers the body of the open-questions section up to the next level-two heading', () => {
+    expect(openQuestions(SPEC)).toBe('- Should the panel be read-only?\n- Is the amber block enough?')
+  })
+
+  test('AC-3: answers null when the spec has no open-questions section', () => {
+    expect(openQuestions('## Goals\n\nThe owner reads the draft.')).toBeNull()
+    expect(openQuestions('')).toBeNull()
+  })
+
+  test('the last section of the spec runs to the end, and an empty section answers an empty body', () => {
+    expect(openQuestions('## Open Questions\n\nOnly question.')).toBe('Only question.')
+    expect(openQuestions('## Open Questions\n\n## Goals\n\nx')).toBe('')
+  })
+
+  test('a heading inside a fenced code block neither starts nor ends the section', () => {
+    const fenced = ['## Open Questions', '', '```md', '## Not a heading', 'still the body', '```', '', 'last line'].join('\n')
+
+    expect(openQuestions(fenced)).toBe('```md\n## Not a heading\nstill the body\n```\n\nlast line')
+  })
+})
+
+describe('US-009 askTargets', () => {
+  test('AC-4: answers one target per heading and one per acceptance-criterion line, each with its quote', () => {
+    expect(askTargets(SPEC)).toEqual([
+      { kind: 'heading', text: '# Draft spec', quote: '> # Draft spec' },
+      { kind: 'heading', text: '## Goals', quote: '> ## Goals' },
+      { kind: 'heading', text: '## Open Questions', quote: '> ## Open Questions' },
+      { kind: 'heading', text: '## Acceptance Criteria', quote: '> ## Acceptance Criteria' },
+      { kind: 'heading', text: '### US-001', quote: '> ### US-001' },
+      { kind: 'criterion', text: '1. [unit] the panel shows the latest version.', quote: '> 1. [unit] the panel shows the latest version.' },
+      { kind: 'criterion', text: '2. [unit] the Ask button quotes the line.', quote: '> 2. [unit] the Ask button quotes the line.' },
+      { kind: 'heading', text: '## Notes', quote: '> ## Notes' },
+    ])
+  })
+
+  test('a numbered line outside the acceptance-criteria section is not a target', () => {
+    const content = ['## Steps', '', '1. Run the tests.', '2. Read the output.'].join('\n')
+
+    expect(askTargets(content)).toEqual([{ kind: 'heading', text: '## Steps', quote: '> ## Steps' }])
+  })
+
+  test('a heading inside a fenced code block is not a target, and a spec with no heading answers none', () => {
+    const fenced = ['## Goals', '', '```md', '## Inside the fence', '```'].join('\n')
+
+    expect(askTargets(fenced).map(target => target.text)).toEqual(['## Goals'])
+    expect(askTargets('just text\nwith two lines')).toEqual([])
+  })
+})

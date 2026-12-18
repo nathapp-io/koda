@@ -1,0 +1,200 @@
+import { createHash } from 'crypto';
+import { RunnerThreadSpecVersionService } from './runner-thread-spec-version.service';
+import type { ThreadSpecVersionLatest } from './domain/thread-spec-version.domain';
+
+/**
+ * thread-spec-panel-flow US-002: the upload route's own gates and the version numbering, over collaborators that
+ * answer what each case is about. The DB-backed route tests
+ * (`test/integration/fleet/thread-spec-versions.integration.spec.ts`) prove the same behaviour end to end; these
+ * cases pin the refusal order, the version numbering and the "writes nothing" property without a database.
+ */
+
+const sha = (content: string): string => createHash('sha256').update(Buffer.from(content, 'utf8')).digest('hex');
+
+const WORKTREE = {
+  id: 'w1', threadId: 'T', repoId: 'R', repo: 'acme/app', feature: 'f', baseRef: 'trunk',
+  specPath: '.nax/features/f/spec.md', writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
+  stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
+  prReviewJobId: null, prReviewError: null,
+  latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+};
+
+interface Setup {
+  threadsEnabled?: boolean;
+  command?: string;
+  threadId?: string | null;
+  state?: string;
+  runnerId?: string;
+  leaseEpoch?: number;
+  missingJob?: boolean;
+  closing?: boolean;
+  action?: string | null;
+  worktrees?: Array<typeof WORKTREE>;
+  latest?: ThreadSpecVersionLatest | null;
+}
+
+function setup(over: Setup = {}) {
+  const job = {
+    id: 'J', projectId: 'P', command: over.command ?? 'THREAD', threadId: over.threadId === undefined ? 'T' : over.threadId,
+    state: over.state ?? 'RUNNING', runnerId: over.runnerId ?? 'RUN', leaseEpoch: over.leaseEpoch ?? 1,
+  };
+  const jobs = {
+    lockById: vi.fn(async () => (over.missingJob === true ? null : job)),
+    findPendingCommand: vi.fn(async () => (over.closing === true ? { id: 'c1' } : null)),
+    findThreadTokenScope: vi.fn(async () => (over.action === null ? null : { threadId: 'T', kind: 'PROJECT' as const, action: over.action ?? 'SESSION' })),
+  };
+  const threads = { listWorktrees: vi.fn(async () => over.worktrees ?? [WORKTREE]) };
+  const versions = {
+    lockLatest: vi.fn(async () => (over.latest === undefined ? { version: null, sha256: null } : over.latest)),
+    insert: vi.fn(async (row: Record<string, unknown>) => ({ id: 'v1', createdAt: new Date('2027-01-22T00:00:00.000Z'), ...row })),
+    setLatest: vi.fn(async () => undefined),
+  };
+  const fence = { holds: vi.fn((candidate: { runnerId: string; leaseEpoch: number }, runnerId: string, epoch: number) => candidate.runnerId === runnerId && candidate.leaseEpoch === epoch) };
+  const txManager = { run: vi.fn(async (fn: () => Promise<unknown>) => await fn()), isInTransaction: () => true, getClient: () => undefined };
+  const service = new RunnerThreadSpecVersionService(
+    jobs as never, threads as never, versions as never, txManager as never, fence as never,
+    { threadsEnabled: over.threadsEnabled ?? true } as never,
+  );
+  return { service, jobs, threads, versions, fence, txManager };
+}
+
+const ABC = { sha256: sha('abc'), content: 'abc' };
+/** Branch fix B7: PostgreSQL TEXT and UTF-8 both refuse these, so the route rejects them as unusable input. */
+const NUL_CONTENT = 'a\0b';
+const SURROGATE_CONTENT = `a${String.fromCharCode(0xd800)}b`;
+const upload = (
+  h: ReturnType<typeof setup>,
+  over: { leaseEpoch?: string; body?: unknown } = {},
+) => h.service.upload('RUN', 'J', over.leaseEpoch === undefined ? '1' : over.leaseEpoch, over.body === undefined ? ABC : over.body);
+
+describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
+  it('stores the first draft as version 1 and mirrors it on the worktree', async () => {
+    const h = setup();
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(h.versions.insert).toHaveBeenCalledExactlyOnceWith({
+      worktreeId: 'w1', version: 1, content: 'abc', sha256: sha('abc'), bytes: 3, jobId: 'J',
+    });
+    expect(h.versions.setLatest).toHaveBeenCalledExactlyOnceWith('w1', { version: 1, sha256: sha('abc') });
+  });
+
+  it('answers created false with the stored version when the digest is unchanged, writing nothing', async () => {
+    const h = setup({ latest: { version: 2, sha256: sha('abc') } });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
+
+    expect(h.versions.insert).not.toHaveBeenCalled();
+    expect(h.versions.setLatest).not.toHaveBeenCalled();
+  });
+
+  it('numbers the next draft after the worktree\'s stored version and counts the content\'s UTF-8 bytes', async () => {
+    const h = setup({ latest: { version: 2, sha256: sha('abc') } });
+    const content = 'héllo';
+
+    await expect(upload(h, { body: { sha256: sha(content), content } })).resolves.toEqual({ ok: true, version: 3, created: true });
+
+    expect(h.versions.insert).toHaveBeenCalledExactlyOnceWith({
+      worktreeId: 'w1', version: 3, content, sha256: sha(content), bytes: 6, jobId: 'J',
+    });
+  });
+
+  it('addresses the named worktree of a thread that holds more than one', async () => {
+    const h = setup({ worktrees: [WORKTREE, { ...WORKTREE, id: 'w2', repoId: 'R2' }] });
+
+    await expect(upload(h, { body: { ...ABC, repoId: 'R2' } })).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(h.versions.lockLatest).toHaveBeenCalledExactlyOnceWith('w2');
+  });
+
+  it('answers no_worktree when the named repository holds none of the thread\'s worktrees', async () => {
+    const h = setup();
+
+    await expect(upload(h, { body: { ...ABC, repoId: 'other' } })).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.lockLatest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[], 'none'],
+    [[WORKTREE, { ...WORKTREE, id: 'w2', repoId: 'R2' }], 'two'],
+  ])('answers no_worktree without repoId for a thread with %s worktrees', async (worktrees) => {
+    const h = setup({ worktrees });
+
+    await expect(upload(h)).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('answers no_worktree when the worktree row is gone by the time it is locked', async () => {
+    const h = setup({ latest: null });
+
+    await expect(upload(h)).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('answers too_large for 262145 UTF-8 bytes, before it looks at the digest or a worktree', async () => {
+    const h = setup();
+    const content = 'a'.repeat(262_145);
+
+    await expect(upload(h, { body: { sha256: 'not-a-digest', content } })).resolves.toEqual({ ok: false, reason: 'too_large' });
+
+    expect(h.threads.listWorktrees).not.toHaveBeenCalled();
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('answers hash_mismatch for a digest that is not the content\'s, writing nothing', async () => {
+    const h = setup();
+
+    await expect(upload(h, { body: { sha256: sha('abcd'), content: 'abc' } })).resolves.toEqual({ ok: false, reason: 'hash_mismatch' });
+
+    expect(h.threads.listWorktrees).not.toHaveBeenCalled();
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an uppercase digest as hash_mismatch: the route compares the lowercase hex digest only', async () => {
+    const h = setup();
+
+    await expect(upload(h, { body: { sha256: sha('abc').toUpperCase(), content: 'abc' } }))
+      .resolves.toEqual({ ok: false, reason: 'hash_mismatch' });
+  });
+
+  it.each([
+    ['threads disabled', { threadsEnabled: false }, {}, 'threads.disabled', 409],
+    ['a stale lease', { leaseEpoch: 2 }, {}, 'fleet.fence', 409],
+    ['a job that is not a THREAD job', { command: 'PLAN' }, {}, 'fleet.notThreadJob', 409],
+    ['a THREAD job with no thread', { threadId: null }, {}, 'fleet.notThreadJob', 409],
+    ['a THREAD job that is ASSIGNED', { state: 'ASSIGNED' }, {}, 'fleet.jobState', 409],
+    ['a pending THREAD_CLOSE', { closing: true }, {}, 'threads.closing', 409],
+    ['a PUBLISH turn', { action: 'PUBLISH' }, {}, 'threads.sessionTurn', 409],
+    ['a DISCARD turn', { action: 'DISCARD' }, {}, 'threads.sessionTurn', 409],
+    ['no turn at all', { action: null }, {}, 'threads.sessionTurn', 409],
+    ['no leaseEpoch', {}, { leaseEpoch: '' }, 'threads.input', 400],
+    ['a non-numeric leaseEpoch', {}, { leaseEpoch: 'x' }, 'threads.input', 400],
+    ['a non-object body', {}, { body: 'abc' }, 'threads.input', 400],
+    ['an array body', {}, { body: [] }, 'threads.input', 400],
+    ['a body without sha256', {}, { body: { content: 'abc' } }, 'threads.input', 400],
+    ['a non-string sha256', {}, { body: { sha256: 1, content: 'abc' } }, 'threads.input', 400],
+    ['a body without content', {}, { body: { sha256: sha('abc') } }, 'threads.input', 400],
+    ['a correct digest over content holding a NUL', {}, {
+      body: { sha256: sha(NUL_CONTENT), content: NUL_CONTENT },
+    }, 'threads.input', 400],
+    ['a correct digest over content holding an unpaired surrogate', {}, {
+      body: { sha256: sha(SURROGATE_CONTENT), content: SURROGATE_CONTENT },
+    }, 'threads.input', 400],
+    ['an empty repoId', {}, { body: { ...ABC, repoId: '' } }, 'threads.input', 400],
+    ['a job id that does not exist', { missingJob: true }, {}, 'fleet.jobs', 404],
+  ] as Array<[string, Setup, { leaseEpoch?: string; body?: unknown }, string, number]>)(
+    'answers %s as %i %s and writes nothing',
+    async (_name, over, call, prefix, status) => {
+      const h = setup(over);
+
+      await expect(upload(h, call)).rejects.toMatchObject({ status, prefix });
+
+      expect(h.versions.insert).not.toHaveBeenCalled();
+      expect(h.versions.setLatest).not.toHaveBeenCalled();
+    },
+  );
+});

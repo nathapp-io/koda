@@ -11,10 +11,13 @@ import { ProjectAccessModule } from '../../projects/project-access.module';
 import { PrismaFleetFlowRepository } from './prisma-fleet-flow.repository';
 import { FLEET_FLOW_REPOSITORY } from './domain/fleet-flow.domain';
 import { FleetFlowStartCommand } from './fleet-flow-start.command';
+import { FleetFlowBundleCommand } from './fleet-flow-bundle.command';
 import { FleetFlowsService } from './fleet-flows.service';
+import { FleetFlowBundleService } from './fleet-flow-bundle.service';
 import { FleetFlowPublishListener } from './fleet-flow-publish.listener';
 import { ThreadPreApprovalController } from './thread-preapproval.controller';
 import { ThreadFlowsController } from './thread-flows.controller';
+import { ThreadFlowBundlesController } from './thread-flow-bundles.controller';
 import { FlowRouteCommands } from './flow-route.commands';
 import { FleetFlowsController } from './fleet-flows.controller';
 import { ProjectFlowsController } from './project-flows.controller';
@@ -36,7 +39,7 @@ import { TicketsModule } from '../../tickets/tickets.module';
 import { FleetFlowStopTicketSubscriber } from './fleet-flow-stop-ticket.subscriber';
 
 @Module({
-  controllers: [ThreadPreApprovalController, ThreadFlowsController, FleetFlowsController, ProjectFlowsController, ProjectFlowOverviewController],
+  controllers: [ThreadPreApprovalController, ThreadFlowsController, ThreadFlowBundlesController, FleetFlowsController, ProjectFlowsController, ProjectFlowOverviewController],
   // ThreadsModule owns the thread-entry guards (`lockForFlow`); FleetReposModule owns the repo row lock
   // the nax entry serialises on; ApprovalEngineModule owns the ask both entries open.
   imports: [ApprovalEngineModule, AuthRepositoryModule, AuditLogModule, FleetActivityModule, FleetReposModule, GitBrokerModule, ProjectsModule, ProjectAccessModule, ThreadsModule, PrismaModule, FleetJobsModule, FleetReviewsModule, FleetRulingsModule, OutboxModule, FleetTicketsModule, TicketsModule],
@@ -44,8 +47,10 @@ import { FleetFlowStopTicketSubscriber } from './fleet-flow-stop-ticket.subscrib
     PrismaFleetFlowRepository,
     { provide: FLEET_FLOW_REPOSITORY, useExisting: PrismaFleetFlowRepository },
     FleetFlowStartCommand,
+    FleetFlowBundleCommand,
     FlowRouteCommands,
     FleetFlowsService,
+    FleetFlowBundleService,
     FleetFlowOverviewService,
     FleetFlowPublishListener,
     PrismaFleetFlowStepRepository,
@@ -55,7 +60,7 @@ import { FleetFlowStopTicketSubscriber } from './fleet-flow-stop-ticket.subscrib
     FleetFlowTicker,
     FleetFlowStopTicketSubscriber,
   ],
-  exports: [FleetFlowsService],
+  exports: [FleetFlowsService, FleetFlowBundleService],
 })
 export class FlowsModule implements OnModuleInit {
   constructor(private readonly registry: ApprovalCommandRegistry, private readonly start: FleetFlowStartCommand) {}

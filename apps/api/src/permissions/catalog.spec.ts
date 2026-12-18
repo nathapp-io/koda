@@ -469,8 +469,10 @@ describe('PERMISSION_CATALOG', () => {
     expect(findCatalogEntry('agent.read')?.scope).toBe('any');
   });
 
-  it('US-001 AC-10: flow start remains pending until its route is declared', () => {
-    expect(PENDING_SURFACE_KEYS.has('fleet.flow.start')).toBe(true);
+  it('US-001 AC-10: flow start is no longer a pending surface key', () => {
+    // The key waited for a surface until thread-spec-panel-flow US-008: the `koda_start_flow` write tool
+    // declares `fleet.flow.start`, so the contract test would report a pending declaration.
+    expect(PENDING_SURFACE_KEYS.has('fleet.flow.start')).toBe(false);
   });
 
   it('US-009 AC-1: flow answer is project-scoped and medium risk', () => {

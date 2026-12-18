@@ -29,6 +29,17 @@ export interface ToolContext {
   can(key: string): Promise<boolean>;
 }
 
+/**
+ * thread-spec-panel-flow US-008 / branch fix B2: a write tool's preview, when what the user approves includes data the
+ * tool resolved from the world (never from the caller's word). `text` is the card the user reads; `proposal` is the
+ * immutable snapshot stored frozen with the approval request and handed back to `execute`, so execution runs the
+ * values the card showed rather than recomputing them after the fact.
+ */
+export interface ToolPreview {
+  text: string;
+  proposal?: unknown;
+}
+
 export interface AssistantTool<I = unknown> {
   /** One of KODA_TOOL_DESCRIPTORS. */
   descriptor: KodaToolDescriptor;
@@ -38,12 +49,20 @@ export interface AssistantTool<I = unknown> {
    * check.
    */
   key: string;
+  /**
+   * thread-spec-panel-flow US-008: the command-registry variant this tool's approval command registers under, for
+   * a key whose primary command another writer already owns — `fleet.flow.start` is the flow start ask's, which
+   * runs the flow the ask was opened for, so `koda_start_flow` registers beside it. The gate stores the variant on
+   * the request and the execution looks the command up by the same pair; absent, the tool owns the key's primary
+   * command as every other write tool does.
+   */
+  commandVariant?: string;
   /** 1d2-D3: `workspace` tools run only in WORKSPACE threads and take no `project`; absent means `project`. */
   scope?: 'project' | 'workspace';
   /** 2a-D2: a `write` tool is previewed and proposed, never executed; absent means `read`. */
   kind?: 'read' | 'write';
   /** 2a-D2: what the user approves, so a `write` tool must have one. The executor calls it instead of `execute`. */
-  preview?(ctx: ToolContext, input: I): Promise<string>;
+  preview?(ctx: ToolContext, input: I): Promise<string | ToolPreview>;
   /**
    * US-014 F1: the write's external reads (a forge call), which the approval engine runs *outside* its
    * transaction; the returned callback is the mutation it runs inside it. Absent means `execute` does both,
@@ -52,7 +71,8 @@ export interface AssistantTool<I = unknown> {
   prepare?(ctx: ToolContext, input: I): Promise<() => Promise<string>>;
   /** Throws ToolInputError(reason) for input the tool cannot use. */
   parse(input: unknown): I;
-  execute(ctx: ToolContext, input: I): Promise<string>;
+  /** `proposal` is what the approved request stored from `preview`'s ToolPreview, if it returned one. */
+  execute(ctx: ToolContext, input: I, proposal?: unknown): Promise<string>;
 }
 
 export interface ToolResult {

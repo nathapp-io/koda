@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdir, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import type { Git, GitResult } from '../executor/git';
+import { ThreadEventWriter } from './thread-event-writer';
 import { publishThreadDocs } from './thread-publish';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
 import { THREAD_PR_LIMITS } from '@nathapp/fleet-protocol';
@@ -17,7 +19,7 @@ describe('publishThreadDocs PR reservation (US-009)', () => {
     await mkdir(join(worktree, '.git'));
     const repoId = 'r'.repeat(36);
     const ignored = Array.from({ length: 200 }, (_, i) => `missing/${i}`);
-    const line = () => ({ type: 'published', at: '9999-12-31T23:59:59.999Z', sha: 'f'.repeat(64), paths: [], ignored, specPresent: false });
+    const line = () => ({ type: 'published', at: '9999-12-31T23:59:59.999Z', sha: 'f'.repeat(64), paths: [], ignored, specPresent: true, specSha256: 'f'.repeat(64) });
     let remaining = 65_536 - Buffer.byteLength(`${JSON.stringify(line())}\n`);
     for (let i = 0; remaining > 0; i++) {
       const extra = Math.min(512 - ignored[i].length, remaining);
@@ -94,5 +96,83 @@ describe('publishThreadDocs PR reservation (US-009)', () => {
     });
     expect(result).toMatchObject({ ok: false });
     expect(commitCalled).toBe(false);
+  });
+});
+
+describe('publishThreadDocs committed spec hash (US-004)', () => {
+  const head = 'a'.repeat(40);
+  const committed = 'b'.repeat(40);
+  const specPath = 'docs/spec.md';
+
+  /** A publish of one doc over a fake git whose `cat-file` and `show` the test answers, written to a real stream. */
+  async function publishAndWrite(options: { specPresent: boolean; show: GitResult | 'throw' }) {
+    const worktree = await realpath(await tmp.make('publish-spec-hash'));
+    await mkdir(join(worktree, '.git'));
+    let commitDone = false;
+    const git: Git = {
+      ok: async (args) => {
+        if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${worktree}\n`;
+        if (args[0] === 'status') return `?? ${specPath}\0`;
+        if (args[0] === 'rev-parse' && args[1] === 'HEAD') return commitDone ? `${committed}\n` : `${head}\n`;
+        if (args.includes('commit')) { commitDone = true; return ''; }
+        if (args[0] === 'add') return '';
+        throw new Error(`unexpected git.ok: ${args.join(' ')}`);
+      },
+      run: async (args) => {
+        if (args[0] === 'show-ref') return { code: 1, stdout: '', stderr: '' };
+        if (args[0] === 'update-ref') return ok();
+        if (args[0] === 'cat-file') return options.specPresent ? ok() : { code: 1, stdout: '', stderr: '' };
+        if (args[0] === 'show') {
+          if (options.show === 'throw') throw new Error('git show failed');
+          return options.show;
+        }
+        throw new Error(`unexpected git.run: ${args.join(' ')}`);
+      },
+    };
+    const result = await publishThreadDocs({
+      git, mutex: { acquire: async () => () => {}, isLocked: () => false }, repoKey: 'repo', worktree,
+      feature: 'feat', threadId: 'thread-1', title: 'title', identity: { name: 'Test', email: 'test@example.com' },
+      mode: 'full',
+    });
+    if (!result.ok) throw new Error(`publish failed: ${result.reason} ${result.detail ?? ''}`);
+    const writerPath = join(await tmp.make('publish-spec-line'), 'stream.jsonl');
+    const writer = new ThreadEventWriter({
+      filePath: writerPath, jobId: 'job-1', leaseEpoch: 1, logs: { wake: () => undefined },
+      now: () => new Date('2026-01-02T03:04:05.000Z'), sleep: async () => undefined,
+    });
+    expect(writer.published(result)).toBe('published');
+    const line = JSON.parse((await readFile(writerPath, 'utf8')).trim()) as Record<string, unknown>;
+    return { result, line };
+  }
+
+  test('AC-11: a published committed spec writes the SHA-256 of the committed file', async () => {
+    const { result, line } = await publishAndWrite({ specPresent: true, show: { code: 0, stdout: 'abc', stderr: '' } });
+    const sha256 = createHash('sha256').update('abc', 'utf8').digest('hex');
+    expect(result).toMatchObject({ ok: true, specPresent: true, specSha256: sha256 });
+    expect(line).toMatchObject({ type: 'published', specPresent: true, specSha256: sha256 });
+  });
+
+  test('AC-12: a publish with no committed spec writes a line without specSha256', async () => {
+    const { result, line } = await publishAndWrite({ specPresent: false, show: { code: 0, stdout: 'abc', stderr: '' } });
+    expect(result).toMatchObject({ ok: true, specPresent: false });
+    expect('specSha256' in result).toBe(false);
+    expect(line).toMatchObject({ type: 'published', specPresent: false });
+    expect('specSha256' in line).toBe(false);
+    // The omission is the missing spec's, not the seam's: the same fixture with a committed spec does hash it.
+    const committedSpec = await publishAndWrite({ specPresent: true, show: { code: 0, stdout: 'abc', stderr: '' } });
+    expect(committedSpec.line.specSha256).toBe(createHash('sha256').update('abc', 'utf8').digest('hex'));
+  });
+
+  test('AC-16: a failing git show of the committed spec still publishes, without specSha256', async () => {
+    for (const show of [{ code: 128, stdout: '', stderr: 'fatal' }, 'throw' as const]) {
+      const { result, line } = await publishAndWrite({ specPresent: true, show });
+      expect(result).toMatchObject({ ok: true, specPresent: true });
+      expect('specSha256' in result).toBe(false);
+      expect(line).toMatchObject({ type: 'published', specPresent: true });
+      expect('specSha256' in line).toBe(false);
+    }
+    // A `git show` that answers is hashed: the omission above is the failure's, not the seam's.
+    const hashed = await publishAndWrite({ specPresent: true, show: { code: 0, stdout: 'abc', stderr: '' } });
+    expect(hashed.line.specSha256).toBe(createHash('sha256').update('abc', 'utf8').digest('hex'));
   });
 });

@@ -112,6 +112,12 @@ describe('fleet flow detail page (US-006)', () => {
     mounted.unmount()
   })
 
+  test('AC-8 BUNDLE approval mode uses its localized value label', async () => {
+    const { mounted } = await mountPage({ flow: flow({ approval: { mode: 'BUNDLE', approverId: 'owner', approvedAt: '2026-01-02T03:04:05.000Z', approvalRequestId: null } }) })
+    expect(mounted.text()).toContain('fleet.flows.detail.approvalModeValue.BUNDLE')
+    mounted.unmount()
+  })
+
   test('AC-4 pending approval links to approvals', async () => {
     const { mounted } = await mountPage({ flow: flow({ state: 'PENDING', approval: { mode: 'REQUEST', approverId: null, approvedAt: null, approvalRequestId: 'a-1' } }) })
     expect(mounted.text()).toContain('fleet.flows.detail.pendingApproval')

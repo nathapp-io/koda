@@ -59,6 +59,8 @@ export interface ThreadPublishedLine {
   readonly paths: string[];
   readonly ignored: string[];
   readonly specPresent: boolean;
+  /** US-004: the SHA-256 of the committed spec when `specPresent`; absent when there is none or it could not be read. */
+  readonly specSha256?: string;
   /** US-010: the draft PR this publication opened (or found), or why it could not. */
   readonly pr?: ThreadPublishedPr;
   /** US-013: the worktree's repository for a PROJECT publish; absent for a REPO thread's single worktree. */
@@ -471,6 +473,7 @@ export class ThreadEventWriter {
       paths: [...result.paths],
       ignored: [...result.ignored],
       specPresent: result.specPresent,
+      ...(result.specSha256 === undefined ? {} : { specSha256: result.specSha256 }),
       ...(result.pr === undefined ? {} : { pr: result.pr }),
       ...repo,
     };

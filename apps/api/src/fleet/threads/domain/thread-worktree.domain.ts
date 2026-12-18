@@ -36,6 +36,17 @@ export interface ThreadWorktreeRecord {
   prRequestedByType: string | null;
   prReviewJobId: string | null;
   prReviewError: string | null;
+  /**
+   * thread-spec-panel-flow US-002: the newest spec draft the runner uploaded for this checkout and its lowercase hex
+   * SHA-256 — both null before the first upload.
+   */
+  latestSpecVersion: number | null;
+  latestSpecSha256: string | null;
+  /**
+   * thread-spec-panel-flow US-003: the SHA-256 of the spec the last publish committed, as the runner reported it on
+   * its `published` line, or null when that publish had no committed spec.
+   */
+  publishedSpecSha256: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,6 +71,9 @@ export interface ThreadWorktreeRow {
   prRequestedByType: string | null;
   prReviewJobId: string | null;
   prReviewError: string | null;
+  latestSpecVersion: number | null;
+  latestSpecSha256: string | null;
+  publishedSpecSha256: string | null;
   createdAt: Date;
   updatedAt: Date;
   repo?: { owner: string; name: string } | null;

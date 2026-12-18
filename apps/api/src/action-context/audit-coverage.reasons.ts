@@ -18,6 +18,7 @@ export const BOOKKEEPING_REASONS = {
   'fleet.pr-attribution-claim': 'The once-per-job claim before the attribution comment.',
   'fleet.log-chunk': 'The stream metadata of an uploaded log chunk.',
   'thread.transcript': "The thread transcript folded from a runner's stream, and the ingest cursor; a `turn_end` records `system.thread.ingest` itself.",
+  'thread.spec-version': "A thread worktree's spec draft the runner uploads at a turn end, and the worktree's latest-version mirror; the draft is content folded from the runner's turn like `thread.transcript`, and the turn's outcome records its own entry.",
   'fleet.ingest-queue': 'A bundle ingest claim, retry or failure mark.',
   'fleet.ingest-progress': 'The activity row reporting how many bundles a backfill or rerun queued, including zero.',
   'fleet.analytics-progress': 'The activity row reporting analytics deletion counts, including a deletion that found no rows.',

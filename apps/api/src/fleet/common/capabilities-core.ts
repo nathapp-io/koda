@@ -334,6 +334,9 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(threadNativeCatalog ? { threadNativeCatalog } : {}),
     ...(threadAcpModelEfforts ? { threadAcpModelEfforts } : {}),
     ...(raw.threadWorktrees === true ? { threadWorktrees: true as const } : {}),
+    // thread-spec-panel-flow US-002: absent on a runner that cannot upload spec drafts; any value other than the
+    // literal `true` is dropped rather than fatal, exactly like `threadWorktrees` and `threadModes` below.
+    ...(raw.threadSpecVersions === true ? { threadSpecVersions: true as const } : {}),
     ...(raw.threadModes === true ? { threadModes: true as const } : {}),
     ...(threadWrite === true ? { threadWrite: true as const } : {}),
     ...(projectThreads === true ? { projectThreads: true as const } : {}),

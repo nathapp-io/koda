@@ -22,7 +22,7 @@ import { join } from 'path';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
-import { KODA_TOOL_DESCRIPTORS } from '../../../src/fleet/assistant/koda-tool-descriptors';
+import { kodaToolDescriptorsFor } from '../../../src/fleet/assistant/koda-tool-descriptors';
 import { LOG_STORE, LogStore, logKey } from '../../../src/fleet/logs/log-store';
 import { ThreadIngestor } from '../../../src/fleet/threads/ingest/thread-ingestor';
 import { resetDb } from '../../helpers/reset-db';
@@ -327,7 +327,9 @@ describeIntegration('fleet assistant runner tool route (PG, US-005)', () => {
     const res = await sync(koda.apiKey, { capabilities: threadCaps({ kodaTools: true, projectThreads: true }) });
 
     const thread = assignOf(res, jobId).thread as { kodaTools: Array<{ name: string }> };
-    expect(thread.kodaTools.map((tool) => tool.name)).toEqual(KODA_TOOL_DESCRIPTORS.map((tool) => tool.name));
+    // thread-spec-panel-flow US-008: a REPO thread's catalog ends with koda_start_flow.
+    const expected = kodaToolDescriptorsFor('REPO');
+    expect(thread.kodaTools.map((tool) => tool.name)).toEqual(expected.map((tool) => tool.name));
   });
 
   it('AC-13: a SESSION ASSIGN on a runner without kodaTools carries no kodaTools key', async () => {

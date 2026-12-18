@@ -298,6 +298,8 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         threadMcpOAuth: true,
         threadPublishPr: true,
         threadSteer: true,
+        // US-004: this runner uploads each worktree's drafted spec to the API, so a thread may show the draft.
+        threadSpecVersions: true,
         // C10 US-010: this machine's nax asks koda for provider keys, so a job here needs no `nax auth` per provider.
         // The key is always present while `boundReport` measures, so the byte budget (and therefore every trimming
         // decision) is the same with and without a helper; it is stripped again below when there is none.

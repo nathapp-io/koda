@@ -29,6 +29,12 @@ const SPEC_SHA_RE = /^[a-f0-9]{40}$/;
 /** Who asked for the flow: the principal the start request is opened on behalf of. */
 export interface FlowCreator { type: 'USER' | 'AGENT'; id: string }
 
+/**
+ * Who approved a bundle of flows at once (thread-spec-panel-flow US-006), and the approval request
+ * that authorised it — null for a direct human, who needs no request.
+ */
+export interface FlowBundleApproval { approverId: string; requestId: string | null }
+
 /** The validated create body (US-006) plus the entry-specific fields each route resolves. */
 export interface CreateFlowInput {
   entry: FleetFlowEntry;
@@ -53,14 +59,18 @@ export interface CreateFlowContext { projectId: string; now?: Date }
 
 export interface CreatedFlow { flow: FleetFlowRecord; approvalRequestId: string | null }
 
-/** The branch, sha and runner a flow pins, plus the tick that may start it without an approval. */
-interface FlowTarget {
+/** The branch, sha and runner a flow pins: everything an insert needs that the route did not supply. */
+export interface ResolvedFlowTarget {
   projectId: string;
   repoId: string;
   threadId: string | null;
   branch: string;
   specSha: string;
   pinnedRunnerId: string | null;
+}
+
+/** A flow target plus the tick that may start it without an approval. */
+interface FlowTarget extends ResolvedFlowTarget {
   /** A tick that covers this flow; null when the flow must ask. */
   tick: { userId: string } | null;
 }
@@ -177,7 +187,7 @@ export class FleetFlowsService {
   /** Re-evaluate a committed publication. Later-state coordination belongs to F3. */
   async respec(event: ThreadSpecPublishedEvent): Promise<void> {
     // The unlocked lookup selects the project/flow only; state and sha are re-read under locks.
-    const target = await this.flows.findLiveForThread(event.threadId);
+    const target = await this.flows.findLiveForThread(event.threadId, event.repoId);
     if (!target || target.repoId !== event.repoId) return;
     await this.txManager.run(async () => {
       const thread = await this.threads.lockForFlowTransition(target.projectId, event.threadId, target.repoId);
@@ -235,24 +245,7 @@ export class FleetFlowsService {
         ? await this.lockThreadEntry(input, creator, context.projectId)
         : await this.lockNaxEntry(input, context.projectId);
 
-      const created = await this.flows.create({
-        projectId: target.projectId,
-        repoId: target.repoId,
-        threadId: target.threadId,
-        entry: input.entry,
-        createdByType: creator.type,
-        createdById: creator.id,
-        branch: target.branch,
-        specSha: target.specSha,
-        pinnedRunnerId: target.pinnedRunnerId,
-        reviewerRole: input.roles.reviewer,
-        supervisorRole: input.roles.supervisor,
-        costCapUsd: input.costCapUsd,
-        approvalMode: null,
-        features: input.features,
-        // The handoff record travels with the flow, never with a feature input.
-        ...(input.handoff ? { handoff: input.handoff } : {}),
-      });
+      const created = await this.insertFlow(target, input, creator);
 
       // The flow is either started by the tick it consumed or left waiting on the start ask; the ask
       // and the tick both commit with the insert.
@@ -260,17 +253,70 @@ export class FleetFlowsService {
         ? await this.askStart(created, creator, now)
         : await this.consumeTick(created, target.tick.userId, now);
 
-      await this.audit.record({
-        key: 'fleet.flow.create', resourceType: 'flow', resourceId: flow.id, projectId: flow.projectId,
-        summary: `${flow.entry} flow create`,
-      });
-      await this.activity.record({
-        actorType: creator.type, actorId: creator.id, action: 'flow.created', entityType: 'flow',
-        entityId: flow.id, projectId: flow.projectId,
-        payload: { flowId: flow.id, entry: flow.entry, featureCount: flow.features.length, state: flow.state },
-      });
+      await this.recordCreated(flow, creator);
 
       return { flow, approvalRequestId: flow.approvalRequestId };
+    });
+  }
+
+  /**
+   * thread-spec-panel-flow US-006: the already-approved insert of a repository bundle. The flow is
+   * written exactly as `create` writes it and then approved by the bundle's approval — it neither
+   * opens a `fleet.flow.start` ask nor spends the thread's tick, so N flows start under one approval.
+   * The caller owns the bundle's transaction and has already locked the thread and refused a stale or
+   * busy repository; a failure here rolls back every flow of the bundle.
+   */
+  async createApproved(
+    target: ResolvedFlowTarget,
+    input: CreateFlowInput,
+    creator: FlowCreator,
+    approval: FlowBundleApproval,
+  ): Promise<FleetFlowRecord> {
+    const now = new Date();
+    return this.txManager.run(async () => {
+      const created = await this.insertFlow(target, input, creator);
+      const flow = await this.flows.approve(created.id, {
+        mode: 'BUNDLE', approverId: approval.approverId, approvedAt: now, approvalRequestId: approval.requestId,
+      });
+
+      await this.recordCreated(flow, creator);
+
+      return flow;
+    });
+  }
+
+  /** The insert both create paths share: the flow and its features, PENDING and unapproved. */
+  private insertFlow(target: ResolvedFlowTarget, input: CreateFlowInput, creator: FlowCreator): Promise<FleetFlowRecord> {
+    return this.flows.create({
+      projectId: target.projectId,
+      repoId: target.repoId,
+      threadId: target.threadId,
+      entry: input.entry,
+      createdByType: creator.type,
+      createdById: creator.id,
+      branch: target.branch,
+      specSha: target.specSha,
+      pinnedRunnerId: target.pinnedRunnerId,
+      reviewerRole: input.roles.reviewer,
+      supervisorRole: input.roles.supervisor,
+      costCapUsd: input.costCapUsd,
+      approvalMode: null,
+      features: input.features,
+      // The handoff record travels with the flow, never with a feature input.
+      ...(input.handoff ? { handoff: input.handoff } : {}),
+    });
+  }
+
+  /** The audit and activity every created flow records, whichever approval started it. */
+  private async recordCreated(flow: FleetFlowRecord, creator: FlowCreator): Promise<void> {
+    await this.audit.record({
+      key: 'fleet.flow.create', resourceType: 'flow', resourceId: flow.id, projectId: flow.projectId,
+      summary: `${flow.entry} flow create`,
+    });
+    await this.activity.record({
+      actorType: creator.type, actorId: creator.id, action: 'flow.created', entityType: 'flow',
+      entityId: flow.id, projectId: flow.projectId,
+      payload: { flowId: flow.id, entry: flow.entry, featureCount: flow.features.length, state: flow.state },
     });
   }
 

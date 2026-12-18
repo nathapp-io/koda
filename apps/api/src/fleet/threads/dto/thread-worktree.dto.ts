@@ -10,6 +10,11 @@ import type { ChatThreadHandoff, ThreadWriteResult } from '../domain/chat-thread
  * and `repo` as `owner/name`), the branch (`feature`, `baseRef`), the published spec (`specPath`, `specPublished`),
  * the files write_doc touched (`writtenPaths`), the last Publish or Discard (`lastWrite`), whether the runner reported
  * the checkout stale (`stale`), and the PR and review state. Per-worktree handoff is added by US-006.
+ *
+ * thread-spec-panel-flow US-003: the spec identities live here too — the newest draft the runner uploaded
+ * (`latestSpecVersion`, `latestSpecSha256`) and the hash of the spec the last publish committed
+ * (`publishedSpecSha256`), which is the panel's only link to a published spec (a thread publish never pushes, so the
+ * forge cannot serve one).
  */
 export class ThreadWorktreeDto {
   @ApiPropertyOptional({ type: 'object', properties: { plan: { type: 'object', nullable: true, additionalProperties: true }, run: { type: 'object', nullable: true, additionalProperties: true } } }) handoff?: ChatThreadHandoff;
@@ -28,6 +33,18 @@ export class ThreadWorktreeDto {
   @ApiProperty({ description: 'A publish has carried this worktree\'s feature spec' }) specPublished: boolean;
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: true, description: 'The last Publish or Discard result' }) lastWrite: ThreadWriteResult | null;
   @ApiProperty({ description: 'The runner reported this checkout stale' }) stale: boolean;
+  @ApiProperty({
+    nullable: true, type: Number,
+    description: 'The newest spec draft the runner uploaded for this checkout; null before the first upload',
+  }) latestSpecVersion: number | null;
+  @ApiProperty({
+    nullable: true, type: String,
+    description: 'Lowercase hex SHA-256 of the newest uploaded draft; null before the first upload',
+  }) latestSpecSha256: string | null;
+  @ApiProperty({
+    nullable: true, type: String,
+    description: 'Lowercase hex SHA-256 of the spec the last publish committed; null when that publish carried none',
+  }) publishedSpecSha256: string | null;
   @ApiProperty({ nullable: true, type: String }) prUrl: string | null;
   @ApiProperty({ nullable: true, type: Number }) prNumber: number | null;
   @ApiProperty({ nullable: true, type: String }) prError: string | null;

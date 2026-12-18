@@ -122,3 +122,51 @@ describe('parseThreadLine write-path lines (US-002)', () => {
     });
   });
 });
+
+describe('parseThreadLine published specSha256 (US-003)', () => {
+  it('US-003 AC-1: keeps a 64-character lowercase hex specSha256 on a published line', () => {
+    expect(parseThreadLine(JSON.stringify({
+      type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: true, specSha256: SHA64,
+    }))).toEqual({
+      type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: true, specSha256: SHA64,
+    });
+  });
+
+  it('US-003: a legacy published line without specSha256 carries no specSha256 key', () => {
+    const parsed = parseThreadLine(JSON.stringify({ type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: false }));
+
+    expect(parsed).toEqual({ type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: false });
+    expect(parsed).not.toHaveProperty('specSha256');
+  });
+
+  it('US-003 AC-4: rejects a published line whose specSha256 is xyz', () => {
+    expect(parseThreadLine(JSON.stringify({
+      type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: true, specSha256: 'xyz',
+    }))).toEqual({ bad: true });
+  });
+
+  it.each([
+    ['an uppercase digest', 'A'.repeat(64)],
+    ['a 40-character digest', 'a'.repeat(40)],
+    ['a 63-character digest', 'a'.repeat(63)],
+    ['a 65-character digest', 'a'.repeat(65)],
+    ['an empty string', ''],
+    ['a number', 7],
+    ['null', null],
+    ['an object', { sha: SHA64 }],
+  ])('US-003 AC-4: rejects a published line whose specSha256 is %s', (_description, specSha256) => {
+    expect(parseThreadLine(JSON.stringify({
+      type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: true, specSha256,
+    }))).toEqual({ bad: true });
+  });
+
+  it('US-003: keeps specSha256 alongside a PR outcome and the line own at', () => {
+    expect(parseThreadLine(JSON.stringify({
+      type: 'published', at: '2026-10-15T00:00:00.000Z', sha: SHA40, paths: ['docs/a.md'], ignored: [], specPresent: true,
+      specSha256: SHA64, pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true }, repoId: 'r1',
+    }))).toEqual({
+      type: 'published', at: '2026-10-15T00:00:00.000Z', sha: SHA40, paths: ['docs/a.md'], ignored: [], specPresent: true,
+      specSha256: SHA64, pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true }, repoId: 'r1',
+    });
+  });
+});

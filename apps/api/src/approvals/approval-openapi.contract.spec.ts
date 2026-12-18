@@ -155,6 +155,8 @@ const gatedOperations = [
   ['post', '/api/projects/{slug}/threads/{id}/run'],
   ['post', '/api/projects/{slug}/threads/{id}/stop'],
   ['post', '/api/projects/{slug}/threads/{id}/flows'],
+  // thread-spec-panel-flow US-007: the thread flow bundle is gated under fleet.flow.create.
+  ['post', '/api/projects/{slug}/threads/{id}/flow-bundles'],
   ['post', '/api/projects/{slug}/threads/{id}/end-session'],
   ['post', '/api/projects/{slug}/threads/{id}/move'],
   ['post', '/api/projects/{slug}/threads/{id}/answer'],
@@ -222,7 +224,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 166 gated operations', () => {
+describe('OpenAPI contract for 167 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -329,9 +331,9 @@ describe('OpenAPI contract for 166 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 166 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 167 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(166);
+    expect(expected).toHaveLength(167);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });
