@@ -65,13 +65,11 @@ const THREAD_MOVE_HANDOFF_MAX_PAGES = 20;
 const DONE_PR_STATES: string[] = ['merged', 'closed'];
 
 /**
- * worktree-cleanup US-003: the most worktrees one sync lists as done. A runner reports back the worktrees it
- * removed, and that report takes those rows out of the query, so a longer backlog drains over consecutive syncs.
+ * worktree-cleanup US-003: the most done worktrees one sync lists. The limit counts the worktrees the runner may
+ * actually clean up (the query already excludes the live-flow ones), and a runner reports back what it removed,
+ * which takes those rows out of the query — so a longer backlog drains over consecutive syncs.
  */
 const MAX_DONE_WORKTREES = 100;
-
-/** worktree-cleanup US-003: a `(threadId, repoId)` pair as one set key; neither id can hold the NUL separator. */
-const worktreeKey = (threadId: string | null, repoId: string): string => `${threadId ?? ''}\u0000${repoId}`;
 
 /** A stored `PROJECT` or `WORKSPACE` reads as itself; anything else (missing on old rows, or unknown) is a REPO thread. */
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
@@ -623,38 +621,34 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
-   * worktree-cleanup US-003 (see `chat-thread.domain.ts`). The live-flow check is one `groupBy` of the distinct
-   * `(threadId, repoId)` pairs that hold a live flow, so a worktree's repository is excluded without an unbounded
-   * read and without restating `isLiveFlowState`.
+   * worktree-cleanup US-003 (see `chat-thread.domain.ts`). The live-flow exclusion is part of the query, so the page
+   * limit counts eligible rows only: a worktree held back by a live flow can never be reported for removal, so a
+   * page of them must not fill the window and starve the eligible worktrees that sort after them on every sync.
    */
   async doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]> {
-    const rows = await this.prisma.client.threadWorktree.findMany({
-      where: {
-        removedAt: null,
-        prState: { in: DONE_PR_STATES },
-        thread: { kind: 'PROJECT', status: 'ACTIVE', runnerId },
-      },
-      orderBy: [{ threadId: 'asc' }, { repoId: 'asc' }],
-      take: MAX_DONE_WORKTREES,
-      select: { threadId: true, repoId: true, feature: true, prHeadSha: true },
-    });
-    if (rows.length === 0) return [];
-    const liveFlows = await this.prisma.client.fleetFlow.groupBy({
-      by: ['threadId', 'repoId'],
-      where: {
-        threadId: { in: [...new Set(rows.map((row) => row.threadId))] },
-        state: { in: [...LIVE_FLOW_STATES] },
-      },
-    });
-    const live = new Set(liveFlows.map((flow) => worktreeKey(flow.threadId, flow.repoId)));
-    return rows
-      .filter((row) => !live.has(worktreeKey(row.threadId, row.repoId)))
-      .map((row) => ({
-        threadId: row.threadId,
-        repoId: row.repoId,
-        feature: row.feature,
-        ...(row.prHeadSha !== null ? { headSha: row.prHeadSha } : {}),
-      }));
+    const rows = await this.prisma.client.$queryRaw<Array<{ threadId: string; repoId: string; feature: string; prHeadSha: string | null }>>`
+      SELECT w."threadId" AS "threadId", w."repoId" AS "repoId", w."feature" AS "feature", w."prHeadSha" AS "prHeadSha"
+        FROM "ThreadWorktree" w
+        JOIN "ChatThread" t ON t."id" = w."threadId"
+       WHERE w."removedAt" IS NULL
+         AND w."prState" IN (${Prisma.join(DONE_PR_STATES)})
+         AND t."kind" = 'PROJECT'
+         AND t."status" = 'ACTIVE'
+         AND t."runnerId" = ${runnerId}
+         AND NOT EXISTS (
+           SELECT 1 FROM "FleetFlow" f
+            WHERE f."threadId" = w."threadId"
+              AND f."repoId" = w."repoId"
+              AND f."state" IN (${Prisma.join([...LIVE_FLOW_STATES])})
+         )
+       ORDER BY w."threadId" ASC, w."repoId" ASC
+       LIMIT ${MAX_DONE_WORKTREES}`;
+    return rows.map((row) => ({
+      threadId: row.threadId,
+      repoId: row.repoId,
+      feature: row.feature,
+      ...(row.prHeadSha !== null ? { headSha: row.prHeadSha } : {}),
+    }));
   }
 
   /**

@@ -296,7 +296,7 @@ describeIntegration('runner sync (PG)', () => {
       request(server).post('/api/fleet/runner/sync').set({ Authorization: `Bearer ${key}` }).send(body as object);
 
     interface WorktreeSeed {
-      feature?: string; prState?: string | null; prHeadSha?: string | null; removedAt?: Date | null;
+      threadId?: string; feature?: string; prState?: string | null; prHeadSha?: string | null; removedAt?: Date | null;
       writtenPaths?: string[]; runnerId?: string; kind?: string; status?: string;
     }
 
@@ -305,6 +305,7 @@ describeIntegration('runner sync (PG)', () => {
       const feature = over.feature ?? `wt-u3-${++seq}`;
       const kind = over.kind ?? 'PROJECT';
       const thread = await prisma.chatThread.create({ data: {
+        ...(over.threadId !== undefined ? { id: over.threadId } : {}),
         projectId: world.projectId, kind, repoId: kind === 'REPO' ? world.repoId : null, baseRef: 'trunk', feature,
         title: feature, createdById: world.ids.dev, backend: { kind: 'native' }, skills: [],
         specPath: `.nax/features/${feature}/spec.md`, runnerId: over.runnerId ?? cleaner.runnerId,
@@ -485,6 +486,36 @@ describeIntegration('runner sync (PG)', () => {
       const res = await cleanSync();
       expect(listed(res, repoThread.thread.id)).toEqual([]);
       expect(listed(res, archived.thread.id)).toEqual([]);
+    });
+
+    it('lists an eligible worktree sorted behind a full page of flow-blocked ones', async () => {
+      // Finding F1: the sync lists at most one page of done worktrees, so a page-sized prefix of worktrees held back
+      // by live flows must not fill that page — they can never be reported for removal, and would starve everything
+      // that sorts after them on every sync.
+      const blocked = Array.from({ length: 120 }, (_, i) => `zz-u3-blocked-${String(i).padStart(3, '0')}`);
+      await prisma.chatThread.createMany({ data: blocked.map((id, i) => ({
+        id, projectId: world.projectId, kind: 'PROJECT', repoId: null, baseRef: 'trunk', feature: `blocked-${i}`,
+        title: `blocked-${i}`, createdById: world.ids.dev, backend: { kind: 'native' }, skills: [],
+        specPath: `.nax/features/blocked-${i}/spec.md`, runnerId: cleaner.runnerId,
+      })) });
+      await prisma.threadWorktree.createMany({ data: blocked.map((threadId, i) => ({
+        threadId, repoId: world.repoId, feature: `blocked-${i}`, baseRef: 'trunk',
+        specPath: `.nax/features/blocked-${i}/spec.md`, prState: 'merged', prHeadSha: 'abc',
+      })) });
+      await prisma.fleetFlow.createMany({ data: blocked.map((threadId, i) => ({
+        projectId: world.projectId, repoId: world.repoId, threadId, entry: 'THREAD', createdByType: 'USER',
+        createdById: world.ids.dev, branch: `feat/blocked-${i}`, specSha: 'a'.repeat(40), setSha: 'a'.repeat(40),
+        reviewerRole: 'native:m1', supervisorRole: 'native:m1', costCapUsd: 5, state: 'RUNNING',
+      })) });
+      // `zzz-…` sorts after every `zz-u3-blocked-…`, so it is the row a capped page of raw candidates would cut.
+      const eligible = await seedWorktree({ threadId: 'zzz-u3-eligible', prState: 'merged', prHeadSha: 'abc' });
+
+      const res = await cleanSync();
+      expect(listed(res, eligible.thread.id)).toEqual([
+        { threadId: 'zzz-u3-eligible', repoId: world.repoId, feature: eligible.feature, headSha: 'abc' },
+      ]);
+      // The blocked worktrees stay out: each one's (threadId, repoId) still holds a live flow.
+      for (const id of [blocked[0], blocked[1], blocked[blocked.length - 1]]) expect(listed(res, id)).toEqual([]);
     });
   });
 });
