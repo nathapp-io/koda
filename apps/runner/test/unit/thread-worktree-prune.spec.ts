@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createGit, GitError } from '../../src/executor/git';
@@ -8,7 +8,7 @@ import type { MemoryLogger } from '../../src/logger';
 import { createMemoryLogger } from '../../src/logger';
 import { repoDirFor } from '../../src/paths/safe-segment';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
-import { threadMetaPath, threadProjectWorktreeDir } from '../../src/thread/thread-paths';
+import { threadMetaPath, threadProjectWorktreeDir, threadProjectWorktreesDir } from '../../src/thread/thread-paths';
 import { updateThreadWorktrees, writeThreadMeta } from '../../src/thread/thread-worktree';
 import { pruneThreadWorktrees, type PruneThreadWorktreesInput } from '../../src/thread/thread-worktree-prune';
 import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
@@ -472,5 +472,29 @@ describe('thread worktree prune pass (US-007)', () => {
     expect(existsSync(w.dir)).toBe(true);
     expect(await f.entries('T')).toEqual([{ repoId: 'r1', repoDir: w.repoDir, dir: outside, lastUsedAt: NOW - DAY }]);
     expect(f.log.lines.some((line) => line.level === 'warn')).toBe(true);
+  });
+
+  test('F1: a stat failure other than ENOENT keeps the entry and warns instead of dropping it', async () => {
+    const f = await setup();
+    const worktreesDir = threadProjectWorktreesDir(f.homeDir, 'T');
+    // A regular file where a path component should be a directory: stat answers ENOTDIR, not ENOENT.
+    const blocker = join(worktreesDir, 'acme', 'r1');
+    await mkdir(dirname(blocker), { recursive: true });
+    await writeFile(blocker, 'not a directory\n');
+    const repoDir = repoDirFor(f.workspaceRoot, 'acme', 'r1');
+    const dir = join(blocker, 'wt');
+    await writeThreadMeta(f.homeDir, 'T', {
+      worktrees: [{ repoId: 'r1', repoDir, dir, lastUsedAt: NOW - DAY }],
+    });
+
+    const result = await pruneThreadWorktrees(pruneInput(f, {
+      doneWorktrees: [{ threadId: 'T', repoId: 'r1', feature: 'feat1' }],
+    }));
+
+    expect(result.removed).toEqual([]);
+    expect(result.clones).toEqual([]);
+    expect(await f.entries('T')).toEqual([{ repoId: 'r1', repoDir, dir, lastUsedAt: NOW - DAY }]);
+    expect(f.log.lines.some((line) =>
+      line.level === 'warn' && line.fields['threadId'] === 'T' && line.fields['repoId'] === 'r1')).toBe(true);
   });
 });

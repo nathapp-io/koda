@@ -48,8 +48,12 @@ interface LocalBranch {
 
 const doneKey = (threadId: string, repoId: string): string => `${threadId}\u0000${repoId}`;
 
+/** Only ENOENT proves the directory is gone; a permission or I/O error is raised so the entry is kept. */
 async function pathExists(path: string): Promise<boolean> {
-  return stat(path).then(() => true, () => false);
+  return stat(path).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
 }
 
 /** True only when `candidate` is strictly inside `root`, as the archive prune checks before touching a path. */
