@@ -1328,6 +1328,20 @@ export class ThreadJobRun {
     return this.closeDeadlineMs;
   }
 
+  /**
+   * R-M1: waits for the queued live publications, but for at most one fresh `threadCloseTimeoutMs`: up to
+   * `MAX_QUEUED_PUBLISHES` git publishes must not hold a cancelled session RUNNING. A publication still running when
+   * the wait ends keeps running and writes its own line if the run still accepts it; the close goes on without it.
+   */
+  private async waitForLivePublish(): Promise<void> {
+    const publish = this.livePublish;
+    if (publish === null || !publish.publishing) return;
+    const settled = await this.settleWithin(publish.wait(), this.freshCloseDeadline());
+    if (!settled && !this.halted) {
+      this.deps.log.warn('thread live publish did not finish within the close budget', { jobId: this.jobId, leaseEpoch: this.leaseEpoch });
+    }
+  }
+
   /** A fresh budget for a wait that is not the close (an abandon, a close before RUNNING): it is not part of one. */
   private freshCloseDeadline(): number {
     return this.deps.now().getTime() + this.deps.tuning.threadCloseTimeoutMs;
@@ -1903,7 +1917,7 @@ export class ThreadJobRun {
       this.stopIdle();
       // A halt that lands before the close does: the row is left as it stands and nothing more is written.
       if (this.halted) return;
-      await this.livePublish?.wait();
+      await this.waitForLivePublish();
       if (this.halted) return;
       const deadlineMs = this.openCloseBudget();
       if (this.turnRunning) {
@@ -1920,15 +1934,18 @@ export class ThreadJobRun {
       }
       if (this.halted) return;
       // US-004: the pending pass and one final pass before the session closes, on their own budget: a hung upload
-      // spends it and the close goes on. This wait is the last place a draft of this session can reach the API.
+      // spends it and the close goes on. This wait is the last place a draft of this session can reach the API. R-M2:
+      // the pass is not part of the close budget, so the session close gets back whatever the pass spent.
+      const specPassStart = this.deps.now().getTime();
       if (this.specUploader !== null) {
-        const settled = await this.settleWithin(this.specUploader.close(), this.deps.now().getTime() + THREAD_SPEC_UPLOAD_CLOSE_MS);
+        const settled = await this.settleWithin(this.specUploader.close(), specPassStart + THREAD_SPEC_UPLOAD_CLOSE_MS);
         if (!settled && !this.halted) {
           this.deps.log.warn('thread spec upload did not finish within the close budget', { jobId: this.jobId, leaseEpoch: this.leaseEpoch });
         }
       }
       if (this.halted) return;
-      await this.closeHeldSession(deadlineMs);
+      const specPassMs = Math.max(0, this.deps.now().getTime() - specPassStart);
+      await this.closeHeldSession(deadlineMs + specPassMs);
       // A halt that landed while the turn settled or the session closed: nothing after this writes a stream line.
       if (this.halted) return;
       const writer = this.writer;

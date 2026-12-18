@@ -123,6 +123,19 @@ describe('ThreadLivePublish queue (#687)', () => {
     expect(armedCount()).toBe(1);
   });
 
+  test('R-M1 a cancel between the commands skips the queued publication', async () => {
+    let cancelled = false;
+    const { p, log, open, armedCount } = queued({ cancelled: () => cancelled });
+    p.command({ repoId: 'a' }); p.command({ repoId: 'b' });
+    await flush();
+    cancelled = true;
+    open(0);
+    await p.wait();
+    expect(log).toEqual(['start:a', 'end:a']);
+    expect(p.publishing).toBe(false);
+    expect(armedCount()).toBe(1);
+  });
+
   test('a stop between the commands leaves the second publication doing nothing', async () => {
     let stopped = false;
     const { p, log, open, armedCount } = queued({ stopped: () => stopped });

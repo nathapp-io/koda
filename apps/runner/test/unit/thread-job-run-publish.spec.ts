@@ -177,6 +177,17 @@ test('US-006 AC-12, AC-13: close waits for pending publish and idle does not clo
   expect(ctx.journal.getJob('thread-publish-1',1)?.state).toBe('COMPLETED'); ctx.journal.close();
 });
 
+test('R-M1: a publish that never settles does not hold the close past the close budget', async () => {
+  const ctx = setup(); const { started: startedRun } = await started(ctx); ctx.run.command('THREAD_PUBLISH', {});
+  await waitFor(() => ctx.calls.length === 2);
+  expect(ctx.run.command('THREAD_CLOSE', {})).toEqual({ result: 'ok' });
+  await waitFor(() => ctx.clock.sleepingFor(tuning.threadCloseTimeoutMs));
+  ctx.clock.advance(tuning.threadCloseTimeoutMs);
+  // The row ends while the publication still owns the worktree; `start` itself waits for it before it returns.
+  await waitFor(() => ctx.journal.getJob('thread-publish-1',1)?.state === 'COMPLETED');
+  ctx.gate.resolve(); await startedRun; ctx.journal.close();
+});
+
 test('US-006 AC-14, AC-15: stale is announced and idle closes after publish settles', async () => {
   const ctx = setup({ stale: true }); const { started: startedRun } = await started(ctx); expect(await stream(ctx)).toContainEqual(expect.objectContaining({ type: 'session_started', stale: true }));
   ctx.run.command('THREAD_PUBLISH', {}); ctx.gate.resolve(); await Bun.sleep(10); ctx.clock.advance(tuning.threadIdleMs); await startedRun;
