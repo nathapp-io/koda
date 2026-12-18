@@ -40,14 +40,21 @@ const unpublished = (worktree: ThreadWorktreeDto) => worktree.writtenPaths.lengt
 // Branch fix B8: each step needs the keys its route requires, with the creator/any-row ownership rule the publish
 // route applies. The publish route additionally steers a live session's publish into that turn and takes only its
 // requester's word for it (`threads.sessionOtherPrincipal` otherwise), so an otherwise authorized viewer who is not
-// that requester still gets a disabled control. A gate only hides or disables the control; every API refusal still
-// renders through extractApiError.
+// that requester still gets a disabled control. That rule compares the principal's type too: the DTO answers a
+// non-USER requester (an agent's own session) with a null `requesterUserId`, which is not this viewer's either.
+// No live session leaves the control to the permission and ownership rules. A gate only hides or disables the
+// control; every API refusal still renders through extractApiError.
 const isCreator = computed(() => props.thread.createdById === auth.user.value?.id)
-const liveSessionRequester = computed(() => {
+/** The requester of the RUNNING session on this thread (null when the API maps one away, e.g. an agent's own), or undefined when no session is live. */
+const liveSessionRequester = computed<string | null | undefined>(() => {
   const job = props.thread.activeJob
-  return job?.state === 'RUNNING' ? job.requesterUserId ?? null : null
+  return job?.state === 'RUNNING' ? job.requesterUserId ?? null : undefined
 })
-const ownsLiveSession = computed(() => liveSessionRequester.value === null || liveSessionRequester.value === auth.user.value?.id)
+const ownsLiveSession = computed(() => {
+  const requester = liveSessionRequester.value
+  if (requester === undefined) return true
+  return requester !== null && requester === auth.user.value?.id
+})
 const canPublish = computed(() => ownsLiveSession.value && (isCreator.value
   ? permissions.value.hasOwn('thread.publish')
   : permissions.value.has('thread.publish')))

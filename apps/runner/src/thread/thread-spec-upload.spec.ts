@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createMemoryLogger, type MemoryLogger } from '../logger';
@@ -8,6 +9,7 @@ import {
   openSpecForUpload,
   openSpecInRoot,
   ThreadSpecUploader,
+  type SpecOpenHost,
   type ThreadSpecTarget,
   type ThreadSpecUploadCall,
   type UploadThreadSpecVersionFn,
@@ -30,10 +32,17 @@ async function writeSpec(dir: string, feature: string, content: string | Buffer)
   return path;
 }
 
-function uploader(dir: string, feature: string, log: MemoryLogger, upload: UploadThreadSpecVersionFn): ThreadSpecUploader {
+function uploader(
+  dir: string,
+  feature: string,
+  log: MemoryLogger,
+  upload: UploadThreadSpecVersionFn,
+  host?: SpecOpenHost,
+): ThreadSpecUploader {
   const target: ThreadSpecTarget = { dir, feature };
   return new ThreadSpecUploader({
     jobId: 'job-1', leaseEpoch: 2, upload, targets: () => [target], log, now: () => 0, sleep: async () => undefined,
+    ...(host === undefined ? {} : { host }),
   });
 }
 
@@ -169,6 +178,94 @@ describe('ThreadSpecUploader path safety (branch fix B3)', () => {
     } finally {
       await anchored.root.close();
     }
+  });
+
+  /**
+   * Branch fix B3 (D-3): the descent exists on Linux and the kernel's atomic refusal on Darwin. A host with neither
+   * must refuse the read — the pathname fallback re-checked components after the fact, which cannot confine a read
+   * that races an ancestor replacement. The spec below is a real, readable file, so a fallback would have uploaded it.
+   */
+  test('branch fix B3 (D-3): a host with no descriptor traversal refuses instead of opening by pathname', async () => {
+    const dir = await tmp.make('spec-no-traversal');
+    await writeSpec(dir, 'f', 'the checked draft');
+    const { calls, upload } = spyUpload();
+    const log = createMemoryLogger();
+    const host: SpecOpenHost = { atomicPathOpen: false, descriptorTraversal: null };
+
+    const opened = await openSpecForUpload(dir, 'f', undefined, host);
+    expect(opened.ok).toBe(false);
+    if (!opened.ok) expect(opened.reason).toBe('error');
+
+    await uploader(dir, 'f', log, upload, host).pass();
+    expect(calls).toEqual([]);
+    expect(log.lines.some((line) => line.level === 'warn' && /could not be read/i.test(line.message))).toBe(true);
+  });
+
+  test('branch fix B3 (D-3): a descriptor traversal that fails unexpectedly is not retried by pathname', async () => {
+    const dir = await tmp.make('spec-traversal-error');
+    await writeSpec(dir, 'f', 'the checked draft');
+    const { calls, upload } = spyUpload();
+    const log = createMemoryLogger();
+    let asked = 0;
+    const host: SpecOpenHost = {
+      atomicPathOpen: false,
+      descriptorTraversal: async () => {
+        asked += 1;
+        return { ok: false, reason: 'error', error: 'EIO: descriptor traversal failed' };
+      },
+    };
+
+    await uploader(dir, 'f', log, upload, host).pass();
+
+    expect(asked).toBe(1);
+    expect(calls).toEqual([]);
+    expect(log.lines.some((line) => line.level === 'warn' && /could not be read/i.test(line.message))).toBe(true);
+  });
+
+  test('branch fix B3 (D-3): the atomic path open is retained for a host that offers it', async () => {
+    const dir = await tmp.make('spec-atomic-path');
+    await writeSpec(dir, 'f', 'the checked draft');
+    const { calls, upload } = spyUpload();
+    const log = createMemoryLogger();
+    const host: SpecOpenHost = { atomicPathOpen: true, descriptorTraversal: null };
+
+    await uploader(dir, 'f', log, upload, host).pass();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ content: 'the checked draft' });
+  });
+
+  /**
+   * Branch fix B11 (D-5): opening a FIFO with `O_RDONLY` alone parks until a writer appears, stalling every later
+   * pass of this job behind it. `O_NONBLOCK` answers at once and the regular-file check refuses it; a real spec
+   * restored at the path is uploaded by the next pass.
+   */
+  test('branch fix B11 (D-5): a FIFO at the spec path is refused at once and the next pass recovers', async () => {
+    const dir = await tmp.make('spec-fifo');
+    const featureDir = join(dir, '.nax', 'features', 'f');
+    await mkdir(featureDir, { recursive: true });
+    const path = join(featureDir, 'spec.md');
+    execFileSync('mkfifo', [path]);
+    const { calls, upload } = spyUpload();
+    const log = createMemoryLogger();
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const blocked = new Promise<'blocked'>((resolve) => { timer = setTimeout(() => resolve('blocked'), 2_000); });
+    const opened = await Promise.race([openSpecForUpload(dir, 'f'), blocked]);
+    clearTimeout(timer);
+    expect(opened).not.toBe('blocked');
+    if (opened === 'blocked' || opened.ok) throw new Error('expected the FIFO to be refused');
+    expect(opened.reason).toBe('not-file');
+
+    await uploader(dir, 'f', log, upload).pass();
+    expect(calls).toEqual([]);
+    expect(log.lines.some((line) => line.level === 'warn' && /not a regular file/i.test(line.message))).toBe(true);
+
+    await rm(path);
+    await writeFile(path, 'after the fifo');
+    await uploader(dir, 'f', log, upload).pass();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ content: 'after the fifo' });
   });
 
   /**

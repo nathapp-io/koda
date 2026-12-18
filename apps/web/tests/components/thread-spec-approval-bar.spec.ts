@@ -256,6 +256,22 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     own.app.unmount()
   })
 
+  test('branch fix B8: a RUNNING session the API maps to no requester (an agent\'s own) disables the control', async () => {
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] })]
+    // The API answers `requesterUserId: null` for a non-USER requester, and refuses this viewer's publish with
+    // threads.sessionOtherPrincipal: the control must not be offered at all.
+    const agentSession = () => ({ activeJob: { id: 'job-1', state: 'RUNNING', requesterUserId: null } })
+
+    const blocked = await mount({ rows, keys: ['thread.publish'], userId: 'u1', thread: thread(rows, agentSession()) })
+    expect(blocked.app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(true)
+    blocked.app.unmount()
+
+    // Without a live session the same viewer keeps the control.
+    const idle = await mount({ rows, keys: ['thread.publish'], userId: 'u1', thread: thread(rows, { activeJob: null }) })
+    expect(idle.app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    idle.app.unmount()
+  })
+
   test('AC-7, AC-9: sends one bundle with default roles and shows the approval wait response', async () => {
     const { app, post } = await mount({ rows: [wt('r1')], response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
     await click(app.one('[data-testid="bundle-action"]'))

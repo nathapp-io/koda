@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { ref, computed, watch, nextTick } from 'vue'
 import { loadSfc, loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
@@ -176,6 +176,17 @@ function mountInbox(options: MountOptions) {
   }
   return { app, api, toast, replace, start, stop, settle, byId, rowEl, toggle, poll: () => pollTask(), live: () => live }
 }
+
+/**
+ * The first mount of the real inbox compiles it and every module it imports, which is slow on a loaded
+ * machine (this suite runs beside the other packages' suites). The warm-up pays that cost in a hook with
+ * its own budget, so the first test's 5 s budget never carries it.
+ */
+beforeAll(async () => {
+  const warm = mountInbox({ get: jest.fn(async () => pageOf([])) })
+  await warm.settle()
+  warm.app.unmount()
+}, 60_000)
 
 describe('ApprovalRequestInbox — tabs and rows', () => {
   test('AC-3: the All tab requests one page of 20 and no status', async () => {

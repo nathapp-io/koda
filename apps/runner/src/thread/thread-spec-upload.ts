@@ -60,6 +60,8 @@ export interface ThreadSpecUploaderOptions {
   readonly sleep: Sleep;
   /** The whole budget `close` may spend; defaults to `THREAD_SPEC_UPLOAD_CLOSE_MS`. */
   readonly closeMs?: number;
+  /** The host's symlink-safe open capabilities; defaults to the running host. */
+  readonly host?: SpecOpenHost;
 }
 
 /** Why a spec file could not be opened for upload (branch fix B3). */
@@ -116,7 +118,24 @@ type PathCheck =
   | { status: 'symlink' }
   | { status: 'error'; error: string };
 
-type HandleOpen = { readonly ok: true; readonly handle: FileHandle } | SpecReadRefusal;
+export type HandleOpen = { readonly ok: true; readonly handle: FileHandle } | SpecReadRefusal;
+
+/**
+ * Branch fix B3 (D-3): the symlink-safe open the running host can actually offer. Linux descends through
+ * `/proc/self/fd`, so each component is opened relative to its parent's descriptor; Darwin refuses a symlink
+ * anywhere on the path inside the open itself (`O_NOFOLLOW_ANY`). A host that offers neither is refused rather than
+ * falling back to a pathname open, whose after-the-fact component and inode checks cannot confine the read. The
+ * seam lets a test exercise both refusal branches without a second machine.
+ */
+export interface SpecOpenHost {
+  /** True when the kernel refuses a symlink in *any* component of a path atomically (Darwin's `O_NOFOLLOW_ANY`). */
+  readonly atomicPathOpen: boolean;
+  /**
+   * Opens `dirs` from the anchored root and `file` below the last one through a chain of descriptors, or refuses.
+   * Null when this host has no descriptor traversal at all; the read is then refused.
+   */
+  readonly descriptorTraversal: ((root: SpecRootAnchor, dirs: readonly string[], file: string) => Promise<HandleOpen>) | null;
+}
 
 /**
  * XNU's `O_NOFOLLOW_ANY` (bsd/sys/fcntl.h): `open(2)` refuses a symlink in *any* component of the path, atomically,
@@ -127,11 +146,14 @@ const O_NOFOLLOW_ANY = 0x20000000;
 /**
  * A hostile or broken symlink anywhere on the spec's path is refused by the open itself, not by a later check.
  * Darwin's flag covers the final component too and is rejected as EINVAL when combined with `O_NOFOLLOW`.
+ *
+ * Branch fix B11: `O_NONBLOCK` rides on the final open as well, so a FIFO standing at the spec path cannot park the
+ * open indefinitely and stall this job's serialized upload passes; the handle is then refused by the regular-file
+ * check in `openSpecInRoot`. A regular file ignores the flag.
  */
 function specOpenFlags(): number {
-  return process.platform === 'darwin'
-    ? constants.O_RDONLY | O_NOFOLLOW_ANY
-    : constants.O_RDONLY | constants.O_NOFOLLOW;
+  const base = constants.O_RDONLY | constants.O_NONBLOCK;
+  return process.platform === 'darwin' ? base | O_NOFOLLOW_ANY : base | constants.O_NOFOLLOW;
 }
 
 let procFdProbe: Promise<boolean> | null = null;
@@ -142,6 +164,16 @@ function hasProcFd(): Promise<boolean> {
   procFdProbe ??= access('/proc/self/fd', constants.R_OK | constants.X_OK).then(() => true, () => false);
   return procFdProbe;
 }
+
+/** The running host: Darwin's atomic any-component refusal, else the `/proc/self/fd` descriptor chain where it exists. */
+const DEFAULT_HOST: SpecOpenHost = {
+  atomicPathOpen: process.platform === 'darwin',
+  descriptorTraversal: async (root, dirs, file) => (
+    (await hasProcFd())
+      ? openFromDescriptorChain(root, dirs, file)
+      : { ok: false, reason: 'error', error: 'no symlink-safe open on this host: /proc/self/fd is unavailable' }
+  ),
+};
 
 /**
  * Opens the checkout root as a directory descriptor. The canonical path is opened `O_DIRECTORY | O_NOFOLLOW`, so a
@@ -173,6 +205,7 @@ export async function openSpecInRoot(
   root: SpecRootAnchor,
   feature: string,
   maxBytes: number = THREAD_SPEC_MAX_BYTES,
+  host: SpecOpenHost = DEFAULT_HOST,
 ): Promise<OpenSpecResult> {
   try {
     // Refuses a feature that is not a plain path segment before any path is built.
@@ -180,7 +213,7 @@ export async function openSpecInRoot(
   } catch (error) {
     return { ok: false, reason: 'refused-path', error: errorMessage(error) };
   }
-  const opened = await openSpecHandle(root, ['.nax', 'features', feature], SPEC_FILE);
+  const opened = await openSpecHandle(root, ['.nax', 'features', feature], SPEC_FILE, host);
   if (!opened.ok) return opened;
   const handle = opened.handle;
   let keep = false;
@@ -212,23 +245,34 @@ export async function openSpecForUpload(
   dir: string,
   feature: string,
   maxBytes: number = THREAD_SPEC_MAX_BYTES,
+  host: SpecOpenHost = DEFAULT_HOST,
 ): Promise<OpenSpecResult> {
   const anchored = await anchorSpecRoot(dir);
   if (!anchored.ok) return anchored;
   try {
-    return await openSpecInRoot(anchored.root, feature, maxBytes);
+    return await openSpecInRoot(anchored.root, feature, maxBytes, host);
   } finally {
     await anchored.root.close().catch(() => undefined);
   }
 }
 
-/** The descriptor chain where the host offers it, one symlink-refusing path open otherwise. */
-async function openSpecHandle(root: SpecRootAnchor, dirs: readonly string[], file: string): Promise<HandleOpen> {
-  if (!(await hasProcFd())) return openFromPath(root, dirs, file);
-  const chained = await openFromDescriptorChain(root, dirs, file);
-  // A host that cannot descend through `/proc/self/fd` at all is no better served by reporting the failure than by
-  // taking the path open: a missing path and a symlink are already refusals, so only an unexpected failure lands here.
-  return !chained.ok && chained.reason === 'error' ? openFromPath(root, dirs, file) : chained;
+/**
+ * Branch fix B3 (D-3): the one choice of how the spec is opened. A host with the kernel's atomic any-component
+ * refusal (Darwin) opens one path; every other host must descend through descriptors. A traversal refusal is final:
+ * a pathname open's component and inode re-checks are not a confinement guarantee, so it is never selected as a
+ * fallback, and a host with no descriptor traversal at all refuses the read out of hand.
+ */
+async function openSpecHandle(
+  root: SpecRootAnchor,
+  dirs: readonly string[],
+  file: string,
+  host: SpecOpenHost,
+): Promise<HandleOpen> {
+  if (host.atomicPathOpen) return openFromPath(root, dirs, file);
+  if (host.descriptorTraversal === null) {
+    return { ok: false, reason: 'error', error: 'no symlink-safe open on this host' };
+  }
+  return host.descriptorTraversal(root, dirs, file);
 }
 
 /**
@@ -246,8 +290,9 @@ async function openFromDescriptorChain(root: SpecRootAnchor, dirs: readonly stri
       opened.push(child.handle);
       parent = child.handle;
     }
-    // Awaited so the file handle exists before the directory descriptors are closed below.
-    return await openBelow(parent, file, 0);
+    // Awaited so the file handle exists before the directory descriptors are closed below. Branch fix B11:
+    // `O_NONBLOCK` on the file itself, so a FIFO on the spec path answers at once and is refused as not a file.
+    return await openBelow(parent, file, constants.O_NONBLOCK);
   } finally {
     for (const handle of opened) await handle.close().catch(() => undefined);
   }
@@ -449,7 +494,7 @@ export class ThreadSpecUploader {
     };
     let opened: OpenSpecResult;
     try {
-      opened = await openSpecForUpload(target.dir, target.feature);
+      opened = await openSpecForUpload(target.dir, target.feature, THREAD_SPEC_MAX_BYTES, this.options.host);
     } catch (error) {
       this.options.log.warn('thread spec could not be read', { ...fields, error: errorMessage(error) });
       return;
