@@ -171,13 +171,13 @@ describe('PROJECT session worktree preparation (US-011)', () => {
   test('US-011 AC-8: thread.json holds one { repoId, repoDir, dir } entry per prepared worktree', async () => {
     const c = await setup();
     c.start(); await c.opened();
-    expect(await c.meta()).toEqual({
-      worktrees: [{
-        repoId: 'r-app',
-        repoDir: c.cloneDirFor('acme', 'app'),
-        dir: c.worktreeDirFor('acme', 'app'),
-      }],
+    const meta = await c.meta() as { worktrees: { repoId: string; repoDir: string; dir: string; lastUsedAt?: number }[] };
+    expect(meta.worktrees).toHaveLength(1);
+    expect(meta.worktrees[0]).toMatchObject({
+      repoId: 'r-app', repoDir: c.cloneDirFor('acme', 'app'), dir: c.worktreeDirFor('acme', 'app'),
     });
+    expect(typeof meta.worktrees[0]?.lastUsedAt).toBe('number');
+    expect(meta.worktrees[0]?.lastUsedAt).toBeGreaterThan(0);
   });
 });
 
@@ -409,9 +409,9 @@ describe('PROJECT thread.json registrations (branch fix B2)', () => {
     expect(f.log.lines.some((line) => line.message === 'project worktree unavailable'
       && String((line.fields as { reason?: unknown } | undefined)?.reason).includes('git token: timeout'))).toBe(true);
     // The earlier registration survives the failed attempt, so the prune can withdraw the locked worktree.
-    expect(await readFile(threadMetaPath(f.homeDir, 't7'), 'utf8')).toBe(JSON.stringify({
-      worktrees: [{ repoId: 'r-app', repoDir: cloneDir, dir }],
-    }));
+    const kept = JSON.parse(await readFile(threadMetaPath(f.homeDir, 't7'), 'utf8')) as { worktrees: { repoId: string; repoDir: string; dir: string; lastUsedAt?: number }[] };
+    expect(kept.worktrees[0]).toMatchObject({ repoId: 'r-app', repoDir: cloneDir, dir });
+    expect(typeof kept.worktrees[0]?.lastUsedAt).toBe('number');
 
     await pruneArchivedThreads({ git: createGit(), homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadIds: ['t7'], activeThreadIds: [], log: f.log });
 
@@ -507,8 +507,8 @@ describe('PROJECT thread.json registrations (branch fix B2)', () => {
     expect(succeededResult.worktrees.map((entry) => entry.dir)).toEqual([dir]);
     // The successful open's registration survives in the shared clone and in thread.json.
     expect(registered.has(dir)).toBe(true);
-    expect(JSON.parse(await readFile(threadMetaPath(f.homeDir, threadId), 'utf8'))).toEqual({
-      worktrees: [{ repoId: 'r-app', repoDir: cloneDir, dir }],
-    });
+    const saved = JSON.parse(await readFile(threadMetaPath(f.homeDir, threadId), 'utf8')) as { worktrees: { repoId: string; repoDir: string; dir: string; lastUsedAt?: number }[] };
+    expect(saved.worktrees[0]).toMatchObject({ repoId: 'r-app', repoDir: cloneDir, dir });
+    expect(typeof saved.worktrees[0]?.lastUsedAt).toBe('number');
   });
 });
