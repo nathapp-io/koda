@@ -1,9 +1,13 @@
 import { join } from 'node:path';
+import type { DoneWorktree, RemovedWorktree } from '@nathapp/fleet-protocol';
 import type { Git } from '../executor/git';
 import type { Logger } from '../logger';
+import type { RepoMutex } from '../supervisor/repo-mutex';
 import { systemNow, type Now } from '../time';
+import { pruneAndGcClones } from './clone-gc';
 import { pruneSkillCache } from './skill-fetch';
 import { pruneArchivedThreads } from './thread-worktree';
+import { pruneThreadWorktrees } from './thread-worktree-prune';
 
 export interface PruneThreadsInput {
   readonly homeDir: string;
@@ -18,17 +22,36 @@ export interface PruneThreadsInput {
   /** Where a skipped `thread.json` entry is reported. */
   readonly log: Pick<Logger, 'warn'>;
   readonly now?: Now;
+  /** US-008: held while the worktree phase removes an entry, and while its clone is gc'd. */
+  readonly mutex: Pick<RepoMutex, 'acquire' | 'isLocked'>;
+  /** US-008: the completed worktrees the server listed; the worktree phase removes their safe worktrees. */
+  readonly doneWorktrees: readonly DoneWorktree[];
+  /** US-008: read again under each worktree's clone key, so a session started mid-pass is never touched. */
+  readonly currentActiveThreadIds: () => ReadonlySet<string>;
+  /** US-008: how long a worktree no session used may sit before the idle rule removes it (14 days). */
+  readonly idleTtlMs: number;
+  /** US-008: true when an active journal job holds the clone `owner/name`; its clone is not gc'd. */
+  readonly jobHoldsRepo: (repoKey: string) => boolean;
+}
+
+export interface PruneThreadsResult {
+  readonly removed: readonly RemovedWorktree[];
 }
 
 /**
- * Fleet S5a §3: one prune pass over the thread assets — the archived threads that are not active, and the
- * skill-cache snapshots no run has touched in a month. Called at start and every `pruneIntervalMs`.
+ * Fleet S5a §3, US-008: one prune pass over the thread assets — the archived threads that are not active, then
+ * the worktree removal phase, `git worktree prune` on the clones it touched and `git gc --auto` on the shared
+ * clones, and the skill-cache snapshots no run has touched in a month. Called at start and every
+ * `pruneIntervalMs`.
  *
- * Both phases always run: one thread directory that cannot be withdrawn must not starve the skill cache for
- * every pass that follows. The first failure is re-raised, so the caller still reports the pass as failed.
+ * Every phase always runs: one thread directory that cannot be withdrawn, or a worktree phase that throws, must
+ * not starve the phases that follow. The first failure is re-raised, so the caller still reports the pass as
+ * failed.
  */
-export async function pruneThreads(input: PruneThreadsInput): Promise<void> {
+export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThreadsResult> {
   const failures: unknown[] = [];
+  const removed: RemovedWorktree[] = [];
+  const now = input.now ?? systemNow;
   try {
     await pruneArchivedThreads({
       homeDir: input.homeDir, workspaceRoot: input.workspaceRoot, threadIds: input.archivedThreadIds,
@@ -38,10 +61,35 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<void> {
   } catch (error) {
     failures.push(error);
   }
+  if (input.git) {
+    const git = input.git;
+    let clones: readonly string[] = [];
+    try {
+      const result = await pruneThreadWorktrees({
+        git, homeDir: input.homeDir, workspaceRoot: input.workspaceRoot, mutex: input.mutex,
+        doneWorktrees: input.doneWorktrees, archivedThreadIds: input.archivedThreadIds,
+        currentActiveThreadIds: input.currentActiveThreadIds, idleTtlMs: input.idleTtlMs,
+        nowMs: now().getTime(), log: input.log,
+      });
+      removed.push(...result.removed);
+      clones = result.clones;
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      await pruneAndGcClones({
+        git, workspaceRoot: input.workspaceRoot, mutex: input.mutex,
+        clones, jobHoldsRepo: input.jobHoldsRepo, log: input.log,
+      });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
   try {
-    await pruneSkillCache(join(input.homeDir, 'skills'), (input.now ?? systemNow)());
+    await pruneSkillCache(join(input.homeDir, 'skills'), now());
   } catch (error) {
     failures.push(error);
   }
   if (failures.length > 0) throw failures[0];
+  return { removed };
 }

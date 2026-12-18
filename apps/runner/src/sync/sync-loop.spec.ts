@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { FLEET_PROTOCOL_VERSION } from '@nathapp/fleet-protocol';
-import type { AssignPayload, CommandAck, FleetCommandOut, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
+import type { AssignPayload, CommandAck, DoneWorktree, FleetCommandOut, RemovedWorktree, RunnerDiskUsage, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
+import { HousekeepingReport } from '../daemon/housekeeping-report';
 import { Journal } from '../journal/journal';
 import { createMemoryLogger } from '../logger';
 import { systemNow, systemSleep } from '../time';
@@ -1152,5 +1153,91 @@ describe('idle thread sessions on the wire (US-003)', () => {
     expect(reads).toBe(1);
     expect(calls).toHaveLength(2);
     expect(calls.map((request) => request.idleThreadSessions)).toEqual([3, 3]);
+  });
+});
+
+describe('housekeeping reporting (US-008)', () => {
+  const removal: RemovedWorktree = { threadId: 't1', repoId: 'r1', reason: 'idle' };
+  const diskUsage: RunnerDiskUsage = { threadsBytes: 10, workspaceBytes: 20, measuredAt: '2026-12-19T00:00:00.000Z' };
+
+  test('carries the pending report once and settles it 2xx, so the next sync carries none', async () => {
+    const report = new HousekeepingReport();
+    report.record(removal);
+    report.setDiskUsage(diskUsage);
+    script.push(ok(), ok());
+    const loop = makeLoop({ housekeeping: report });
+
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls[0].housekeeping).toEqual({ removedWorktrees: [removal], diskUsage });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls[1]).not.toHaveProperty('housekeeping');
+  });
+
+  test('a sync that fails without an answer or answers 5xx keeps the report pending for the next sync', async () => {
+    for (const fail of [
+      async () => { throw new NetworkError('offline'); },
+      async () => { throw new ServerError(503, 'unavailable', null); },
+    ]) {
+      calls.length = 0;
+      const report = new HousekeepingReport();
+      report.record(removal);
+      report.setDiskUsage(diskUsage);
+      script.push(fail, ok());
+      const loop = makeLoop({ housekeeping: report });
+
+      expect(await loop.syncOnce()).toEqual({ kind: 'retry', delayMs: 500 });
+      expect(calls[0].housekeeping).toEqual({ removedWorktrees: [removal], diskUsage });
+      expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+      expect(calls[1].housekeeping).toEqual({ removedWorktrees: [removal], diskUsage });
+    }
+  });
+
+  test('a 400 or 413 settles the pending removals as refused and drops them from the next sync', async () => {
+    for (const status of [400, 413]) {
+      calls.length = 0;
+      const report = new HousekeepingReport();
+      report.record(removal);
+      script.push(async () => { throw new ServerError(status, 'refused', null); }, ok());
+      const loop = makeLoop({ housekeeping: report });
+
+      expect(await loop.syncOnce()).toEqual({ kind: 'again' });
+      expect(calls[0].housekeeping).toEqual({ removedWorktrees: [removal] });
+      expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+      expect(calls[1]).not.toHaveProperty('housekeeping');
+    }
+  });
+
+  test('capability-isolation probes carry no housekeeping and their success does not settle new removals', async () => {
+    capsNow = caps('h1');
+    const report = new HousekeepingReport();
+    const later: RemovedWorktree = { threadId: 't2', repoId: 'r2', reason: 'pr_done' };
+    report.record(removal);
+    script.push(
+      async () => { throw new ServerError(400, 'mixed', null); },
+      async () => { report.record(later); return empty; },
+      ok(),
+    );
+    const loop = makeLoop({ housekeeping: report });
+
+    expect(await loop.syncOnce()).toEqual({ kind: 'again' });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].housekeeping).toEqual({ removedWorktrees: [removal] });
+    expect('housekeeping' in calls[1]).toBe(false);
+    expect(sentHashes).toEqual(['h1']);
+    // The probe's success did not settle the removal recorded while it was in flight.
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls[2].housekeeping).toEqual({ removedWorktrees: [later] });
+  });
+
+  test('forwards doneWorktrees and leaves the daemon\'s previous list when the field is absent', async () => {
+    const seen: Array<readonly DoneWorktree[]> = [];
+    const list: DoneWorktree[] = [{ threadId: 't1', repoId: 'r1', feature: 'feat1', headSha: 'abc' }];
+    script.push(ok({ doneWorktrees: list }), ok(), ok({ doneWorktrees: [] }));
+    const loop = makeLoop({ onDoneWorktrees: (worktrees) => { seen.push([...worktrees]); } });
+
+    await loop.syncOnce();
+    await loop.syncOnce();
+    await loop.syncOnce();
+    expect(seen).toEqual([list, []]);
   });
 });

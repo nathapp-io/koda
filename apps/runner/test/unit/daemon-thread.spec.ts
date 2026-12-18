@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentSession, createFileTranscriptStore, nativeBackend, resumeAgentSession, type AgentSession } from '@nathapp/nax-agent';
 import { ThreadSessionFactory } from '../../src/thread/session-factory';
-import type { AssignPayload, FleetCommandOut, SyncRequest, SyncResponse, ThreadAssign } from '@nathapp/fleet-protocol';
+import type { AssignPayload, DoneWorktree, FleetCommandOut, SyncRequest, SyncResponse, ThreadAssign } from '@nathapp/fleet-protocol';
 import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
 import { startDaemon, type DaemonHandle, type DaemonOptions } from '../../src/daemon/daemon';
 import { Journal } from '../../src/journal/journal';
@@ -40,10 +40,11 @@ interface FakeFleet {
   readonly logPuts: Array<{ path: string; body: string }>;
   readonly queue: FleetCommandOut[];
   archivedThreadIds: string[] | undefined;
+  doneWorktrees: DoneWorktree[] | undefined;
 }
 
 function fakeFleet(): FakeFleet {
-  const fleet = { syncs: [], logPuts: [], queue: [], archivedThreadIds: undefined } as unknown as FakeFleet;
+  const fleet = { syncs: [], logPuts: [], queue: [], archivedThreadIds: undefined, doneWorktrees: undefined } as unknown as FakeFleet;
   const fetchFn: FetchFn = async (url, init) => {
     const target = new URL(url);
     const envelope = (data: unknown) => new Response(JSON.stringify({ ret: 0, data }));
@@ -60,6 +61,7 @@ function fakeFleet(): FakeFleet {
         commands, gitTokens: tokens, gitTokenErrors: [], unknownJobIds: [],
         providerKeyErrors: body.providerRequests?.map(({ jobId, providerId }) => ({ jobId, providerId, reason: 'vault_off' })),
         ...(fleet.archivedThreadIds === undefined ? {} : { archivedThreadIds: fleet.archivedThreadIds }),
+        ...(fleet.doneWorktrees === undefined ? {} : { doneWorktrees: fleet.doneWorktrees }),
       };
       return envelope(response);
     }
@@ -178,7 +180,7 @@ describe('project code daemon prune', () => {
   test('AC-14: mirror prune failure warns and does not prevent thread prune', async () => {
     const mirrorPrune = await import('../../src/thread/project-code/mirror-prune');
     const pruneSpy = spyOn(mirrorPrune, 'pruneProjectCode').mockRejectedValue(new Error('broken mirror'));
-    const threadsSpy = spyOn(threadPrune, 'pruneThreads').mockResolvedValue(undefined);
+    const threadsSpy = spyOn(threadPrune, 'pruneThreads').mockResolvedValue({ removed: [] });
     const f = await fixture();
     const log = createMemoryLogger();
     let daemon: DaemonHandle | undefined;
@@ -191,6 +193,54 @@ describe('project code daemon prune', () => {
       await daemon?.stop();
       pruneSpy.mockRestore();
       threadsSpy.mockRestore();
+    }
+  });
+});
+
+describe('US-008 daemon housekeeping wiring', () => {
+  test('AC-14: doneWorktrees from a sync replaces the list the next prune receives, and an absent field keeps it', async () => {
+    const f = await fixture();
+    const seen: Array<readonly DoneWorktree[]> = [];
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      seen.push(input.doneWorktrees);
+      return { removed: [] };
+    });
+    const first: DoneWorktree[] = [{ threadId: 't1', repoId: 'r1', feature: 'feat1', headSha: 'abc' }];
+    f.fleet.doneWorktrees = first;
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 40 } });
+      await waitFor(() => seen.some((list) => list.length === 1 && list[0]?.threadId === 't1'), { timeoutMs: 10_000 });
+
+      f.fleet.doneWorktrees = undefined;
+      const mark = seen.length;
+      await waitFor(() => seen.length >= mark + 3, { timeoutMs: 10_000 });
+      expect(seen.slice(mark).every((list) => list.length === 1 && list[0]?.threadId === 't1')).toBe(true);
+
+      const second: DoneWorktree[] = [{ threadId: 't2', repoId: 'r2', feature: 'feat2' }];
+      f.fleet.doneWorktrees = second;
+      await waitFor(() => seen.some((list) => list.length === 1 && list[0]?.threadId === 't2'), { timeoutMs: 10_000 });
+    } finally {
+      await daemon?.stop();
+      spy.mockRestore();
+    }
+  });
+
+  test('US-008: startup prune removals ride the first sync with the disk measurement and settle after 2xx', async () => {
+    const f = await fixture();
+    const removal = { threadId: 't1', repoId: 'r1', reason: 'idle' as const };
+    const spy = spyOn(threadPrune, 'pruneThreads').mockResolvedValue({ removed: [removal] });
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 600_000 } });
+      await waitFor(() => f.fleet.syncs.length >= 2, { timeoutMs: 10_000 });
+
+      expect(f.fleet.syncs[0].housekeeping?.removedWorktrees).toEqual([removal]);
+      expect(f.fleet.syncs[0].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
+      expect(f.fleet.syncs[1]).not.toHaveProperty('housekeeping');
+    } finally {
+      await daemon?.stop();
+      spy.mockRestore();
     }
   });
 });

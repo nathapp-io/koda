@@ -1,14 +1,19 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, utimes, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
+import { createGit } from '../../src/executor/git';
 import { createMemoryLogger } from '../../src/logger';
-import { threadDirFor, threadWorktreeDir } from '../../src/thread/thread-paths';
-import { pruneThreads } from '../../src/thread/thread-prune';
-import { pruneArchivedThreads } from '../../src/thread/thread-worktree';
+import { RepoMutex } from '../../src/supervisor/repo-mutex';
+import { threadDirFor, threadProjectWorktreeDir, threadWorktreeDir } from '../../src/thread/thread-paths';
+import { pruneThreads, type PruneThreadsInput } from '../../src/thread/thread-prune';
+import { pruneArchivedThreads, updateThreadWorktrees } from '../../src/thread/thread-worktree';
+import * as threadWorktreePrune from '../../src/thread/thread-worktree-prune';
+import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { makeTempDirs } from '../helpers/tmp';
 
+beforeAll(() => isolateGit());
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 
@@ -62,6 +67,16 @@ async function fixture() {
 }
 
 const removes = (fake: FakeGit): string[][] => fake.calls.filter((args) => args[0] === 'worktree' && args[1] === 'remove');
+
+/** US-008: every required field of `pruneThreads` with neutral defaults, so each test states only what it drives. */
+function pruneInput(over: Partial<PruneThreadsInput> & { readonly homeDir: string; readonly workspaceRoot: string }): PruneThreadsInput {
+  return {
+    log: createMemoryLogger(), archivedThreadIds: [], activeThreadIds: [],
+    mutex: new RepoMutex(), doneWorktrees: [], currentActiveThreadIds: () => new Set<string>(),
+    idleTtlMs: 14 * 86_400_000, jobHoldsRepo: () => false,
+    ...over,
+  };
+}
 
 describe('archived thread prune resilience (US-007)', () => {
   test('a refusal keeps the thread for the next pass and does not skip the ids after it', async () => {
@@ -130,7 +145,7 @@ describe('thread prune pass isolation (US-007)', () => {
     const fake = fakeGit();
     fake.listThrows = true;
 
-    await expect(pruneThreads({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), archivedThreadIds: ['t9'], activeThreadIds: [], now: () => new Date() }))
+    await expect(pruneThreads(pruneInput({ git: fake.git, homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, archivedThreadIds: ['t9'], now: () => new Date() })))
       .rejects.toThrow(/spawn git ENOENT/);
 
     expect(existsSync(one.dir)).toBe(true);
@@ -145,9 +160,158 @@ describe('thread prune pass isolation (US-007)', () => {
     const old = new Date(Date.now() - 31 * 86_400_000);
     await utimes(snapshot, old, old);
 
-    await pruneThreads({ homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, log: createMemoryLogger(), archivedThreadIds: ['t9'], activeThreadIds: [], now: () => new Date() });
+    await pruneThreads(pruneInput({ homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, archivedThreadIds: ['t9'], now: () => new Date() }));
 
     expect(existsSync(one.dir)).toBe(false);
+    expect(existsSync(snapshot)).toBe(false);
+  });
+});
+
+/** git prints the real path of a registered worktree, which on macOS differs from `tmpdir()`'s `/var` alias. */
+async function normalize(path: string): Promise<string> {
+  const absolute = resolve(path);
+  const parent = await realpath(dirname(absolute)).catch(() => dirname(absolute));
+  return join(parent, basename(absolute));
+}
+
+async function worktreeListed(repoDir: string, dir: string): Promise<boolean> {
+  const listed = (await git(repoDir, 'worktree', 'list', '--porcelain')).split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim());
+  const target = await normalize(dir);
+  for (const path of listed) {
+    if (await normalize(path) === target) return true;
+  }
+  return false;
+}
+
+describe('pruneThreads worktree phase and clone housekeeping (US-008)', () => {
+  async function realFixture() {
+    const base = await tmp.make('thread-prune-real');
+    const homeDir = join(base, 'home');
+    const workspaceRoot = join(base, 'workspace');
+    await mkdir(homeDir, { recursive: true });
+    await mkdir(workspaceRoot, { recursive: true });
+    const origin = await makeOrigin(base, 'origin', { files: { 'README.md': 'base\n' } });
+    const log = createMemoryLogger();
+    const engine = createGit();
+    const calls: Array<{ readonly args: readonly string[]; readonly cwd: string }> = [];
+    const recording: Git = {
+      run: async (args, options) => { calls.push({ args: [...args], cwd: options.cwd }); return engine.run(args, options); },
+      ok: async (args, options) => { calls.push({ args: [...args], cwd: options.cwd }); return engine.ok(args, options); },
+    };
+    const cloneRepo = async (owner: string, name: string): Promise<string> => {
+      const dir = join(workspaceRoot, owner, name);
+      await mkdir(dirname(dir), { recursive: true });
+      await git(workspaceRoot, 'clone', '-q', origin.url, dir);
+      return dir;
+    };
+    const addWorktree = async (
+      threadId: string, repoId: string, repoDir: string, owner: string, name: string, lastUsedAt?: number,
+    ): Promise<{ dir: string }> => {
+      const dir = threadProjectWorktreeDir(homeDir, threadId, owner, name);
+      await mkdir(dirname(dir), { recursive: true });
+      await git(repoDir, 'worktree', 'add', '--detach', '--lock', '--reason', 'koda-thread', dir, 'origin/main');
+      await updateThreadWorktrees(homeDir, threadId, (entries) => [
+        ...entries,
+        { repoId, repoDir, dir, ...(lastUsedAt === undefined ? {} : { lastUsedAt }) },
+      ]);
+      return { dir };
+    };
+    return { base, homeDir, workspaceRoot, log, git: recording, calls, cloneRepo, addWorktree };
+  }
+
+  test('AC-1: a done safe worktree of an inactive thread is removed and named in the result', async () => {
+    const f = await realFixture();
+    const clone = await f.cloneRepo('acme', 'app');
+    const { dir } = await f.addWorktree('T', 'r1', clone, 'acme', 'app', 1_000);
+    expect(await worktreeListed(clone, dir)).toBe(true);
+
+    const result = await pruneThreads(pruneInput({
+      homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, git: f.git, log: f.log,
+      doneWorktrees: [{ threadId: 'T', repoId: 'r1', feature: 'feat1' }],
+    }));
+
+    expect(result.removed).toEqual([{ threadId: 'T', repoId: 'r1', reason: 'pr_done' }]);
+    expect(await worktreeListed(clone, dir)).toBe(false);
+  });
+
+  test('AC-2: after a removal, pruneThreads runs git worktree prune on that clone', async () => {
+    const f = await realFixture();
+    const clone = await f.cloneRepo('acme', 'app');
+    await f.addWorktree('T', 'r1', clone, 'acme', 'app', 1_000);
+    // A worktree registered in the same clone whose directory was deleted by hand: only `git worktree prune` drops it.
+    const stray = join(f.base, 'stray-wt');
+    await git(clone, 'worktree', 'add', '--detach', stray, 'origin/main');
+    await rm(stray, { recursive: true, force: true });
+    expect(await worktreeListed(clone, stray)).toBe(true);
+
+    await pruneThreads(pruneInput({
+      homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, git: f.git, log: f.log,
+      doneWorktrees: [{ threadId: 'T', repoId: 'r1', feature: 'feat1' }],
+    }));
+
+    expect(await worktreeListed(clone, stray)).toBe(false);
+    expect(f.calls.some((call) => call.args.join(' ') === 'worktree prune' && call.cwd === clone)).toBe(true);
+  });
+
+  test('AC-3: runs git gc --auto --quiet on unlocked clones no active job holds, and not on a job-held one', async () => {
+    const f = await realFixture();
+    const free = await f.cloneRepo('acme', 'one');
+    const held = await f.cloneRepo('acme', 'two');
+
+    await pruneThreads(pruneInput({
+      homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, git: f.git, log: f.log,
+      jobHoldsRepo: (key) => key === 'acme/two',
+    }));
+
+    const gc = f.calls.filter((call) => call.args.join(' ') === 'gc --auto --quiet').map((call) => call.cwd);
+    expect(gc).toEqual([free]);
+    expect(gc).not.toContain(held);
+  });
+
+  test('AC-4: a failing git gc on one clone is logged as a warning and the next clone still runs', async () => {
+    const f = await realFixture();
+    await f.cloneRepo('acme', 'one');
+    const second = await f.cloneRepo('acme', 'two');
+    const failing: Git = {
+      run: async (args, options) => {
+        if (args.join(' ') === 'gc --auto --quiet') {
+          f.calls.push({ args: [...args], cwd: options.cwd });
+          return { code: 128, stdout: '', stderr: 'fatal: gc failed' };
+        }
+        return f.git.run(args, options);
+      },
+      ok: (args, options) => f.git.ok(args, options),
+    };
+
+    await pruneThreads(pruneInput({ homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, git: failing, log: f.log }));
+
+    const gc = f.calls.filter((call) => call.args.join(' ') === 'gc --auto --quiet').map((call) => call.cwd);
+    expect(gc).toHaveLength(2);
+    expect(gc).toContain(second);
+    expect(f.log.lines.some((line) => line.level === 'warn' && line.fields['exitCode'] === 128)).toBe(true);
+  });
+
+  test('AC-5: still removes an archived thread and prunes the skill cache when the worktree phase throws', async () => {
+    const f = await realFixture();
+    const archived = join(threadDirFor(f.homeDir, 't9'));
+    await mkdir(archived, { recursive: true });
+    const snapshot = join(f.homeDir, 'skills', 's1', 'a'.repeat(40));
+    await mkdir(snapshot, { recursive: true });
+    const old = new Date(Date.now() - 31 * 86_400_000);
+    await utimes(snapshot, old, old);
+    const blast = spyOn(threadWorktreePrune, 'pruneThreadWorktrees').mockRejectedValue(new Error('worktree phase exploded'));
+    try {
+      await expect(pruneThreads(pruneInput({
+        homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, git: f.git, log: f.log,
+        archivedThreadIds: ['t9'], now: () => new Date(),
+      }))).rejects.toThrow('worktree phase exploded');
+    } finally {
+      blast.mockRestore();
+    }
+
+    expect(existsSync(archived)).toBe(false);
     expect(existsSync(snapshot)).toBe(false);
   });
 });

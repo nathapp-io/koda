@@ -165,6 +165,30 @@ describe('provider requests (US-008)', () => {
   });
 });
 
+describe('housekeeping report (US-008)', () => {
+  test('AC-13: the report is priced in the head before the events, so the body stays within MAX_BODY_BYTES and still carries it', () => {
+    add('a');
+    for (let i = 0; i < 150; i += 1) j.appendEvent('a', 1, 'log', { stream: 'run', text: 'x'.repeat(7_000) });
+    const long = 'x'.repeat(64);
+    const housekeeping = {
+      removedWorktrees: Array.from({ length: 256 }, (_, i) => ({
+        threadId: `${i}${long}`.slice(0, 64), repoId: `r${i}`, reason: 'idle' as const,
+      })),
+      diskUsage: { threadsBytes: 100, workspaceBytes: 300, measuredAt: '2026-12-19T00:00:00.000Z' },
+    };
+
+    const plain = build();
+    const request = build({ housekeeping });
+
+    expect(request.housekeeping).toEqual(housekeeping);
+    expect(byteLength(request)).toBeLessThanOrEqual(MAX_BODY_BYTES);
+    const withReport = request.jobs.flatMap((job) => job.events).length;
+    expect(withReport).toBeGreaterThan(0);
+    // The report's bytes came out of the events' budget: the head is priced before any event is added.
+    expect(withReport).toBeLessThan(plain.jobs.flatMap((job) => job.events).length);
+  });
+});
+
 describe('idle thread sessions (US-003)', () => {
   test('US-003 AC-12: carries the idle session count the caller reports', () => {
     expect(build({ idleThreadSessions: 2 }).idleThreadSessions).toBe(2);

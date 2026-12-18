@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Database } from 'bun:sqlite';
-import type { CommandAck } from '@nathapp/fleet-protocol';
+import type { CommandAck, DoneWorktree } from '@nathapp/fleet-protocol';
 import { configureCredentials as defaultConfigureCredentials, type CredentialsConfig } from '@nathapp/nax-agent/credentials';
 import { uploadWithRetry } from '../bundle/upload-bundle';
 import { ApprovalRelay } from '../approvals/approval-relay';
@@ -43,12 +43,14 @@ import { ThreadWorktreeOwners } from '../thread/thread-worktree-owners';
 import { threadNativeModels } from '../thread/thread-host';
 import type { ThreadRunSetup } from '../thread/thread-job-run';
 import { pruneThreads } from '../thread/thread-prune';
+import { measureDiskUsage } from '../thread/runner-disk-usage';
 import { pruneProjectCode } from '../thread/project-code/mirror-prune';
 import { systemNow, systemSleep, type Now, type Sleep } from '../time';
 import { installProcessRecording, OwnedProcessLedger, readHostBootId, reapPreviousBootProcesses } from './owned-processes';
 import { CapacityTracker, freeSlots } from './capacity';
 import { threadSyncDeps, wireThreadIdleWake } from './thread-sync-hooks';
 import { DAEMON_VERSION } from '../version';
+import { HousekeepingReport } from './housekeeping-report';
 import { TUNING, type Tuning } from './tuning';
 
 export interface DaemonOptions {
@@ -345,6 +347,10 @@ async function startOwnedDaemon(
     log.error(message, { threadId, error: errorMessage(error) });
   });
   let archivedThreadIds: readonly string[] = [];
+  // US-008: the completed worktrees the latest sync listed (an absent field keeps this list), the pending
+  // housekeeping report and the disk measurement each prune pass records in it.
+  let doneWorktrees: readonly DoneWorktree[] = [];
+  const housekeepingReport = new HousekeepingReport();
   /**
    * Review B1: the live THREAD job ids. The mirror prune reads this again under each mirror's mutex, so a job
    * assigned while the sweep runs — it journals its row, then pins under that same mutex — is never mistaken for an
@@ -352,6 +358,14 @@ async function startOwnedDaemon(
    */
   const activeThreadJobIds = (): ReadonlySet<string> =>
     new Set(journal.activeJobs().filter((job) => job.command === 'THREAD').map((job) => job.jobId));
+  /** US-008: every thread id currently live on this runner: a registered worktree owner or an active THREAD job. */
+  const currentActiveThreadIds = (): ReadonlySet<string> =>
+    new Set([
+      ...worktrees.activeIds(),
+      ...journal.activeJobs()
+        .filter((job) => job.command === 'THREAD')
+        .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : [])),
+    ]);
   const pruneThreadAssets = async (): Promise<void> => {
     try {
       await pruneProjectCode({
@@ -362,14 +376,21 @@ async function startOwnedDaemon(
       log.warn('project code prune failed', { error: errorMessage(error) });
     }
     try {
-      await pruneThreads({
+      const result = await pruneThreads({
         git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
-        activeThreadIds: [...worktrees.activeIds(), ...journal.activeJobs()
-          .filter((job) => job.command === 'THREAD')
-          .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : []))],
+        activeThreadIds: [...currentActiveThreadIds()],
+        mutex, doneWorktrees, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
+        // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
+        jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
       });
+      housekeepingReport.recordAll(result.removed);
     } catch (error) {
       log.warn('thread prune failed', { error: errorMessage(error) });
+    }
+    try {
+      housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now));
+    } catch (error) {
+      log.warn('disk usage measurement failed', { error: errorMessage(error) });
     }
   };
   await pruneThreadAssets();
@@ -500,6 +521,8 @@ async function startOwnedDaemon(
     },
     ...threadSyncDeps(supervisor),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
+    onDoneWorktrees: (list) => { doneWorktrees = [...list]; },
+    housekeeping: housekeepingReport,
     onReprobe: () => { void reprobe(); },
     onTokens: (requested, granted, errors) => {
       tokens.apply(requested, granted, errors, Date.now());

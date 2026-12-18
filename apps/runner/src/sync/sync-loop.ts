@@ -1,4 +1,4 @@
-import type { CommandAck, FleetCommandOut, GitToken, GitTokenError, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
+import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import type { Journal } from '../journal/journal';
 import type { Logger } from '../logger';
@@ -68,6 +68,14 @@ export interface SyncLoopDeps {
   readonly onThreadCapacityPressure?: (capacity: number) => void;
   /** Fleet S5a §3: the thread ids the server has archived. An absent field keeps the previous list. */
   readonly onArchivedThreads?: (ids: readonly string[]) => void;
+  /** US-008: the completed worktrees the server lists. An absent field keeps the previous list. */
+  readonly onDoneWorktrees?: (worktrees: readonly DoneWorktree[]) => void;
+  /**
+   * US-008: the daemon's pending housekeeping report. `next` is the part one sync request carries (undefined
+   * when nothing is pending); `settle` applies that request's answer (2xx delivered, 400/413 refused, null/5xx
+   * no answer). Only the request that carried the report settles it — capability probes never do.
+   */
+  readonly housekeeping?: { next(): RunnerHousekeepingReport | undefined; settle(status: number | null): void };
   /** US-006: the server requested an immediate capability re-probe. */
   readonly onReprobe?: () => void;
   /**
@@ -172,6 +180,9 @@ export class SyncLoop {
     const report = this.report();
     this.dirty = false; // anything written from here on is either in this request or marks the next one
     const idleThreadSessions = this.deps.idleThreadSessions?.();
+    // US-008: the housekeeping part is snapshotted for this request only; anything recorded while it is in
+    // flight stays pending for the next one.
+    const housekeeping = this.deps.housekeeping?.next();
     const request = buildSyncRequest({
       journal: this.deps.journal, bootId: this.deps.bootId, daemonVersion: this.deps.daemonVersion, freeSlots: this.deps.freeSlots(),
       acks: this.acksExcluded ? [] : [...this.pendingAcks.values()], capabilities: report?.capabilities, scale: this.scale,
@@ -179,19 +190,37 @@ export class SyncLoop {
       providerRequests: this.deps.providerRequests?.() ?? [],
       // US-003: read once for the whole sync, so the probes built from this request report the same count.
       ...(idleThreadSessions === undefined ? {} : { idleThreadSessions }),
+      ...(housekeeping === undefined ? {} : { housekeeping }),
     });
     const controller = new AbortController();
     this.inflightIdle = request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0;
+      && (request.providerRequests ?? []).length === 0 && request.housekeeping === undefined;
     this.inflight = controller;
+    let settled = false;
     try {
       const response = await this.deps.client.sync(request, controller.signal);
+      this.settleHousekeeping(request, 200);
+      settled = true;
       return await this.apply(request, response, report);
     } catch (error) {
+      if (!settled) {
+        // A 2xx above has already settled the report; a refusal (400/413) drops its removals, while an answer
+        // that is absent or a 5xx leaves them pending for the next sync.
+        const status = controller.signal.aborted
+          ? null
+          : error instanceof ServerError ? error.status : null;
+        this.settleHousekeeping(request, status);
+      }
       return await this.classify(error, request, controller, report);
     } finally {
       this.inflight = null;
     }
+  }
+
+  /** US-008: settles the pending housekeeping report only for the request that actually carried it. */
+  private settleHousekeeping(request: SyncRequest, status: number | null): void {
+    if (request.housekeeping === undefined) return;
+    this.deps.housekeeping?.settle(status);
   }
 
   /**
@@ -221,6 +250,7 @@ export class SyncLoop {
     this.deps.onProviderKeys?.(request.providerRequests ?? [], response.providerKeys ?? [], response.providerKeyErrors ?? []);
     // Fleet S5a §3: the prune pass keeps the latest list; a response without the field keeps the previous one.
     if (response.archivedThreadIds !== undefined) this.deps.onArchivedThreads?.(response.archivedThreadIds);
+    if (response.doneWorktrees !== undefined) this.deps.onDoneWorktrees?.(response.doneWorktrees);
     if (response.reprobe === true) this.deps.onReprobe?.();
     const unknown = response.unknownJobIds ?? [];
     if (unknown.length > 0) this.deps.abandonUnknown(unknown);
@@ -328,12 +358,12 @@ export class SyncLoop {
   /** True when the request carried nothing but the envelope: its own refusal is the isolated evidence. */
   private isCapabilityOnly(request: SyncRequest): boolean {
     return request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0;
+      && (request.providerRequests ?? []).length === 0 && request.housekeeping === undefined;
   }
 
   /**
-   * The capabilities on their own: the same envelope, without jobs, acks or credential requests. Without the
-   * capabilities it is the base-only control.
+   * The capabilities on their own: the same envelope, without jobs, acks, credential requests or the housekeeping
+   * report. Without the capabilities it is the base-only control.
    */
   private capabilityOnlyRequest(request: SyncRequest, capabilities?: RunnerCapabilities): SyncRequest {
     const probe: SyncRequest = {
@@ -343,6 +373,8 @@ export class SyncLoop {
       tokenRequests: [],
       providerRequests: [],
     };
+    // US-008: a probe never carries the report and its answer never settles it.
+    delete probe.housekeeping;
     if (capabilities) probe.capabilities = capabilities;
     else delete probe.capabilities;
     return probe;
