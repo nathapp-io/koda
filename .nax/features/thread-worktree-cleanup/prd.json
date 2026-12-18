@@ -3,7 +3,7 @@
   "feature": "thread-worktree-cleanup",
   "branchName": "feat/thread-worktree-cleanup",
   "createdAt": "2026-12-18T16:37:18.022Z",
-  "updatedAt": "2026-12-18T17:29:53.746Z",
+  "updatedAt": "2026-12-18T17:54:19.363Z",
   "userStories": [
     {
       "id": "US-001",
@@ -259,14 +259,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-module execution filtering, lease-fenced/permission-checked transactional reopen and admin-only DTO visibility touch security-critical boundaries."
+        "reasoning": "Cross-module execution filtering, lease-fenced/permission-checked transactional reopen and admin-only DTO visibility touch security-critical boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
@@ -341,7 +344,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "0513c68ed02b6b14edecff60f6d286196bf39f57"
     },
     {
       "id": "US-005",
