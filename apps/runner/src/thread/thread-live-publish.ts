@@ -60,9 +60,23 @@ export interface ThreadLivePublishOptions {
   readonly armIdle: () => void;
 }
 
-/** Owns the single in-flight publish and serializes its result with session close and input. */
+/**
+ * #687: the most publications one session holds at once (the running one plus those queued behind it). A PROJECT
+ * thread has a handful of worktrees, so a small constant covers any real burst while a runaway client cannot grow
+ * the queue without limit; past it a command is refused `publishing`, as before the queue existed.
+ */
+export const MAX_QUEUED_PUBLISHES = 16;
+
+/**
+ * Owns the session's live publications and serializes their results with session close and input. #687: a command
+ * accepted while another publication is in flight is chained behind it and runs after it, one at a time in arrival
+ * order, each against the worktree it named.
+ */
 export class ThreadLivePublish {
-  private pending: Promise<void> | null = null;
+  /** The last chained publication; resolves once every accepted one has finished. Null while none is held. */
+  private tail: Promise<void> | null = null;
+  /** Accepted publications that have not finished: the running one plus those queued. */
+  private held = 0;
   constructor(private readonly options: ThreadLivePublishOptions) {}
 
   command(payload: unknown = {}): { result: 'ok' | 'rejected'; detail?: string } {
@@ -73,17 +87,22 @@ export class ThreadLivePublish {
     const resolved = this.options.target(request.repoId);
     if (!resolved.ok) return { result: 'rejected', detail: resolved.detail };
     if (this.options.turnRunning()) return { result: 'rejected', detail: 'turn_running' };
-    if (this.pending !== null) return { result: 'rejected', detail: 'publishing' };
+    if (this.held >= MAX_QUEUED_PUBLISHES) return { result: 'rejected', detail: 'publishing' };
     this.options.stopIdle();
-    // Defer execute so `pending` is installed before calling host code. `publish` may throw
+    // Defer execute so `tail` is installed before calling host code. `publish` may throw
     // synchronously, in which case execute's finally block must not be overwritten afterwards.
-    const pending = Promise.resolve().then(() => this.execute({ ...request, target: resolved.target }));
-    this.pending = pending;
+    const run = () => this.execute({ ...request, target: resolved.target });
+    // The earlier publication's failure belongs to its own wait; this one still runs after it.
+    this.tail = (this.tail ?? Promise.resolve()).then(run, run);
+    this.held += 1;
     return { result: 'ok' };
   }
 
-  get publishing(): boolean { return this.pending !== null; }
-  async wait(): Promise<void> { await this.pending; }
+  get publishing(): boolean { return this.held > 0; }
+  /** Resolves once every accepted publication, including any accepted while waiting, has finished. */
+  async wait(): Promise<void> {
+    while (this.tail !== null) await this.tail;
+  }
 
   private async execute(request: ThreadPublishRequest): Promise<void> {
     try {
@@ -115,8 +134,12 @@ export class ThreadLivePublish {
         });
       } else writer.publishFailed(result.reason, repoId);
     } finally {
-      this.pending = null;
-      if (!this.options.stopped()) this.options.armIdle();
+      this.held -= 1;
+      // Idle re-arms only after the last queued publication, not between them.
+      if (this.held === 0) {
+        this.tail = null;
+        if (!this.options.stopped()) this.options.armIdle();
+      }
     }
   }
 }
