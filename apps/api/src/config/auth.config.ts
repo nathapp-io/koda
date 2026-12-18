@@ -61,7 +61,7 @@ function normalizedOwnerEmail(raw: string | undefined): string | undefined {
 // Keep the synchronous signer's duration syntax, including unitless milliseconds.
 function jwtExpiry(key: string, fallback: JwtTimeSpan): JwtTimeSpan {
   const value = process.env[key] ?? fallback;
-  const duration = /^-?(?:\d+|\d*\.\d+)(?: *(?:years?|yrs?|y|weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|milliseconds?|msecs?|ms))?$/i;
+  const duration = /^(?:\d+|\d*\.\d+)(?: *(?:years?|yrs?|y|weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|milliseconds?|msecs?|ms))?$/i;
   if (value.length > 100 || !duration.test(value)) {
     throw new Error(`${key} must be a JWT duration such as 15m or 7d`);
   }

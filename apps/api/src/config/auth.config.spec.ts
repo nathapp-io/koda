@@ -9,6 +9,11 @@ describe('authConfig defaults', () => {
     expect(() => authConfig()).toThrow(key);
   });
 
+  it.each(['JWT_EXPIRES_IN', 'JWT_REFRESH_EXPIRES_IN'])('W-L4: refuses a negative %s, which would issue already-expired tokens', (key) => {
+    process.env[key] = '-15m';
+    expect(() => authConfig()).toThrow(key);
+  });
+
   it('uses hardened defaults when expiry env vars are unset', () => {
     const prevJwtExpiresIn = process.env['JWT_EXPIRES_IN'];
     const prevJwtRefreshExpiresIn = process.env['JWT_REFRESH_EXPIRES_IN'];
