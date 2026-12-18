@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T05:34:47.988Z",
+  "updatedAt": "2026-12-18T05:58:29.147Z",
   "userStories": [
     {
       "id": "US-001",
@@ -92,14 +92,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New transactional persistence and concurrent version allocation with runner authentication, lease fencing, session-state checks and SHA-256 validation require the security override; exercise real PostgreSQL routes through host testScoped."
+        "reasoning": "New transactional persistence and concurrent version allocation with runner authentication, lease fencing, session-state checks and SHA-256 validation require the security override; exercise real PostgreSQL routes through host testScoped.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/prisma/schema.prisma",
@@ -159,7 +162,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b52f0bda69d6e75ee7034634f76c1122d46c8a00"
     },
     {
       "id": "US-003",
