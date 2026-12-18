@@ -1796,7 +1796,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           select: { feature: true, repo: { select: { owner: true, name: true } } },
         } },
       });
-      return { repoId: anchor.id, ref: anchor.defaultBranch, instructions: buildProjectThreadInstructions({ project: project.slug, skills,
+      return { repoId: anchor.id, ref: anchor.defaultBranch, instructions: buildProjectThreadInstructions({ project: project.slug, skills, mode: (thread.mode ?? 'read') as ThreadMode,
         worktrees: aggregate.worktrees.map(w => ({ ...w.repo, feature: w.feature })), brief: this.briefBlock(project.brief, repoContext) }) };
     }
     const { repoId, baseRef, feature, specPath } = thread;

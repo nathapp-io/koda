@@ -93,6 +93,7 @@ export async function runThreadAction(input: {
         repoKey: target.repoKey, worktree: target.worktree, feature: target.feature,
         threadId: thread.threadId, title: thread.title ?? target.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(openPr ? { reservePr: true } : {}),
+        ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
       } as ThreadPublishInput);
     } catch {
       result = { ok: false, reason: 'git_error' };

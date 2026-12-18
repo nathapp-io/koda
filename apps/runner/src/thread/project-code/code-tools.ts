@@ -195,9 +195,10 @@ async function readWorktreeFile(
   let bytes = 0;
   let cut = false;
   let total = 0;
-  const take = (line: string): void => {
+  const take = (line: string | null): void => {
     total++;
     if (cut || total < startLine || (endLine !== undefined && total > endLine)) return;
+    if (line === null) { cut = true; return; }
     const next = bytes + (lines.length > 0 ? 1 : 0) + Buffer.byteLength(line, 'utf8');
     if (next > SEARCH_MAX_BYTES) {
       cut = true;
@@ -213,22 +214,42 @@ async function readWorktreeFile(
     const buffer = new Uint8Array(WORKTREE_READ_CHUNK);
     let scanned = '';
     let pending = '';
+    let pendingBytes = 0;
+    let oversized = false;
+    // Scan each chunk once. An oversized record is discarded through its delimiter, even outside the window.
+    const consume = (text: string): void => {
+      let offset = 0;
+      while (offset < text.length) {
+        const newline = text.indexOf('\n', offset);
+        const end = newline === -1 ? text.length : newline;
+        if (!oversized) {
+          const part = text.slice(offset, end);
+          pendingBytes += Buffer.byteLength(part, 'utf8');
+          if (pendingBytes > SEARCH_MAX_BYTES) {
+            pending = '';
+            oversized = true;
+          } else pending += part;
+        }
+        if (newline === -1) break;
+        take(oversized ? null : pending);
+        pending = '';
+        pendingBytes = 0;
+        oversized = false;
+        offset = end + 1;
+      }
+    };
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
       if (bytesRead === 0) break;
       const text = decoder.write(Buffer.from(buffer.buffer, buffer.byteOffset, bytesRead));
       if (scanned.length < BINARY_SCAN_CHARS) {
-        scanned += text;
+        scanned += text.slice(0, BINARY_SCAN_CHARS - scanned.length);
         if (scanned.slice(0, BINARY_SCAN_CHARS).includes('\0')) return { ok: false, reason: 'binary file' };
       }
-      pending += text;
-      for (let index = pending.indexOf('\n'); index !== -1; index = pending.indexOf('\n')) {
-        take(pending.slice(0, index));
-        pending = pending.slice(index + 1);
-      }
+      consume(text);
     }
-    pending += decoder.end();
-    if (pending.length > 0) take(pending);
+    consume(decoder.end());
+    if (oversized || pending.length > 0) take(oversized ? null : pending);
   } finally {
     await handle.close();
   }

@@ -6,12 +6,15 @@
  */
 
 import type { FleetJobDto, FleetJobWorkflowOutcome } from '~/lib/fleet-types'
+import { threadHandoffs } from '~/lib/thread-handoffs'
 import type { ChatMessageDto, ThreadDetailDto, ThreadHandoffJob, ThreadWriteResult } from '~/lib/thread-types'
 
 /** The loader's PLAN and RUN job details; a detail whose id is not the handoff's job is ignored. */
 export interface HandoffJobs {
   plan: FleetJobDto | null
   run: FleetJobDto | null
+  /** Latest handoff details across all repositories, keyed by job id. */
+  byId?: Record<string, FleetJobDto | null>
 }
 
 export type ThreadTimelineEntry =
@@ -140,10 +143,17 @@ export function buildThreadTimeline(
       rank: 0,
     })
   }
-  const plan = jobMarker(thread.handoff.plan, 'PLAN', jobs.plan)
-  if (plan !== null) markers.push(plan)
-  const run = jobMarker(thread.handoff.run, 'RUN', jobs.run)
-  if (run !== null) markers.push(run)
+  for (const { handoff } of threadHandoffs(thread)) {
+    for (const [slot, command] of [['plan', 'PLAN'], ['run', 'RUN']] as const) {
+      const entry = handoff[slot]
+      if (entry === null) continue
+      const detail = jobs.byId?.[entry.jobId] ?? jobs[slot]
+      const marker = jobMarker(entry, command, detail)
+      if (marker !== null) {
+        markers.push(marker)
+      }
+    }
+  }
 
   const orderedMessages = [...messages].sort((a, b) => a.seq - b.seq)
   const assistantByTurn = new Map<string, ChatMessageDto>()

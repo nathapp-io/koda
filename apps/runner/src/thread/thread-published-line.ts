@@ -6,7 +6,7 @@ import { THREAD_PR_LIMITS, THREAD_PUBLICATION_LIMITS, THREAD_STREAM_LIMITS, type
  * feature ref: the event writer's own size guard runs after the commit, and can only report
  * `publish_failed` for a commit that already exists.
  */
-export function publishedLineFits(paths: readonly string[], ignored: readonly string[], pr?: ThreadPublishedPr): boolean {
+export function publishedLineFits(paths: readonly string[], ignored: readonly string[], pr?: ThreadPublishedPr, repoId?: string): boolean {
   const { maxPaths, maxPathChars } = THREAD_PUBLICATION_LIMITS;
   if (paths.length > maxPaths || ignored.length > maxPaths ||
     [...paths, ...ignored].some((path) => path.length < 1 || path.length > maxPathChars)) return false;
@@ -24,6 +24,7 @@ export function publishedLineFits(paths: readonly string[], ignored: readonly st
   const worstCase = {
     type: 'published', at: '9999-12-31T23:59:59.999Z', sha: 'f'.repeat(64), paths, ignored, specPresent: false,
     ...(pr === undefined ? {} : { pr }),
+    ...(repoId === undefined ? {} : { repoId }),
   };
   return Buffer.byteLength(`${JSON.stringify(worstCase)}\n`, 'utf8') <= THREAD_STREAM_LIMITS.lineMaxBytes;
 }

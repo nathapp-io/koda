@@ -768,7 +768,10 @@ describe('US-006 AC14-AC15: pages/[project]/threads/[id].vue', () => {
   test('US-005 AC-14: the loaded RUN detail renders its workflow outcome in the thread card', async () => {
     const run = { id: 'r1', state: 'RUNNING', queuedAt: '2026-10-14T00:00:00.000Z', costSpentUsd: '0', workflow: { runId: 'n1', outcome: 'draft', workflowPassed: false, reasons: [], openItems: [] } }
     const m = mountPage({
-      thread: threadDetail({ handoff: { plan: null, run: { jobId: 'r1', state: 'RUNNING', stateReason: null } } }),
+      thread: threadDetail({
+        handoff: { plan: null, run: { jobId: 'r1', state: 'RUNNING', stateReason: null } },
+        worktrees: [worktree({ handoff: { plan: null, run: { jobId: 'r1', state: 'RUNNING', stateReason: null } } })],
+      }),
       job: run,
     })
     await m.settle()

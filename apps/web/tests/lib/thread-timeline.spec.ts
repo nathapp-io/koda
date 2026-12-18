@@ -90,7 +90,7 @@ const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => (
 
 /** A REPO thread whose one worktree last wrote `lastWrite`. */
 const threadWithWrite = (lastWrite: ThreadWriteResult, over: Record<string, unknown> = {}): ThreadDetailDto =>
-  thread({ worktrees: [worktree({ lastWrite })], ...over })
+  thread({ worktrees: [worktree({ lastWrite, ...(over.handoff ? { handoff: over.handoff as ThreadWorktreeDto['handoff'] } : {}) })], ...over })
 
 const job = (over: Partial<FleetJobDto> = {}): FleetJobDto => ({
   id: 'p1',
@@ -146,6 +146,22 @@ const NO_JOBS: HandoffJobs = { plan: null, run: null }
 const kinds = (entries: ThreadTimelineEntry[]): string[] => entries.map(entry => entry.kind)
 
 describe('US-004 AC1-AC7: buildThreadTimeline and writeMarkerView', () => {
+  test('opening a second worktree preserves PLAN cards and shows subsequent RUN detail cards', () => {
+    const plan = { jobId: 'p1', state: 'COMPLETED', stateReason: null }
+    const run = { jobId: 'r2', state: 'RUNNING', stateReason: null }
+    const first = worktree({ handoff: { plan, run: null } })
+    const second = worktree({ id: 'tw2', repoId: 'r2' })
+    const p1 = job()
+    const r2 = job({ id: 'r2', repoId: 'r2', command: 'RUN' })
+    const jobs = { plan: null, run: null, byId: { p1, r2 } }
+    const cards = (worktrees: ThreadWorktreeDto[]) => buildThreadTimeline([], thread({
+      kind: 'PROJECT', handoff: { plan: null, run: null }, worktrees,
+    }), jobs).filter(entry => entry.kind === 'job')
+    expect(cards([first]).map(entry => entry.job)).toEqual([p1])
+    expect(cards([first, second]).map(entry => entry.job)).toEqual([p1])
+    expect(cards([first, { ...second, handoff: { plan: null, run } }]).map(entry => entry.job)).toEqual([p1, r2])
+    expect(new Set(cards([first, { ...second, handoff: { plan: null, run } }]).map(entry => entry.key)).size).toBe(2)
+  })
   test('AC-1: buildThreadTimeline of messages created at 10:00 and 10:05 and a thread whose lastWrite is a published result at 10:02 returns entries whose kinds are [message, write, message]', () => {
     const write: ThreadWriteResult = { kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1', paths: ['a.md'], ignored: [] }
     const entries = buildThreadTimeline(

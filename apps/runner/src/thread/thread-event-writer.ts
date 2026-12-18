@@ -474,7 +474,7 @@ export class ThreadEventWriter {
       ...(result.pr === undefined ? {} : { pr: result.pr }),
       ...repo,
     };
-    if (!publishedLineFits(line.paths, line.ignored, result.pr) || lineBytes(line) > LINE_MAX_BYTES) {
+    if (!publishedLineFits(line.paths, line.ignored, result.pr, result.repoId) || lineBytes(line) > LINE_MAX_BYTES) {
       // Never persist a runner line the API cannot parse. The publisher checks this before
       // committing; this is a final guard for alternate host implementations.
       this.onWarn(`oversized publication result (${LINE_MAX_BYTES}-byte line limit)`);

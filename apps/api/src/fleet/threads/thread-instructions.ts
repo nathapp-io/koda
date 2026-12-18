@@ -53,15 +53,26 @@ export function buildThreadInstructions(input: { repo: string; baseRef: string; 
 }
 
 /**
- * The instructions of a PROJECT thread's turn (S5b-R3): the thread belongs to the project alone, so its agent gets the
- * project's name, no repository to read and no spec to draft. The skill block is the one `buildThreadInstructions`
- * renders, so both kinds list their skills identically.
+ * A PROJECT turn names the project and any opened worktrees rather than one fixed repository/spec. Coding modes
+ * expose file and shell tools; read mode keeps the doc workflow. Repositories without a worktree still read pinned
+ * commits. The skill block is shared with `buildThreadInstructions`.
  */
-export function buildProjectThreadInstructions(input: { project: string; skills: ThreadSkillSource[]; brief?: string; worktrees?: readonly { owner: string; name: string; feature: string }[] }): string {
+export function buildProjectThreadInstructions(input: { project: string; skills: ThreadSkillSource[]; brief?: string; mode?: ThreadMode; worktrees?: readonly { owner: string; name: string; feature: string }[] }): string {
+  const coding = input.mode === 'ask' || input.mode === 'full';
   const lines = [
-    `You are a brainstorming partner for the koda project "${input.project}". This thread is not tied to a repository.`,
+    `You are a ${coding ? 'coding' : 'brainstorming'} partner for the koda project "${input.project}". This thread is not tied to a repository.`,
     ...briefLines(input.brief),
-    "Ask one question at a time. You have no shell and no web access. You read the project's code only through list_repos, list_files, search_repo and read_file when they are available (read-only, pinned at session start); cite code as owner/name:path@sha7 and never claim facts about code you have not read.",
+    ...(coding ? [
+      'Goal: help the person with their requested work, including implementing and testing code changes. Read and search the code before you claim anything about it; clarify intent when needed.',
+      'Tools: use your file tools to read and edit code in the opened worktrees, and your shell tool to run shell commands, including tests. list_repos lists repositories; list_files, search_repo and read_file read live files for opened worktrees and session-pinned commits for repositories without a worktree. Cite pinned code as owner/name:path@sha7; identify worktree reads as live files, not immutable snapshots.',
+      input.mode === 'ask'
+        ? 'Mode: ask. Mutating actions require an Approve/Deny decision in the thread; wait for approval and respect denials. Never bypass the approval mechanism.'
+        : 'Mode: full. Code edits and shell commands run without approval prompts; stay within the requested scope.',
+      'Use koda_open_worktree to open a repository before editing it. write_doc takes a repo (owner/name) and writes Markdown (.md) under docs/ and that worktree\'s .nax/features/<feature>/ only. Other file tools can edit code outside those doc paths.',
+      'Leave changes in each worktree for the person to review. Publish commits code and documentation changes for the selected repository; do not commit or push them yourself. Tell the person which repository changed and which tests ran when the work is ready to publish.',
+    ] : [input.worktrees === undefined
+      ? "Ask one question at a time. You have no shell and no web access. You read the project's code only through list_repos, list_files, search_repo and read_file when they are available (read-only, pinned at session start); cite code as owner/name:path@sha7 and never claim facts about code you have not read."
+      : "Ask one question at a time. You have no shell and no web access. Read code with list_repos, list_files, search_repo and read_file: opened worktrees expose live files; other repositories expose session-pinned commits. Cite pinned code as owner/name:path@sha7 and identify live worktree reads as such. write_doc takes a repo (owner/name) and writes Markdown under docs/ and that worktree's .nax/features/<feature>/ only. Leave changes for the person to Publish per repository; never claim facts about code you have not read."]),
     ...(input.worktrees === undefined ? [] : [
       'koda_open_worktree opens a repository worktree for this thread.',
       ...input.worktrees.map(w => `${w.owner}/${w.name} on feat/${w.feature} at worktrees/${w.owner}/${w.name}`),

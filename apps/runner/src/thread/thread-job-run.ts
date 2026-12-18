@@ -671,6 +671,7 @@ export class ThreadJobRun {
         worktree: request.target.worktree, feature: request.target.feature, threadId: thread.threadId,
         title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(request.reservePr ? { reservePr: true } : {}),
+        ...(request.target.repoId === undefined ? {} : { repoId: request.target.repoId }),
       }),
       publishPullRequest,
       writer: () => this.writer,

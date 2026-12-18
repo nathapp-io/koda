@@ -230,7 +230,7 @@ const threadWithWrite = (lastWrite: Record<string, unknown>, over: Record<string
       id: 'tw1', threadId: 'th1', repoId: 'r1', repo: 'acme/app', feature: 'add-auth', baseRef: 'main',
       specPath: '.nax/features/add-auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: false,
       lastWrite, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
-      handoff: { plan: null, run: null },
+      handoff: over.handoff ?? { plan: null, run: null },
     }],
     ...over,
   })

@@ -6,6 +6,24 @@ describe('createHandoffJobs', () => {
   const running: ThreadHandoff = { plan: { jobId: 'p1', state: 'RUNNING', stateReason: null }, run: null }
   const detail = { id: 'p1', state: 'RUNNING' }
 
+  test('keeps existing and subsequent per-repository handoffs and refreshes by job id', async () => {
+    const get = jest.fn(async (path: string) => ({ id: path.split('/').pop(), state: 'RUNNING' }))
+    const controller = createHandoffJobs({ slug: 'web', api: { get } })
+    await controller.sync([running])
+    const other: ThreadHandoff = { plan: null, run: { jobId: 'r2', state: 'RUNNING', stateReason: null } }
+    await controller.sync([running, other])
+    expect(controller.jobs.value.byId?.p1).toEqual(detail)
+    expect(controller.jobs.value.byId?.r2).toEqual({ id: 'r2', state: 'RUNNING' })
+    expect(controller.isHandoffJob('p1')).toBe(true)
+    expect(controller.isHandoffJob('r2')).toBe(true)
+    await controller.refreshJob('p1')
+    await controller.refreshJob('r2')
+    expect(get).toHaveBeenCalledTimes(4)
+    await controller.sync([other])
+    expect(controller.jobs.value.byId?.p1).toBeUndefined()
+    expect(controller.isHandoffJob('p1')).toBe(false)
+  })
+
   test('AC-1: fetches the current plan by its escaped project path', async () => {
     const get = jest.fn(async () => detail)
     const controller = createHandoffJobs({ slug: 'web', api: { get } })

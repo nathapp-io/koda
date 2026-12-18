@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import type { Git, GitResult } from '../executor/git';
@@ -12,6 +12,40 @@ afterAll(() => tmp.cleanup());
 const ok = (stdout = ''): GitResult => ({ code: 0, stdout, stderr: '' });
 
 describe('publishThreadDocs PR reservation (US-009)', () => {
+  test('PROJECT publication reserves repoId before moving the feature ref', async () => {
+    const worktree = await realpath(await tmp.make('publish-reserve-repo'));
+    await mkdir(join(worktree, '.git'));
+    const repoId = 'r'.repeat(36);
+    const ignored = Array.from({ length: 200 }, (_, i) => `missing/${i}`);
+    const line = () => ({ type: 'published', at: '9999-12-31T23:59:59.999Z', sha: 'f'.repeat(64), paths: [], ignored, specPresent: false });
+    let remaining = 65_536 - Buffer.byteLength(`${JSON.stringify(line())}\n`);
+    for (let i = 0; remaining > 0; i++) {
+      const extra = Math.min(512 - ignored[i].length, remaining);
+      ignored[i] += 'x'.repeat(extra);
+      remaining -= extra;
+    }
+    expect(publishedLineFits([], ignored)).toBe(true);
+    let moved = false;
+    const git: Git = {
+      ok: async args => {
+        if (args[1] === '--show-toplevel') return worktree;
+        if (args[0] === 'status') return ignored.map(path => `?? ${path}\0`).join('');
+        return 'a'.repeat(64);
+      },
+      run: async args => {
+        if (args[0] === 'show-ref') return { code: 1, stdout: '', stderr: '' };
+        if (args[0] === 'update-ref') moved = true;
+        return ok();
+      },
+    };
+    const result = await publishThreadDocs({
+      git, mutex: { acquire: async () => () => {}, isLocked: () => false }, repoKey: 'repo', worktree,
+      feature: 'feat', threadId: 'thread', title: 'title', identity: { name: 'Test', email: 'test@example.com' },
+      mode: 'full', repoId,
+    });
+    expect(result).toMatchObject({ ok: false, reason: 'git_error' });
+    expect(moved).toBe(false);
+  });
   test('AC-10 reservation covers control characters in a maximum-length PR error detail', () => {
     const reservation = worstCaseThreadPr();
     const controls = { error: 'pr_failed' as const, detail: '\u0000'.repeat(THREAD_PR_LIMITS.maxDetailChars) };

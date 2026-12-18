@@ -296,7 +296,7 @@ describe('PUBLISH and DISCARD jobs name one worktree (US-013)', () => {
     // the thread's `thread-<id>` placeholder.
     expect(ctx.publishInputs).toHaveLength(1);
     expect(ctx.publishInputs[0]).toMatchObject({
-      worktree: f.worktreeDir('lib'), repoKey: 'acme/lib', feature: 'f2',
+      worktree: f.worktreeDir('lib'), repoKey: 'acme/lib', feature: 'f2', repoId: LIB.repoId,
       identity: { name: 'koda-fleet[bot]', email: 'koda-fleet[bot]@users.noreply.github.com' },
     });
     expect(await git(f.cloneDir('lib'), 'show', 'refs/heads/feat/f2:docs/a.md')).toBe('r2 document');
@@ -462,7 +462,7 @@ describe('live publish of one PROJECT worktree (US-013)', () => {
     expect(ctx.run.command('THREAD_PUBLISH', { repoId: 'r2' })).toEqual({ result: 'ok' });
     await waitFor(async () => (await ctx.lines()).some((line) => line.type === 'published'), { message: 'no published line' });
 
-    expect(ctx.publishInputs[0]).toMatchObject({ worktree: f.worktreeDir('lib'), repoKey: 'acme/lib', feature: 'f2' });
+    expect(ctx.publishInputs[0]).toMatchObject({ worktree: f.worktreeDir('lib'), repoKey: 'acme/lib', feature: 'f2', repoId: LIB.repoId });
     expect((await ctx.lines()).find((line) => line.type === 'published')).toEqual({
       type: 'published', at: '2026-01-01T00:00:00.000Z', sha: published.sha, paths: ['docs/a.md'], ignored: [], specPresent: true, repoId: 'r2',
     });
