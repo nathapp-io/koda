@@ -177,7 +177,7 @@ export class FleetFlowsService {
   /** Re-evaluate a committed publication. Later-state coordination belongs to F3. */
   async respec(event: ThreadSpecPublishedEvent): Promise<void> {
     // The unlocked lookup selects the project/flow only; state and sha are re-read under locks.
-    const target = await this.flows.findLiveForThread(event.threadId);
+    const target = await this.flows.findLiveForThread(event.threadId, event.repoId);
     if (!target || target.repoId !== event.repoId) return;
     await this.txManager.run(async () => {
       const thread = await this.threads.lockForFlowTransition(target.projectId, event.threadId, target.repoId);

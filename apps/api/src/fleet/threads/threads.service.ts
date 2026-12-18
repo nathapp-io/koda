@@ -161,11 +161,13 @@ export class ThreadsService {
     return { ...thread, publishedSha: thread.worktrees.find((worktree) => worktree.repoId === repoId)?.publishedSha ?? null };
   }
 
-  async lockForFlow(projectId: string, threadId: string): Promise<FlowThreadRecord> {
+  async lockForFlow(projectId: string, threadId: string, repoId?: string): Promise<FlowThreadRecord> {
     const thread = await this.threads.lockForFlow(projectId, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    if (thread.kind !== 'REPO') throw new ConflictAppException({}, 'threads.notRepoThread');
-    const worktree = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
+    if (repoId === undefined ? thread.kind !== 'REPO' : thread.kind !== 'REPO' && thread.kind !== 'PROJECT') {
+      throw new ConflictAppException({}, 'threads.notRepoThread');
+    }
+    const worktree = resolveThreadWorktree(thread.worktrees, repoId ?? thread.repoId ?? undefined);
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
     if (!worktree.specPublished) throw new ConflictAppException({}, 'threads.notPublished');

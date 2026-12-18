@@ -101,7 +101,7 @@ export interface IFleetFlowRepository {
   findById(id: string): Promise<FleetFlowRecord | null>;
   lockById(id: string): Promise<FleetFlowRecord | null>;
   findPage(filters: { projectId: string; threadId?: string }, page: IPageOption): Promise<IPageResult<FleetFlowRecord>>;
-  findLiveForThread(threadId: string): Promise<FleetFlowRecord | null>;
+  findLiveForThread(threadId: string, repoId?: string): Promise<FleetFlowRecord | null>;
   findLiveForSpec(repoId: string, branch: string, specSha: string): Promise<FleetFlowRecord | null>;
   /**
    * US-003: the live flow on a repo and branch, whatever its spec sha. A handoff flow is found by

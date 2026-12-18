@@ -68,8 +68,8 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
     const result = await Paginate(this.prisma.client.fleetFlow, { current, size }, { where: { projectId: filters.projectId, ...(filters.threadId ? { threadId: filters.threadId } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { features: FLOW_FEATURES } });
     return result.remap((row) => this.toDomain(row));
   }
-  async findLiveForThread(threadId: string): Promise<FleetFlowRecord | null> {
-    const rows = await this.prisma.client.fleetFlow.findMany({ where: { threadId, state: { notIn: [FleetFlowState.COMPLETED, FleetFlowState.STOPPED] } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, include: { features: FLOW_FEATURES } });
+  async findLiveForThread(threadId: string, repoId?: string): Promise<FleetFlowRecord | null> {
+    const rows = await this.prisma.client.fleetFlow.findMany({ where: { threadId, ...(repoId === undefined ? {} : { repoId }), state: { notIn: [FleetFlowState.COMPLETED, FleetFlowState.STOPPED] } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, include: { features: FLOW_FEATURES } });
     const row = rows[0]; return row && isLiveFlowState(row.state) ? this.toDomain(row) : null;
   }
   async findLiveForSpec(repoId: string, branch: string, specSha: string): Promise<FleetFlowRecord | null> {
