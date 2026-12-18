@@ -171,6 +171,12 @@ interface HomeOwnership {
 
 const LOCK_BUSY = /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i;
 
+/**
+ * Review B4: the key a completed worktree is retained under while the daemon waits for a prune pass — one entry per
+ * thread and repository, the way `doneWorktreesFor` keys its rows.
+ */
+const doneWorktreeKey = (worktree: Pick<DoneWorktree, 'threadId' | 'repoId'>): string => `${worktree.threadId}\u0000${worktree.repoId}`;
+
 function isLockBusy(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
   return (typeof code === 'string' && (code.startsWith('SQLITE_BUSY') || code.startsWith('SQLITE_LOCKED')))
@@ -347,9 +353,23 @@ async function startOwnedDaemon(
     log.error(message, { threadId, error: errorMessage(error) });
   });
   let archivedThreadIds: readonly string[] = [];
-  // US-008: the completed worktrees the latest sync listed (an absent field keeps this list), the pending
-  // housekeeping report and the disk measurement each prune pass records in it.
-  let doneWorktrees: readonly DoneWorktree[] = [];
+  /**
+   * US-008, review B4: the completed worktrees the prune pass will evaluate, keyed by thread and repository.
+   *
+   * The API answers a sync with one page of at most `MAX_DONE_WORKTREES` rows and stamps that page with
+   * `doneOfferedAt`, so the next sync continues behind it; the prune pass itself runs once a day. A list that was
+   * only replaced kept the last page served before a pass, so every page served between two passes was rotated past
+   * without ever being evaluated — and a repeating sync/prune timing could hand the pass the same page again and
+   * again while later safe worktrees starved. Here every page offered since the last pass is retained beside the
+   * last list a sync answered with, and a pass is handed all of them.
+   *
+   * What stays after a pass is that last list alone (`lastOffered`), which is an offer at most one sync old: an
+   * answer without the field keeps it (an older API is not a reason to drop worktrees), while an entry the API has
+   * stopped listing — a worktree whose row is gone, a thread archived, a flow gone live on it, or a worktree
+   * reopened fresh — is not applied a second time off a page the runner read hours ago.
+   */
+  const doneWorktrees = new Map<string, DoneWorktree>();
+  let lastOffered: readonly DoneWorktree[] = [];
   const housekeepingReport = new HousekeepingReport();
   /**
    * Review B1: the live THREAD job ids. The mirror prune reads this again under each mirror's mutex, so a job
@@ -375,11 +395,13 @@ async function startOwnedDaemon(
     } catch (error) {
       log.warn('project code prune failed', { error: errorMessage(error) });
     }
+    // Review B4: every worktree the syncs offered since the last pass, plus the last list a sync answered with.
+    const offered = [...doneWorktrees.values()];
     try {
       await pruneThreads({
         git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
         activeThreadIds: [...currentActiveThreadIds()],
-        mutex, doneWorktrees, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
+        mutex, doneWorktrees: offered, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
         // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
         jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
         // Review B2: record the removals the moment the worktree phase reports them. A later phase of the pass can
@@ -389,6 +411,12 @@ async function startOwnedDaemon(
       });
     } catch (error) {
       log.warn('thread prune failed', { error: errorMessage(error) });
+    } finally {
+      // Review B4: this pass has evaluated every offered worktree. What is retained for the next one is the last
+      // list a sync answered with — read here, so an offer that landed while the pass ran is in it — and nothing
+      // older: a worktree the API stopped listing must not be judged again off a page read hours ago.
+      doneWorktrees.clear();
+      for (const worktree of lastOffered) doneWorktrees.set(doneWorktreeKey(worktree), worktree);
     }
     try {
       housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now));
@@ -524,7 +552,13 @@ async function startOwnedDaemon(
     },
     ...threadSyncDeps(supervisor),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
-    onDoneWorktrees: (list) => { doneWorktrees = [...list]; },
+    // Review B4: merge each sync's page into the worktrees the prune pass will evaluate, so a page the API has
+    // already rotated past is not lost before a pass sees it. The list is remembered separately so that a response
+    // without the field keeps the previous one instead of emptying the retained worktrees.
+    onDoneWorktrees: (list) => {
+      lastOffered = [...list];
+      for (const worktree of list) doneWorktrees.set(doneWorktreeKey(worktree), worktree);
+    },
     housekeeping: housekeepingReport,
     onReprobe: () => { void reprobe(); },
     onTokens: (requested, granted, errors) => {

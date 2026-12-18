@@ -248,7 +248,8 @@ export class SyncLoop {
     }
     this.deps.onTokens(request.tokenRequests, response.gitTokens ?? [], response.gitTokenErrors ?? []);
     this.deps.onProviderKeys?.(request.providerRequests ?? [], response.providerKeys ?? [], response.providerKeyErrors ?? []);
-    // Fleet S5a §3: the prune pass keeps the latest list; a response without the field keeps the previous one.
+    // Fleet S5a §3: the daemon keeps the worktrees it was offered; a response without the field offers nothing
+    // (review B4: the daemon merges the pages it is given, so an absent field drops nothing).
     if (response.archivedThreadIds !== undefined) this.deps.onArchivedThreads?.(response.archivedThreadIds);
     if (response.doneWorktrees !== undefined) this.deps.onDoneWorktrees?.(response.doneWorktrees);
     if (response.reprobe === true) this.deps.onReprobe?.();

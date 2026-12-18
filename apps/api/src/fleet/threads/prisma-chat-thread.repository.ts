@@ -666,6 +666,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * offered first, and a full page is stamped with `doneOfferedAt` so the next sync moves past it. A page that is not
    * full listed every eligible row, so nothing needs rotating and nothing is written. The stamp is housekeeping
    * (`runner.worktree-done-offer`); a failed stamp only delays rotation, and is answered as a warning.
+   *
+   * The runner keeps every page it is answered with until its prune pass has evaluated it (daemon review fix B4), so
+   * the pages served between two daily passes are not lost: this rotation only has to keep cycling, never to pace the
+   * runner, and a runner that sees fewer syncs a day advances a page a sync, not a page a pass.
    */
   async doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]> {
     const rows = await this.prisma.client.$queryRaw<Array<{ id: string; threadId: string; repoId: string; feature: string; prHeadSha: string | null }>>`

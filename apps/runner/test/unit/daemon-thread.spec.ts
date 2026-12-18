@@ -41,10 +41,13 @@ interface FakeFleet {
   readonly queue: FleetCommandOut[];
   archivedThreadIds: string[] | undefined;
   doneWorktrees: DoneWorktree[] | undefined;
+  /** Branch fix B4: pages served one per sync, cycling, the way the API's `doneOfferedAt` rotation walks them. */
+  doneWorktreePages: DoneWorktree[][] | undefined;
+  doneWorktreePage: number;
 }
 
 function fakeFleet(): FakeFleet {
-  const fleet = { syncs: [], logPuts: [], queue: [], archivedThreadIds: undefined, doneWorktrees: undefined } as unknown as FakeFleet;
+  const fleet = { syncs: [], logPuts: [], queue: [], archivedThreadIds: undefined, doneWorktrees: undefined, doneWorktreePages: undefined, doneWorktreePage: 0 } as unknown as FakeFleet;
   const fetchFn: FetchFn = async (url, init) => {
     const target = new URL(url);
     const envelope = (data: unknown) => new Response(JSON.stringify({ ret: 0, data }));
@@ -56,12 +59,16 @@ function fakeFleet(): FakeFleet {
         jobId: request.jobId, token: 'tok', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), username: 'x-access-token' as const,
       }));
       const commands = fleet.queue.splice(0);
+      const page = fleet.doneWorktreePages === undefined
+        ? undefined
+        : fleet.doneWorktreePages[fleet.doneWorktreePage++ % fleet.doneWorktreePages.length];
+      const doneWorktrees = page ?? fleet.doneWorktrees;
       const response: SyncResponse = {
         jobAcks: body.jobs.map((job) => ({ jobId: job.jobId, ackedSeq: job.events.at(-1)?.seq ?? 0 })),
         commands, gitTokens: tokens, gitTokenErrors: [], unknownJobIds: [],
         providerKeyErrors: body.providerRequests?.map(({ jobId, providerId }) => ({ jobId, providerId, reason: 'vault_off' })),
         ...(fleet.archivedThreadIds === undefined ? {} : { archivedThreadIds: fleet.archivedThreadIds }),
-        ...(fleet.doneWorktrees === undefined ? {} : { doneWorktrees: fleet.doneWorktrees }),
+        ...(doneWorktrees === undefined ? {} : { doneWorktrees }),
       };
       return envelope(response);
     }
@@ -198,7 +205,7 @@ describe('project code daemon prune', () => {
 });
 
 describe('US-008 daemon housekeeping wiring', () => {
-  test('AC-14: doneWorktrees from a sync replaces the list the next prune receives, and an absent field keeps it', async () => {
+  test('AC-14: doneWorktrees from a sync is the list the next prune receives, and an absent field keeps it', async () => {
     const f = await fixture();
     const seen: Array<readonly DoneWorktree[]> = [];
     const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
@@ -217,9 +224,74 @@ describe('US-008 daemon housekeeping wiring', () => {
       await waitFor(() => seen.length >= mark + 3, { timeoutMs: 10_000 });
       expect(seen.slice(mark).every((list) => list.length === 1 && list[0]?.threadId === 't1')).toBe(true);
 
+      // Branch fix B4: the daemon merges each sync's list into the worktrees the next pass evaluates, so the
+      // worktree offered first is still evaluated beside the one offered later (see the B4 tests below).
       const second: DoneWorktree[] = [{ threadId: 't2', repoId: 'r2', feature: 'feat2' }];
       f.fleet.doneWorktrees = second;
-      await waitFor(() => seen.some((list) => list.length === 1 && list[0]?.threadId === 't2'), { timeoutMs: 10_000 });
+      await waitFor(
+        () => seen.some((list) => list.some((entry) => entry.threadId === 't2') && list.some((entry) => entry.threadId === 't1')),
+        { timeoutMs: 10_000, message: 'a prune pass never received the worktree the later sync offered beside the first one' },
+      );
+    } finally {
+      await daemon?.stop();
+      spy.mockRestore();
+    }
+  });
+
+  test('B4: pages the API rotates between two prune passes are all held, so the pass evaluates every one', async () => {
+    const f = await fixture();
+    const seen: Array<readonly DoneWorktree[]> = [];
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      seen.push(input.doneWorktrees);
+      return { removed: [] };
+    });
+    // One page per sync, cycling: what `doneWorktreesFor` answers after it stamps the page it just served.
+    f.fleet.doneWorktreePages = [
+      [{ threadId: 't1', repoId: 'r1', feature: 'f1' }],
+      [{ threadId: 't2', repoId: 'r2', feature: 'f2' }],
+      [{ threadId: 't3', repoId: 'r3', feature: 'f3' }],
+    ];
+    const offered = ['t1', 't2', 't3'];
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 40 } });
+      await waitFor(
+        () => seen.some((list) => offered.every((id) => list.some((entry) => entry.threadId === id))),
+        { timeoutMs: 10_000, message: 'a prune pass never evaluated every page the syncs between passes carried' },
+      );
+    } finally {
+      await daemon?.stop();
+      spy.mockRestore();
+    }
+  });
+
+  test('B4: a worktree the API stops listing leaves the retained list; one still listed stays offered', async () => {
+    const f = await fixture();
+    const seen: Array<readonly DoneWorktree[]> = [];
+    const gone = { threadId: 't1', repoId: 'r1', reason: 'pr_done' as const };
+    const unsafe: DoneWorktree = { threadId: 't2', repoId: 'r2', feature: 'f2' };
+    let reported = false;
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      seen.push(input.doneWorktrees);
+      // The first pass that receives the offer removes t1's worktree (t2's is unsafe, so it is kept), as the
+      // worktree phase does — and the API then stops listing the removed row.
+      if (!reported && input.doneWorktrees.length > 0) {
+        reported = true;
+        input.onRemoved?.([gone]);
+        f.fleet.doneWorktrees = [unsafe];
+        return { removed: [gone] };
+      }
+      return { removed: [] };
+    });
+    f.fleet.doneWorktrees = [{ threadId: 't1', repoId: 'r1', feature: 'f1' }, unsafe];
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 40 } });
+      await waitFor(
+        () => seen.some((list) => !list.some((entry) => entry.threadId === 't1')
+          && list.some((entry) => entry.threadId === 't2')),
+        { timeoutMs: 10_000, message: 'the removed worktree never left the retained list' },
+      );
     } finally {
       await daemon?.stop();
       spy.mockRestore();
