@@ -3,7 +3,7 @@
   "feature": "thread-worktree-cleanup",
   "branchName": "feat/thread-worktree-cleanup",
   "createdAt": "2026-12-18T16:37:18.022Z",
-  "updatedAt": "2026-12-18T16:50:15.900Z",
+  "updatedAt": "2026-12-18T17:09:40.530Z",
   "userStories": [
     {
       "id": "US-001",
@@ -77,14 +77,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Schema, fold, repositories and scheduled forge integration; reuses security-critical installation/repository credential paths and system-writer context."
+        "reasoning": "Schema, fold, repositories and scheduled forge integration; reuses security-critical installation/repository credential paths and system-writer context.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/prisma/schema.prisma",
@@ -130,7 +133,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c4faffcfe8ba85bfb70585e2d49682a08727f59e"
     },
     {
       "id": "US-003",
