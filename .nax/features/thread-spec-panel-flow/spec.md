@@ -1,4 +1,3 @@
-<!-- spec-writing: completed-through-phase-5 -->
 # SPEC: Thread spec panel and one-approval flow start
 
 ## Summary
@@ -81,7 +80,8 @@ runner advertises `threadSpecVersions: true`.
 **Published spec hash (US-003, US-004).** When the runner publishes and the committed spec exists (`specPresent`),
 it adds `specSha256` (lowercase hex SHA-256 of `git show <sha>:<specPath>`) to the `published` line.
 `publishedLineFits` reserves the worst case for it (`specPresent: true` and a 64-character `specSha256`), so a publish
-that fits before the commit still fits after it. The API parser accepts an optional 64-hex `specSha256`; the write
+that fits before the commit still fits after it. When hashing the committed spec fails, the line omits `specSha256`
+and the publish still succeeds; `ThreadPublishResult` (`thread-job-run.ts:68`) gains an optional `specSha256`. The API parser accepts an optional 64-hex `specSha256`; the write
 fold sets the worktree's `publishedSpecSha256` to it, or to null when the line has none. A thread publish never
 pushes (`fleet-flows.service.ts:312`), so the forge cannot serve a published spec: the panel's published version is
 the stored version whose `sha256` equals `publishedSpecSha256`.
@@ -103,7 +103,9 @@ with `repoId` it accepts REPO and PROJECT threads (WORKSPACE stays `threads.notR
 repository's worktree with `resolveThreadWorktree(thread.worktrees, repoId)`. The REPO-thread route
 `POST /projects/:slug/threads/:id/flows` is unchanged.
 
-**The bundle (US-006, US-007).** `POST /projects/:slug/threads/:id/flow-bundles` (in `ThreadFlowsController`) takes
+**The bundle (US-006, US-007).** `POST /projects/:slug/threads/:id/flow-bundles` (a new `ThreadFlowBundlesController`,
+`@Controller('projects/:slug/threads/:id/flow-bundles')`, `@Requires('fleet.flow.create')`; the gate's key
+`fleet.flow.start` is the second key checked) takes
 `{ repos: [{ repoId, specSha, costCapUsd }], roles: { reviewer, supervisor } }` (1 to 10 repos, distinct `repoId`s,
 `specSha` 40-hex, `costCapUsd` as `parseFlowInput` accepts it) and runs `ApprovalRouteGate.run` with key
 `fleet.flow.start`, `alsoKeys: ['fleet.flow.create']`, variant `rest:fleet-thread-flow.bundle`. The variant is a
@@ -126,16 +128,18 @@ instead of calling `askStart` or `consumeTick`. `features` is the worktree's sin
 `pinnedRunnerId` is the thread's `runnerId`; `branch` is `feat/<feature>`. `FleetFlowApprovalMode` becomes
 `'REQUEST' | 'PRE_APPROVED' | 'BUNDLE'`, as are the DTO enum (`fleet-flow.dto.ts:49`) and the web type
 (`apps/web/lib/fleet-flows.ts:15`). Nothing is created when any pin is refused. `FlowsModule` exports
-`FleetFlowBundleService`.
+`FleetFlowBundleService`, which also offers `findLive(threadId, repoId)` (the live flow of that thread on that
+repository, or null) for readers outside the flows module.
 
 **`koda_start_flow` (US-008).** A write tool (`kind: 'write'`, key `fleet.flow.start`) in a new
 `FleetFlowWriteTools` group (`AssistantModule` imports `FlowsModule` and `ThreadsModule`; neither imports
-`AssistantModule`). It is offered to REPO and PROJECT threads only: `kodaToolDescriptorsFor` appends `KODA_START_FLOW`
+`AssistantModule`). It reads the thread through `ThreadsService.get(projectId, threadId)` (worktrees, backend, `runnerId`) and the
+live flows through `FleetFlowBundleService.findLive`. It is offered to REPO and PROJECT threads only: `kodaToolDescriptorsFor` appends `KODA_START_FLOW`
 for those kinds, and the WORKSPACE list, which is also what MCP projects, does not carry it. Input `{ repos?: [{ repo: 'owner/name', costCapUsd?: number }], roles?: { reviewer,
 supervisor } }`. Without `repos` it covers every worktree of the thread whose `publishedSha` is set or whose
 `latestSpecVersion` is set. `preview` refuses with `ToolInputError`: `no_worktree` (a `repo` that is not a worktree of
 the thread, or a thread with none), `unpublished` naming `owner/name` (a worktree with non-empty `writtenPaths`, a
-null `publishedSha`, or a `latestSpecSha256` that differs from `publishedSpecSha256`), `roles` (no `roles` on a
+null `publishedSha`, `specPublished` false, or a `latestSpecSha256` that differs from `publishedSpecSha256`), `roles` (no `roles` on a
 thread whose backend is not native), `busy` (a live flow on the repository), `forbidden` (the caller lacks
 `fleet.flow.create`, read with `ctx.can`); otherwise it answers the card text: one
 line per repository (`owner/name feat/<feature> @ <publishedSha first 12> cap $<cap>`) and `total $<sum>`. Default
@@ -168,8 +172,9 @@ Changed (the baseline only locates the code; implement the target):
 - `ThreadsService.lockForFlow` — Baseline `(projectId, threadId)`, refuses every non-REPO thread. Target
   `(projectId, threadId, repoId?: string)` as described above.
 - `FleetFlowApprovalMode` — Baseline `'REQUEST' | 'PRE_APPROVED'`. Target adds `'BUNDLE'`.
-- `ThreadWorktreeRecord` / `ThreadWorktreeDto` — Target adds `latestSpecVersion: number | null`,
-  `latestSpecSha256: string | null`, `publishedSpecSha256: string | null`.
+- `ThreadWorktreeRecord` / `ThreadWorktreeDto` (API) — Target adds `latestSpecVersion: number | null`,
+  `latestSpecSha256: string | null`, `publishedSpecSha256: string | null`. The web `ThreadWorktreeDto` declares them
+  optional (`?: ... | null`), so existing typed web fixtures stay valid.
 - `published` thread line (protocol and API parser) — Target adds optional `specSha256`.
 - `RunnerCapabilities` — Target adds `threadSpecVersions?: true`.
 - `ThreadComposer.vue` — Target exposes `insertQuote(text: string): void` through `defineExpose`.
@@ -188,6 +193,7 @@ Changed (the baseline only locates the code; implement the target):
 | Upload fences: threads disabled, stale lease, not a RUNNING THREAD job, pending close, turn not SESSION | 409 (US-002) |
 | Runner: spec missing, too large, HTTP failure or `ok: false` | `log.warn`, retried next turn end, the turn is unaffected (US-004) |
 | `GET .../spec-versions/:version` for an absent version | 404 `threads.specVersionNotFound` (US-003) |
+| Hashing the committed spec fails at publish | `specSha256` omitted, the publish succeeds (US-004) |
 | Session closes while an upload is pending | awaited, then one last pass, bounded by 5000 ms (US-004) |
 | Bundle pin whose worktree was published again | 409 `fleet.flows.bundleStale`, nothing created (US-006) |
 | Bundle repository with a live flow of this thread | 409 `fleet.flows.threadBusy`, nothing created (US-006) |
@@ -205,6 +211,7 @@ Changed (the baseline only locates the code; implement the target):
 - WORKSPACE threads: they have no worktree, no panel and no bundle.
 - Showing a spec for a worktree with no stored version (a thread on a runner without `threadSpecVersions`, or a spec published before this feature): the panel lists only worktrees with stored versions.
 - `koda_start_flow` over MCP or in WORKSPACE threads: it is offered to REPO and PROJECT threads only.
+- US-008 only: detecting a re-publish that is followed, before approval, by a discard or a failed publish — `lastWrite` keeps only the latest write, so that sequence is not seen as `stale`; the bundle service still pins the current `publishedSha`, so the flow runs the spec that is published at approval time.
 - Changing the REPO-thread route `POST /projects/:slug/threads/:id/flows`, its approvals or the thread pre-approval tick.
 - Dependencies between the flows of one bundle: each repository's flow runs on its own.
 - US-002 only: rate limiting of the spec-version upload route — it is runner-key authenticated and lease-fenced, and is `@SkipThrottle()` like the open-worktree and koda tool routes.
@@ -266,7 +273,7 @@ key `fleet.flows.bundleStale`.
 
 Depends on US-006. Workdir: `apps/api`.
 
-Add `POST /projects/:slug/threads/:id/flow-bundles` and `FleetFlowBundleCommand` (variant
+Add `ThreadFlowBundlesController` (`POST /projects/:slug/threads/:id/flow-bundles`) and `FleetFlowBundleCommand` (variant
 `rest:fleet-thread-flow.bundle`, key `fleet.flow.start`, `alsoKeys` `fleet.flow.create`) with its body validation and
 `details()`.
 
@@ -290,7 +297,8 @@ empty named slot `bar` under the tabs.
 Depends on US-009. Workdir: `apps/web`.
 
 Place the panel on the project thread page (column on wide screens, sheet on narrow ones with a header "Spec"
-button), expose `insertQuote` on the composer, and wire Ask to it.
+button), expose `insertQuote` on the composer, and wire Ask to it. While the panel is shown, the page-level
+`ThreadFlowsPanel` is not rendered (the Flow tab shows it); `ThreadStartFlow` and `ThreadPreApprovalCard` stay.
 
 ### US-011: The approval bar
 
@@ -399,6 +407,7 @@ the panel in `docs/ux/redesign/MASTER-PLAN.md`.
 
 **US-007**
 - `apps/api/src/fleet/flows/fleet-flow-bundle.command.ts` — `FleetFlowBundleCommand`
+- `apps/api/src/fleet/flows/thread-flow-bundles.controller.ts` — `ThreadFlowBundlesController` (`projects/:slug/threads/:id/flow-bundles`)
 - `apps/api/test/integration/fleet/thread-flow-bundle.integration.spec.ts` — DB-backed bundle route tests
 
 **US-008**
@@ -434,6 +443,9 @@ the panel in `docs/ux/redesign/MASTER-PLAN.md`.
 - `apps/api/src/fleet/threads/domain/thread-worktree.domain.ts` — `ThreadWorktreeRecord` gains the three fields and `mapThreadWorktree` maps them.
 - `apps/api/src/fleet/threads/domain/thread-worktree.domain.spec.ts` — its `row()` builder (8-17) gains `latestSpecVersion: null`, `latestSpecSha256: null` and `publishedSpecSha256: null`, and the expected `mapThreadWorktree(row())` record (19) gains the same three fields; every other field is unchanged.
 - `apps/api/src/fleet/common/capabilities-core.ts` — the capability parser keeps `threadSpecVersions: true`.
+- `apps/api/src/fleet/threads/domain/chat-thread.domain.spec.ts` — its typed `ThreadWorktreeRecord` fixture (6) gains the three fields as null; expectations are unchanged.
+- `apps/api/src/fleet/threads/runner-thread-worktree.service.spec.ts` — its typed `ThreadWorktreeRecord` fixtures gain the three fields as null; expectations are unchanged.
+- `apps/api/src/fleet/threads/thread-estimate-map.spec.ts` — its typed worktree fixture gains the three fields as null; expectations are unchanged.
 
 **US-003**
 - `apps/api/src/fleet/threads/ingest/thread-line.ts` — the `published` parser accepts an optional 64-hex `specSha256` and refuses any other value.
@@ -475,21 +487,22 @@ the panel in `docs/ux/redesign/MASTER-PLAN.md`.
 - `apps/api/src/i18n/zh/fleet.json` — adds `flows.bundleStale`.
 
 **US-007**
-- `apps/api/src/fleet/flows/flow-route.commands.ts` — registers `FleetFlowBundleCommand`.
-- `apps/api/src/fleet/flows/thread-flows.controller.ts` — adds `POST flow-bundles`.
-- `apps/api/src/fleet/flows/flows.module.ts` — provides `FleetFlowBundleCommand`.
+- `apps/api/src/fleet/flows/flow-route.commands.ts` — takes `FleetFlowBundleCommand` as a fifth constructor argument and registers it in `onModuleInit`.
+- `apps/api/src/fleet/flows/flow-route.commands.spec.ts` — the construction (27) passes a fifth argument, a `FleetFlowBundleCommand` stub with `key` `fleet.flow.start` and `variant` `rest:fleet-thread-flow.bundle`; existing expectations on the other variants are unchanged.
+- `apps/api/src/fleet/flows/fleet-flow-read-stop.spec.ts` — the construction (136) passes the same fifth-argument stub; expectations are unchanged.
+- `apps/api/src/fleet/flows/flows.module.ts` — provides `FleetFlowBundleCommand` and lists `ThreadFlowBundlesController` in `controllers`.
 
 **US-008**
 - `apps/api/src/fleet/assistant/koda-tool-descriptors.ts` — adds `KODA_START_FLOW`; `kodaToolDescriptorsFor` appends it for REPO and PROJECT.
-- `apps/api/src/fleet/assistant/koda-tool-descriptors.spec.ts` — the REPO and PROJECT counts (196-197, 238) become 26; the WORKSPACE count (198, 242) stays 26 and its last tool (199) stays `koda_rule_pr_item`; `FLEET_WRITE_TOOL_DESCRIPTORS` (369) is unchanged.
+- `apps/api/src/fleet/assistant/koda-tool-descriptors.spec.ts` — `KODA_START_FLOW` is the last REPO and PROJECT entry, so: the REPO and PROJECT counts (196-197, 238) become 26; every end-anchored REPO/PROJECT slice moves its end by one entry — AC-15 (168-175), AC-22 (177-182), the write-group adjacency tests (218-224, 226-231) and the fleet-write tail tests (372-376, 378-384) — and the tail test expects `[...FLEET_WRITE_TOOL_DESCRIPTORS, KODA_START_FLOW]`; the WORKSPACE count (198, 242) stays 26 and its last tool (199) stays `koda_rule_pr_item`; `FLEET_WRITE_TOOL_DESCRIPTORS` (369) is unchanged.
 - `apps/api/src/fleet/assistant/assistant.module.ts` — imports `FlowsModule` and `ThreadsModule`; provides `FleetFlowWriteTools`.
 - `apps/api/src/fleet/assistant/assistant.module.spec.ts` — the expected registered tool names (69) gain `koda_start_flow`; the other assertions are unchanged.
 
 **US-009**
 - `apps/web/lib/thread-types.ts` — `ThreadWorktreeDto` gains the three fields; adds `ThreadSpecVersionSummary` and `ThreadSpecVersionDto`.
 - `apps/web/lib/fleet-flows.ts` — the `approvalMode` type (15) adds `'BUNDLE'`.
-- `apps/web/i18n/locales/en.json` — panel strings under `fleet.threads.specPanel`.
-- `apps/web/i18n/locales/zh.json` — panel strings under `fleet.threads.specPanel`.
+- `apps/web/i18n/locales/en.json` — panel strings under `fleet.threads.specPanel`, and `fleet.flows.detail.approvalModeValue.BUNDLE`.
+- `apps/web/i18n/locales/zh.json` — panel strings under `fleet.threads.specPanel`, and `fleet.flows.detail.approvalModeValue.BUNDLE`.
 
 **US-010**
 - `apps/web/pages/[project]/threads/[id].vue` — places the panel and wires Ask to the composer.
@@ -540,6 +553,7 @@ the panel in `docs/ux/redesign/MASTER-PLAN.md`.
 11. [integration] The route answers 409 for a THREAD job whose turn action is `PUBLISH`.
 12. [integration] The route answers 409 when threads are disabled.
 13. [integration] Deleting a thread's worktree row deletes its `ThreadSpecVersion` rows.
+14. [unit] `parseCapabilitiesCore` keeps `threadSpecVersions: true` from a runner's report and drops any other value of that key.
 
 ### US-003
 
@@ -642,6 +656,7 @@ the panel in `docs/ux/redesign/MASTER-PLAN.md`.
 11. [unit] Clicking Ask on an acceptance-criterion line emits `ask` with that line's quote.
 12. [unit] A worktree whose `draftAhead` is true renders the note that the latest version is not published.
 13. [unit] A worktree whose `publishedSpecSha256` matches no stored version renders, in the Changes tab, the note that the published version is not stored, instead of a diff.
+14. [unit] `panelWorktrees` answers `[]` for a thread whose `worktrees` is absent.
 
 ### US-010
 
@@ -651,6 +666,8 @@ the panel in `docs/ux/redesign/MASTER-PLAN.md`.
 4. [unit] Clicking the "Spec" button opens the panel as a full-screen sheet with a close control.
 5. [unit] An `ask` event from the panel inserts its quote into the composer's draft, followed by a blank line, keeping the existing draft text before it.
 6. [unit] `ThreadComposer`'s exposed `insertQuote('> AC-3')` on an empty draft sets the draft to `> AC-3` followed by a blank line.
+7. [unit] While the panel is shown the page renders no page-level `ThreadFlowsPanel`, and it still renders `ThreadStartFlow` for a REPO thread.
+8. [unit] The flow detail page labels a flow whose approval mode is `BUNDLE` with the `fleet.flows.detail.approvalModeValue.BUNDLE` text.
 
 ### US-011
 
