@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T07:40:00.914Z",
+  "updatedAt": "2026-12-18T07:53:50.946Z",
   "userStories": [
     {
       "id": "US-001",
@@ -645,14 +645,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Write-tool authority, approval attribution and stale-proposal checks require strict isolation; cover refusals and pins with unit doubles and module registration without DB."
+        "reasoning": "Write-tool authority, approval attribution and stale-proposal checks require strict isolation; cover refusals and pins with unit doubles and module registration without DB.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/assistant/tools/dispatch-job-tool.ts",
@@ -693,7 +696,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a617363d14a1bb3f2599a20cf95c85e3601da930"
     },
     {
       "id": "US-009",
