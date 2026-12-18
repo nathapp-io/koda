@@ -313,3 +313,50 @@ describe('ThreadSpecUploader path safety (branch fix B3)', () => {
     }
   });
 });
+
+describe('ThreadSpecUploader log noise (R-L1)', () => {
+  test('a missing spec is logged at debug, never warned about', async () => {
+    const dir = await tmp.make('spec-absent');
+    const { upload } = spyUpload();
+    const log = createMemoryLogger();
+    const run = uploader(dir, 'f', log, upload);
+
+    await run.pass();
+    await run.pass();
+
+    expect(log.lines.filter((line) => line.level === 'debug' && /missing/.test(line.message))).toHaveLength(2);
+    expect(log.lines.some((line) => line.level === 'warn')).toBe(false);
+  });
+
+  test('a spec that stays too large warns once per job, and a different size warns again', async () => {
+    const dir = await tmp.make('spec-big');
+    const { calls, upload } = spyUpload();
+    const log = createMemoryLogger();
+    const run = uploader(dir, 'f', log, upload);
+    await writeSpec(dir, 'f', Buffer.alloc(262_145, 0x61));
+
+    await run.pass();
+    await run.pass();
+    const tooLarge = () => log.lines.filter((line) => line.level === 'warn' && /too large/.test(line.message)).length;
+    expect(tooLarge()).toBe(1);
+
+    await writeSpec(dir, 'f', Buffer.alloc(262_146, 0x61));
+    await run.pass();
+    expect(tooLarge()).toBe(2);
+    expect(calls).toEqual([]);
+  });
+
+  test('a spec that stays non-storable warns once per job', async () => {
+    const dir = await tmp.make('spec-nul-once');
+    await writeSpec(dir, 'f', 'a\0b');
+    const { upload } = spyUpload();
+    const log = createMemoryLogger();
+    const run = uploader(dir, 'f', log, upload);
+
+    await run.pass();
+    await run.pass();
+
+    expect(log.lines.filter((line) => line.level === 'warn' && /storable/.test(line.message))).toHaveLength(1);
+  });
+});
+

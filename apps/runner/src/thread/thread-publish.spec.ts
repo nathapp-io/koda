@@ -6,6 +6,7 @@ import { makeTempDirs } from '../../test/helpers/tmp';
 import type { Git, GitResult } from '../executor/git';
 import { ThreadEventWriter } from './thread-event-writer';
 import { publishThreadDocs } from './thread-publish';
+import { THREAD_SPEC_MAX_BYTES } from './thread-spec-upload';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
 import { THREAD_PR_LIMITS } from '@nathapp/fleet-protocol';
 
@@ -105,7 +106,7 @@ describe('publishThreadDocs committed spec hash (US-004)', () => {
   const specPath = 'docs/spec.md';
 
   /** A publish of one doc over a fake git whose `cat-file` and `show` the test answers, written to a real stream. */
-  async function publishAndWrite(options: { specPresent: boolean; show: GitResult | 'throw' }) {
+  async function publishAndWrite(options: { specPresent: boolean; show: GitResult | 'throw'; showBytes?: Uint8Array }) {
     const worktree = await realpath(await tmp.make('publish-spec-hash'));
     await mkdir(join(worktree, '.git'));
     let commitDone = false;
@@ -118,9 +119,13 @@ describe('publishThreadDocs committed spec hash (US-004)', () => {
         if (args[0] === 'add') return '';
         throw new Error(`unexpected git.ok: ${args.join(' ')}`);
       },
-      run: async (args) => {
+      run: async (args, gitOptions) => {
         if (args[0] === 'show-ref') return { code: 1, stdout: '', stderr: '' };
         if (args[0] === 'update-ref') return ok();
+        if (args[0] === 'show' && options.showBytes !== undefined && gitOptions.onStdout !== undefined) {
+          const stopped = !(await gitOptions.onStdout(options.showBytes, new AbortController().signal));
+          return { code: 0, stdout: '', stderr: '', ...(stopped ? { stdoutStopped: true } : {}) };
+        }
         if (args[0] === 'cat-file') return options.specPresent ? ok() : { code: 1, stdout: '', stderr: '' };
         if (args[0] === 'show') {
           if (options.show === 'throw') throw new Error('git show failed');
@@ -174,5 +179,17 @@ describe('publishThreadDocs committed spec hash (US-004)', () => {
     // A `git show` that answers is hashed: the omission above is the failure's, not the seam's.
     const hashed = await publishAndWrite({ specPresent: true, show: { code: 0, stdout: 'abc', stderr: '' } });
     expect(hashed.line.specSha256).toBe(createHash('sha256').update('abc', 'utf8').digest('hex'));
+  });
+
+  test('R-L2: a committed spec with a BOM hashes the same text the uploader sends', async () => {
+    const bytes = Buffer.from('\uFEFFdraft', 'utf8');
+    const { result } = await publishAndWrite({ specPresent: true, show: { code: 0, stdout: 'draft', stderr: '' }, showBytes: bytes });
+    expect(result).toMatchObject({ specSha256: createHash('sha256').update(bytes).digest('hex') });
+  });
+
+  test('R-L2: a committed spec past the upload cap is not buffered and carries no hash', async () => {
+    const huge = Buffer.alloc(THREAD_SPEC_MAX_BYTES + 1, 0x61);
+    const { result } = await publishAndWrite({ specPresent: true, show: { code: 0, stdout: '', stderr: '' }, showBytes: huge });
+    expect('specSha256' in result).toBe(false);
   });
 });
