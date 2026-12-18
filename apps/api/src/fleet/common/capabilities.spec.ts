@@ -233,4 +233,25 @@ describe('parseCapabilitiesCore', () => {
       }
     });
   });
+
+  /**
+   * thread-spec-panel-flow US-002: `threadSpecVersions` says the runner can upload a thread worktree's spec draft.
+   * It is dropped rather than fatal for anything but the literal `true` (the `threadWorktrees` / `threadModes`
+   * precedent): the board then simply reads the runner as "no drafts", and an older runner reports no key at all.
+   */
+  describe('threadSpecVersions (thread-spec-panel-flow US-002)', () => {
+    it('AC-14: keeps threadSpecVersions: true from the runner\'s report', () => {
+      expect(parseCapabilitiesCore({ ...valid, threadSpecVersions: true }).threadSpecVersions).toBe(true);
+    });
+
+    it.each([[false], ['yes'], [1], [{}], [null]])('AC-14: drops threadSpecVersions %p', (threadSpecVersions) => {
+      const parsed = parseCapabilitiesCore({ ...valid, threadSpecVersions });
+      expect(parsed).not.toHaveProperty('threadSpecVersions');
+      expect(parsed).toEqual(valid);
+    });
+
+    it('omits threadSpecVersions when absent (a runner without the upload)', () => {
+      expect(parseCapabilitiesCore(valid)).not.toHaveProperty('threadSpecVersions');
+    });
+  });
 });

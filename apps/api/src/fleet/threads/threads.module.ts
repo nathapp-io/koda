@@ -29,6 +29,10 @@ import { ArtifactStoreModule } from '../artifacts/artifact-store.module';
 import { RunnerThreadImagesController } from './images/runner-thread-images.controller';
 import { RunnerThreadWorktreeController } from './runner-thread-worktree.controller';
 import { RunnerThreadWorktreeService } from './runner-thread-worktree.service';
+import { RunnerThreadSpecVersionController } from './runner-thread-spec-version.controller';
+import { RunnerThreadSpecVersionService } from './runner-thread-spec-version.service';
+import { THREAD_SPEC_VERSION_REPOSITORY } from './domain/thread-spec-version.domain';
+import { PrismaThreadSpecVersionRepository } from './prisma-thread-spec-version.repository';
 import { SyncModule } from '../sync/sync.module';
 import { ThreadImageRetentionProcessor } from './images/thread-image-retention.processor';
 import { FleetReviewsModule } from '../reviews/fleet-reviews.module';
@@ -42,12 +46,12 @@ import { ThreadWaitingSweeper } from './thread-waiting.sweeper';
   // FleetTicketsModule (ticket-spec-step US-001) exports the create-time ticket lookup; FleetJobsModule does not
   // re-export FleetTicketsService, and FleetTicketsModule does not import this module, so no cycle is added.
   imports: [ApprovalEngineModule, AuthRepositoryModule, ProjectsModule, ProjectAccessModule, SkillsModule, FleetReposModule, ThreadStoreModule, FleetJobsModule, GitBrokerModule, AuthModule, LiveModule, ArtifactStoreModule, SyncModule, FleetReviewsModule, FleetTicketsModule],
-  controllers: [WorkspaceThreadsController, WorkspaceThreadEventsController, ThreadsController, ThreadEventsController, ThreadImagesController, ThreadImageReadController, RunnerThreadImagesController, RunnerThreadWorktreeController],
+  controllers: [WorkspaceThreadsController, WorkspaceThreadEventsController, ThreadsController, ThreadEventsController, ThreadImagesController, ThreadImageReadController, RunnerThreadImagesController, RunnerThreadWorktreeController, RunnerThreadSpecVersionController],
   // CHAT_IMAGE_REPOSITORY is module-internal on purpose: the image service (US-004) is provided here too,
   // and no other module may read images through the repository (`api-data.md`). ThreadImageRetentionProcessor
   // is US-010's nightly purge; ArtifactStoreModule is imported for it (and for the upload service) so the
   // images work never depends on a story that ships a controller.
-  providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService, PrismaChatImageRepository, { provide: CHAT_IMAGE_REPOSITORY, useExisting: PrismaChatImageRepository }, ThreadImagesService, ThreadImageRetentionProcessor, RunnerThreadWorktreeService, ThreadPrReviewListener, ThreadWaitingListener, ThreadWaitingSweeper],
+  providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService, PrismaChatImageRepository, { provide: CHAT_IMAGE_REPOSITORY, useExisting: PrismaChatImageRepository }, ThreadImagesService, ThreadImageRetentionProcessor, RunnerThreadWorktreeService, PrismaThreadSpecVersionRepository, { provide: THREAD_SPEC_VERSION_REPOSITORY, useExisting: PrismaThreadSpecVersionRepository }, RunnerThreadSpecVersionService, ThreadPrReviewListener, ThreadWaitingListener, ThreadWaitingSweeper],
   exports: [ThreadsService],
 })
 export class ThreadsModule {}

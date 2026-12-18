@@ -6,6 +6,7 @@ import { LogUploadController } from '../fleet/logs/log-upload.controller';
 import { RunnerConfigEditController } from '../fleet/repo-config/runner-config-edit.controller';
 import { RunnerThreadImagesController } from '../fleet/threads/images/runner-thread-images.controller';
 import { RunnerThreadWorktreeController } from '../fleet/threads/runner-thread-worktree.controller';
+import { RunnerThreadSpecVersionController } from '../fleet/threads/runner-thread-spec-version.controller';
 import { RunnerApiController } from '../fleet/runners/runner-api.controller';
 import { RunnerSyncController } from '../fleet/sync/runner-sync.controller';
 import { RequiresGuard } from './requires.guard';
@@ -19,6 +20,8 @@ const routes = [
   [RunnerThreadImagesController, 'read', 'runner.image.read', 'guard'],
   // thread-grow-in-place US-009: the open-worktree route is the koda tool route's job-scoped fence, under its key.
   [RunnerThreadWorktreeController, 'open', 'runner.tool.call', 'guard'],
+  // thread-spec-panel-flow US-002: the spec-version upload route is the same job-scoped fence, under its key.
+  [RunnerThreadSpecVersionController, 'upload', 'runner.tool.call', 'guard'],
   [RunnerApiController, 'me', 'runner.self.read', 'guard'],
   [RunnerSyncController, 'sync', 'runner.sync', 'guard'],
   [RunnerApiController, 'enroll', 'runner.enroll', 'service'],
@@ -37,7 +40,7 @@ describe('runner route permission declarations', () => {
   });
 
   it('AC-6: applies RequiresGuard at class scope to each runner controller', () => {
-    const controllers = [BundleUploadController, RunnerToolController, LogUploadController, RunnerConfigEditController, RunnerThreadImagesController, RunnerThreadWorktreeController, RunnerApiController, RunnerSyncController];
+    const controllers = [BundleUploadController, RunnerToolController, LogUploadController, RunnerConfigEditController, RunnerThreadImagesController, RunnerThreadWorktreeController, RunnerThreadSpecVersionController, RunnerApiController, RunnerSyncController];
     for (const controller of controllers) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toContain(RequiresGuard);
     }

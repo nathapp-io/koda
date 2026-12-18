@@ -20,7 +20,9 @@ const WORKTREE = {
   id: 'w1', threadId: 'T', repoId: 'R', repo: 'acme/app', feature: 'f', baseRef: 'trunk',
   specPath: '.nax/features/f/spec.md', writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
   stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-  prReviewJobId: null, prReviewError: null, createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+  prReviewJobId: null, prReviewError: null,
+  latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
 const REQUEST = { leaseEpoch: 1, jobId: 'J', body: { repo: 'acme/app', feature: 'f' } };
 
