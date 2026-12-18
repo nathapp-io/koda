@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T07:10:36.410Z",
+  "updatedAt": "2026-12-18T07:20:24.591Z",
   "userStories": [
     {
       "id": "US-001",
@@ -470,14 +470,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A new bundle service coordinates existing thread locks, flow persistence and guarded approve transitions without changing the flow engine; atomic rollback and financial approval identity require strict isolated TDD against PostgreSQL."
+        "reasoning": "A new bundle service coordinates existing thread locks, flow persistence and guarded approve transitions without changing the flow engine; atomic rollback and financial approval identity require strict isolated TDD against PostgreSQL.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/flows/fleet-flows.service.ts",
@@ -532,7 +535,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "5b5fc8439282ee347d9daa0f539648d10dc9acd5"
     },
     {
       "id": "US-007",
