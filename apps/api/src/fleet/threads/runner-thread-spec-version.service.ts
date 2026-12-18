@@ -9,7 +9,6 @@ import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { FleetFenceException } from '../artifacts/bundle.exceptions';
 import { isStorableRecordText } from '../common/handoff-record';
 import { isThreadKind } from '../common/thread-jobs';
-import { FleetCommandType } from '../../common/enums';
 import { FLEET_JOB_REPOSITORY, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { FenceService } from '../sync/fence.service';
 import { CHAT_THREAD_REPOSITORY, ChatThreadRepository } from './domain/chat-thread.domain';
@@ -40,14 +39,15 @@ interface ParsedUpload {
  *
  * The route is job-scoped, exactly as the open-worktree route: the runner proves it holds the job's lease with
  * `?leaseEpoch=<n>`, and the thread the worktree belongs to is the job's `threadId`. The fences are HTTP errors of
- * the route (threads disabled, stale lease, not a RUNNING THREAD job, a pending THREAD_CLOSE, a turn that is not a
- * SESSION); every domain refusal past them is `{ ok: false, reason }` data the runner logs and retries.
+ * the route (threads disabled, stale lease, not a RUNNING THREAD job, a turn that is not a SESSION); every domain
+ * refusal past them is `{ ok: false, reason }` data the runner logs and retries. A pending THREAD_CLOSE is not a
+ * fence: the runner's final upload pass runs before it acknowledges the close, while the job is still RUNNING.
  */
 @Injectable()
 export class RunnerThreadSpecVersionService {
   constructor(
     @Inject(FLEET_JOB_REPOSITORY) private readonly jobs: Pick<IFleetJobRepository,
-      'lockById' | 'findPendingCommand' | 'findThreadTokenScope'>,
+      'lockById' | 'findThreadTokenScope'>,
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'listWorktrees'>,
     @Inject(THREAD_SPEC_VERSION_REPOSITORY) private readonly versions: ThreadSpecVersionRepository,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
@@ -72,9 +72,9 @@ export class RunnerThreadSpecVersionService {
   }
 
   /**
-   * One transaction. The job row locks first (as every other thread path takes it), and the fences, job state,
-   * pending close and turn action all read the rows under that lock: a cancel, requeue or close that committed while
-   * the request waited is seen here and refused. Past the fences the body is judged (size, then digest), the
+   * One transaction. The job row locks first (as every other thread path takes it), and the fences, job state and
+   * turn action all read the rows under that lock: a cancel, requeue or close that committed while the request
+   * waited is seen here and refused. Past the fences the body is judged (size, then digest), the
    * worktree is resolved from the thread's rows, and — under the worktree row lock — the draft is either answered
    * as already stored (`created: false`) or numbered and stored with its worktree mirror.
    */
@@ -89,8 +89,9 @@ export class RunnerThreadSpecVersionService {
     if (!this.fence.holds(job, runnerId, leaseEpoch)) throw new FleetFenceException();
     if (!isThreadKind(job.command) || !job.threadId) throw new ConflictAppException({}, 'fleet.notThreadJob');
     if (job.state !== RUNNING_STATE) throw new ConflictAppException({ state: job.state }, 'fleet.jobState');
-    const closing = await this.jobs.findPendingCommand({ jobId, type: FleetCommandType.THREAD_CLOSE, leaseEpoch: job.leaseEpoch });
-    if (closing) throw new ConflictAppException({}, 'threads.closing');
+    // R-M3: a THREAD_CLOSE that is pending but not yet applied does not refuse the upload. The runner's close pass is
+    // its last chance to deliver the final draft, and it runs while the command is still unacknowledged; the lease and
+    // the RUNNING state above still end it, so nothing lands after the session left the turn.
     // The upload arrives on a running session turn; a PUBLISH or DISCARD turn of the same thread drafts nothing new.
     const turn = await this.jobs.findThreadTokenScope(jobId);
     if (turn?.action !== SESSION_ACTION) throw new ConflictAppException({}, 'threads.sessionTurn');

@@ -41,6 +41,7 @@ function setup(over: Setup = {}) {
   };
   const jobs = {
     lockById: vi.fn(async () => (over.missingJob === true ? null : job)),
+    // R-M3: the route never reads the pending commands; a THREAD_CLOSE awaiting its ack is not a fence.
     findPendingCommand: vi.fn(async () => (over.closing === true ? { id: 'c1' } : null)),
     findThreadTokenScope: vi.fn(async () => (over.action === null ? null : { threadId: 'T', kind: 'PROJECT' as const, action: over.action ?? 'SESSION' })),
   };
@@ -78,6 +79,22 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
       worktreeId: 'w1', version: 1, content: 'abc', sha256: sha('abc'), bytes: 3, jobId: 'J',
     });
     expect(h.versions.setLatest).toHaveBeenCalledExactlyOnceWith('w1', { version: 1, sha256: sha('abc') });
+  });
+
+  it('R-M3: admits the final draft while a THREAD_CLOSE is pending and unapplied, on a RUNNING job with the lease', async () => {
+    const h = setup({ closing: true });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(h.jobs.findPendingCommand).not.toHaveBeenCalled();
+    expect(h.versions.insert).toHaveBeenCalledOnce();
+  });
+
+  it('R-M3: still refuses once the job left RUNNING, close pending or not', async () => {
+    const h = setup({ closing: true, state: 'UPLOADING' });
+
+    await expect(upload(h)).rejects.toMatchObject({ status: 409, prefix: 'fleet.jobState' });
+    expect(h.versions.insert).not.toHaveBeenCalled();
   });
 
   it('answers created false with the stored version when the digest is unchanged, writing nothing', async () => {
@@ -167,7 +184,6 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     ['a job that is not a THREAD job', { command: 'PLAN' }, {}, 'fleet.notThreadJob', 409],
     ['a THREAD job with no thread', { threadId: null }, {}, 'fleet.notThreadJob', 409],
     ['a THREAD job that is ASSIGNED', { state: 'ASSIGNED' }, {}, 'fleet.jobState', 409],
-    ['a pending THREAD_CLOSE', { closing: true }, {}, 'threads.closing', 409],
     ['a PUBLISH turn', { action: 'PUBLISH' }, {}, 'threads.sessionTurn', 409],
     ['a DISCARD turn', { action: 'DISCARD' }, {}, 'threads.sessionTurn', 409],
     ['no turn at all', { action: null }, {}, 'threads.sessionTurn', 409],

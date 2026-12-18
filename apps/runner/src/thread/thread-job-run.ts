@@ -651,6 +651,8 @@ export class ThreadJobRun {
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     // US-004: the session has started, so its worktree's spec goes up now — and again at the end of every turn.
+    // R-M3: this pass can reach the API before it has seen the RUNNING event (a 409, logged); nothing is lost, because the
+    // hash is only acknowledged on success, so the next turn-end pass and the close pass upload it again.
     this.specUploader = this.specUploaderFor(() => [{ dir: prepared.worktree, feature: thread.feature }]);
     void this.specUploader?.pass();
     // US-013: a REPO session's single worktree, which a live publish names with no `repoId` at all.
