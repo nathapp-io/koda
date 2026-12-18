@@ -12,6 +12,7 @@ export const BOOKKEEPING_REASONS = {
   'runner.fence-abandon': 'The ABANDON command and activity row a fence queues for a stale holder.',
   'runner.provider-key-issue': 'The provider credential issue row of one fenced hand-out, and the `credential.issued` activity row the first issue of a key to a job records.',
   'runner.boot-reconcile': "A pending ASSIGN's boot id moved to the runner's new boot.",
+  'runner.housekeeping': "The `removedAt`, `removedReason` and emptied `writtenPaths` a sync's housekeeping report stamps on the thread worktrees it says it removed.",
   'fleet.placement': 'A job or thread assigned to a runner: the lease, the ASSIGN command, the thread pin and the assigned row.',
   'fleet.pr-link-job': 'The job id refreshed on a PR link that already exists.',
   'fleet.worktree-pr-refresh': "The PR state and head commit a thread worktree's PR refresh stores on the worktree row.",

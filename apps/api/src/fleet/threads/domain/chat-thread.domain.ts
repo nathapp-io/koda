@@ -9,6 +9,7 @@ import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
 import type { ThreadWorktreeRecord } from './thread-worktree.domain';
+import type { DoneWorktree, RemovedWorktree } from '../../common/protocol';
 
 /** #428: the thread's current SESSION turn while no runner has started it: its job and the job's project. */
 export interface UnstartedTurn {
@@ -446,6 +447,19 @@ export interface ChatThreadRepository {
    */
   discardMessage(input: { scope: ThreadScope; threadId: string; messageId: string; userId: string; canOperate?: boolean }): Promise<ChatMessageRecord>;
   archivedThreadIds(runnerId: string): Promise<string[]>;
+  /**
+   * worktree-cleanup US-003: the PROJECT thread worktrees a sync lists as done for the syncing runner: on an ACTIVE
+   * thread pinned to it (`ChatThread.runnerId`), PR `merged` or `closed`, not already removed (`removedAt` null),
+   * and with no live `FleetFlow` on its `(threadId, repoId)`. `headSha` travels only when `prHeadSha` is stored.
+   */
+  doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]>;
+  /**
+   * worktree-cleanup US-003: records the removals a runner's housekeeping report names. An entry is applied only to
+   * a worktree on a thread pinned to this runner that is not already removed — and, for `pr_done`, only when its PR
+   * is `merged` or `closed`. Every other entry is ignored. Sets `removedAt`, `removedReason` and empties
+   * `writtenPaths`.
+   */
+  markWorktreesRemoved(runnerId: string, entries: readonly RemovedWorktree[]): Promise<void>;
   changeMode(projectId: string, threadId: string, actor: { id: string; type: 'USER' | 'AGENT' }, mode: ThreadMode, canOperate: boolean): Promise<ChatThreadRecord>;
   updateCap(scope: ThreadScope, threadId: string, userId: string, maxCostUsd: string, canOperate?: boolean): Promise<ChatThreadRecord>;
   command(scope: ThreadScope, threadId: string, userId: string, type: string, payload: object, canOperate?: boolean, expectedJobId?: string): Promise<void>;

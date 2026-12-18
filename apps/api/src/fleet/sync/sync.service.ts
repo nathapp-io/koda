@@ -122,8 +122,15 @@ export class SyncService {
     const now = new Date();
     const seen = await bookkeeping('runner.heartbeat', () => this.repo.recordRunnerSync(runnerId, {
       now, bootId: req.bootId, daemonVersion: req.daemonVersion, protocolVersion: req.protocolVersion, capabilities,
+      // worktree-cleanup US-003: the housekeeping report's disk measurement rides the heartbeat write.
+      ...(req.housekeeping?.diskUsage !== undefined ? { diskUsage: req.housekeeping.diskUsage } : {}),
     }));
     if (!seen) throw new AuthException({}, 'fleet.runnerAuth');
+    // worktree-cleanup US-003: the worktrees this runner says it removed. The report is bounded by
+    // `SYNC_LIMITS.removedWorktrees` and only touches worktrees of threads pinned to it; a database failure leaves
+    // it unrecorded, so the runner sends it again on its next sync.
+    const removedWorktrees = req.housekeeping?.removedWorktrees ?? [];
+    if (removedWorktrees.length > 0) await this.threads.markWorktreesRemoved(runnerId, removedWorktrees);
 
     const { live: ackLive } = await this.acks.process(runnerId, req.bootId, req.commandAcks, now);
     const live: LiveFleetJobEvent[] = [...ackLive];
@@ -203,12 +210,20 @@ export class SyncService {
     // (the operator presses Re-check again) — the column is already cleared and that is deliberate.
     const reprobe = signal?.aborted ? false : await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
+    // worktree-cleanup US-003: the done worktrees of this runner, only when its stored capabilities advertise the
+    // cleanup — a runner that cannot prune them is never sent the list. `seen.capabilities` is what is stored after
+    // this sync, which is the reported capabilities or the ones already stored when the request carries none.
+    const [archivedThreadIds, doneWorktrees] = await Promise.all([
+      this.threads.archivedThreadIds(runnerId),
+      seen.capabilities?.worktreeCleanup === true ? this.threads.doneWorktreesFor(runnerId) : undefined,
+    ]);
     return {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,
       providerKeys: provider.providerKeys, providerKeyErrors: provider.providerKeyErrors,
       unknownJobIds: [...new Set([...unknownJobIds, ...tokens.unknownJobIds, ...provider.unknownJobIds])],
       ...(threadCapacityPressure !== undefined ? { threadCapacityPressure } : {}),
-      archivedThreadIds: await this.threads.archivedThreadIds(runnerId),
+      archivedThreadIds,
+      ...(doneWorktrees !== undefined ? { doneWorktrees } : {}),
       // Strictly `=== true`: the repository answers a boolean, and a truthy non-boolean from a mis-wired double
       // must not put a `reprobe` key on the wire.
       ...(reprobe === true ? { reprobe: true as const } : {}),

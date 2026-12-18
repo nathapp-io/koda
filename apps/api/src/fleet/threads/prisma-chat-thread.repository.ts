@@ -19,7 +19,8 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { FleetCommandType, FleetJobState } from '../../common/enums';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { actorTypeFor, type ActorType } from '../../action-context/action-context';
-import { DEFAULT_APPROVAL_TIMEOUT_SEC, type RunnerCapabilities } from '../common/protocol';
+import { DEFAULT_APPROVAL_TIMEOUT_SEC, type DoneWorktree, type RemovedWorktree, type RunnerCapabilities } from '../common/protocol';
+import { LIVE_FLOW_STATES } from '../flows/flow-states';
 import { threadCapabilityMisfit, threadModeMisfit, threadWorktreesMisfit, THREAD_MISFIT_ORDER, type ThreadCapabilityMisfit } from '../jobs/placement-rules';
 import { isRunnerOnline } from '../common/runner-online';
 import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
@@ -56,6 +57,21 @@ const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRAS
 
 /** branch fix M1: how many pages of `THREAD_MOVE_HANDOFF_PAGE_SIZE` one handoff read may walk (1000 messages). */
 const THREAD_MOVE_HANDOFF_MAX_PAGES = 20;
+
+/**
+ * worktree-cleanup US-003: the PR states a done worktree is in once the refresher has read them (US-002's
+ * `mapPrState` values). Anything else — `open`, `draft`, null — is still live work.
+ */
+const DONE_PR_STATES: string[] = ['merged', 'closed'];
+
+/**
+ * worktree-cleanup US-003: the most worktrees one sync lists as done. A runner reports back the worktrees it
+ * removed, and that report takes those rows out of the query, so a longer backlog drains over consecutive syncs.
+ */
+const MAX_DONE_WORKTREES = 100;
+
+/** worktree-cleanup US-003: a `(threadId, repoId)` pair as one set key; neither id can hold the NUL separator. */
+const worktreeKey = (threadId: string | null, repoId: string): string => `${threadId ?? ''}\u0000${repoId}`;
 
 /** A stored `PROJECT` or `WORKSPACE` reads as itself; anything else (missing on old rows, or unknown) is a REPO thread. */
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
@@ -604,6 +620,65 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   async archivedThreadIds(runnerId: string): Promise<string[]> {
     const rows = await this.prisma.client.chatThread.findMany({ where: { runnerId, status: 'ARCHIVED' }, orderBy: [{ archivedAt: 'desc' }, { id: 'desc' }], take: THREAD_LIMITS.maxArchivedThreadIds, select: { id: true } });
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * worktree-cleanup US-003 (see `chat-thread.domain.ts`). The live-flow check is one `groupBy` of the distinct
+   * `(threadId, repoId)` pairs that hold a live flow, so a worktree's repository is excluded without an unbounded
+   * read and without restating `isLiveFlowState`.
+   */
+  async doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]> {
+    const rows = await this.prisma.client.threadWorktree.findMany({
+      where: {
+        removedAt: null,
+        prState: { in: DONE_PR_STATES },
+        thread: { kind: 'PROJECT', status: 'ACTIVE', runnerId },
+      },
+      orderBy: [{ threadId: 'asc' }, { repoId: 'asc' }],
+      take: MAX_DONE_WORKTREES,
+      select: { threadId: true, repoId: true, feature: true, prHeadSha: true },
+    });
+    if (rows.length === 0) return [];
+    const liveFlows = await this.prisma.client.fleetFlow.groupBy({
+      by: ['threadId', 'repoId'],
+      where: {
+        threadId: { in: [...new Set(rows.map((row) => row.threadId))] },
+        state: { in: [...LIVE_FLOW_STATES] },
+      },
+    });
+    const live = new Set(liveFlows.map((flow) => worktreeKey(flow.threadId, flow.repoId)));
+    return rows
+      .filter((row) => !live.has(worktreeKey(row.threadId, row.repoId)))
+      .map((row) => ({
+        threadId: row.threadId,
+        repoId: row.repoId,
+        feature: row.feature,
+        ...(row.prHeadSha !== null ? { headSha: row.prHeadSha } : {}),
+      }));
+  }
+
+  /**
+   * worktree-cleanup US-003 (see `chat-thread.domain.ts`). Each entry is one conditional `updateMany`: a thread pinned
+   * to another runner, an already removed row and a `pr_done` entry whose row is not merged or closed match no row
+   * and change nothing. The sync's report is bookkeeping like its heartbeat, not an audited decision.
+   */
+  async markWorktreesRemoved(runnerId: string, entries: readonly RemovedWorktree[]): Promise<void> {
+    if (entries.length === 0) return;
+    const now = new Date();
+    await bookkeeping('runner.housekeeping', async () => {
+      for (const entry of entries) {
+        await this.prisma.client.threadWorktree.updateMany({
+          where: {
+            threadId: entry.threadId,
+            repoId: entry.repoId,
+            removedAt: null,
+            thread: { runnerId },
+            ...(entry.reason === 'pr_done' ? { prState: { in: DONE_PR_STATES } } : {}),
+          },
+          data: { removedAt: now, removedReason: entry.reason, writtenPaths: [] },
+        });
+      }
+    });
   }
 
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {

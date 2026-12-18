@@ -259,7 +259,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropReporter): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadSteer, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadSteer, workspaceThreads, worktreeCleanup, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -286,6 +286,9 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
   if (projectCode !== undefined && projectCode !== true) fail('projectCode');
   // Fleet S5b 1d §2: strict like projectThreads; only exactly `true` is meaningful (WORKSPACE thread placement).
   if (workspaceThreads !== undefined && workspaceThreads !== true) fail('workspaceThreads');
+  // worktree-cleanup US-003: strict like projectThreads; only exactly `true` is meaningful (done/idle worktree
+  // cleanup and the housekeeping report). Absent on runners that do not clean up thread worktrees.
+  if (worktreeCleanup !== undefined && worktreeCleanup !== true) fail('worktreeCleanup');
   // thread-web-tools: strict capability flag; absent on runners without native thread web support.
   if (threadWeb !== undefined && threadWeb !== true) fail('threadWeb');
   // thread-images: strict capability flag; absent on runners without thread image support.
@@ -350,6 +353,8 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(threadPublishPr === true ? { threadPublishPr: true as const } : {}),
     ...(threadSteer === true ? { threadSteer: true as const } : {}),
     ...(workspaceThreads === true ? { workspaceThreads: true as const } : {}),
+    // worktree-cleanup US-003: the runner prunes done and idle thread worktrees and reports its housekeeping.
+    ...(worktreeCleanup === true ? { worktreeCleanup: true as const } : {}),
     ...(botReview === true ? { botReview: true as const } : {}),
     ...(botFix === true ? { botFix: true as const } : {}),
     ...(botRulings === true ? { botRulings: true as const } : {}),

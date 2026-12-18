@@ -1,4 +1,4 @@
-import { canTransitionFlow, isLiveFlowState } from './flow-states';
+import { canTransitionFlow, FleetFlowState, isLiveFlowState, LIVE_FLOW_STATES } from './flow-states';
 
 describe('flow state rules', () => {
   it.each([
@@ -19,5 +19,10 @@ describe('flow state rules', () => {
   });
   it.each(['COMPLETED', 'STOPPED', 'unknown'])('%s is not live', (state) => {
     expect(isLiveFlowState(state)).toBe(false);
+  });
+
+  it('LIVE_FLOW_STATES lists exactly the live states, for a query predicate', () => {
+    expect([...LIVE_FLOW_STATES].sort()).toEqual([...Object.values(FleetFlowState)].filter(isLiveFlowState).sort());
+    expect([...LIVE_FLOW_STATES].sort()).toEqual(['APPROVED', 'PENDING', 'RUNNING', 'WAITING_ANSWER', 'WAITING_MERGE']);
   });
 });
