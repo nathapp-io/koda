@@ -335,6 +335,7 @@ export class ThreadJobRun {
   private readonly events: JobEvents;
   private writer: ThreadEventWriter | null = null;
   private session: AgentSession | null = null;
+  private projectWorktreeUse: { readonly threadId: string; readonly repoIds: readonly string[] } | null = null;
   private livePublish: ThreadLivePublish | null = null;
   private halted = false;
   private readonly endWaiters: Array<() => void> = [];
@@ -743,6 +744,9 @@ export class ThreadJobRun {
    * one of its worktrees, named by the payload's `repoId`.
    */
   private async runProject(row: JobRow, thread: ThreadAssign): Promise<void> {
+    this.projectWorktreeUse = thread.kind === 'PROJECT' && thread.worktrees !== undefined
+      ? { threadId: thread.threadId, repoIds: thread.worktrees.map(({ repoId }) => repoId) }
+      : null;
     const skills = await this.setUpSkills(thread);
     if (this.stopped()) return;
     if (!skills.ok) {
@@ -1744,14 +1748,12 @@ export class ThreadJobRun {
   }
 
   private releaseTurn(): void {
-    const row = this.row();
-    const thread = row?.assign.thread;
-    if (thread?.kind === 'PROJECT' && thread.worktrees !== undefined) {
-      const repoIds = thread.worktrees.map(({ repoId }) => repoId);
+    const worktreeUse = this.projectWorktreeUse;
+    if (worktreeUse !== null) {
       const lastUsedAt = this.deps.now().getTime();
-      void stampProjectWorktreeUse(this.deps.host.homeDir, thread.threadId, repoIds, lastUsedAt)
+      void stampProjectWorktreeUse(this.deps.host.homeDir, worktreeUse.threadId, worktreeUse.repoIds, lastUsedAt)
         .catch((error: unknown) => this.deps.log.warn('thread worktree last-use stamp failed', {
-          jobId: this.jobId, threadId: thread.threadId, error: errorMessage(error),
+          jobId: this.jobId, threadId: worktreeUse.threadId, error: errorMessage(error),
         }));
     }
     // US-004: a turn's ending is when the drafts it wrote reach the API. The pass is queued, never awaited here.

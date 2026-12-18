@@ -171,9 +171,11 @@ describe('koda_open_worktree (US-012)', () => {
 
     await c.run({ repo: 'acme/app', feature: 'f' });
 
-    expect(await c.meta()).toEqual({
-      worktrees: [other, { repoId: APP.repoId, repoDir: c.cloneDir, dir: c.dir }],
-    });
+    const meta = await c.meta() as { worktrees: (ThreadMetaWorktree & { lastUsedAt?: number })[] };
+    expect(meta.worktrees).toHaveLength(2);
+    expect(meta.worktrees[0]).toEqual(other);
+    expect(meta.worktrees[1]).toMatchObject({ repoId: APP.repoId, repoDir: c.cloneDir, dir: c.dir });
+    expect(typeof meta.worktrees[1]?.lastUsedAt).toBe('number');
   });
 
   test('AC-5: created: false for a worktree the session already has answers Opened without a second worktree', async () => {
