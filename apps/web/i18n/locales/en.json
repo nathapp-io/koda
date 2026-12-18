@@ -2127,6 +2127,7 @@
         "moveBodyUnpublished": "Changes you have not published stay on the old runner and are not moved.",
         "moveConfirm": "Move thread",
         "movePendingApproval": "The move waits for approval request {id}.",
+        "actionPendingApproval": "The action waits for approval request {id}.",
         "confirm": "Confirm"
       },
       "question": {

@@ -507,10 +507,15 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     }
   }
 
-  /** POST an action; reload the thread on success, resolve `{ ok: false, error }` on failure. */
-  const postAction = async (path: string, body?: Record<string, unknown>): Promise<ThreadActionResult> => {
+  /**
+   * POST an action; reload the thread on success, resolve `{ ok: false, error }` on failure. W-M1: a route whose key
+   * is approval-gated passes it as `heldKey`, and a 202 summary for that key resolves `{ ok: false, pendingApproval }`
+   * without reloading — nothing ran, so the page names the request instead of reporting success.
+   */
+  const postAction = async (path: string, body?: Record<string, unknown>, heldKey?: string): Promise<ThreadActionResult> => {
     try {
-      await deps.api.post(path, body ?? {})
+      const answer = await deps.api.post(path, body ?? {})
+      if (heldKey !== undefined && pendingApproval(answer, heldKey)) return { ok: false, pendingApproval: answer.id }
       await reloadThread()
       return { ok: true }
     } catch (error: unknown) {
@@ -659,11 +664,11 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
       return { ok: false, error }
     }
   }
-  const discard = (repoId: string): Promise<ThreadActionResult> => postAction(`${threadPath}/discard`, { repoId })
+  const discard = (repoId: string): Promise<ThreadActionResult> => postAction(`${threadPath}/discard`, { repoId }, 'thread.discard')
   const plan = (repoId: string, body: ThreadHandoffBody): Promise<ThreadActionResult> =>
-    postAction(`${threadPath}/plan`, { ...body, repoId })
+    postAction(`${threadPath}/plan`, { ...body, repoId }, 'thread.plan')
   const run = (repoId: string, body: ThreadHandoffBody): Promise<ThreadActionResult> =>
-    postAction(`${threadPath}/run`, { ...body, repoId })
+    postAction(`${threadPath}/run`, { ...body, repoId }, 'thread.run')
 
   return {
     thread,

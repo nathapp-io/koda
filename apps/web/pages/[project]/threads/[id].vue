@@ -155,9 +155,17 @@ onMounted(() => {
   void options.load().catch(() => undefined)
 })
 
-/** Run one useThread action; every `{ ok: false, error }` result is toasted with extractApiError. */
+/**
+ * Run one useThread action; every `{ ok: false, error }` result is toasted with extractApiError. W-M1: an action the
+ * policy held answers `{ ok: false, pendingApproval }` — nothing failed and nothing ran, so the page names the
+ * approval request the way a held move does instead of reporting an error.
+ */
 async function runAction(action: () => Promise<ThreadActionResult>): Promise<void> {
   const result = await action()
+  if (result.pendingApproval !== undefined) {
+    toast.success(t('fleet.threads.controls.actionPendingApproval', { id: result.pendingApproval }))
+    return
+  }
   if (!result.ok) toast.error(extractApiError(result.error))
 }
 

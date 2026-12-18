@@ -2127,6 +2127,7 @@
         "moveBodyUnpublished": "尚未发布的更改会留在旧运行器上，不会被移动。",
         "moveConfirm": "移动线程",
         "movePendingApproval": "移动正在等待审批请求 {id}。",
+        "actionPendingApproval": "该操作正在等待审批请求 {id}。",
         "confirm": "确认"
       },
       "question": {
