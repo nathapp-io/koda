@@ -1330,20 +1330,6 @@ export class ThreadJobRun {
     return this.closeDeadlineMs;
   }
 
-  /**
-   * R-M1: waits for the queued live publications, but for at most one fresh `threadCloseTimeoutMs`: up to
-   * `MAX_QUEUED_PUBLISHES` git publishes must not hold a cancelled session RUNNING. A publication still running when
-   * the wait ends keeps running and writes its own line if the run still accepts it; the close goes on without it.
-   */
-  private async waitForLivePublish(): Promise<void> {
-    const publish = this.livePublish;
-    if (publish === null || !publish.publishing) return;
-    const settled = await this.settleWithin(publish.wait(), this.freshCloseDeadline());
-    if (!settled && !this.halted) {
-      this.deps.log.warn('thread live publish did not finish within the close budget', { jobId: this.jobId, leaseEpoch: this.leaseEpoch });
-    }
-  }
-
   /** A fresh budget for a wait that is not the close (an abandon, a close before RUNNING): it is not part of one. */
   private freshCloseDeadline(): number {
     return this.deps.now().getTime() + this.deps.tuning.threadCloseTimeoutMs;
@@ -1919,7 +1905,9 @@ export class ThreadJobRun {
       this.stopIdle();
       // A halt that lands before the close does: the row is left as it stands and nothing more is written.
       if (this.halted) return;
-      await this.waitForLivePublish();
+      // R-M1: queued publications are skipped once a cancel or halt is requested, so only the running one is left; it
+      // is bounded by the git step timeouts, and the close waits for it so its `published` line is written.
+      await this.livePublish?.wait();
       if (this.halted) return;
       const deadlineMs = this.openCloseBudget();
       if (this.turnRunning) {

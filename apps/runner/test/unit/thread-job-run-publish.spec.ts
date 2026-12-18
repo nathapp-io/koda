@@ -177,15 +177,17 @@ test('US-006 AC-12, AC-13: close waits for pending publish and idle does not clo
   expect(ctx.journal.getJob('thread-publish-1',1)?.state).toBe('COMPLETED'); ctx.journal.close();
 });
 
-test('R-M1: a publish that never settles does not hold the close past the close budget', async () => {
-  const ctx = setup(); const { started: startedRun } = await started(ctx); ctx.run.command('THREAD_PUBLISH', {});
+test('R-M1: a THREAD_CLOSE (not a cancel) still runs every queued publication before closing', async () => {
+  const ctx = setup(); const { started: startedRun } = await started(ctx);
+  ctx.run.command('THREAD_PUBLISH', {}); ctx.run.command('THREAD_PUBLISH', {});
   await waitFor(() => ctx.calls.length === 2);
   expect(ctx.run.command('THREAD_CLOSE', {})).toEqual({ result: 'ok' });
-  await waitFor(() => ctx.clock.sleepingFor(tuning.threadCloseTimeoutMs));
-  ctx.clock.advance(tuning.threadCloseTimeoutMs);
-  // The row ends while the publication still owns the worktree; `start` itself waits for it before it returns.
-  await waitFor(() => ctx.journal.getJob('thread-publish-1',1)?.state === 'COMPLETED');
-  ctx.gate.resolve(); await startedRun; ctx.journal.close();
+  ctx.gate.resolve(); await startedRun;
+  const got = await stream(ctx);
+  expect(ctx.calls).toHaveLength(3);
+  expect(got.filter((line) => line.type === 'published')).toHaveLength(2);
+  expect(got.findLastIndex((line) => line.type === 'published')).toBeLessThan(got.findIndex((line) => line.type === 'session_closed'));
+  expect(ctx.journal.getJob('thread-publish-1',1)?.state).toBe('COMPLETED'); ctx.journal.close();
 });
 
 test('US-006 AC-14, AC-15: stale is announced and idle closes after publish settles', async () => {
