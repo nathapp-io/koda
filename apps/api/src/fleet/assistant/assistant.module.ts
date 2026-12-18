@@ -14,6 +14,8 @@ import { AnalyticsModule } from '../analytics/analytics.module';
 import { FleetRulingsModule } from '../rulings/fleet-rulings.module';
 import { PrRulingTools } from './tools/pr-ruling-tools';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
+import { FlowsModule } from '../flows/flows.module';
+import { ThreadsModule } from '../threads/threads.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { RepoFilesModule } from '../repo-config/repo-files.module';
 import { LogsModule } from '../logs/logs.module';
@@ -36,6 +38,7 @@ import { RunnerToolService } from './runner-tool.service';
 import { ActionTools } from './tools/action-tools';
 import { FleetTools } from './tools/fleet-tools';
 import { FleetWriteTools } from './tools/fleet-write-tools';
+import { FleetFlowWriteTools } from './tools/fleet-flow-write-tools';
 import { KnowledgeTools } from './tools/knowledge-tools';
 import { MemoryWriteTools } from './tools/memory-write-tools';
 import { TicketTools } from './tools/ticket-tools';
@@ -64,6 +67,10 @@ import { WorkspaceTools } from './tools/workspace-tools';
     LiveModule,
     // S5b US-007: the MCP route reads MCP_ENABLED through its own namespaced config (3-D19).
     ConfigModule.forFeature(mcpConfig),
+    // thread-spec-panel-flow US-008: `koda_start_flow` reads the thread and its worktrees and starts the bundle
+    // through the flows module's exported service. Neither module imports this one, so no cycle is added.
+    ThreadsModule,
+    FlowsModule,
   ],
   controllers: [RunnerToolController, McpController],
   providers: [
@@ -93,6 +100,9 @@ import { WorkspaceTools } from './tools/workspace-tools';
     // S5b 2b2 US-003: the fleet write group. `koda_dispatch_job` registers on init (2b2-D8) and dispatches through
     // FleetJobsModule's service; KnowledgeModule resolves the repository the input names.
     FleetWriteTools,
+    // thread-spec-panel-flow US-008: the flow write group. `koda_start_flow` registers on init and starts through
+    // FlowsModule's `FleetFlowBundleService`; ThreadsModule answers the thread it covers.
+    FleetFlowWriteTools,
     PrRulingTools,
     // S5b 2b1 US-006: the memory write group. `koda_add_memory` registers on init (2b1-D8) and upserts through
     // the repository MemoryModule already exports.

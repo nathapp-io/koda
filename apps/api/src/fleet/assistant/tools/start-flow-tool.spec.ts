@@ -1,0 +1,404 @@
+import { runWithActionContext } from '../../../action-context/action-context';
+import type { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
+import type { FlowBundleInput, StartedFlowBundle } from '../../flows/fleet-flow-bundle.service';
+import type { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
+import type { FlowBundleApproval, FlowCreator } from '../../flows/fleet-flows.service';
+import type { ChatThreadDetail } from '../../threads/domain/chat-thread.domain';
+import type { ThreadWorktreeRecord } from '../../threads/domain/thread-worktree.domain';
+import type { ThreadsService } from '../../threads/threads.service';
+import { ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
+import { KODA_START_FLOW } from '../koda-tool-descriptors';
+import { START_FLOW_COMMAND_VARIANT, startFlowTool, type StartFlowInput } from './start-flow-tool';
+
+/**
+ * thread-spec-panel-flow US-008: `koda_start_flow`'s parser, its preview card, its refusals and the bundle it starts
+ * inside the approval. The tool is pure over its three collaborators here.
+ */
+
+/** 40-hex published commits: the card shows the first 12 characters. */
+const SHA_APP = 'ab12ab12ab12cd34cd34cd34ef56ef56ef56ef56';
+const SHA_LIB = 'cd34cd34cd34ab12ab12ab12ef56ef56ef56ef56ef';
+/** The published spec hash both worktrees were published with. */
+const SPEC_HASH_APP = '1'.repeat(64);
+const SPEC_HASH_LIB = '2'.repeat(64);
+/** The thread's native model, which both default roles take. */
+const NATIVE_MODEL = 'opencode-go/deepseek-v4.1-flash';
+
+interface WorktreeOptions {
+  repoId?: string;
+  repo?: string;
+  feature?: string;
+  writtenPaths?: string[];
+  publishedSha?: string | null;
+  specPublished?: boolean;
+  latestSpecVersion?: number | null;
+  latestSpecSha256?: string | null;
+  publishedSpecSha256?: string | null;
+  lastWrite?: ThreadWorktreeRecord['lastWrite'];
+}
+
+/** One worktree of the thread: published with a matching spec hash unless the caller says otherwise. */
+function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
+  const repoId = options.repoId ?? 'r1';
+  const publishedSha = options.publishedSha === undefined ? SHA_APP : options.publishedSha;
+  const publishedSpecSha256 = options.publishedSpecSha256 === undefined ? SPEC_HASH_APP : options.publishedSpecSha256;
+  return {
+    id: `wt-${repoId}`,
+    threadId: 't1',
+    repoId,
+    repo: options.repo ?? 'acme/app',
+    feature: options.feature ?? 'add-auth',
+    baseRef: 'main',
+    specPath: `.nax/features/${options.feature ?? 'add-auth'}/spec.md`,
+    writtenPaths: options.writtenPaths ?? [],
+    publishedSha,
+    specPublished: options.specPublished ?? true,
+    lastWrite: options.lastWrite ?? null,
+    stale: false,
+    prUrl: null,
+    prNumber: null,
+    prError: null,
+    prRequestedById: null,
+    prRequestedByType: null,
+    prReviewJobId: null,
+    prReviewError: null,
+    latestSpecVersion: options.latestSpecVersion === undefined ? 1 : options.latestSpecVersion,
+    latestSpecSha256: options.latestSpecSha256 === undefined ? publishedSpecSha256 : options.latestSpecSha256,
+    publishedSpecSha256,
+    createdAt: new Date('2026-12-18T09:00:00.000Z'),
+    updatedAt: new Date('2026-12-18T09:00:00.000Z'),
+  };
+}
+
+/** A PROJECT thread with the two published worktrees AC-1 names. */
+function threadOf(overrides: Partial<ChatThreadDetail> = {}): ChatThreadDetail {
+  return {
+    id: 't1',
+    projectId: 'p-web',
+    kind: 'PROJECT',
+    runnerId: 'runner-1',
+    backend: { kind: 'native', model: NATIVE_MODEL },
+    worktrees: [
+      worktree({ repoId: 'r1', repo: 'acme/app', feature: 'add-auth', publishedSha: SHA_APP, publishedSpecSha256: SPEC_HASH_APP }),
+      worktree({
+        repoId: 'r2', repo: 'acme/lib', feature: 'add-cache', publishedSha: SHA_LIB, publishedSpecSha256: SPEC_HASH_LIB,
+      }),
+    ],
+    ...overrides,
+  } as unknown as ChatThreadDetail;
+}
+
+const ctx = {
+  projectId: 'p-web',
+  projectSlug: 'web',
+  actor: { id: 'u1', actorType: 'user', email: 'owner@koda.test', role: 'ADMIN' },
+  threadId: 't1',
+  jobId: 'job-thread',
+  now: new Date('2026-12-20T10:00:00.000Z'),
+  data: (text: string) => text,
+  can: async () => true,
+} as unknown as ToolContext;
+
+/** The approval request the tool's `execute` reads: its `createdAt` is the boundary the `stale` rule uses. */
+const REQUEST_CREATED_AT = new Date('2026-12-20T09:59:00.000Z');
+
+interface HarnessOptions {
+  /** The thread `ThreadsService.get` answers. */
+  thread?: ChatThreadDetail;
+  /** Whether the caller holds `fleet.flow.create`. */
+  allowed?: boolean;
+  /** The repositories that already carry a live flow of this thread. */
+  liveRepoIds?: readonly string[];
+  /** The flows `FleetFlowBundleService.start` answers. */
+  started?: unknown;
+}
+
+/** The tool over its three collaborators, with every call spied. */
+function harness(options: HarnessOptions = {}) {
+  const thread = options.thread ?? threadOf();
+  const get = vi.fn(async () => thread);
+  const findLive = vi.fn(async (_threadId: string, repoId: string) =>
+    (options.liveRepoIds ?? []).includes(repoId) ? { id: `flow-${repoId}`, repoId } : null);
+  const start = vi.fn(async () => (options.started ?? { flows: [] }) as StartedFlowBundle);
+  const findById = vi.fn(async (id: string) => ({
+    id, permissionKey: 'fleet.flow.start', createdAt: REQUEST_CREATED_AT, status: 'approved',
+  }));
+  const tool = startFlowTool(
+    { get } as unknown as ThreadsService,
+    { findLive, start } as unknown as FleetFlowBundleService,
+    { findById } as unknown as ApprovalRequestQueries,
+  );
+  const context: ToolContext = { ...ctx, can: async () => options.allowed ?? true };
+  return { tool, context, get, findLive, start, findById, thread };
+}
+
+/** The tool's preview; fails loudly when a write tool declares none. */
+function previewOf(tool: AssistantTool<StartFlowInput>, context: ToolContext, input: StartFlowInput): Promise<string> {
+  const preview = tool.preview;
+  if (!preview) throw new Error('koda_start_flow declares no preview');
+  return preview(context, input);
+}
+
+/** The error a preview refuses with; fails loudly when it answers instead. */
+async function previewFailure(tool: AssistantTool<StartFlowInput>, context: ToolContext, input: StartFlowInput): Promise<ToolInputError> {
+  try {
+    await previewOf(tool, context, input);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ToolInputError);
+    return error as ToolInputError;
+  }
+  throw new Error('expected the preview to refuse this input');
+}
+
+/** Runs `execute` inside an approval whose context carries `req1` and `u1`, as the engine does. */
+function insideApproval<T>(run: () => Promise<T>): Promise<T> {
+  return runWithActionContext({
+    actor: { type: 'SYSTEM', id: 'assistant' },
+    onBehalfOf: { type: 'USER', id: 'u1' },
+    origin: 'thread',
+    approval: { requiredMode: 'human', satisfiedBy: 'human', approverType: 'USER', approverId: 'u1', requestId: 'req1' },
+  }, run);
+}
+
+describe('koda_start_flow descriptor (US-008)', () => {
+  it('AC-9: names the key fleet.flow.start and is a write tool', () => {
+    const { tool } = harness();
+
+    expect(tool.descriptor).toBe(KODA_START_FLOW);
+    expect(tool.key).toBe('fleet.flow.start');
+    expect(tool.kind).toBe('write');
+  });
+
+  it('registers its command under its own variant, because the key\'s primary command is the flow start ask\'s', () => {
+    const { tool } = harness();
+
+    // `FleetFlowStartCommand` owns the primary `fleet.flow.start` command (FlowsModule registers it), so the tool
+    // registers beside it and the executor gates with the same variant.
+    expect(tool.commandVariant).toBe(START_FLOW_COMMAND_VARIANT);
+    expect(tool.commandVariant).not.toBeUndefined();
+  });
+
+  it('says to use it instead of koda_dispatch_job and that the owner must publish first', () => {
+    expect(KODA_START_FLOW.description).toContain('koda_dispatch_job');
+    expect(KODA_START_FLOW.description).toMatch(/the owner must publish the spec first/);
+  });
+});
+
+describe('koda_start_flow parse (US-008)', () => {
+  it('accepts no input, which covers every drafted repository', () => {
+    const { tool } = harness();
+
+    expect(tool.parse({})).toEqual({});
+    expect(tool.parse(tool.parse({}))).toEqual({});
+  });
+
+  it('keeps the repositories and their caps as written', () => {
+    const { tool } = harness();
+    const input = { repos: [{ repo: 'acme/app', costCapUsd: 4 }], roles: { reviewer: 'r', supervisor: 's' } };
+
+    expect(tool.parse(input)).toEqual(input);
+    expect(tool.parse(tool.parse(input))).toEqual(input);
+  });
+
+  it('refuses a repo that is not owner/name, a cap that is not a flow cap and the same repo twice', () => {
+    const { tool } = harness();
+    const reasonOf = (input: unknown): string => {
+      try {
+        tool.parse(input);
+      } catch (error) {
+        expect(error).toBeInstanceOf(ToolInputError);
+        return (error as ToolInputError).reason;
+      }
+      throw new Error('expected the parser to refuse this input');
+    };
+
+    expect(reasonOf({ repos: [{ repo: 'acme' }] })).toBe('repos');
+    expect(reasonOf({ repos: 'acme/app' })).toBe('repos');
+    expect(reasonOf({ repos: [{ repo: 'acme/app' }, { repo: 'acme/app' }] })).toBe('repos');
+    expect(reasonOf({ repos: [{ repo: 'acme/app', costCapUsd: 0 }] })).toBe('costCapUsd');
+    expect(reasonOf({ repos: [{ repo: 'acme/app', costCapUsd: 1001 }] })).toBe('costCapUsd');
+    expect(reasonOf({ roles: { reviewer: 'r' } })).toBe('roles');
+  });
+});
+
+describe('koda_start_flow preview (US-008)', () => {
+  it('AC-1: answers one line per repository and the total cap', async () => {
+    const { tool, context } = harness();
+
+    const text = await previewOf(tool, context, {});
+
+    expect(text).toBe([
+      'acme/app feat/add-auth @ ab12ab12ab12 cap $10',
+      'acme/lib feat/add-cache @ cd34cd34cd34 cap $10',
+      'total $20',
+    ].join('\n'));
+  });
+
+  it('AC-2: covers only the named repository, with its own cap', async () => {
+    const { tool, context } = harness();
+
+    const text = await previewOf(tool, context, { repos: [{ repo: 'acme/app', costCapUsd: 4 }] });
+
+    expect(text).toBe([
+      'acme/app feat/add-auth @ ab12ab12ab12 cap $4',
+      'total $4',
+    ].join('\n'));
+  });
+
+  it('AC-3: refuses a worktree with written paths as unpublished, naming the repository', async () => {
+    const thread = threadOf({
+      worktrees: [worktree({ writtenPaths: ['docs/notes.md'] })],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('unpublished');
+    expect(failure.refusalText).toContain('acme/app');
+  });
+
+  it('AC-4: refuses a worktree whose latest spec hash differs from the published one', async () => {
+    const thread = threadOf({
+      worktrees: [{ ...worktree(), latestSpecSha256: '3'.repeat(64) }],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('unpublished');
+    expect(failure.refusalText).toContain('acme/app');
+  });
+
+  it('AC-5: refuses a worktree with no published sha', async () => {
+    const thread = threadOf({
+      worktrees: [worktree({ publishedSha: null })],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    expect((await previewFailure(tool, context, {})).reason).toBe('unpublished');
+  });
+
+  it('AC-6: refuses a repo that is not a worktree of the thread', async () => {
+    const { tool, context } = harness();
+
+    expect((await previewFailure(tool, context, { repos: [{ repo: 'acme/other' }] })).reason).toBe('no_worktree');
+  });
+
+  it('AC-6: refuses a thread with no worktree at all', async () => {
+    const thread = threadOf({ worktrees: [] } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    expect((await previewFailure(tool, context, {})).reason).toBe('no_worktree');
+  });
+
+  it('AC-7: refuses an ACP-backed thread that names no roles', async () => {
+    const thread = threadOf({ backend: { kind: 'acp', agent: 'claude', model: 'claude-sonnet' } } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    expect((await previewFailure(tool, context, {})).reason).toBe('roles');
+  });
+
+  it('AC-7: accepts an ACP-backed thread that names its roles', async () => {
+    const thread = threadOf({ backend: { kind: 'acp', agent: 'claude', model: 'claude-sonnet' } } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    const text = await previewOf(tool, context, { roles: { reviewer: 'sonnet', supervisor: 'opus' } });
+
+    expect(text).toContain('total $20');
+  });
+
+  it('AC-8: refuses a repository that already carries a live flow of the thread', async () => {
+    const { tool, context } = harness({ liveRepoIds: ['r2'] });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('busy');
+    expect(failure.refusalText).toContain('acme/lib');
+  });
+
+  it('AC-12: refuses a caller that does not hold fleet.flow.create', async () => {
+    const { tool, context } = harness({ allowed: false });
+
+    expect((await previewFailure(tool, context, {})).reason).toBe('forbidden');
+  });
+
+  it('asks for the flow-create key it checks, not the key it starts under', async () => {
+    const asked: string[] = [];
+    const { tool } = harness();
+    const context = {
+      ...ctx,
+      can: async (key: string) => {
+        asked.push(key);
+        return true;
+      },
+    } as unknown as ToolContext;
+
+    await previewOf(tool, context, {});
+
+    expect(asked).toContain('fleet.flow.create');
+  });
+});
+
+describe('koda_start_flow execute (US-008)', () => {
+  it('AC-10: starts one flow per covered worktree, pinned to its published sha, inside the approval', async () => {
+    const started = { flows: [{ id: 'flow-1' }, { id: 'flow-2' }] };
+    const { tool, context, start, findById } = harness({ started });
+
+    const text = await insideApproval(() => tool.execute(context, { repos: [{ repo: 'acme/app', costCapUsd: 4 }] }));
+
+    expect(findById).toHaveBeenCalledWith('req1');
+    expect(start).toHaveBeenCalledTimes(1);
+    const [input, creator, approval] = start.mock.calls[0] as unknown as [FlowBundleInput, FlowCreator, FlowBundleApproval];
+    expect(input.repos).toEqual([{ repoId: 'r1', specSha: SHA_APP, costCapUsd: '4' }]);
+    expect(input.roles).toEqual({ reviewer: NATIVE_MODEL, supervisor: NATIVE_MODEL });
+    expect(creator).toEqual({ type: 'USER', id: 'u1' });
+    expect(approval).toEqual({ approverId: 'u1', requestId: 'req1' });
+    expect(text).toContain('acme/app');
+  });
+
+  it('AC-10: without repos, covers every drafted worktree with the default cap', async () => {
+    const { tool, context, start } = harness();
+
+    await insideApproval(() => tool.execute(context, {}));
+
+    const [input] = start.mock.calls[0] as unknown as [FlowBundleInput];
+    expect(input.repos).toEqual([
+      { repoId: 'r1', specSha: SHA_APP, costCapUsd: '10' },
+      { repoId: 'r2', specSha: SHA_LIB, costCapUsd: '10' },
+    ]);
+  });
+
+  it('AC-11: refuses a spec published after the request was opened and starts nothing', async () => {
+    const republished = worktree({
+      publishedSha: SHA_APP,
+      lastWrite: {
+        kind: 'published', jobId: 'j1', at: '2026-12-20T09:59:30.000Z', sha: SHA_APP, paths: [], ignored: [],
+      },
+    });
+    const thread = threadOf({ worktrees: [republished] } as Partial<ChatThreadDetail>);
+    const { tool, context, start } = harness({ thread });
+
+    const failure = await insideApproval(() => tool.execute(context, {})).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(ToolInputError);
+    expect((failure as ToolInputError).reason).toBe('stale');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('ignores a publish that predates the request', async () => {
+    const oldPublish = worktree({
+      lastWrite: {
+        kind: 'published', jobId: 'j1', at: '2026-12-20T08:00:00.000Z', sha: SHA_APP, paths: [], ignored: [],
+      },
+    });
+    const thread = threadOf({ worktrees: [oldPublish] } as Partial<ChatThreadDetail>);
+    const { tool, context, start } = harness({ thread });
+
+    await insideApproval(() => tool.execute(context, {}));
+
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+});

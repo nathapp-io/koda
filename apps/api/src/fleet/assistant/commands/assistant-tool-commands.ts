@@ -2,6 +2,7 @@ import { PrRulingTools } from '../tools/pr-ruling-tools';
 import { ActionTools } from '../tools/action-tools';
 import { TicketWriteTools } from '../tools/ticket-write-tools';
 import { FleetWriteTools } from '../tools/fleet-write-tools';
+import { FleetFlowWriteTools } from '../tools/fleet-flow-write-tools';
 import { MemoryWriteTools } from '../tools/memory-write-tools';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ApprovalCommandRegistry } from '../../../approvals/approval-command.registry';
@@ -25,6 +26,7 @@ export class AssistantToolCommands implements OnModuleInit {
     _actionTools: ActionTools,
     _ticketTools: TicketWriteTools,
     _fleetTools: FleetWriteTools,
+    _flowTools: FleetFlowWriteTools,
     _memoryTools: MemoryWriteTools,
     _rulingTools: PrRulingTools,
   ) {}

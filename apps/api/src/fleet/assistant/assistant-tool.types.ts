@@ -38,6 +38,14 @@ export interface AssistantTool<I = unknown> {
    * check.
    */
   key: string;
+  /**
+   * thread-spec-panel-flow US-008: the command-registry variant this tool's approval command registers under, for
+   * a key whose primary command another writer already owns — `fleet.flow.start` is the flow start ask's, which
+   * runs the flow the ask was opened for, so `koda_start_flow` registers beside it. The gate stores the variant on
+   * the request and the execution looks the command up by the same pair; absent, the tool owns the key's primary
+   * command as every other write tool does.
+   */
+  commandVariant?: string;
   /** 1d2-D3: `workspace` tools run only in WORKSPACE threads and take no `project`; absent means `project`. */
   scope?: 'project' | 'workspace';
   /** 2a-D2: a `write` tool is previewed and proposed, never executed; absent means `read`. */

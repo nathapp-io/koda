@@ -1,5 +1,5 @@
 import { FleetCommandType, FleetJobState } from '../../common/enums';
-import { KODA_TOOL_DESCRIPTORS } from '../assistant/koda-tool-descriptors';
+import { kodaToolDescriptorsFor } from '../assistant/koda-tool-descriptors';
 import type { PlacementRunnerRow } from './domain/fleet-job.domain';
 import { PlacementService } from './placement.service';
 import { currentBookkeepingReason } from '../../action-context/audit-coverage';
@@ -9,7 +9,12 @@ import { currentBookkeepingReason } from '../../action-context/audit-coverage';
  * runner advertising `kodaTools` (S5b-R9). The catalog is a plain module, so placement imports it directly and
  * `FleetJobsModule` never imports the assistant module. Drives the real placement entry points with fake
  * collaborators, no database.
+ *
+ * thread-spec-panel-flow US-008: the ASSIGN carries the descriptors of the thread's own kind — a REPO thread's
+ * catalog ends with `koda_start_flow`, which a WORKSPACE thread never carries.
  */
+/** What the ASSIGN of a REPO thread carries: the catalog plus the start-flow descriptor (US-008). */
+const REPO_TOOLS = kodaToolDescriptorsFor('REPO');
 const NOW = new Date('2026-10-17T12:00:00.000Z');
 
 const runnerRow = (over: Partial<PlacementRunnerRow> = {}): PlacementRunnerRow => ({
@@ -80,25 +85,25 @@ function fixture(action: 'SESSION' | 'PUBLISH' | 'DISCARD', runners: PlacementRu
 }
 
 describe('US-005 AC-12: assign attaches the koda tool descriptors to a SESSION ASSIGN', () => {
-  it('names every KODA_TOOL_DESCRIPTORS entry, in order, on a runner with kodaTools', async () => {
+  it('names every koda descriptor of a REPO thread, in order, on a runner with kodaTools', async () => {
     const { service, assignPayload } = fixture('SESSION', [withKodaTools(runnerRow())]);
     await service.placeJob('j1', NOW);
     const thread = assignPayload().thread as { kodaTools: Array<{ name: string }> };
-    expect(thread.kodaTools.map((tool) => tool.name)).toEqual(KODA_TOOL_DESCRIPTORS.map((tool) => tool.name));
+    expect(thread.kodaTools.map((tool) => tool.name)).toEqual(REPO_TOOLS.map((tool) => tool.name));
   });
 
   it('carries the whole descriptors, not only their names', async () => {
     const { service, assignPayload } = fixture('SESSION', [withKodaTools(runnerRow())]);
     await service.placeJob('j1', NOW);
     const thread = assignPayload().thread as { kodaTools: unknown };
-    expect(thread.kodaTools).toEqual([...KODA_TOOL_DESCRIPTORS]);
+    expect(thread.kodaTools).toEqual([...REPO_TOOLS]);
   });
 
   it('attaches them through fillRunnerThreads (the runner sync path) too', async () => {
     const { service, assignPayload } = fixture('SESSION', [withKodaTools(runnerRow())]);
     await service.fillRunnerThreads('r1', NOW);
     const thread = assignPayload().thread as { kodaTools: Array<{ name: string }> };
-    expect(thread.kodaTools.map((tool) => tool.name)).toEqual(KODA_TOOL_DESCRIPTORS.map((tool) => tool.name));
+    expect(thread.kodaTools.map((tool) => tool.name)).toEqual(REPO_TOOLS.map((tool) => tool.name));
   });
 });
 

@@ -283,7 +283,7 @@ export class AssistantToolExecutor {
     try {
       const gated = await this.gate.gate<{ text: string }>(tool.key, {
         projectId: scope.id, threadId: null, jobId: null, args: scope.input,
-      }, { projectId: scope.id });
+      }, { projectId: scope.id, ...variantOf(tool) });
       if (gated.status === 'executed') return { outcome: 'ok', content: gated.result.text, projectId: scope.id };
       return { ...refusal('pending', `pending ${gated.request.id}: awaiting approval; do not retry`), projectId: scope.id };
     } catch (error) {
@@ -302,7 +302,7 @@ export class AssistantToolExecutor {
     try {
       const gated = await this.gate.gate<{ text: string }>(tool.key, {
         projectId: scope.id, threadId: thread.threadId, jobId: thread.jobId, args: scope.input,
-      }, { projectId: scope.id });
+      }, { projectId: scope.id, ...variantOf(tool) });
       if (gated.status === 'executed') return { outcome: 'ok', content: gated.result.text, projectId: scope.id };
       const requestId = gated.request.id;
       if (!(await this.links.findByRequest(requestId))) {
@@ -339,7 +339,7 @@ export class AssistantToolExecutor {
         if (await this.links.countPendingInThread(origin.threadId) >= MAX_PENDING_ACTIONS) return refusal('refused', REFUSED_CONTENT);
         const gated = await this.gate.gate<{ text: string }>(tool.key, {
           projectId: scope.id, threadId: origin.threadId, jobId: origin.jobId, args: scope.input,
-        }, { projectId: scope.id });
+        }, { projectId: scope.id, ...variantOf(tool) });
         // Policy may have changed since resolution. An executed result is not a pending request.
         if (gated.status === 'executed') return { outcome: 'ok', content: gated.result.text };
         const requestId = gated.request.id;
@@ -392,6 +392,14 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 const replayKey = (jobId: string, toolCallId: string): string => `${jobId}/${toolCallId}`;
 
 const refusal = (outcome: ToolCallOutcome, content: string): RunOutcome => ({ outcome, content });
+
+/**
+ * thread-spec-panel-flow US-008: the gate option that selects the tool's approval command. A tool whose key's
+ * primary command belongs to another writer (`koda_start_flow` on `fleet.flow.start`) carries its own variant, so
+ * the request is opened — and later executed — against that command; every other tool answers no variant.
+ */
+const variantOf = (tool: AssistantTool): { variant?: string } =>
+  tool.commandVariant === undefined ? {} : { variant: tool.commandVariant };
 
 /** 2a-D4: the agent must not retry a write call the user has yet to decide, so `pending` is not an error. */
 const isErrorOutcome = (outcome: ToolCallOutcome): boolean => outcome !== 'ok' && outcome !== 'pending';

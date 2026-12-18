@@ -28,6 +28,8 @@ export class AssistantCommandRefusedError extends Error {
 export function assistantToolCommand(tool: AssistantTool, deps: AssistantCommandDeps): ApprovalCommand<AssistantCommandInput, AssistantCommandResult> {
   const command: ApprovalCommand<AssistantCommandInput, AssistantCommandResult> = {
     key: tool.key,
+    // US-008: a tool whose key's primary command belongs to another writer registers under its own variant.
+    ...(tool.commandVariant === undefined ? {} : { variant: tool.commandVariant }),
     parse: (input) => parseCommandInput(input, tool),
     execute: (input) => runToolCommand(tool, input, deps),
     toResult: (result) => result,
