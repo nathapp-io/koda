@@ -4420,6 +4420,7 @@
         "title": "Flow bundle",
         "specSha": "Spec sha (first 12 characters)",
         "cap": "Cap {amount}",
+        "roles": "Reviewer {reviewer}, supervisor {supervisor}",
         "total": "Total cap {amount}",
         "thread": "Open the thread"
       },

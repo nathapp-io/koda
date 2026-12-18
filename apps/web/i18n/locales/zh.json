@@ -4420,6 +4420,7 @@
         "title": "流程批次",
         "specSha": "规格 sha（前 12 位）",
         "cap": "上限 {amount}",
+        "roles": "审查者 {reviewer}，监督者 {supervisor}",
         "total": "总上限 {amount}",
         "thread": "打开线程"
       },
