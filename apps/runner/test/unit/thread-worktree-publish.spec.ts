@@ -9,6 +9,7 @@ import { createGit } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { repoDirFor } from '../../src/paths/safe-segment';
+import { parseAssign } from '../../src/supervisor/assign-parser';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
 import { prepareProjectWorktrees } from '../../src/thread/project-worktrees';
 import { publishThreadDocs } from '../../src/thread/thread-publish';
@@ -228,14 +229,18 @@ async function action(f: Fixture, options: ActionOptions) {
   const jobDir = join(f.workspaceRoot, '.jobs', jobId);
   await mkdir(jobDir, { recursive: true });
   const stream = join(jobDir, 'thread-events.jsonl');
-  journal.insertJob({
-    assign: assignFor('THREAD', {
+  // #675: the ASSIGN goes through the real parser, as `CommandHandler` does, so a parser rule that refuses the
+  // production shape fails here instead of only on a live runner.
+  const parsed = parseAssign({
+    commandId: 'c1', type: 'ASSIGN', jobId, leaseEpoch: 1,
+    payload: assignFor('THREAD', {
       jobId, ref: 'main',
       repo: { provider: 'github', owner: repo.owner, name: repo.name, defaultBranch: 'main', cloneUrl: originFor(f.origins, repo.name).url },
       thread: threadBase({ action: options.action, ...options.thread }),
-    }),
-    leaseEpoch: 1, repoKey: `${repo.owner}/${repo.name}`, jobDir,
-  });
+    }) as never,
+  }, { allowLocalCloneUrls: true });
+  if (!parsed.ok) throw new Error(`ASSIGN refused by the parser: ${parsed.detail}`);
+  journal.insertJob({ assign: parsed.assign, leaseEpoch: 1, repoKey: `${repo.owner}/${repo.name}`, jobDir });
   const publishInputs: Array<Record<string, unknown>> = [];
   const prInputs: ThreadPullRequestInput[] = [];
   const host: ThreadHostDeps & { repoCredentials: RepoCredentialProvider } = {

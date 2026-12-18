@@ -308,7 +308,8 @@ function readAnswer(payload: unknown): { requestId: string; reply: { text: strin
 
 /**
  * Fleet S5b 1d: a thread kind that owns no checkout and no project repositories — `PROJECT` and `WORKSPACE`.
- * Both run the same no-checkout path and both refuse a publish (there is no worktree to publish from).
+ * Both run the same no-checkout session path. A PROJECT thread's PUBLISH and DISCARD (#675) never reach it: they
+ * take the thread-action path on the worktree `targetRepoId` names.
  */
 function isNoCheckoutKind(kind: ChatThreadKind | undefined): boolean {
   return kind === 'PROJECT' || kind === 'WORKSPACE';
