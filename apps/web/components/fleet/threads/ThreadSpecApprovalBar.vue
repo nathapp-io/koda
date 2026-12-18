@@ -4,6 +4,7 @@ import { extractApiError, useApi } from '~/composables/useApi'
 import { pendingApproval } from '~/lib/approval-requests'
 import { apiPath } from '~/lib/api-path'
 import { bundleBarState, bundleBody, bundleTotal } from '~/lib/thread-flow-bundle'
+import { panelWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
@@ -18,7 +19,7 @@ const caps = reactive<Record<string, number>>({})
 const busy = ref(false)
 const error = ref('')
 const waiting = ref(false)
-const worktrees = computed(() => props.thread.worktrees ?? [])
+const worktrees = computed(() => panelWorktrees(props.thread))
 const step = computed(() => bundleBarState(worktrees.value))
 const total = computed(() => bundleTotal(worktrees.value.map(worktree => caps[worktree.repoId] ?? 10)))
 const unpublished = (worktree: ThreadWorktreeDto) => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || (worktree.latestSpecSha256 != null && worktree.latestSpecSha256 !== worktree.publishedSpecSha256)
