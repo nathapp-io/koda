@@ -270,13 +270,14 @@ describe('ThreadJobRun spec upload — REPO session (US-004)', () => {
     await context.finish();
   });
 
-  test('AC-18: a missing spec logs a warning, and the pass after the file is created uploads it', async () => {
+  test('AC-18: a missing spec logs at debug (R-L1), and the pass after the file is created uploads it', async () => {
     const { calls, upload } = recorder();
     const context = repoSetup({ upload });
     await context.started();
     await Bun.sleep(25);
     expect(calls).toEqual([]);
-    await waitFor(() => context.log.lines.some((line) => line.level === 'warn' && /spec/i.test(line.message)));
+    await waitFor(() => context.log.lines.some((line) => line.level === 'debug' && /spec/i.test(line.message)));
+    expect(context.log.lines.some((line) => line.level === 'warn' && /spec/i.test(line.message))).toBe(false);
     context.turn('m2');
     await context.turnEnded();
     expect(calls).toEqual([]);

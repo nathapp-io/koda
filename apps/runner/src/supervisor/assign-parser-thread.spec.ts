@@ -440,8 +440,9 @@ describe('PROJECT worktree ASSIGN (US-011)', () => {
   test.each(['PUBLISH', 'DISCARD'] as const)('R-L3: PROJECT %s whose targetRepoId is not in its worktrees is refused', (action) => {
     const elsewhere = threadFixture({ kind: 'PROJECT', action, initialMessage: null, worktrees: [WORKTREE], targetRepoId: 'r-elsewhere' } as never);
     expect(parseAssign(cmd(elsewhere.assign))).toEqual({ ok: false, detail: 'invalid thread targetRepoId' });
+    // An older API sends no worktrees at all; that shape keeps its fallback (see thread-worktree-publish.spec.ts).
     const noWorktrees = threadFixture({ kind: 'PROJECT', action, initialMessage: null, targetRepoId: 'r1' } as never);
-    expect(parseAssign(cmd(noWorktrees.assign))).toEqual({ ok: false, detail: 'invalid thread targetRepoId' });
+    expect(parseAssign(cmd(noWorktrees.assign)).ok).toBe(true);
   });
 
   test('#675: PROJECT PUBLISH with a PR request and targetRepoId parses', () => {

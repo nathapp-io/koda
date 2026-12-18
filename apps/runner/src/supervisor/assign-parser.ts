@@ -507,9 +507,10 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   if (worktrees === null) return bad('thread worktrees');
   const rawTargetRepoId = t['targetRepoId'];
   if (rawTargetRepoId !== undefined && !text(rawTargetRepoId, 64)) return bad('thread targetRepoId');
-  // R-L3: a PROJECT PUBLISH or DISCARD addresses one of the ASSIGN's own worktrees; a repository it does not carry
-  // would fall back to the job's repository and the `thread-<id>` feature, so the ASSIGN is refused instead.
-  if (rawKind === 'PROJECT' && action !== 'SESSION' && !(worktrees ?? []).some((entry) => entry.repoId === rawTargetRepoId)) {
+  // R-L3: a PROJECT PUBLISH or DISCARD that sends worktrees addresses one of them; a repository it does not carry
+  // would fall back to the job's repository and the `thread-<id>` feature, so the ASSIGN is refused instead. An
+  // ASSIGN with no worktrees at all is the older API's shape and keeps that fallback.
+  if (rawKind === 'PROJECT' && action !== 'SESSION' && worktrees !== undefined && !worktrees.some((entry) => entry.repoId === rawTargetRepoId)) {
     return bad('thread targetRepoId');
   }
   const thread: ThreadAssign = {
