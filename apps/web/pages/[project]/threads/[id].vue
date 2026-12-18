@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { panelWorktrees } from '~/lib/thread-spec-panel'
 import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
@@ -48,6 +48,17 @@ const threadId = route.params.id as string
 const controller = useThread(slug, threadId)
 const specSheetOpen = ref(false)
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
+/** W-M5: Escape or the overlay closing the sheet arrives as `open = false`; the page owns the state. */
+const onSpecSheetOpenChange = (open: boolean): void => { specSheetOpen.value = open }
+/**
+ * W-M2: on a narrow screen the composer sits behind the full-screen sheet, so Ask closes the sheet first and inserts
+ * the quote once it is gone (after the dialog's own focus return), instead of quoting into a hidden composer.
+ */
+const onSheetAsk = async (quote: string): Promise<void> => {
+  specSheetOpen.value = false
+  await nextTick()
+  composerHandle.value?.insertQuote(quote)
+}
 const specAvailable = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
 useProjectEvents(slug, {
@@ -344,10 +355,20 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @stop="onStop"
       />
       <FleetThreadsThreadFlowsPanel v-if="!specAvailable" class="shrink-0" :slug="slug" :thread-id="threadId" />
-      <div v-if="specSheetOpen && specAvailable" class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background p-4" data-testid="thread-spec-sheet">
-        <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</h2><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
-        <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
-      </div>
+      <!--
+        W-M5: the narrow spec sheet is a real modal dialog (role, aria-modal, labelled by its title, Escape, focus
+        moved in and returned to the opener, the page behind inert for assistive tech). W-M2: Ask closes it first.
+      -->
+      <Dialog v-if="specSheetOpen && specAvailable" :open="true" @update:open="onSpecSheetOpenChange">
+        <DialogContent
+          class="left-0 top-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-y-auto rounded-none p-4 data-[state=open]:slide-in-from-left-0 data-[state=open]:slide-in-from-top-0 sm:rounded-none"
+          data-testid="thread-spec-sheet"
+          :aria-describedby="undefined"
+        >
+          <div class="mb-3 flex items-center justify-between"><DialogTitle class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</DialogTitle><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
+          <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+        </DialogContent>
+      </Dialog>
       <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
