@@ -1,0 +1,409 @@
+import { describe, expect, jest, test } from '@jest/globals'
+import * as Vue from 'vue'
+import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import type { FakeNode, Mounted } from '../helpers/mount-sfc'
+import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { lineDiff } from '~/lib/nax-config-diff'
+import type { ThreadDetailDto, ThreadSpecVersionSummary, ThreadWorktreeDto } from '~/lib/thread-types'
+
+/**
+ * thread-spec-panel-flow US-009: the read-only spec panel.
+ *
+ * Every mount drives the real `ThreadSpecPanel.vue` and the real `useThreadSpecVersions` over a fake API client, so
+ * what a test observes is what the panel asked the permission-scoped spec-version routes for and what it rendered
+ * from their answers. `renderThreadMarkdown` is doubled (the real one reaches the DOM sanitizer, which jest's node
+ * environment cannot load) and the double records what it was given; `ThreadFlowsPanel` is registered as a stub,
+ * because AC-8 is about the panel placing it for the thread, not about the flows list it then loads.
+ */
+
+const panelFile = webFile('components', 'fleet', 'threads', 'ThreadSpecPanel.vue')
+const selectFile = webFile('components', 'fleet', 'NativeSelect.vue')
+
+const THREAD_ID = 'th1'
+const SLUG = 'web'
+const DRAFT_SHA = 'b'.repeat(64)
+const PUBLISHED_SHA = 'a'.repeat(64)
+const UNSTORED_SHA = 'f'.repeat(64)
+
+const OLD_SPEC = ['# Draft spec', '', '## Goals', '', 'The owner reads the draft.', ''].join('\n')
+const NEW_SPEC = [
+  '# Draft spec',
+  '',
+  '## Goals',
+  '',
+  'The owner reads the draft.',
+  'The owner also reads the differences.',
+  '',
+  '## Open Questions',
+  '',
+  '- Should the panel be read-only?',
+  '',
+  '## Acceptance Criteria',
+  '',
+  '1. [unit] the panel shows the latest version.',
+  '2. [unit] the Ask button quotes the line.',
+  '',
+].join('\n')
+const LIB_SPEC = ['# Lib spec', '', '## Goals', '', 'The library draft.', ''].join('\n')
+
+const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: THREAD_ID,
+  repoId: 'r1',
+  repo: 'acme/app',
+  feature: 'f',
+  baseRef: 'main',
+  specPath: '.nax/features/f/spec.md',
+  writtenPaths: [],
+  publishedSha: null,
+  specPublished: false,
+  lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
+  handoff: { plan: null, run: null },
+  latestSpecVersion: null,
+  latestSpecSha256: null,
+  publishedSpecSha256: null,
+  ...over,
+})
+
+const thread = (worktrees: ThreadWorktreeDto[]): ThreadDetailDto => ({
+  id: THREAD_ID,
+  kind: 'PROJECT',
+  mode: 'ask',
+  repoId: null,
+  baseRef: null,
+  feature: null,
+  title: 'Draft the spec',
+  createdById: 'u1',
+  runnerId: 'rn1',
+  backend: { kind: 'native', model: 'gpt-5' },
+  status: 'ACTIVE',
+  archivedAt: null,
+  skills: [],
+  maxCostUsd: '5',
+  costUsd: '0',
+  tokens: null,
+  specPath: null,
+  pendingQuestion: null,
+  session: null,
+  lastActivityAt: '2026-12-18T00:00:00.000Z',
+  createdAt: '2026-12-18T00:00:00.000Z',
+  activeJob: null,
+  preApproval: null,
+  sendRefusal: null,
+  handoff: { plan: null, run: null },
+  worktrees,
+})
+
+/** What one worktree's spec-version routes answer: its stored versions, newest first, and each one's text. */
+interface StoredSpec {
+  versions: ThreadSpecVersionSummary[]
+  contents: Record<number, string>
+}
+
+const stored = (versions: Array<{ version: number; sha256: string; content: string }>): StoredSpec => ({
+  versions: versions.map(({ version, sha256 }) => ({ version, sha256, bytes: 10, createdAt: '2026-12-18T00:00:00.000Z' })),
+  contents: Object.fromEntries(versions.map(({ version, content }) => [version, content])),
+})
+
+/** The story's fixture: acme/app has a published baseline (v1) and an unpublished draft (v2). */
+const appSpec = (): StoredSpec => stored([
+  { version: 2, sha256: DRAFT_SHA, content: NEW_SPEC },
+  { version: 1, sha256: PUBLISHED_SHA, content: OLD_SPEC },
+])
+const libSpec = (): StoredSpec => stored([{ version: 1, sha256: 'c'.repeat(64), content: LIB_SPEC }])
+
+interface FakeApi {
+  get: jest.Mock<(_path: string) => Promise<unknown>>
+  calls: string[]
+}
+
+/** Answers `/projects/web/threads/th1/worktrees/:repoId/spec-versions[/:version]` from `specs`. */
+function fakeApi(specs: Record<string, StoredSpec>): FakeApi {
+  const calls: string[] = []
+  const get = jest.fn(async (path: string): Promise<unknown> => {
+    calls.push(path)
+    const match = /^\/projects\/web\/threads\/th1\/worktrees\/([^/]+)\/spec-versions(?:\/(\d+))?$/.exec(path)
+    if (match === null) throw new Error(`unexpected path ${path}`)
+    const spec = specs[match[1]]
+    if (spec === undefined) throw new Error(`no stored spec for ${match[1]}`)
+    if (match[2] === undefined) return spec.versions
+    const row = spec.versions.find(candidate => candidate.version === Number(match[2]))
+    if (row === undefined) throw new Error(`no stored version ${match[2]} for ${match[1]}`)
+    return { ...row, content: spec.contents[row.version] }
+  })
+  return { get, calls }
+}
+
+/** A markdown renderer that turns the two heading levels of the fixtures into elements, the way `marked` does. */
+function fakeMarkdown(content: string): string {
+  return content
+    .split('\n')
+    .filter(line => line.trim() !== '')
+    .map((line) => {
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+      if (heading !== null) return `<h${heading[1].length}>${heading[2]}</h${heading[1].length}>`
+      return `<p>${line}</p>`
+    })
+    .join('')
+}
+
+/** AC-8's child: renders its two props so a test reads what the panel handed it. */
+const flowsPanelStub = {
+  name: 'StubThreadFlowsPanel',
+  props: ['slug', 'threadId'],
+  setup: (props: { slug?: string; threadId?: string }) => () =>
+    Vue.h('x-stub-flow-panel', { 'data-testid': 'flow-panel-stub', 'data-slug': props.slug ?? '', 'data-thread': props.threadId ?? '' }),
+}
+
+interface PanelMount {
+  app: Mounted
+  api: FakeApi
+  markdown: Array<{ content: string; slug?: string }>
+}
+
+async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec> } = {}): Promise<PanelMount> {
+  const api = fakeApi(options.specs ?? { r1: appSpec(), r2: libSpec() })
+  const markdown: Array<{ content: string; slug?: string }> = []
+  const app = mountSfc(panelFile, {
+    props: { slug: SLUG, thread: options.thread ?? thread([worktree({ latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA })]) },
+    components: {
+      ...uiStubs,
+      FleetNativeSelect: loadSfc(selectFile),
+      FleetThreadsThreadFlowsPanel: flowsPanelStub as unknown,
+    },
+    alias: {
+      '~/lib/thread-markdown': {
+        renderThreadMarkdown: (content: string, slug?: string): string => {
+          markdown.push({ content, slug })
+          return fakeMarkdown(content)
+        },
+      },
+    },
+    globals: { useI18n: () => enI18n(), useApi: () => ({ $api: { get: api.get } }) },
+  })
+  await settle()
+  return { app, api, markdown }
+}
+
+const settle = async (): Promise<void> => {
+  for (let index = 0; index < 8; index += 1) {
+    await new Promise((resolve) => { setImmediate(resolve) })
+    await Vue.nextTick()
+  }
+}
+
+/** Fires the element's click handler and lets the re-render settle. */
+async function click(node: FakeNode | undefined): Promise<void> {
+  if (typeof node?.props.onClick !== 'function') throw new Error('the element has no click handler')
+  ;(node.props.onClick as () => void)()
+  await settle()
+}
+
+/** Every HTML string the panel handed to `v-html`. */
+function htmlStrings(app: Mounted): string[] {
+  const out: string[] = []
+  const visit = (node: FakeNode): void => {
+    if (typeof node.props.innerHTML === 'string') out.push(node.props.innerHTML)
+    node.children.forEach(visit)
+  }
+  visit(app.root)
+  return out
+}
+
+/** Every `data-testid` in the tree, in document order. */
+function testIds(app: Mounted): string[] {
+  const out: string[] = []
+  const visit = (node: FakeNode): void => {
+    const id = node.props['data-testid']
+    if (typeof id === 'string') out.push(id)
+    node.children.forEach(visit)
+  }
+  visit(app.root)
+  return out
+}
+
+const diffRows = (app: Mounted): string[] =>
+  app.find('[data-testid="spec-diff-line"]').map(node => `${String(node.props['data-kind'])}:${app.textOf(node)}`)
+
+const markerOf = (kind: string): string => (kind === 'add' ? '+' : kind === 'del' ? '-' : '')
+
+describe('US-009 ThreadSpecPanel', () => {
+  test('AC-5: renders the Spec tab with the latest version rendered as markdown', async () => {
+    const { app, markdown } = await mountPanel()
+
+    expect(app.one('[data-testid="spec-tab-spec"]')?.props['aria-selected']).toBe('true')
+    expect(markdown).toContainEqual({ content: NEW_SPEC, slug: SLUG })
+    // The published baseline is a different draft: the Spec tab never renders it.
+    expect(markdown).not.toContainEqual({ content: OLD_SPEC, slug: SLUG })
+    const html = htmlStrings(app).join('')
+    expect(html).toContain('<h2>Goals</h2>')
+    expect(html).toContain('<p>The owner also reads the differences.</p>')
+    app.unmount()
+  })
+
+  test('AC-6: selecting the Source tab renders the latest version raw text', async () => {
+    const { app } = await mountPanel()
+
+    await click(app.one('[data-testid="spec-tab-source"]'))
+
+    const pane = app.one('[data-testid="spec-pane-source"]')
+    expect(pane).toBeDefined()
+    expect(app.textOf(pane as FakeNode)).toContain('## Goals')
+    expect(app.textOf(pane as FakeNode)).toContain('The owner also reads the differences.')
+    app.unmount()
+  })
+
+  test('AC-7: selecting the Changes tab renders the diff of the published stored version against the latest', async () => {
+    const { app, markdown } = await mountPanel()
+
+    await click(app.one('[data-testid="spec-tab-changes"]'))
+
+    const expected = lineDiff(OLD_SPEC, NEW_SPEC).lines
+      .map(line => `${line.kind}:${`${markerOf(line.kind)}${line.text}`.replace(/\s+/g, ' ').trim()}`)
+    expect(diffRows(app)).toEqual(expected)
+    expect(diffRows(app)).toContain('add:+The owner also reads the differences.')
+    // The baseline is compared as text, never rendered as the draft.
+    expect(markdown).not.toContainEqual({ content: OLD_SPEC, slug: SLUG })
+    app.unmount()
+  })
+
+  test('AC-8: the Flow tab renders ThreadFlowsPanel for the thread', async () => {
+    const { app } = await mountPanel()
+
+    await click(app.one('[data-testid="spec-tab-flow"]'))
+
+    const flows = app.one('[data-testid="flow-panel-stub"]')
+    expect(flows?.props['data-slug']).toBe(SLUG)
+    expect(flows?.props['data-thread']).toBe(THREAD_ID)
+    app.unmount()
+  })
+
+  test('AC-9: a thread with two worktrees offers a switcher, and choosing acme/lib loads the drafts of that worktree', async () => {
+    const { app, api, markdown } = await mountPanel({
+      thread: thread([
+        worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA }),
+        worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) }),
+      ]),
+    })
+    const select = app.one('[data-testid="spec-worktree"]')
+    expect(select).toBeDefined()
+    expect(app.find('option').map(option => option.props.value)).toEqual(['r1', 'r2'])
+
+    ;(select?.props.onChange as (event: unknown) => void)({ target: { value: 'r2' } })
+    await settle()
+
+    expect(api.calls).toContain('/projects/web/threads/th1/worktrees/r2/spec-versions')
+    expect(api.calls).toContain('/projects/web/threads/th1/worktrees/r2/spec-versions/1')
+    expect(markdown[markdown.length - 1]).toEqual({ content: LIB_SPEC, slug: SLUG })
+    expect(htmlStrings(app).join('')).toContain('<h1>Lib spec</h1>')
+    app.unmount()
+  })
+
+  test('a single-worktree thread offers no switcher', async () => {
+    const { app } = await mountPanel()
+
+    expect(app.one('[data-testid="spec-worktree"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-10: the open-questions block renders before the tab list', async () => {
+    const { app } = await mountPanel()
+
+    const block = app.one('[data-testid="spec-open-questions"]')
+    expect(block).toBeDefined()
+    expect(app.textOf(block as FakeNode)).toContain('- Should the panel be read-only?')
+    const order = testIds(app)
+    expect(order.indexOf('spec-open-questions')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('spec-tabs')).toBeGreaterThan(order.indexOf('spec-open-questions'))
+    app.unmount()
+  })
+
+  test('a draft with no open-questions section renders no amber block', async () => {
+    const { app } = await mountPanel({
+      thread: thread([worktree({ latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) })]),
+      specs: { r1: stored([{ version: 1, sha256: 'c'.repeat(64), content: OLD_SPEC }]) },
+    })
+
+    expect(app.one('[data-testid="spec-open-questions"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-11: clicking Ask on an acceptance-criterion line emits ask with that line quote', async () => {
+    const { app } = await mountPanel()
+
+    const rows = app.find('[data-testid="spec-ask-target"]')
+    const criterion = rows.find(row => app.textOf(row).includes('the Ask button quotes the line'))
+    expect(criterion).toBeDefined()
+    await click(app.one('[data-testid="spec-ask"]', criterion))
+
+    expect(app.emitted('ask')).toEqual([['> 2. [unit] the Ask button quotes the line.']])
+    app.unmount()
+  })
+
+  test('a heading target quotes its own heading line', async () => {
+    const { app } = await mountPanel()
+
+    const rows = app.find('[data-testid="spec-ask-target"]')
+    const heading = rows.find(row => row.props['data-kind'] === 'heading' && app.textOf(row).includes('Goals'))
+    await click(app.one('[data-testid="spec-ask"]', heading))
+
+    expect(app.emitted('ask')).toEqual([['> ## Goals']])
+    app.unmount()
+  })
+
+  test('AC-12: an unpublished latest draft renders the not-published note', async () => {
+    const { app } = await mountPanel()
+
+    const note = app.one('[data-testid="spec-draft-ahead"]')
+    expect(note).toBeDefined()
+    expect(app.textOf(note as FakeNode)).toBe(enI18n().t('fleet.threads.specPanel.draftAhead'))
+    app.unmount()
+  })
+
+  test('a worktree whose published spec is the latest draft is not ahead', async () => {
+    const { app } = await mountPanel({
+      thread: thread([worktree({ latestSpecVersion: 1, latestSpecSha256: PUBLISHED_SHA, publishedSpecSha256: PUBLISHED_SHA })]),
+      specs: { r1: stored([{ version: 1, sha256: PUBLISHED_SHA, content: OLD_SPEC }]) },
+    })
+
+    expect(app.one('[data-testid="spec-draft-ahead"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-13: a published hash matching no stored version renders the missing-baseline note instead of a diff', async () => {
+    const { app } = await mountPanel({
+      thread: thread([worktree({ latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: UNSTORED_SHA })]),
+    })
+
+    await click(app.one('[data-testid="spec-tab-changes"]'))
+
+    const note = app.one('[data-testid="spec-missing-baseline"]')
+    expect(note).toBeDefined()
+    expect(app.textOf(note as FakeNode)).toBe(enI18n().t('fleet.threads.specPanel.missingBaseline'))
+    expect(app.find('[data-testid="spec-diff-line"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('the bar slot is rendered for the page to fill, and stays empty by itself', async () => {
+    const { app } = await mountPanel()
+
+    const bar = app.one('[data-testid="spec-bar"]')
+    expect(bar).toBeDefined()
+    expect(app.textOf(bar as FakeNode)).toBe('')
+    app.unmount()
+  })
+
+  test('a worktree with no stored draft renders no panel at all', async () => {
+    const { app, api } = await mountPanel({ thread: thread([worktree()]) })
+
+    expect(app.one('[data-testid="thread-spec-panel"]')).toBeUndefined()
+    expect(api.calls).toEqual([])
+    app.unmount()
+  })
+})

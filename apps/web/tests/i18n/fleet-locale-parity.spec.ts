@@ -54,6 +54,8 @@ const ENUMS: Record<string, string[]> = {
   'fleet.flows.state': ['PENDING', 'APPROVED', 'RUNNING', 'WAITING_MERGE', 'WAITING_ANSWER', 'COMPLETED', 'STOPPED'],
   'fleet.flows.featureState': ['PENDING', 'RUNNING', 'WAITING_ANSWER', 'READY', 'MERGED', 'COMPLETED', 'STOPPED'],
   'fleet.flows.step': ['SPEC_REVIEW', 'PLAN', 'PRD_REVIEW', 'RUN', 'REVIEW', 'RULE', 'FIX'],
+  // thread-spec-panel-flow US-006/US-009: a bundle approval starts the flows of several repositories at once.
+  'fleet.flows.detail.approvalModeValue': ['REQUEST', 'PRE_APPROVED', 'BUNDLE'],
   'fleet.schedules.form.placementMode': ['auto', 'labels', 'pin'],
   'fleet.approvals.type': ['budget_override_required', 'nax_bash_escalate', 'assistant_action'],
   'fleet.logs.streams': ['run', 'stdout', 'stderr'],
@@ -309,5 +311,25 @@ describe('Fleet locale parity (en and zh)', () => {
     // AC-12: the two decisions are worded per locale, never left as the English source in zh.
     expect(String(at(en, 'fleet.threads.approval.approve'))).toBe('Approve')
     expect(String(at(zh, 'fleet.threads.approval.approve'))).toBe('批准')
+  })
+
+  // thread-spec-panel-flow US-009: the spec panel renders its four tabs through `fleet.threads.specPanel.tab.<tab>`,
+  // a dynamic key the source scan cannot see, and the rest of its copy through literal keys. The pin locks the tab
+  // set to what `SPEC_PANEL_TABS` renders and checks every key the panel shows is translated in both locales.
+  test('the spec panel keys cover exactly the tabs and copy the panel renders (US-009)', () => {
+    const tabKeys = ['spec', 'source', 'changes', 'flow']
+    const panelKeys = [
+      'title', 'worktree', 'tabs', 'openQuestions', 'ask', 'loading', 'empty', 'loadFailed',
+      'draftAhead', 'missingBaseline', 'approximate',
+    ]
+    for (const locale of [en, zh]) {
+      const tabs = at(locale, 'fleet.threads.specPanel.tab') as Tree | undefined
+      expect(Object.keys(tabs ?? {}).sort()).toEqual([...tabKeys].sort())
+      for (const key of [...tabKeys, ...panelKeys]) {
+        const path = tabKeys.includes(key) ? `fleet.threads.specPanel.tab.${key}` : `fleet.threads.specPanel.${key}`
+        expect(String(at(locale, path) ?? '').trim()).not.toBe('')
+      }
+      expect(String(at(locale, 'fleet.flows.detail.approvalModeValue.BUNDLE') ?? '').trim()).not.toBe('')
+    }
   })
 })

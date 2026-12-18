@@ -1782,7 +1782,8 @@
         "approvalMode": "审批方式",
         "approvalModeValue": {
           "REQUEST": "请求审批",
-          "PRE_APPROVED": "预先批准"
+          "PRE_APPROVED": "预先批准",
+          "BUNDLE": "批量审批"
         },
         "approver": "批准人",
         "approvedAt": "记录时间",
@@ -2300,6 +2301,25 @@
       },
       "projectCode": {
         "unavailable": "此运行器 {runner} 上无法读取项目代码；此会话无法读取项目的代码仓库。"
+      },
+      "specPanel": {
+        "title": "规格",
+        "worktree": "工作树",
+        "tabs": "规格视图",
+        "tab": {
+          "spec": "规格",
+          "source": "源码",
+          "changes": "变更",
+          "flow": "流程"
+        },
+        "openQuestions": "待定问题",
+        "ask": "提问",
+        "loading": "正在加载规格…",
+        "empty": "此工作树尚未存储草稿。",
+        "loadFailed": "无法加载已存储的规格草稿。",
+        "draftAhead": "最新草稿尚未发布。",
+        "missingBaseline": "未存储已发布的版本，因此没有可对比的内容。",
+        "approximate": "草稿改动过大，无法显示逐行差异；每一行都按替换显示。"
       }
     },
     "common": {

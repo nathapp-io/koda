@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useThreadSpecVersions } from '~/composables/useThreadSpecVersions'
+import { lineDiff } from '~/lib/nax-config-diff'
+import { renderThreadMarkdown } from '~/lib/thread-markdown'
+import { askTargets, draftAhead, openQuestions, panelWorktrees, SPEC_PANEL_TABS } from '~/lib/thread-spec-panel'
+import type { DiffLine } from '~/lib/nax-config-diff'
+import type { AskTarget, SpecPanelTab } from '~/lib/thread-spec-panel'
+import type { ThreadDetailDto } from '~/lib/thread-types'
+
+/**
+ * thread-spec-panel-flow US-009: the read-only spec panel of a thread.
+ *
+ * One worktree's draft is shown at a time (a switcher when the thread has two or more with a stored draft) through
+ * four tabs: the draft as markdown (`renderThreadMarkdown`, the same sanitizer the assistant transcript uses, so
+ * agent-steered text can never make the browser fetch a URL), its raw source, the line diff against the published
+ * spec, and the thread's flows. The draft's `## Open Questions` sits in an amber block above the tabs, whatever tab
+ * is open, and the Ask buttons quote a heading or an acceptance-criterion line into the composer — the page wires
+ * that (`US-010`); here it is only emitted.
+ *
+ * Nothing here edits a spec: the panel is read-only plus Ask, and the `bar` slot under the tabs is where the page
+ * places the approval bar (`US-011`).
+ */
+const props = defineProps<{ slug: string; thread: ThreadDetailDto }>()
+const emit = defineEmits<{ (event: 'ask', quote: string): void }>()
+
+const { t } = useI18n()
+
+const worktrees = computed(() => panelWorktrees(props.thread))
+const selectedRepoId = ref<string | null>(null)
+const selected = computed(() =>
+  worktrees.value.find(worktree => worktree.repoId === selectedRepoId.value) ?? worktrees.value[0] ?? null)
+
+const { latest, baseline, loading, failed, select } = useThreadSpecVersions(props.slug, props.thread.id)
+
+/**
+ * Re-reads the history when the selected worktree changes, or when the thread reports a newer draft or a new
+ * publish — not on every thread payload: a live turn reloads the thread DTO without touching the spec.
+ */
+const identity = computed(() => {
+  const worktree = selected.value
+  return worktree === null ? '' : JSON.stringify([worktree.repoId, worktree.latestSpecVersion ?? null, worktree.publishedSpecSha256 ?? null])
+})
+watch(identity, () => {
+  const worktree = selected.value
+  if (worktree !== null) void select(worktree)
+}, { immediate: true })
+
+const tab = ref<SpecPanelTab>('spec')
+const worktreeOptions = computed(() =>
+  worktrees.value.map(worktree => ({ value: worktree.repoId, label: worktree.repo ?? worktree.repoId })))
+const content = computed(() => latest.value?.content ?? '')
+const html = computed(() => (latest.value === null ? '' : renderThreadMarkdown(content.value, props.slug)))
+const questions = computed(() => openQuestions(content.value))
+const targets = computed(() => askTargets(content.value))
+const ahead = computed(() => selected.value !== null && draftAhead(selected.value))
+/** The published spec as the stored draft it matches; null when that draft is not stored (or nothing was published). */
+const diff = computed(() => (baseline.value === null ? null : lineDiff(baseline.value.content, content.value)))
+
+const DIFF_MARKERS: Readonly<Record<DiffLine['kind'], string>> = { same: ' ', add: '+', del: '-' }
+const DIFF_CLASSES: Readonly<Record<DiffLine['kind'], string>> = {
+  same: 'text-muted-foreground',
+  add: 'bg-status-done/10 text-status-done',
+  del: 'bg-status-rejected/10 text-status-rejected',
+}
+
+/** A heading reads without its `#` markers in the Ask list; the quote keeps the line as the spec writes it. */
+const displayText = (target: AskTarget): string =>
+  target.kind === 'heading' ? target.text.replace(/^#{1,6}\s+/, '') : target.text
+
+function chooseWorktree(repoId: string): void {
+  selectedRepoId.value = repoId
+}
+</script>
+
+<template>
+  <aside
+    v-if="worktrees.length > 0"
+    class="flex min-w-0 flex-col gap-3"
+    :aria-label="t('fleet.threads.specPanel.title')"
+    data-testid="thread-spec-panel"
+  >
+    <header class="flex flex-wrap items-center gap-2">
+      <h2 class="text-sm font-medium">{{ t('fleet.threads.specPanel.title') }}</h2>
+      <FleetNativeSelect
+        v-if="worktrees.length > 1"
+        class="max-w-48"
+        :model-value="selected?.repoId ?? ''"
+        :options="worktreeOptions"
+        :aria-label="t('fleet.threads.specPanel.worktree')"
+        testid="spec-worktree"
+        @update:model-value="chooseWorktree"
+      />
+    </header>
+
+    <p
+      v-if="ahead"
+      class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+      data-testid="spec-draft-ahead"
+    >
+      {{ t('fleet.threads.specPanel.draftAhead') }}
+    </p>
+
+    <section
+      v-if="questions"
+      class="rounded-md border border-status-review/40 bg-status-review/10 px-3 py-2 text-xs"
+      data-testid="spec-open-questions"
+    >
+      <h3 class="font-medium">{{ t('fleet.threads.specPanel.openQuestions') }}</h3>
+      <p class="mt-1 whitespace-pre-wrap">{{ questions }}</p>
+    </section>
+
+    <div class="flex flex-wrap gap-1" role="tablist" :aria-label="t('fleet.threads.specPanel.tabs')" data-testid="spec-tabs">
+      <Button
+        v-for="name in SPEC_PANEL_TABS"
+        :key="name"
+        size="sm"
+        role="tab"
+        :aria-selected="tab === name ? 'true' : 'false'"
+        :variant="tab === name ? 'default' : 'outline'"
+        :data-testid="`spec-tab-${name}`"
+        @click="tab = name"
+      >
+        {{ t(`fleet.threads.specPanel.tab.${name}`) }}
+      </Button>
+    </div>
+
+    <p v-if="failed" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
+      {{ t('fleet.threads.specPanel.loadFailed') }}
+    </p>
+
+    <div v-else-if="tab === 'spec'" role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-spec">
+      <p v-if="latest === null" class="text-xs text-muted-foreground" data-testid="spec-pane-empty">
+        {{ loading ? t('fleet.threads.specPanel.loading') : t('fleet.threads.specPanel.empty') }}
+      </p>
+      <div v-if="latest !== null" class="markdown-body min-w-0 break-words text-sm [overflow-wrap:anywhere]" v-html="html" />
+      <ul v-if="targets.length > 0" class="space-y-1" data-testid="spec-ask-targets">
+        <li
+          v-for="(target, index) in targets"
+          :key="`${index}:${target.text}`"
+          class="flex items-start justify-between gap-2 rounded-sm border border-border/60 px-2 py-1"
+          data-testid="spec-ask-target"
+          :data-kind="target.kind"
+        >
+          <span class="min-w-0 break-words text-xs">{{ displayText(target) }}</span>
+          <Button size="sm" variant="outline" data-testid="spec-ask" @click="emit('ask', target.quote)">
+            {{ t('fleet.threads.specPanel.ask') }}
+          </Button>
+        </li>
+      </ul>
+    </div>
+
+    <pre
+      v-else-if="tab === 'source'"
+      role="tabpanel"
+      class="min-w-0 overflow-x-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+      data-testid="spec-pane-source"
+    >{{ content }}</pre>
+
+    <div v-else-if="tab === 'changes'" role="tabpanel" class="flex min-w-0 flex-col gap-2" data-testid="spec-pane-changes">
+      <p v-if="diff === null" class="text-xs text-muted-foreground" data-testid="spec-missing-baseline">
+        {{ t('fleet.threads.specPanel.missingBaseline') }}
+      </p>
+      <div
+        v-else
+        class="max-h-[28rem] min-w-0 overflow-auto rounded-md border border-border font-mono text-xs"
+        data-testid="spec-diff"
+      >
+        <div
+          v-for="(line, index) in diff.lines"
+          :key="`${index}:${line.kind}:${line.text}`"
+          :class="['whitespace-pre px-2', DIFF_CLASSES[line.kind]]"
+          data-testid="spec-diff-line"
+          :data-kind="line.kind"
+        >{{ `${DIFF_MARKERS[line.kind]}${line.text}` }}</div>
+      </div>
+      <p v-if="diff?.approximate" class="text-xs text-muted-foreground" data-testid="spec-diff-approximate">
+        {{ t('fleet.threads.specPanel.approximate') }}
+      </p>
+    </div>
+
+    <div v-else role="tabpanel" class="min-w-0" data-testid="spec-pane-flow">
+      <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" />
+    </div>
+
+    <div data-testid="spec-bar">
+      <slot name="bar" />
+    </div>
+  </aside>
+</template>

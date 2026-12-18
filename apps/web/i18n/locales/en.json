@@ -1782,7 +1782,8 @@
         "approvalMode": "Approval mode",
         "approvalModeValue": {
           "REQUEST": "Requested",
-          "PRE_APPROVED": "Pre-approved"
+          "PRE_APPROVED": "Pre-approved",
+          "BUNDLE": "Bundled"
         },
         "approver": "Approver",
         "approvedAt": "Recorded",
@@ -2300,6 +2301,25 @@
       },
       "projectCode": {
         "unavailable": "project code is unavailable on runner {runner}; this session cannot read the project's repositories."
+      },
+      "specPanel": {
+        "title": "Spec",
+        "worktree": "Worktree",
+        "tabs": "Spec views",
+        "tab": {
+          "spec": "Spec",
+          "source": "Source",
+          "changes": "Changes",
+          "flow": "Flow"
+        },
+        "openQuestions": "Open questions",
+        "ask": "Ask",
+        "loading": "Loading the spec…",
+        "empty": "No draft has been stored for this worktree yet.",
+        "loadFailed": "Could not load the stored spec drafts.",
+        "draftAhead": "The latest draft is not published yet.",
+        "missingBaseline": "The published version is not stored, so there is nothing to compare against.",
+        "approximate": "This draft changed too much to show a line diff; every line is shown as replaced."
       }
     },
     "common": {
