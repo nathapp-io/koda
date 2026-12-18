@@ -67,6 +67,17 @@ export function bundleBarState(worktrees: readonly ThreadWorktreeDto[]): BundleB
     : 'start'
 }
 
+/** The most one flow's cost cap may be, in USD (the API's `isValidCostCapUsd` bound). */
+export const BUNDLE_MAX_CAP_USD = 1000
+
+/**
+ * W-L3: the API's cap rule — a finite number above 0 and at most 1000 USD with at most four decimal places — so the
+ * bar can say what is wrong before the request, instead of a generic API error after it.
+ */
+export function isValidBundleCap(value: number): boolean {
+  return Number.isFinite(value) && value > 0 && value <= BUNDLE_MAX_CAP_USD && /^\d+(?:\.\d{1,4})?$/.test(String(value))
+}
+
 export function bundleTotal(caps: readonly number[]): string {
   return caps.reduce((sum, cap) => sum + cap, 0).toFixed(2)
 }

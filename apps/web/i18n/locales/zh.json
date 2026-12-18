@@ -2329,6 +2329,8 @@
           "publish": "发布规格",
           "start": "批准并启动流程",
           "waiting": "等待批准。",
+          "started": "流程已启动，可在“流程”标签页中查看。",
+          "capInvalid": "请输入大于 0 且不超过 {max} 美元的上限，最多四位小数。",
           "publishFailed": "无法发布所有规格。",
           "publishTimeout": "等待发布完成超时。",
           "reviewer": "评审模型",

@@ -7,7 +7,9 @@ import { apiPath } from '~/lib/api-path'
 import {
   bundleBarState,
   bundleBody,
+  BUNDLE_MAX_CAP_USD,
   bundleTotal,
+  isValidBundleCap,
   publishJobActive,
   publishOutcomeCheck,
   publishOutcomeKey,
@@ -16,6 +18,7 @@ import {
 } from '~/lib/thread-flow-bundle'
 import { panelWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
+import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const props = defineProps<{
@@ -30,11 +33,13 @@ const { $api } = useApi()
 const { permissions } = useProjectPermissions(props.slug)
 const auth = useAuth()
 // The shared flow list of this thread (the Flow tab and Start flow read the same state); the bar never loads it on mount.
-const { records: flowRecords, load: loadFlows } = useThreadFlows(props.slug, props.thread.id)
+const { records: flowRecords, load: loadFlows, recordCreated } = useThreadFlows(props.slug, props.thread.id)
 const caps = reactive<Record<string, number>>({})
 const busy = ref(false)
 const error = ref('')
 const waiting = ref(false)
+/** W-M4: the bundle was started (not held): the flows exist and the shared list has been refreshed. */
+const started = ref(false)
 const worktrees = computed(() => panelWorktrees(props.thread))
 const step = computed(() => bundleBarState(worktrees.value))
 const total = computed(() => bundleTotal(worktrees.value.map(worktree => caps[worktree.repoId] ?? 10)))
@@ -63,6 +68,12 @@ const canPublish = computed(() => ownsLiveSession.value && (isCreator.value
   : permissions.value.has('thread.publish')))
 const canStart = computed(() => permissions.value.has('fleet.flow.create') && permissions.value.has('fleet.flow.start'))
 const canAct = computed(() => (step.value === 'publish' ? canPublish.value : canStart.value))
+// W-M4: a live flow of any of the bar's repositories makes another start a 409 (one live flow per thread and
+// repository), so Start waits until the shared flow records show none. Publishing is not affected.
+const liveFlow = computed(() => worktrees.value.some(worktree => flowRecords.value.some(flow => flow.repoId === worktree.repoId && isLiveFlow(flow.state))))
+// W-L3: the caps the API would refuse (empty, zero, negative, over 1000, more than four decimals).
+const invalidCapRepos = computed(() => new Set(worktrees.value.filter(worktree => !isValidBundleCap(caps[worktree.repoId] ?? 10)).map(worktree => worktree.repoId)))
+const startBlocked = computed(() => step.value === 'start' && (liveFlow.value || invalidCapRepos.value.size > 0))
 
 // Branch fix B5: native threads inherit their model for both roles; an ACP-backed thread names them explicitly.
 const roleDefaults = computed(() => defaultFlowRoles(props.thread))
@@ -87,7 +98,11 @@ const threadStateKey = computed(() => JSON.stringify([
 // `errorKey` is the thread state the error was shown against; only a different state makes it stale.
 let errorKey = ''
 watch(threadStateKey, (key) => {
-  if (!busy.value && key !== errorKey) error.value = ''
+  // W-M3: a held-request note describes the thread as it was too: once the request is decided the state moves on.
+  if (!busy.value && key !== errorKey) {
+    error.value = ''
+    waiting.value = false
+  }
 })
 
 watch(worktrees, (rows) => {
@@ -101,6 +116,17 @@ function effectiveRoles(): { reviewer: string; supervisor: string } | null {
   const supervisor = roles.supervisor.trim()
   if (!ROLE_PATTERN.test(reviewer) || !ROLE_PATTERN.test(supervisor)) return null
   return { reviewer, supervisor }
+}
+
+/**
+ * W-M4: a bundle the API started answers its flows; put them in the shared list so the Flow tab and Start flow see them
+ * at once (the list is otherwise only read on load), and fall back to a read when the answer carries none.
+ */
+async function recordStarted(result: unknown): Promise<void> {
+  const flows = Array.isArray(result) ? result.filter((flow): flow is FleetFlowDto => typeof (flow as { id?: unknown } | null)?.id === 'string') : []
+  if (flows.length === 0) await loadFlows()
+  else for (const flow of flows) recordCreated(flow)
+  started.value = true
 }
 
 /** Cancels any waiter still parked on a thread update when the bar disappears. */
@@ -193,9 +219,10 @@ async function publishUnpublished(): Promise<void> {
 }
 
 async function submit(): Promise<void> {
-  if (busy.value || worktrees.value.length === 0 || !canAct.value) return
+  if (busy.value || worktrees.value.length === 0 || !canAct.value || startBlocked.value) return
   error.value = ''
   waiting.value = false
+  started.value = false
   busy.value = true
   try {
     if (step.value === 'publish') {
@@ -210,6 +237,7 @@ async function submit(): Promise<void> {
     const body = bundleBody(worktrees.value, caps, roleValues)
     const result = await $api.post<unknown>(apiPath`/projects/${props.slug}/threads/${props.thread.id}/flow-bundles`, body)
     waiting.value = pendingApproval(result, 'fleet.flow.start')
+    if (!waiting.value) await recordStarted(result)
   }
   catch (cause) {
     error.value = extractApiError(cause)
@@ -228,8 +256,9 @@ async function submit(): Promise<void> {
     <div v-for="worktree in worktrees" :key="worktree.repoId" class="flex flex-wrap items-center justify-between gap-2 text-xs">
       <div><span class="font-medium">{{ worktree.repo ?? worktree.repoId }}</span><span class="ms-2 text-muted-foreground">feat/{{ worktree.feature }}</span></div>
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.cap') }}
-        <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
+        <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-invalid="invalidCapRepos.has(worktree.repoId)" :data-testid="`bundle-cap-${worktree.repoId}`" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
       </label>
+      <p v-if="invalidCapRepos.has(worktree.repoId)" role="alert" class="w-full text-destructive" :data-testid="`bundle-cap-error-${worktree.repoId}`">{{ t('fleet.threads.specPanel.bar.capInvalid', { max: BUNDLE_MAX_CAP_USD }) }}</p>
     </div>
     <div v-if="needsRoles" class="flex flex-wrap gap-2 text-xs">
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.reviewer') }}
@@ -242,7 +271,8 @@ async function submit(): Promise<void> {
     <p class="text-xs text-muted-foreground" data-testid="bundle-total">{{ t('fleet.threads.specPanel.bar.total', { total }) }}</p>
     <p v-if="error" role="alert" data-testid="bundle-error">{{ error }}</p>
     <p v-if="waiting" role="status" data-testid="bundle-waiting">{{ t('fleet.threads.specPanel.bar.waiting') }}</p>
-    <Button type="button" :disabled="busy || worktrees.length === 0 || !canAct" data-testid="bundle-action" @click="submit">
+    <p v-if="started && liveFlow" role="status" data-testid="bundle-started">{{ t('fleet.threads.specPanel.bar.started') }}</p>
+    <Button type="button" :disabled="busy || worktrees.length === 0 || !canAct || startBlocked" data-testid="bundle-action" @click="submit">
       {{ step === 'publish' ? t('fleet.threads.specPanel.bar.publish') : t('fleet.threads.specPanel.bar.start') }}
     </Button>
   </section>
