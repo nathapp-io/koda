@@ -1,4 +1,5 @@
 import { lstat, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import type { GitIdentity, ThreadPublishFailReason } from '@nathapp/fleet-protocol';
 import { isAllowedThreadDocPath } from '@nathapp/fleet-protocol';
@@ -25,10 +26,27 @@ export interface PublishThreadDocsInput {
   readonly repoId?: string;
 }
 export type PublishThreadDocsResult =
-  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean }
+  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string }
   | { ok: false; reason: ThreadPublishFailReason; detail?: string };
 
 const detailOf = (error: unknown): string => sanitizeDiagnostic(error instanceof Error ? error.message : String(error));
+
+/**
+ * US-004: the SHA-256 of the spec the commit carries, read from the commit itself so the panel can match it to a
+ * stored version. `undefined` when the blob cannot be read: the publication still succeeded, and a line without the
+ * hash is one the API accepts.
+ */
+async function committedSpecSha256(
+  git: Git, sha: string, feature: string, options: { cwd: string; timeoutMs: number },
+): Promise<string | undefined> {
+  try {
+    const shown = await git.run(['show', `${sha}:.nax/features/${feature}/spec.md`], options);
+    if (shown.code !== 0) return undefined;
+    return createHash('sha256').update(shown.stdout, 'utf8').digest('hex');
+  } catch {
+    return undefined;
+  }
+}
 
 export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<PublishThreadDocsResult> {
   const { git, worktree } = input;
@@ -112,7 +130,9 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     }
 
     const spec = await git.run(['cat-file', '-e', `${sha}:.nax/features/${input.feature}/spec.md`], options);
-    return { ok: true, sha, paths, ignored, specPresent: spec.code === 0 };
+    if (spec.code !== 0) return { ok: true, sha, paths, ignored, specPresent: false };
+    const specSha256 = await committedSpecSha256(git, sha, input.feature, options);
+    return { ok: true, sha, paths, ignored, specPresent: true, ...(specSha256 === undefined ? {} : { specSha256 }) };
   } catch (error) {
     return { ok: false, reason: 'git_error', detail: detailOf(error) };
   } finally {

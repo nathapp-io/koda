@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
   ConfigEditPayload, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse, ThreadOpenWorktreeResponse,
+  ThreadSpecVersionUploadResponse,
 } from '@nathapp/fleet-protocol';
 import type { PutLogAnswer, PutLogArgs, PutLogOutcome } from '../logs/types';
 import { errorMessage } from '../errors';
@@ -37,6 +38,8 @@ const KODA_TOOL_TIMEOUT_MS = 30_000;
 const THREAD_IMAGE_TIMEOUT_MS = 30_000;
 /** US-012: opening a worktree is one API transaction (a row, an audit record); 30 s is a backstop, like the tool call. */
 const OPEN_WORKTREE_TIMEOUT_MS = 30_000;
+/** US-004: one spec upload is one API transaction writing a row, so it gets the open-worktree backstop too. */
+const SPEC_VERSION_TIMEOUT_MS = 30_000;
 const LOG_OUTCOMES: ReadonlySet<string> = new Set(['appended', 'duplicate', 'offset', 'complete', 'stream_cap', 'rate_limited']);
 const isAbort = (error: unknown): boolean => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
@@ -167,6 +170,21 @@ export class ServerClient {
     const body = { repo: args.repo, feature: args.feature, ...(args.baseRef === undefined ? {} : { baseRef: args.baseRef }) };
     const response = await this.send(url, { method: 'POST', headers, body: JSON.stringify(body) }, OPEN_WORKTREE_TIMEOUT_MS, args.signal);
     return this.json<ThreadOpenWorktreeResponse>(response);
+  }
+
+  /**
+   * US-004: one spec version of a worktree of the held job's thread. Fenced by the lease epoch like the open-worktree
+   * route; the route's own refusals are the answer's data (`{ ok: false, reason }`), while a fence or a transport
+   * failure rejects — the uploader logs it and tries again at the next turn end.
+   */
+  async uploadThreadSpecVersion(
+    args: { jobId: string; leaseEpoch: number; repoId?: string; sha256: string; content: string; signal?: AbortSignal },
+  ): Promise<ThreadSpecVersionUploadResponse> {
+    const url = `${this.url(`/fleet/runner/jobs/${encodeURIComponent(args.jobId)}/thread-spec-versions`)}?leaseEpoch=${args.leaseEpoch}`;
+    const headers = { ...this.bearer(), 'content-type': 'application/json', 'accept-language': 'en' };
+    const body = { ...(args.repoId === undefined ? {} : { repoId: args.repoId }), sha256: args.sha256, content: args.content };
+    const response = await this.send(url, { method: 'POST', headers, body: JSON.stringify(body) }, SPEC_VERSION_TIMEOUT_MS, args.signal);
+    return this.json<ThreadSpecVersionUploadResponse>(response);
   }
 
   async uploadBundle(args: { jobId: string; leaseEpoch: number; filePath: string; sha256: string; signal?: AbortSignal }): Promise<{ status: number; message?: string }> {

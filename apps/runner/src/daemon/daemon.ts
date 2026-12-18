@@ -439,6 +439,8 @@ async function startOwnedDaemon(
       threadImages: { fetch: (args) => client.getThreadImage(args) },
       // US-012: `koda_open_worktree` opens a worktree through the API's runner route, fenced by the same lease.
       openThreadWorktree: (args) => client.openThreadWorktree(args),
+      // US-004: a session's spec drafts go to the API's runner route, fenced by the same lease.
+      uploadThreadSpecVersion: (args) => client.uploadThreadSpecVersion(args),
       // review-1118 US-001: test-only, the same value the executor got.
       allowLocalCloneUrls: options.allowLocalCloneUrls === true,
     },

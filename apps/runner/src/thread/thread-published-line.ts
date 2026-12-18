@@ -22,7 +22,9 @@ export function publishedLineFits(paths: readonly string[], ignored: readonly st
     }
   }
   const worstCase = {
-    type: 'published', at: '9999-12-31T23:59:59.999Z', sha: 'f'.repeat(64), paths, ignored, specPresent: false,
+    type: 'published', at: '9999-12-31T23:59:59.999Z', sha: 'f'.repeat(64), paths, ignored, specPresent: true,
+    // US-004: a spec the commit carries rides on the line as a 64-character hash, so it is reserved before the commit.
+    specSha256: 'f'.repeat(64),
     ...(pr === undefined ? {} : { pr }),
     ...(repoId === undefined ? {} : { repoId }),
   };

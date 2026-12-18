@@ -133,6 +133,14 @@ describe('NaxCapabilityProbe thread images (US-011)', () => {
     expect(capabilities.threadPublishPr).toBe(true);
   });
 });
+
+describe('NaxCapabilityProbe thread spec versions (US-004)', () => {
+  test('AC-10: advertises threadSpecVersions support', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
+    expect(capabilities.threadSpecVersions).toBe(true);
+  });
+});
 const TG_FAILED = { plugin: 'telegram', status: 'failed', code: 'TELEGRAM_NOT_CONFIGURED', message: 'Telegram plugin requires botToken and chatId' };
 
 async function naxHome(profiles: readonly string[]): Promise<string> {
@@ -394,6 +402,7 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
       threadMcpOAuth: true,
       threadPublishPr: true,
       threadSteer: true,
+      threadSpecVersions: true,
       approvals: { relay: true },
     });
     expect(warnings).toEqual([]);
@@ -692,6 +701,7 @@ describe('NaxCapabilityProbe provider vault (C10 US-010)', () => {
       threadMcpOAuth: true,
       threadPublishPr: true,
       threadSteer: true,
+      threadSpecVersions: true,
       approvals: { relay: true },
     });
   });

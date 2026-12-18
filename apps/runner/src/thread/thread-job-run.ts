@@ -32,6 +32,9 @@ import { ThreadEventWriter } from './thread-event-writer';
 import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
 import type { Catalog, Pricing } from '@nathapp/nax-ai';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
+import {
+  ThreadSpecUploader, THREAD_SPEC_UPLOAD_CLOSE_MS, type ThreadSpecTarget, type UploadThreadSpecVersionFn,
+} from './thread-spec-upload';
 import { prepareProjectWorktrees, ProjectWorktreeSet, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
 import { threadProjectDir, threadScratchDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
@@ -65,7 +68,7 @@ export type ThreadOpenInput = Seam<OpenThreadSessionOptions>;
 export type ThreadLogInput = Seam<ThreadLogJob>;
 export type ThreadPublishInput = Seam<PublishThreadDocsInput>;
 export type ThreadPublishResult =
-  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }
+  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string; pr?: ThreadPublishedPr }
   | { ok: false; reason: string; detail?: string };
 
 /**
@@ -176,6 +179,11 @@ export interface ThreadHostDeps {
    * over `ServerClient.openThreadWorktree`; absent, a PROJECT session is offered no way to open a worktree.
    */
   readonly openThreadWorktree?: OpenThreadWorktreeFn;
+  /**
+   * US-004: the spec-version route of this runner's server. `daemon.ts` wires it over
+   * `ServerClient.uploadThreadSpecVersion`; absent, no spec pass runs at all.
+   */
+  readonly uploadThreadSpecVersion?: UploadThreadSpecVersionFn;
   /** Optional catalog seam for thread usage estimates; production defaults to the bundled catalog. */
   readonly costCatalog?: () => Promise<Catalog>;
 }
@@ -416,6 +424,8 @@ export class ThreadJobRun {
   private estimateRates: Pricing | null = null;
   /** The resolved Auto model belongs to this session only, never the thread's requested backend. */
   private resolvedModel?: string;
+  /** US-004: this session's spec uploader, and null when the host wired no upload route. */
+  private specUploader: ThreadSpecUploader | null = null;
 
   private readonly deps: ThreadRunDeps;
   readonly jobId: string;
@@ -640,6 +650,9 @@ export class ThreadJobRun {
     this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
+    // US-004: the session has started, so its worktree's spec goes up now — and again at the end of every turn.
+    this.specUploader = this.specUploaderFor(() => [{ dir: prepared.worktree, feature: thread.feature }]);
+    void this.specUploader?.pass();
     // US-013: a REPO session's single worktree, which a live publish names with no `repoId` at all.
     const repoWorktree: ThreadPublishTarget = { worktree: prepared.worktree, repoKey: row.repoKey, feature: thread.feature };
     this.livePublish = this.livePublishFor(
@@ -681,6 +694,19 @@ export class ThreadJobRun {
       cancelled: () => this.cancelRequested() || this.halted,
       stopIdle: () => this.stopIdle(),
       armIdle: () => this.armIdle(),
+    });
+  }
+
+  /**
+   * US-004: this session's spec uploader, or null when the host wired no upload route. `targets` is read on every
+   * pass, so a worktree a PROJECT session opened mid-session is covered without rewiring.
+   */
+  private specUploaderFor(targets: () => readonly ThreadSpecTarget[]): ThreadSpecUploader | null {
+    const upload = this.deps.host.uploadThreadSpecVersion;
+    if (upload === undefined) return null;
+    return new ThreadSpecUploader({
+      jobId: this.jobId, leaseEpoch: this.leaseEpoch, upload, targets, log: this.deps.log,
+      now: () => this.deps.now().getTime(), sleep: this.deps.sleep,
     });
   }
 
@@ -822,6 +848,11 @@ export class ThreadJobRun {
     // `no_worktree` when it has none (an ASSIGN without worktrees) or the payload names none of them. A WORKSPACE
     // session has no worktree and keeps its `not_repo_thread` refusal in `command`, so it gets no live publish at all.
     if (thread.kind === 'PROJECT') {
+      // US-004: the live set, read on every pass, so a worktree opened after the start is covered too.
+      this.specUploader = this.specUploaderFor(() => worktreeSet?.entries().map((entry) => ({
+        dir: entry.dir, feature: entry.feature, repoId: entry.repoId,
+      })) ?? []);
+      void this.specUploader?.pass();
       this.livePublish = this.livePublishFor(
         row, thread,
         (repoId) => this.projectPublishTarget(worktreeSet, repoId),
@@ -1710,6 +1741,8 @@ export class ThreadJobRun {
   }
 
   private releaseTurn(): void {
+    // US-004: a turn's ending is when the drafts it wrote reach the API. The pass is queued, never awaited here.
+    if (this.accepting()) void this.specUploader?.pass();
     // STEER-ENH-1: the turn owns its still-pending steers until it ends, and its ending is their verdict.
     this.releasePendingSteers();
     this.activeTurnId = null;
@@ -1883,6 +1916,15 @@ export class ThreadJobRun {
         if (!(await this.settleWithin(this.turnSettled, deadlineMs))) {
           // The turn is fenced, not waited for: the close goes on without its transcript.
           this.deps.log.warn('thread turn did not settle within the close budget', { jobId: this.jobId, leaseEpoch: this.leaseEpoch });
+        }
+      }
+      if (this.halted) return;
+      // US-004: the pending pass and one final pass before the session closes, on their own budget: a hung upload
+      // spends it and the close goes on. This wait is the last place a draft of this session can reach the API.
+      if (this.specUploader !== null) {
+        const settled = await this.settleWithin(this.specUploader.close(), this.deps.now().getTime() + THREAD_SPEC_UPLOAD_CLOSE_MS);
+        if (!settled && !this.halted) {
+          this.deps.log.warn('thread spec upload did not finish within the close budget', { jobId: this.jobId, leaseEpoch: this.leaseEpoch });
         }
       }
       if (this.halted) return;
