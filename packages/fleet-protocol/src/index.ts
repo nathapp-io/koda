@@ -13,6 +13,7 @@ export * from './config-jobs';
 export * from './threads';
 export * from './agent-jobs';
 export * from './thread-doc-paths';
+export type { ThreadSpecVersionRefusal, ThreadSpecVersionUpload, ThreadSpecVersionUploadResponse } from './threads';
 import type { ConfigJobKind, ConfigJobResult } from './config-jobs';
 import type { AgentAssign, AgentJobResult } from './agent-jobs';
 import type { ThreadAcpModelEfforts, ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload, ThreadSteerPayload } from './threads';
@@ -111,6 +112,8 @@ export interface RunnerCapabilities {
   workspaceThreads?: true;
   /** The runner supports PROJECT thread worktrees. Absent on older runners. */
   threadWorktrees?: true;
+  /** The runner uploads thread spec versions and reports their committed hashes. Absent on older runners. */
+  threadSpecVersions?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
   botReview?: true;
   /** Fleet PR fix: nax supports `nax bot fix --no-rereview` in addition to bot review. */

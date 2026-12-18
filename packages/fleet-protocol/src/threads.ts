@@ -151,6 +151,18 @@ export const THREAD_WEB_SEARCH_BACKENDS: readonly ThreadWebSearchBackend[] = ['t
 export interface ThreadSkill { name: string; dir: string; description: string }
 export interface ThreadSkillSource { sourceId: string; owner: string; repo: string; sha: string; skills: ThreadSkill[] }
 
+export interface ThreadSpecVersionUpload {
+  repoId?: string;
+  sha256: string;
+  content: string;
+}
+
+export type ThreadSpecVersionRefusal = 'too_large' | 'hash_mismatch' | 'no_worktree';
+
+export type ThreadSpecVersionUploadResponse =
+  | { ok: true; version: number; created: boolean }
+  | { ok: false; reason: ThreadSpecVersionRefusal };
+
 export type ThreadAction = 'SESSION' | 'PUBLISH' | 'DISCARD';
 export type ThreadPublishFailReason = 'branch_moved' | 'repo_busy' | 'no_worktree' | 'git_error';
 export type ThreadDiscardFailReason = 'no_worktree' | 'git_error';
@@ -353,7 +365,7 @@ export type ThreadRunnerLine =
   | { type: 'steer_result'; at: string; messageId: string; applied: boolean }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
   | { type: 'write_doc'; at: string; path: string; bytes: number; repoId?: string }
-  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr; repoId?: string }
+  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string; pr?: ThreadPublishedPr; repoId?: string }
   | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason; repoId?: string }
   | ThreadMcpStatusLine
   | ThreadMcpCatalogLine
