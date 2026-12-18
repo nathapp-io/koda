@@ -356,6 +356,14 @@ async function sendDraft(): Promise<void> {
   }
 }
 
+function insertQuote(text: string): void {
+  const current = String(draft.value ?? '')
+  draft.value = current.length === 0 ? `${text}\n\n` : `${current}\n\n${text}\n\n`
+  caret.value = String(draft.value).length
+}
+
+defineExpose({ insertQuote })
+
 function stop(): void {
   emit('stop')
 }

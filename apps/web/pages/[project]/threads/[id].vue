@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { panelWorktrees } from '~/lib/thread-spec-panel'
 import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import { apiPath } from '~/lib/api-path'
@@ -45,6 +46,9 @@ const { t } = useI18n()
 const slug = route.params.project as string
 const threadId = route.params.id as string
 const controller = useThread(slug, threadId)
+const specSheetOpen = ref(false)
+const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
+const specAvailable = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
 useProjectEvents(slug, {
   onFleetJob: event => {
@@ -231,7 +235,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col space-y-4 overflow-y-auto" data-testid="thread-page">
     <template v-if="controller.thread.value">
-      <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" />
+      <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" :spec-available="specAvailable" @open-spec="specSheetOpen = true" />
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         <FleetThreadsThreadControls
           :is-creator="isCreator"
@@ -314,6 +318,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
+        ref="composerHandle"
         class="sticky bottom-0 z-10 shrink-0"
         :session-closed="sessionLabel(controller.thread.value) === 'closed'"
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
@@ -329,7 +334,12 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :mcp-catalog="controller.thread.value.backend.kind === 'native' ? controller.thread.value.session?.mcpCatalog : undefined"
         @stop="onStop"
       />
-      <FleetThreadsThreadFlowsPanel class="shrink-0" :slug="slug" :thread-id="threadId" />
+      <FleetThreadsThreadFlowsPanel v-if="!specAvailable" class="shrink-0" :slug="slug" :thread-id="threadId" />
+      <FleetThreadsThreadSpecPanel v-if="specAvailable" class="hidden lg:flex shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
+      <div v-if="specSheetOpen && specAvailable" class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background p-4" data-testid="thread-spec-sheet">
+        <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</h2><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
+        <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)" />
+      </div>
       <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
