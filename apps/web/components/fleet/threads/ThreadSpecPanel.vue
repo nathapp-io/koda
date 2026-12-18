@@ -102,12 +102,12 @@ function chooseWorktree(repoId: string): void {
     </p>
 
     <section
-      v-if="questions"
+      v-if="questions !== null"
       class="rounded-md border border-status-review/40 bg-status-review/10 px-3 py-2 text-xs"
       data-testid="spec-open-questions"
     >
       <h3 class="font-medium">{{ t('fleet.threads.specPanel.openQuestions') }}</h3>
-      <p class="mt-1 whitespace-pre-wrap">{{ questions }}</p>
+      <p v-if="questions !== ''" class="mt-1 whitespace-pre-wrap">{{ questions }}</p>
     </section>
 
     <div class="flex flex-wrap gap-1" role="tablist" :aria-label="t('fleet.threads.specPanel.tabs')" data-testid="spec-tabs">

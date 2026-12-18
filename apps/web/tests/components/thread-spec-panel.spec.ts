@@ -334,6 +334,21 @@ describe('US-009 ThreadSpecPanel', () => {
     app.unmount()
   })
 
+  test('AC-10: a spec whose open-questions section is present but empty still renders the block', async () => {
+    const empty = ['# Draft spec', '', '## Open Questions', '', '## Goals', '', 'The owner reads the draft.', ''].join('\n')
+    const { app } = await mountPanel({
+      thread: thread([worktree({ latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) })]),
+      specs: { r1: stored([{ version: 1, sha256: 'c'.repeat(64), content: empty }]) },
+    })
+
+    const block = app.one('[data-testid="spec-open-questions"]')
+    expect(block).toBeDefined()
+    expect(app.textOf(block as FakeNode)).toContain(enI18n().t('fleet.threads.specPanel.openQuestions'))
+    // The heading of the next section is not part of the block, and no empty body line leaks in.
+    expect(app.textOf(block as FakeNode)).not.toContain('The owner reads the draft.')
+    app.unmount()
+  })
+
   test('AC-11: clicking Ask on an acceptance-criterion line emits ask with that line quote', async () => {
     const { app } = await mountPanel()
 
