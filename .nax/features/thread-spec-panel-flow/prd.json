@@ -3,7 +3,7 @@
   "feature": "thread-spec-panel-flow",
   "branchName": "feat/thread-spec-panel-flow",
   "createdAt": "2026-12-18T05:23:40.133Z",
-  "updatedAt": "2026-12-18T05:23:40.133Z",
+  "updatedAt": "2026-12-18T05:34:47.988Z",
   "userStories": [
     {
       "id": "US-001",
@@ -23,15 +23,18 @@
         "types"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "no-test",
         "reasoning": "Small additive shared declarations; runtime hashing, sessions and access control belong to downstream stories.",
-        "noTestJustification": "The spec explicitly declares US-001 no-test: these are additive type declarations and re-exports only, with no runtime behavior; fleet-protocol has type-check and no test script."
+        "noTestJustification": "The spec explicitly declares US-001 no-test: these are additive type declarations and re-exports only, with no runtime behavior; fleet-protocol has type-check and no test script.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "packages/fleet-protocol/src/threads.ts",
@@ -49,7 +52,11 @@
         }
       ],
       "workdir": "packages/fleet-protocol",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5e65214df37a2072ba42f3fcd2039da0344f74ce"
     },
     {
       "id": "US-002",
@@ -149,7 +156,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -240,7 +250,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -342,7 +355,10 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -405,7 +421,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -494,7 +513,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -563,7 +585,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -641,7 +666,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -720,7 +748,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-010",
@@ -792,7 +823,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-011",
@@ -846,9 +880,6 @@
       "suggestedCriteria": [
         "Clicking Publish specs never posts to the flow-bundles route, including after publication updates the thread prop."
       ],
-      "outOfScope": [
-        "US-011 only: approval-card rendering in the inbox stays the generic preview."
-      ],
       "modifiedFiles": [
         {
           "path": "apps/web/pages/[project]/threads/[id].vue",
@@ -868,7 +899,13 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "outOfScope": [
+        "US-011 only: approval-card rendering in the inbox stays the generic preview."
+      ]
     }
   ],
   "analysis": "This is an enhancement of the existing fleet thread, approval and flow subsystems, not a greenfield project. Discovery used direct Read/Grep because codebase-memory MCP tools were not exposed in this session; no graph queries or executable validation were available. The eleven binding stories, package scopes and dependency edges are retained exactly. The supplied implementation spec and its acceptance criteria are authoritative over the older referenced design document.\n\nArchitecture and repository conventions: Koda is a Bun workspace/Turborepo, with a NestJS/Fastify API using Prisma/PostgreSQL, a Bun-only runner, and a Nuxt 4/Vue SSR web client. The detected Next.js label in the prompt is inaccurate: .nax/mono/apps/web/context.md:21 identifies Nuxt 4, and apps/web/pages/[project]/threads/[id].vue:1 is a Vue setup component. Root package.json:16-29 defines Turbo and OpenAPI/client generation scripts; packages/fleet-protocol/package.json:7-9 has only a type-check script, so US-001 is explicitly no-test. Read the matching app context before implementation. API must use Nathapp platform patterns, API i18n, JsonResponse envelopes, generated Prisma imports and transaction-manager-backed repositories; protocol imports in API must be type-only (.nax/mono/apps/api/context.md:8-9, 81-85, 223). The Nathapp docs MCP was unavailable during drafting; consult the capability catalog/docs when available before writing NestJS code. Do not hand-edit generated AGENTS files or CLI client output.\n\nUS-001/US-002, upload and storage: packages/fleet-protocol/src/threads.ts:342-362 defines ThreadRunnerLine, with published at :356; packages/fleet-protocol/src/index.ts:100-115 has optional true-valued thread capabilities. Add wire types and re-exports without a protocol-version bump or runtime imports into API. apps/api/prisma/schema.prisma:1731-1760 currently defines ThreadWorktree with one row per (threadId, repoId), cascading parents and no version/hash fields. Add the exact migration 20270122090000_thread_spec_versions with ThreadSpecVersion, cascading worktree FK, unique (worktreeId, version), nullable jobId, and three nullable worktree columns. Existing rows remain null; there is no forge backfill, version pruning or upload of arbitrary documents. Introduce ThreadSpecVersionRepository behind a token and Prisma implementation; its insert, latest-hash comparison and counter update must run on the transaction-bound client under the same worktree row lock. Repeated current hashes return the current version; returning to an older but non-latest hash creates another numbered version. Do not assume the unique index alone makes version allocation race-free.\n\nMirror apps/api/src/fleet/threads/runner-thread-worktree.controller.ts:19-43: @RunnerRoute(), RequiresGuard, @SkipThrottle(), runner.tool.call, job-scoped POST, query leaseEpoch and JsonResponse.Ok with HTTP 200 for domain refusals. Its service at apps/api/src/fleet/threads/runner-thread-worktree.service.ts:71-110 parses the request, checks threadsEnabled, opens txManager.run, locks the job before the thread and checks FenceService.holds, THREAD kind, RUNNING, pending THREAD_CLOSE and SESSION action. Reuse those fencing semantics without copying the open-worktree-only PROJECT restriction or repo-opening behavior. The new route resolves an existing worktree only; an omitted repoId succeeds only for exactly one worktree. Check UTF-8 bytes, not JavaScript string length, against 262144; verify lowercase 64-hex SHA-256 of content before writing. Keep malformed-body/query errors distinct from the specified too_large/hash_mismatch/no_worktree data refusals. Module registration lives in apps/api/src/fleet/threads/threads.module.ts:39-52; ThreadStoreModule at apps/api/src/fleet/threads/thread-store.module.ts:12-16 exports the existing storage and job collaborators, not arbitrary persistence delegates. apps/api/src/fleet/threads/domain/thread-worktree.domain.ts:14-66 has both domain and row interfaces, :73-79 maps rows synchronously, and :86-91 joins ordered worktrees with repository names. Update both types and typed fixtures, including thread-worktree.domain.spec.ts, chat-thread.domain.spec.ts, runner-thread-worktree.service.spec.ts and thread-estimate-map.spec.ts, preserving unrelated expectations. Capability retention belongs in capabilities-core.ts, not only the runner report.\n\nUS-003, reads and published content identity: apps/api/src/fleet/threads/threads.controller.ts:122-130 uses ProjectMembershipGuard then RequiresGuard and thread.read for detail; both version routes must use that same project/thread read rule and project scoping, including for absent or foreign worktrees. apps/api/src/fleet/threads/ingest/thread-line.ts:791-799 parses published lines; apps/api/src/fleet/threads/ingest/thread-write-fold.ts:58-73 produces the per-worktree published patch, and prisma-thread-ingest.repository.ts:914-943 persists it. Add optional specSha256 to the local parsed-line shape as well as protocol types, reject malformed supplied hashes, and explicitly clear publishedSpecSha256 to null on legacy lines. Preserve publication/PR/path fold semantics. ThreadWorktreeDto must expose latestSpecVersion, latestSpecSha256 and publishedSpecSha256. Read summaries newest-first without content; detail returns content and 404 threads.specVersionNotFound when absent, localized in both API languages. A published commit SHA (40 hex, specSha/publishedSha) and spec content SHA-256 (64 hex, publishedSpecSha256/latestSpecSha256) are different identities and must never be interchanged. Thread publish does not inherently push: the panel finds the stored version by content hash, never by a forge contents read. US-003 regenerates openapi.json and apps/cli/src/generated through root bun run generate; subsequent approval-mode and bundle-route changes need regeneration too. Although binding workdirs remain apps/api, these generated artifacts are explicit cross-package/root outputs required by the spec; do not change the binding workdir or manually patch clients to avoid generation.\n\nUS-004, runner lifetime and transport: apps/runner/src/thread/thread-job-run.ts:68-70 defines ThreadPublishResult and :123-181 defines ThreadHostDeps; add the optional upload function there. ServerClient.openThreadWorktree at apps/runner/src/sync/http.ts:162-171 is the transport pattern: encoded job id, lease query, authenticated JSON POST, timeout/signal and JSON-envelope unwrapping. daemon.ts wires host transports over ServerClient; no direct networking from the uploader. ThreadJobRun.releaseTurn at :1712-1722 synchronously clears the turn and resolves turnDone: start uploads without awaiting, serialize passes per job, and do not impede the next queued message. PROJECT preparation at :725-753 creates the shared ProjectWorktreeSet also used by koda_open_worktree; iterate its current entries on each pass so worktrees opened during a session are included. Startup sets RUNNING and creates the stream at :816-820; initial upload must happen after worktree preparation/session startup, not during ASSIGNED. Close is owned by requestClose/startClose/finishRun (:1806-1909), which coordinates startup, live publication, turn settling, session closing, stream sealing and RUNNING -> UPLOADING -> terminal. Add the pending-plus-final upload pass before session close under a separate explicit THREAD_SPEC_UPLOAD_CLOSE_MS = 5000 bound; a hung transport must not defeat existing close settlement. Honor US-004 AC-14's required additional upload before close; merely joining a pending upload is not the final pass. Missing/oversized/unacknowledged files warn and retry; remember only API-acknowledged hashes per worktree per job, never file contents across passes. Read only the feature spec, preserving safe-segment path conventions and no WORKSPACE upload. A host without the optional transport does nothing. apps/runner/src/thread/thread-publish.ts:79-82 reserves the line before committing; :112-113 currently checks committed spec presence with git cat-file. Hash git show of the committed spec, not the live file, and omit the hash without failing a successful publish if hashing fails. thread-published-line.ts:24-29 currently budgets specPresent:false; reserve true and specSha256:'f'.repeat(64), including PR/repoId reservations. thread-event-writer.ts must forward the optional hash. The capability probe at nax-probe.ts:287-299 advertises thread capabilities; add threadSpecVersions:true and update exact capability fixtures and the exact-fit publication test.\n\nUS-005/US-006, flow concurrency and atomic approval: apps/api/src/fleet/flows/prisma-fleet-flow.repository.ts:71-74 currently returns the newest live flow for an entire thread. The direct callers found are FleetFlowsService.respec (:180) and lockThreadEntry (:319), plus tests; adding optional repoId must keep unfiltered behavior for legacy callers. respec currently finds one flow and then drops an event for another repo (fleet-flows.service.ts:178-190); filter in the lookup using event.repoId. ThreadsService.lockForFlow at apps/api/src/fleet/threads/threads.service.ts:164-174 locks the parent and refuses all non-REPO kinds; optional repoId admits PROJECT and resolves only that worktree, while no repoId must preserve today's guards and error behavior. lockForFlowTransition (:158-162) already resolves a worktree for existing transitions and must remain usable for stopping disabled/archived threads. Preserve lockThreadEntry's exact two unfiltered calls (:315-335) and the existing REPO route. FleetFlowsService.create (:223-271) inserts the flow, either opens askStart or consumes a tick, then records audit/activity. Extract/reuse insertion semantics carefully for createApproved without changing that existing path: bundle flow creation uses approve(mode:BUNDLE) and must neither open an ask nor consume preApproval. PrismaFleetFlowRepository.approve (:112-114) uses the existing transition guard and transaction manager. An outer FleetFlowBundleService.start transaction must cover every pin validation, insertion, approval and audit/activity write; sort repoIds before locking to keep deterministic lock order. The thread parent lock serializes concurrent starts; re-read current publishedSha and live flows under that lock, refusing the whole bundle on stale, busy or missing worktree. A failure on a later pin must roll back earlier rows. Preserve Decimal money handling and four-place API values; cost caps are independent, not a bundle budget. The service exports findLive(threadId, repoId) for external readers without exposing its repository. FlowsModule at flows.module.ts:38-65 already imports ThreadsModule and exports FleetFlowsService; add the new provider/export and BUNDLE in domain/DTO enum. No new Prisma enum is needed.\n\nUS-007/US-008, one approval and tool integration: apps/api/src/fleet/flows/thread-flows.controller.ts:17-46 is the route pattern, including project membership, @Requires, @ApprovalGated, ApprovalPending and DTO mapping. The new bundle route uses fleet.flow.start as the primary approval key and alsoKeys:['fleet.flow.create']; @Requires('fleet.flow.create') stays on the controller. ApprovalRouteGate.run at apps/api/src/approvals/route/approval-route-gate.ts:64-108 rejects runner actors and forwards alsoKeys to the approval engine. Do not set askEvenForHumans: a direct human is already the one approval and executes immediately; an agent receives a pending request and creates no flows. fleet-flow-start.command.ts:12-20,30-44 shows a hand-built ApprovalCommand with details; its helper at :88-92 requires a requestId and therefore cannot be reused unchanged for direct humans, whose bundle requestId is null. Read actor/onBehalfOf and approval from currentContext, not body-supplied identity. flow-route.commands.ts:34-43 currently takes four constructor arguments and registers routeCommand variants; add a fifth FleetFlowBundleCommand and register its variant without replacing existing commands. Update the two direct-construction test fixtures named by the spec. flow-input.ts:34-59 validates roles and finite positive cost <=1000 with up to four decimal places; reuse that contract for each bundle cap, enforce 1..10 distinct repositories and 40-lowercase-hex commit pins. Command details resolves owner/name with FleetReposService and totals using decimal arithmetic (15.0000 for caps 10 and 5), not rounded floats. Regenerate contracts once the new controller is registered.\n\nExisting assistant write-tool patterns are dispatch-job-tool.ts:58-155 (parse, preview, execute), fleet-write-tools.ts:17-31 (OnModuleInit group registration) and commands/assistant-tool.command.ts:60-88 (execution rehydrates actor/onBehalfOf, membership and ctx.can). New koda_start_flow is kind:write/key:fleet.flow.start, requires fleet.flow.create as well, reads ThreadsService.get and BundleService.findLive, and reuses the approval engine rather than raw dispatch. assistant.module.ts:45-104 currently imports many service modules but not FlowsModule or ThreadsModule; add those only in the assistant direction, avoiding a cycle. koda-tool-descriptors.ts:801-803 currently returns the shared catalog for REPO/PROJECT and a projected list for WORKSPACE. Append KODA_START_FLOW only in kodaToolDescriptorsFor for REPO/PROJECT, not in the shared KODA_TOOL_DESCRIPTORS, so WORKSPACE and MCP projections remain unchanged. Preserve WORKSPACE count 26 and final tool koda_rule_pr_item; REPO/PROJECT become 26 with the new tool last, adjusting end-anchored slice tests only. Default tool scope is worktrees with publishedSha or latestSpecVersion; previews reject dirty/unpublished/hash-ahead/unsupported-role/busy/unauthorized cases. Execute must re-read worktrees and request.createdAt via ApprovalRequestQueries.findById before starting; lastWrite published later than proposal means stale. The specified lastWrite limitation after discard/failure remains deliberately deferred. Module wiring/registry checks belong beside the module as no-DB unit tests even though the spec labels the registry AC integration; true route/persistence behavior stays in PG integration suites.\n\nUS-009/US-010/US-011, client integration: apps/web/lib/thread-types.ts:220 defines the worktree DTO and :267 makes worktrees optional. Make the three new fields optional and nullable on web to preserve old typed fixtures and absent-version payloads; no generated web client. useThreadFlows at apps/web/composables/useThreadFlows.ts:10-44 demonstrates Nuxt useState/API loading and in-flight handling; the new version composable must target the project/thread/repo routes and refresh from changing worktree version/hash state, avoiding a slow old repository read overwriting a switched selection. Pure panel helpers implement eligibility, draftAhead, openQuestions and askTargets; lineDiff already exists in lib/nax-config-diff.ts:34. renderThreadMarkdown at lib/thread-markdown.ts:340-349 sanitizes before/after image stripping and linkification. Use that approved renderer for spec markdown and safe interpolation for Source, diff, labels and quotes; never concatenate untrusted text into event-handler HTML. UI strings are separate web en/zh JSON, not API keys. Changes compares the stored version whose content hash equals publishedSpecSha256 against latest; a missing baseline must explicitly report not stored, with no forge fallback. Only worktrees with stored latestSpecVersion appear; absent worktrees means no panel.\n\nThe project thread page is already full-height conversation-first (apps/web/pages/[project]/threads/[id].vue:35-43), contains a compact worktree strip, the composer and the page-level flow/start/preapproval panels (:273-335). Introduce a right column hidden below lg and a lazy full-screen narrow sheet without regressing fillHeight, scrolling, timeline, controls, worktree actions or auth-sensitive composer state. Header currently declares only thread/runners/projectSlug at ThreadHeader.vue:13; add specAvailable/open-spec and lg:hidden button. Composer's vee-validate draft is at ThreadComposer.vue:110; expose insertQuote(text:string):void, preserving existing text and adding a trailing blank line without sending or clearing attachments. Hide the duplicate page-level ThreadFlowsPanel whenever the spec panel is available while keeping ThreadStartFlow and ThreadPreApprovalCard. Add page stubs to the three existing tests listed in the spec. lib/fleet-flow-start-defaults.ts:6-9 returns native model for both roles and empty strings for non-native; do not silently invent ACP role defaults. The bar uses panel worktrees, per-repo caps default 10, a display total with two decimals and roles from that existing helper; API remains authoritative for role/cap validation. Thread controller postAction (:496) and publish (:634) already handle publication/reload, so invoke controller.publish(repoId, openPr) rather than new publish networking. Publishing and starting are two distinct user actions; after prop updates the button changes from Publish specs to Approve & start flow. POST through useApi, preserve caps and show extractApiError on 409, show waiting notice on 202. Refresh visible flow/thread state using existing composables, not another stream. BUNDLE display belongs in fleet-flows.ts and both approval-mode locale maps. docs/ux/redesign/MASTER-PLAN.md:3-5 and :43-46 require Status/Decisions updates; US-011 owns that documentation alongside code.\n\nTests and migration/rollout: Existing PG fixtures and fence coverage are demonstrated by apps/api/test/integration/fleet/thread-open-worktree.integration.spec.ts:1-39 and :60-89 (bootHttpApp, data envelope helper, real runner enrollment, seedThreadJobFor, shared DB gate). Reuse these fixtures for US-002 and read/fold suites. Existing regression anchors include thread-write-fold.spec.ts, fleet-flow-publish.listener.spec.ts, flow-route.commands.spec.ts, fleet-flow-read-stop.spec.ts, assistant.module.spec.ts, koda-tool-descriptors.spec.ts, runner thread-publish.spec.ts/thread-published-line.spec.ts/nax-probe.spec.ts and web thread detail/action/page tests. New files are listed per story. API uses Vitest vi.*, runner uses bun:test with real files and injected transports, web uses Jest component/page stubs. API DB tests must run through host named testScoped in apps/api; do not unset NAX_SANDBOXED, bypass locks or substitute a DB. Confirm cases actually ran, not merely skipped; report unavailable host PostgreSQL as infrastructure. Module DI tests must not require DB. Runner socket-stub transport tests require a host run when sandbox sockets are restricted, while pure file tests continue normally. Generated acceptance tests are immutable and separate from ordinary spec discovery. All security-sensitive stories (runner fences/session lifecycle and hashing, read access, eligibility, approvals and tool permissions) use three-session-tdd; UI logic/layout can use three-session-tdd-lite; the protocol story is the specified no-test exception. Additive nullable fields and optional protocol fields preserve old-runner compatibility; apply migration/regenerate Prisma before API rollout, ship API support before new runner uploads operationally, then web. The binding dependency graph is intentionally not expanded for that deployment recommendation. Old runners create no versions and thus no panel, but legacy REPO start flows and publication lines still work. Older referenced design prose about forge fallback, nested specVersion DTOs, primary fleet.flow.create approval, blocking turn-end upload or automatic publication/start must not override the supplied target. No feature implementation or executable validation was performed while drafting this PRD.\n\nRefine audit: re-read the supplied spec.md Acceptance Criteria and Failure Handling sections and cross-checked all 118 original criteria individually. Their first per-story ordinals are retained: US-001 1-4, US-002 1-14, US-003 1-9, US-004 1-15, US-005 1-9, US-006 1-10, US-007 1-10, US-008 1-14, US-009 1-14, US-010 1-8, US-011 1-11; additional criteria follow those originals. Preserved the ordering, missing-content, existing-draft, unchanged-r1, legacy-route and post-ack qualifiers. All 13 feature exclusions remain separate and verbatim; the inbox-card deferral remains US-011-local. Context files already include every critical spec-recommended entry within the five-file cap; all binding IDs/workdirs/dependencies remain unchanged. Clarified symbolic h1 as a valid 64-hex hash rather than invalid literal text, restored the trailing space in the next '## ' heading marker, and aligned bundle feature assertions with FleetFlowFeatureRecord/CreateFleetFlow's required metadata and dependsOn:[] (apps/api/src/fleet/flows/domain/fleet-flow.domain.ts:13-37, 69-85); persisted cap assertions use the existing four-place decimal strings. Split upload warning/retry cases into observable examples and made optional-host, legacy mapping/fold/create/route and WORKSPACE catalog compatibility explicit. The pending changed-spec close criterion requires its additional upload; ordinary turn-end hash dedup must not erase that specified final-close case. Reused-service routing is complex rather than expert for US-004/006; optional-filter changes are medium for US-005, with security-isolated TDD retained. US-010/011 are medium standard client integration with tdd-simple, because authorization and approval execution remain server-owned, not reimplemented in the UI.",
