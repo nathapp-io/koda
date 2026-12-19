@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
@@ -921,3 +921,41 @@ describe('US-007 read-only project agent roster', () => {
     },
   )
 })
+
+/**
+ * The first mount of each page compiles it and every module it imports with the TypeScript
+ * compiler. Alone that is a few hundred milliseconds, but beside the other packages' suites it can
+ * pass Jest's 5 s per-test budget, which then fails the first mount test instead of a slow
+ * assertion. Pay the compile cost once here, in a hook with its own budget, so every test keeps its
+ * 5 s budget for the behaviour it asserts.
+ */
+beforeAll(async () => {
+  // The ticket page binds its keyboard shortcuts on mount, so it needs the window double that
+  // `beforeEach` normally installs for it.
+  g.window = windowStub
+  const ticket = mountTicketPage()
+  await settle()
+  ticket.app.unmount()
+  const labels = mountLabelsPage([])
+  await settle()
+  labels.unmount()
+  const threadsIndex = mountThreadsIndex()
+  await settle()
+  threadsIndex.unmount()
+  const newThread = mountNewThreadPage([])
+  await settle()
+  newThread.unmount()
+  const detail = mountThreadDetail([])
+  await settle()
+  detail.unmount()
+  const skills = mountSkillsPanel([])
+  await settle()
+  skills.unmount()
+  const knowledge = mountKnowledgeCard([])
+  await settle()
+  knowledge.unmount()
+  const agents = mountProjectAgentsPage([], { canManage: false, viewerRole: 'DEVELOPER' })
+  await settle()
+  agents.unmount()
+  delete g.window
+}, 60_000)
