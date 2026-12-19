@@ -192,8 +192,11 @@ forever. With 0..n worktrees per thread:
      scratch under an ignored path) is removed with them. Thread worktrees hold specs and docs, which are tracked or
      untracked, never ignored; anything that must survive belongs in a tracked or untracked path.
    - A worktree directory its clone no longer registers (the clone was wiped or re-cloned) is kept with its
-     `thread.json` entry and never reported removed (#702 R-L1). The next session's prepare moves it aside as
-     `<dir>.orphaned-<ms>` instead of deleting it; the archive prune removes it with the thread.
+     `thread.json` entry and never reported removed (#702 R-L1). The next session's prepare moves it aside as the
+     hidden sibling `.<name>.orphaned-<ms>` instead of deleting it. Orphan copies are not pruned on their own: they
+     stay (and count toward the runner's disk usage) until the archive prune removes the thread's whole directory.
+     That is deliberate: they exist only because a clone was wiped under unpublished work. An empty directory or a
+     stray file at the worktree path is a failed add's leftover and is removed as before.
 5. **Shared store hygiene:** `git worktree prune` after removals and a periodic `git gc` on
    `workspace/<owner>/<repo>.git`.
 6. **Disk visibility:** the runner reports worktree disk usage; the runner page shows it with a warning threshold

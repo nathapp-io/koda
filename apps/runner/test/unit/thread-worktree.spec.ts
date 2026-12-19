@@ -176,9 +176,26 @@ describe('thread worktree preparation (US-005)', () => {
 
     expect(result?.ok).toBe(true);
     const siblings = await readdir(threadDirFor(homeDir, threadId));
-    const aside = siblings.filter((name) => name.startsWith('wt.orphaned-'));
+    // Hidden, so an agent listing the thread's tree does not wander into a checkout whose gitdir is gone.
+    const aside = siblings.filter((name) => name.startsWith('.wt.orphaned-'));
     expect(aside).toHaveLength(1);
     expect(await readFile(join(threadDirFor(homeDir, threadId), aside[0] as string, 'unpublished.md'), 'utf8')).toBe('draft');
+  });
+
+  test('#702 R-L1: an empty unregistered directory, or a file where the worktree goes, is removed rather than kept aside', async () => {
+    for (const kind of ['empty', 'file'] as const) {
+      const git = fakeGit();
+      const wt = threadWorktreeDir(homeDir, threadId);
+      await rm(threadDirFor(homeDir, threadId), { recursive: true, force: true });
+      await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
+      if (kind === 'empty') await mkdir(wt);
+      else await writeFile(wt, 'not a directory');
+
+      const result = await prepare(git);
+
+      expect(result?.ok).toBe(true);
+      expect((await readdir(threadDirFor(homeDir, threadId))).some((name) => name.includes('orphaned'))).toBe(false);
+    }
   });
 
   test('US-005 AC-8: reports a missing base ref with the checkout reason', async () => {

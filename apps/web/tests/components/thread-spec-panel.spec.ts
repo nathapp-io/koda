@@ -473,6 +473,20 @@ describe('US-009 ThreadSpecPanel', () => {
     app.unmount()
   })
 
+  test('#702 W-M2: a panel mounted again starts on the worktree the page kept, and reports a new choice', async () => {
+    const two = thread([
+      worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA }),
+      worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) }),
+    ])
+    const { app, api } = await mountPanel({ thread: two, repoId: 'r2' })
+    expect(api.calls[0]).toContain('/worktrees/r2/spec-versions')
+
+    ;(app.one('[data-testid="spec-worktree"]')?.props.onChange as (event: unknown) => void)({ target: { value: 'r1' } })
+    await settle()
+    expect(app.emitted('update:repoId')).toEqual([['r1']])
+    app.unmount()
+  })
+
   test('the bar slot is rendered for the page to fill, and stays empty by itself', async () => {
     const { app } = await mountPanel()
 

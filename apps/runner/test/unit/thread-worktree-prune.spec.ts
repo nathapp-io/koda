@@ -478,6 +478,18 @@ describe('thread worktree prune pass (US-007)', () => {
     expect(f.log.lines.some((line) => line.message === 'thread prune: kept a worktree directory its clone no longer registers')).toBe(true);
   });
 
+  test('#702 R-L1: an empty unregistered directory is a leftover, not work: its entry is dropped as before', async () => {
+    const f = await setup();
+    const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - DAY }]);
+    await git(w.repoDir, 'worktree', 'remove', '--force', '--force', w.dir);
+    await mkdir(w.dir, { recursive: true });
+
+    const result = await pruneThreadWorktrees(pruneInput(f));
+
+    expect(await f.entries('T')).toEqual([]);
+    expect(result.removed).toEqual([{ threadId: 'T', repoId: 'r1', reason: 'idle' }]);
+  });
+
   test('AC-12: a thread named in archivedThreadIds is not examined', async () => {
     const f = await setup();
     const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1' }]);
