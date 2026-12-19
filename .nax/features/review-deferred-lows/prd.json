@@ -1,0 +1,607 @@
+{
+  "project": "koda",
+  "feature": "review-deferred-lows",
+  "branchName": "feat/review-deferred-lows",
+  "createdAt": "2026-12-19T04:23:10.556Z",
+  "updatedAt": "2026-12-19T04:23:10.556Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Declare the worktree ceiling and refusal in the protocol",
+      "description": "**Goal** \u2014 Add the shared 100-worktree limit and worktree_limit refusal contract.\n\n**Motivation** \u2014 R-L7: nothing bounds how many worktrees an ASSIGN carries, and they are prepared one after another before the session starts.\n\n**Approach** \u2014 `THREAD_LIMITS` in `packages/fleet-protocol/src/threads.ts:293` gains `maxWorktrees: 100`. `ThreadOpenWorktreeRefusal` gains `worktree_limit`. The API mirror, the open route's `claim` check and the runner's `parseAssign` ceiling belong to US-005 and US-007; this story edits only `packages/fleet-protocol`.\n\n**Scope** \u2014 In: packages/fleet-protocol/src/threads.ts and its existing threads.type-test.ts closed-world pins. Out: API mirror/open enforcement and unmatched notes (US-005); runner parsing/validation (US-007) and abort propagation (US-006). Making the 100-worktree limit configurable per project.\n\n**Interface** \u2014 `THREAD_LIMITS` gains `maxWorktrees: 100`; `ThreadOpenWorktreeRefusal` gains `'worktree_limit'`. Preserve all existing literal fields and union members.\n\n**Verification** \u2014 No-test: a constant field and a union member; the package has a `type-check` script and no tests. US-005 pins the constant's value through the API mirror spec. Update the closed-world `Refusal` equality in threads.type-test.ts and add a literal-100 type pin; do not create a runtime test harness.",
+      "acceptanceCriteria": [
+        "[review] packages/fleet-protocol/src/threads.ts THREAD_LIMITS exposes maxWorktrees: 100 next to its existing fields, with threads.type-test.ts pinning maxWorktrees as the literal type 100.",
+        "[review] packages/fleet-protocol/src/threads.ts ThreadOpenWorktreeRefusal admits 'worktree_limit', with the Refusal equality in threads.type-test.ts naming that member.",
+        "[review] ThreadOpenWorktreeResponse rejects { ok: false, reason: 'unknown' } as a typed value, preserving the existing closed refusal union rather than admitting arbitrary strings.",
+        "[review] THREAD_LIMITS retains { messageMaxBytes: 32768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 } unchanged alongside the new maxWorktrees field."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "protocol",
+        "worktrees"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "no-test",
+        "reasoning": "Two small additive contract/type-pin edits; no runtime validation, authorization or new dependency in this story.",
+        "noTestJustification": "The spec explicitly declares this protocol-only story no-test: it adds a literal constant field and union member, updates existing compile-time contract pins, and has no runtime enforcement or behavioral test runner in this package. US-005 and US-007 test consumers' behavior."
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "packages/fleet-protocol/src/threads.type-test.ts",
+        "packages/fleet-protocol/package.json"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "`THREAD_LIMITS` gains `maxWorktrees: 100`; `ThreadOpenWorktreeRefusal` gains `'worktree_limit'`."
+        },
+        {
+          "path": "packages/fleet-protocol/src/threads.type-test.ts",
+          "reason": "the closed-world `Refusal` equality (line 134) gains `'worktree_limit'`, and a new pin checks `THREAD_LIMITS['maxWorktrees']` is the literal `100`."
+        }
+      ],
+      "workdir": "packages/fleet-protocol",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Record the canceller and suppress requester self-cancel wakes",
+      "description": "**Goal** \u2014 Persist who requested cancellation and prevent a requester's own cancellation from waking its origin thread.\n\n**Motivation** \u2014 A-L2: `FleetJobOutcomeRecorder.onTerminal` (`job-outcome.recorder.ts:43`) wakes the thread for every `CANCELLED` job, including one its own requester just cancelled.\n\n**Approach** \u2014 A-L2 \u2014 who cancelled. Migration `20270125090000_job_cancel_requester` adds `FleetJob.cancelRequestedById String?` and `FleetJob.cancelRequestedByType String?` (USER | AGENT). `FleetJobRecord` gains them as optional fields (`cancelRequestedById?: string | null; cancelRequestedByType?: string | null`, like `requestedByType?`), and both join the `Mutable` patch keys. The repository maps and patches every column through its spreads (`toJob` and `update` in `prisma-fleet-job.repository.ts`), so it needs no change. They are written by every cancel that has a person or agent behind it:\n\n- `FleetJobsService.cancel` (`fleet-jobs.service.ts:233`): the two immediate cancels pass them in the transition's `extra` patch; the requested cancel writes them in the same `repo.update` as `cancelRequestedAt`. The type is `actorTypeFor(actorId)` (agents reach `cancel` through the job route and `koda_cancel_job`), not the hardcoded `'USER'` of today's `actor` constant, which also takes that type.\n- `FleetJobsService.cancelBeforeRunner` (`fleet-jobs.service.ts:288`): in the transition's `extra` patch, with the actor's type.\n\nEvery place that clears `cancelRequestedAt` clears both: the cancel-cutoff refusal in `command-ack.processor.ts:116` and the requeue reset in `fleet-jobs.service.ts:492`. Server cancels (budget, runner disabled, placement) write neither. `FleetJobOutcomeRecorder.onTerminal` computes `wake` as today, except that a `CANCELLED` job whose `cancelRequestedById` equals `requestedById` and whose `cancelRequestedByType` equals `requestedByType` (a null or absent `requestedByType` reads as `USER`) has `wake: false`.\n\n**Scope** \u2014 In: apps/api/prisma/schema.prisma; new prisma/migrations/20270125090000_job_cancel_requester/migration.sql; src/fleet/jobs/domain/fleet-job.domain.ts, fleet-jobs.service.ts, job-outcome.recorder.ts; src/fleet/sync/command-ack.processor.ts; existing cancel/ack/outcome tests. Out: deciding which requester can wake a thread (US-003), note formatting (US-004), unmatched results and worktree limits (US-005). Changing who may cancel a job, or exposing the canceller anywhere other than the two new `FleetJob` columns (no DTO field, no UI). Backfilling `cancelRequestedById` or `cancelRequestedByType` for jobs cancelled before the migration.\n\n**Interface**\n```ts\ncancelRequestedById?: string | null;\ncancelRequestedByType?: string | null;\n```\nThese are optional additions to FleetJobRecord and members of Mutable; Prisma uses nullable String fields, not enums or new foreign keys. Existing cancellation method signatures and onTerminal(job): Promise<void> stay unchanged.\n\n**Verification** \u2014 Strict TDD for actor identity and cancellation lifecycle. Extend fleet-jobs.service.spec.ts, fleet-jobs.audit.spec.ts, command-ack.processor.spec.ts and job-outcome.recorder.spec.ts for immediate/requested/agent cancels, reset paths, and exact id-plus-type comparisons. Extend test/integration/fleet/fleet-job-cancel-requeue.integration.spec.ts with real migration SQL/default-null verification using test/helpers/migration-schema where appropriate; use host PostgreSQL via named testScoped and regenerate Prisma after schema changes. Preserve all other terminal notes/outbox notifications and system cancel behavior.",
+      "acceptanceCriteria": [
+        "[integration] After migration 20270125090000_job_cancel_requester, a newly inserted FleetJob row has { cancelRequestedById: null, cancelRequestedByType: null }.",
+        "[unit] FleetJobsService.cancel('u1', ...) for user u1 on a QUEUED job applies the CANCELLED transition with extra containing { cancelRequestedById: 'u1', cancelRequestedByType: 'USER' }.",
+        "[unit] FleetJobsService.cancel for an agent id that actorTypeFor identifies as AGENT on a QUEUED job applies the CANCELLED transition with extra containing { cancelRequestedByType: 'AGENT' }.",
+        "[unit] FleetJobsService.cancel('u1', ...) on an ASSIGNED job whose ASSIGN is still unacked applies the CANCELLED transition with extra containing { cancelRequestedById: 'u1' }.",
+        "[unit] FleetJobsService.cancel('u1', ...) on a RUNNING job writes cancelRequestedAt, cancelRequestedById: 'u1' and cancelRequestedByType: 'USER' in one repo.update call.",
+        "[unit] FleetJobsService.cancelBeforeRunner('u1', ...) on a QUEUED job applies the CANCELLED transition with extra containing { cancelRequestedById: 'u1' }.",
+        "[unit] The command-ack processor's cancel-cutoff refusal writes { cancelRequestedAt: null, cancelRequestedById: null, cancelRequestedByType: null } in the same update.",
+        "[unit] Requeuing a cancelled job resets { cancelRequestedById: null, cancelRequestedByType: null }.",
+        "[unit] FleetJobOutcomeRecorder.onTerminal for a CANCELLED job with an originThreadId, requestedById: 'u1', requestedByType: 'USER', cancelRequestedById: 'u1' and cancelRequestedByType: 'USER' records a fleet_thread_outcome payload with wake: false.",
+        "[unit] Regression guard: onTerminal for the same job with cancelRequestedById: 'u2' records wake: true.",
+        "[unit] Regression guard: onTerminal for the same job with cancelRequestedById: 'u1' and cancelRequestedByType: 'AGENT' records wake: true.",
+        "[unit] Regression guard: onTerminal for a CANCELLED job with both canceller fields null records wake: true.",
+        "[unit] Regression guard: FleetJobsService.cancelBeforeRunner('u1', ...) on a RUNNING job returns false, preserving its existing refusal to perform a pre-runner server cancellation after the runner has started."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "api",
+        "migration",
+        "security",
+        "thread-outcomes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two nullable columns, existing patch propagation/reset branches and one wake predicate reuse current repository/transition/outbox patterns without new concurrency machinery; USER/AGENT identity requires strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/job-outcome.recorder.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/fleet/sync/command-ack.processor.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270125090000_job_cancel_requester/migration.sql"
+      ],
+      "suggestedCriteria": [
+        "FleetJobOutcomeRecorder.onTerminal records wake: false for a CANCELLED job whose USER canceller id equals requestedById when requestedByType is absent or null.",
+        "FleetJobOutcomeRecorder.onTerminal records wake: false for an AGENT-requested CANCELLED job cancelled by the same AGENT id.",
+        "Repeating an already pending cancellation leaves the originally stored canceller identity unchanged."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`FleetJob` gains `cancelRequestedById String?` and `cancelRequestedByType String?`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+          "reason": "`FleetJobRecord` gains the two optional fields, and both join the `Mutable` patch keys."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+          "reason": "`cancel` and `cancelBeforeRunner` record the canceller; the requeue reset clears it."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/command-ack.processor.ts",
+          "reason": "the cancel-cutoff refusal clears the canceller with `cancelRequestedAt`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/job-outcome.recorder.ts",
+          "reason": "`onTerminal` answers `wake: false` for a job its own requester cancelled."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Authorize outcome wakes against thread ownership and send keys",
+      "description": "**Goal** \u2014 Insert outcome wake messages only when the event requester may send on the destination thread.\n\n**Motivation** \u2014 A-L1: a wake turn runs as the job's requester. A non-creator who holds only `thread.message.send.own` can make a job from someone else's thread wake it, so that thread's model runs turns the creator did not ask for (`thread-outcome.subscriber.ts:76-83`; `assertBatchAuthorMaySend` in `prisma-chat-thread.repository.ts:1630` accepts the `.own` key without comparing the row).\n\n**Approach** \u2014 A-L1 \u2014 who may wake a thread. `ThreadWakeState` gains the thread's `kind`, `projectId`, `createdById` and `createdByType`, read by `PrismaThreadOutcomeRepository.wakeState` from the same `ChatThread` row. A new pure function in `thread-outcome.domain.ts`:\n\n```ts\n/** A-L1: whether the event's requester may start a turn on this thread. */\nexport function requesterMayWake(\n  state: Pick<ThreadWakeState, 'kind' | 'createdById' | 'createdByType'>,\n  requester: ThreadOutcomeRequester,\n  heldKeys: ReadonlySet<string>,\n): boolean;\n```\n\nIt answers true when the requester is the thread's creator: the same id and the same type, where a null `createdByType` reads as `USER`. Otherwise it answers true only when the thread is not `WORKSPACE` and `heldKeys` contains `thread.message.send` itself (not only `thread.message.send.own`). `ThreadOutcomeSubscriber.wakeIfAllowed` reads the requester's keys with `PermissionService.effectiveKeys(requester, { projectId: state.projectId })` (the service is global) only when the requester is not the creator, and inserts the wake message only when both `threadMayWake(state)` and `requesterMayWake(...)` hold. The note and the ledger row are written either way, as today.\n\n**Scope** \u2014 In: src/fleet/assistant/outcomes/thread-outcome.domain.ts, prisma-thread-outcome.repository.ts and thread-outcome.subscriber.ts; inject the already-global PermissionService; update subscriber constructor/state doubles and existing repository integration fixtures. Out: cancellation identity/self-cancel suppression (US-002), note formatting (US-004), worktree routes (US-005). US-003 only: a creator who has lost `thread.message.send` since the job started \u2014 the wake message is inserted, and `startWaitingTurn` refuses the turn through `assertBatchAuthorMaySend`, which re-checks the author's key. US-003 only: a database error while reading the requester's keys \u2014 the handler runs in one transaction and the outbox relay retries the event, as for any other database error today. US-003 only: rate limiting or deduplicating wakes beyond today's `threadMayWake` rules.\n\n**Interface** \u2014 Use requesterMayWake exactly as declared above. ThreadWakeState retains { status; wakePending; queuedInput } and adds `kind: string | null; projectId: string; createdById: string; createdByType: string | null`. ThreadOutcomeRequester remains the existing USER/AGENT reference. Leave threadMayWake, effectiveKeys and assertBatchAuthorMaySend unchanged.\n\n**Verification** \u2014 Strict TDD: test the pure predicate and the handler registered with FanOutPublisher, not only an unconnected helper. Extend thread-outcome.subscriber.spec.ts: constructor receives a PermissionService double; default wakeState fixtures include all four fields with the event requester as creator, preserving existing wake assertions. Assert non-creator effectiveKeys uses the actual thread projectId, creator fast path avoids the read, and denied wakes still write one note and ledger. Extend the existing PG thread outcome suites to exercise wakeState's new projection. Preserve transaction rollback/retry and post-commit message/thread events.",
+      "acceptanceCriteria": [
+        "[unit] requesterMayWake returns true for a requester with the thread creator's id and type and an empty key set.",
+        "[unit] requesterMayWake returns false for a requester with the creator's id but type AGENT while the creator's type is USER, on a PROJECT thread, with an empty key set.",
+        "[unit] requesterMayWake returns true for a USER requester with the creator's id when the thread's createdByType is null.",
+        "[unit] requesterMayWake returns false for a non-creator on a PROJECT thread whose keys hold only thread.message.send.own.",
+        "[unit] requesterMayWake returns true for a non-creator on a PROJECT thread whose keys hold thread.message.send.",
+        "[unit] requesterMayWake returns false for a non-creator on a WORKSPACE thread whose keys hold thread.message.send.",
+        "[unit] The subscriber's registered fleet_thread_outcome handler, given a wake: true event whose requester is not the creator and whose effectiveKeys double resolves to a ReadonlySet<string> containing thread.message.send, calls insertWakeMessage once with that requester as author.",
+        "[unit] The same handler, given a non-creator requester whose keys hold only thread.message.send.own, never calls insertWakeMessage.",
+        "[unit] The same handler, given that non-creator requester, still calls insertSystemNote once and insertOutcome once.",
+        "[unit] The same handler, given a requester who is the creator, inserts the wake message without calling effectiveKeys.",
+        "[unit] Given a wake: true event whose requester is not the creator, the handler calls effectiveKeys with that requester and { projectId } of the thread from wakeState, not of the event payload.",
+        "[integration] PrismaThreadOutcomeRepository.wakeState on a PROJECT thread returns its kind, projectId, createdById and createdByType next to status, wakePending and queuedInput."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "api",
+        "security",
+        "permissions",
+        "thread-outcomes"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A pure ownership/key predicate, four-field projection and existing subscriber DI/guard extension follow established patterns with no new transaction model; access-control checks require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.domain.ts",
+        "apps/api/src/fleet/assistant/outcomes/prisma-thread-outcome.repository.ts",
+        "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.ts",
+        "apps/api/src/permissions/permission.service.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts"
+      ],
+      "suggestedCriteria": [
+        "The registered handler never inserts a wake message for a non-creator on a WORKSPACE thread even when effectiveKeys returns thread.message.send.",
+        "The registered handler never inserts a wake message for a creator when threadMayWake rejects the state because a wake is already pending."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/assistant/outcomes/thread-outcome.domain.ts",
+          "reason": "`ThreadWakeState` gains `kind`, `projectId`, `createdById`, `createdByType`; adds `requesterMayWake`."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/outcomes/prisma-thread-outcome.repository.ts",
+          "reason": "`wakeState` selects and answers the four new fields."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.ts",
+          "reason": "injects `PermissionService`; `wakeIfAllowed` also requires `requesterMayWake`."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/outcomes/thread-outcome.subscriber.spec.ts",
+          "reason": "the subscriber's constructor gains a `PermissionService` double, and its `wakeState` doubles gain the four fields with the event requester as creator, so every existing wake assertion keeps its value."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Quote outcome free text and accept a published spec without a stored draft",
+      "description": "**Goal** \u2014 Render untrusted outcome data as bounded one-line quoted text and avoid a false unpublished refusal when no draft hash is stored.\n\n**Motivation** \u2014 A-L3: `jobThreadNote` (`thread-outcome-events.ts:54`) and `flowStoppedNote` (`flow-thread-notes.ts:38`) put the job `stateReason` and the flow stop `detail` into the next turn's text as they are, newlines included: a prompt injection surface (writes still need approval).\n\n**Approach** \u2014 A-L3 \u2014 notes quote free text. A new helper in `thread-outcome-events.ts`:\n\n```ts\n/** A-L3: free text as one JSON-quoted line: every run of control or line-separator characters becomes one space. */\nexport function noteData(text: string): string;\n```\n\nIt replaces every run of characters in `[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]` with one space, then returns the JSON string literal of the result (`JSON.stringify`). `jobThreadNote` cuts the `stateReason` to `JOB_NOTE_REASON_MAX` characters (plus `\u2026`) as today, then writes it as `, reason ${noteData(cut)}` in place of `: ${cut}`. Example: `Job j1 (RUN f in acme/app) ended FAILED, reason \"checkout: no prd.json at ref\". Cost $0.` A null or empty reason keeps today's text: `Job j1 (RUN f in acme/app) ended FAILED. Cost $0.` `flowStoppedNote` writes a non-empty detail as `, detail ${noteData(cut)}` in place of ` \u2014 ${cut}`: `Flow flow-1 (f) stopped: step_failed, detail \"boom\"`. The feature names in both notes stay as they are: dispatch validates them with `FEATURE_RE` (`dispatch-input.ts:12`: letters, digits, `.`, `_`, `-`).\n\n**A-L5.** `isUnpublished` compares the two spec hashes only when `latestSpecSha256` is not null. The other three conditions (`writtenPaths`, `publishedSha`, `specPublished`) are unchanged.\n\n**Scope** \u2014 In: src/fleet/common/thread-outcome-events.ts, src/fleet/flows/flow-thread-notes.ts, src/fleet/assistant/tools/start-flow-tool.ts and their existing tests. Out: cancellation and wake permission decisions (US-002/US-003), unmatched transcript outcomes (US-005), runner tool changes (US-006/US-007), web changes (US-008). A-L5's second half: surfacing a refused spec upload (too large, hash mismatch) on the worktree row and in the web app. It needs a new worktree field, a runner report and UI; it is tracked in #697. Quoting the text of action notes (`requestOutcomeNote`): an executed action's result text comes from koda's own tools, not from a job or flow. Changing `DELIVERY_HEADER` or the thread instructions to describe quoted note text. Quoting feature names in job or flow notes: dispatch validates them with `FEATURE_RE`.\n\n**Interface** \u2014 noteData is the exact exported pure signature above. `jobThreadNote(job, repo)` and `flowStoppedNote(flowId, feature, reason, detail)` have unchanged signatures. Do not expose private isUnpublished for testing or alter any hashing algorithm.\n\n**Verification** \u2014 Test noteData control-character runs, JSON quote escaping and truncate-before-quote behavior; extend the registered koda_start_flow tool tests for null draft hash versus real mismatch. Update pinned reason notes in thread-outcome-events.spec.ts from `ended FAILED: <reason>.` to `ended FAILED, reason \"<reason>\".`; update flow-thread-notes.spec.ts from ` \u2014 <detail>` to `, detail \"<detail>\"`, preserving empty-detail output. Update fleet-flow-advance.service.spec.ts's `Flow flow-1 (f) stopped: step_failed \u2014 PLAN failed` to `Flow flow-1 (f) stopped: step_failed, detail \"PLAN failed\"`, and test/integration/fleet/fleet-flow-failure-stop.integration.spec.ts's `stopped: internal_error \u2014 boom` to `stopped: internal_error, detail \"boom\"`. Run PG regression through host testScoped. Preserve unrelated note fields and approval requirements.",
+      "acceptanceCriteria": [
+        "[unit] noteData('line one\\nline two') returns the JSON string literal \"line one line two\", including surrounding double quotes.",
+        "[unit] noteData('a\\r\\n\\r\\nb') returns the JSON string literal \"a b\".",
+        "[unit] noteData('a\\u2028b\\u000bc') returns the JSON string literal \"a b c\".",
+        "[unit] noteData('say \"hi\"') returns the JSON string literal \"say \\\"hi\\\"\".",
+        "[unit] jobThreadNote for a FAILED job with stateReason 'checkout: no prd.json at ref' returns 'Job j1 (RUN f in acme/app) ended FAILED, reason \"checkout: no prd.json at ref\". Cost $0.'.",
+        "[unit] jobThreadNote for a job whose 301-character stateReason has a newline at position 10 returns a note whose quoted reason is the first 300 characters with that newline replaced by a space, followed by \u2026, inside the quotes.",
+        "[unit] Regression guard: jobThreadNote for a job with an empty stateReason returns 'Job j1 (RUN f in acme/app) ended FAILED. Cost $0.'.",
+        "[unit] flowStoppedNote('flow-1', 'f', 'step_failed', 'first\\nsecond') returns 'Flow flow-1 (f) stopped: step_failed, detail \"first second\"'.",
+        "[unit] Regression guard: flowStoppedNote('flow-1', 'f', 'internal_error', '') returns 'Flow flow-1 (f) stopped: internal_error'.",
+        "[unit] koda_start_flow on a thread whose covered worktree has publishedSha set, specPublished true, no writtenPaths, latestSpecSha256 null and publishedSpecSha256 set does not refuse with unpublished.",
+        "[unit] Regression guard: koda_start_flow on a covered worktree whose latestSpecSha256 differs from a set publishedSpecSha256 refuses with unpublished naming that repository."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "api",
+        "security",
+        "notes",
+        "flows"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Local pure formatting and a boolean guard across three source files; strict security isolation is used for untrusted prompt data delivered to agent session turns and an approval-backed flow tool."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/common/thread-outcome-events.ts",
+        "apps/api/src/fleet/flows/flow-thread-notes.ts",
+        "apps/api/src/fleet/assistant/tools/start-flow-tool.ts",
+        "apps/api/src/fleet/common/thread-outcome-events.spec.ts",
+        "apps/api/src/fleet/flows/flow-thread-notes.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "jobThreadNote preserves the existing no-reason text when stateReason is null.",
+        "flowStoppedNote truncates a detail longer than 300 characters before one-line JSON quoting and keeps the ellipsis inside the quotes.",
+        "koda_start_flow still refuses with unpublished when writtenPaths is non-empty even when latestSpecSha256 is null."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/common/thread-outcome-events.ts",
+          "reason": "adds `noteData`; `jobThreadNote` writes the reason as `, reason \"<quoted>\"`."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-outcome-events.spec.ts",
+          "reason": "every pinned note with a reason changes from `ended FAILED: <reason>.` to `ended FAILED, reason \"<reason>\".`; notes without a reason keep their text."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/flow-thread-notes.ts",
+          "reason": "`flowStoppedNote` writes the detail as `, detail \"<quoted>\"`."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/flow-thread-notes.spec.ts",
+          "reason": "the pinned stopped notes with a detail change from ` \u2014 <detail>` to `, detail \"<detail>\"`; the note with an empty detail keeps its text."
+        },
+        {
+          "path": "apps/api/src/fleet/flows/fleet-flow-advance.service.spec.ts",
+          "reason": "the expected note `Flow flow-1 (f) stopped: step_failed \u2014 PLAN failed` (line 1372) becomes `Flow flow-1 (f) stopped: step_failed, detail \"PLAN failed\"`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-flow-failure-stop.integration.spec.ts",
+          "reason": "the expected note `stopped: internal_error \u2014 boom` becomes `stopped: internal_error, detail \"boom\"`."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/start-flow-tool.ts",
+          "reason": "`isUnpublished` skips the hash compare when `latestSpecSha256` is null."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Show unmatched runner outcomes and cap API worktrees",
+      "description": "**Goal** \u2014 Make unmatched runner results visible in the transcript and refuse opens that would exceed 100 live worktrees.\n\n**Motivation** \u2014 A-L6: a write-path result line, or a rejected publish ack, that resolves to no single worktree is dropped with at most a warn (`prisma-thread-ingest.repository.ts` `foldWriteLine`, `thread-job-effects.ts` `onPublishAck`). Current runners always send a matching `repoId`, so this is defence in depth.\n\n**Approach** \u2014 A-L6 \u2014 a result that matches no worktree. In `PrismaThreadIngestRepository.foldWriteLine`, when no worktree resolves (no `repoId` on a thread with several worktrees, or a `repoId` that matches none of its rows) and the line is a result line (`published`, `publish_failed`, `discarded` or `discard_failed`), the fold inserts one transcript message `{ role: 'system', status: 'complete' }` with `seq` from `allocateThreadSeq` (`threads/domain/chat-thread.domain.ts:67`) and the content `Runner reported a <type> result that matches no worktree of this thread; it was not recorded.` The new message's id joins the batch's `messageIds` set (`prisma-thread-ingest.repository.ts:145`), so the batch emits a `message` live event for it. A `write_doc` line keeps today's warn and writes nothing.\n\nIn `ThreadJobEffects.onPublishAck`, a rejected ack (not `publishing`) whose worktree lookup does not find exactly one row inserts the same kind of message with the content `Runner refused a publish (<detail>) that matches no worktree of this thread; it was not recorded.`, where `<detail>` is the ack detail cut to 64 characters with every run of control or line-separator characters replaced by one space `onPublishAck` answers the new message's id (or null), and `onInputAck` for `THREAD_PUBLISH` answers the `messagesChanged` and `threadChanged` live events for it (today it answers `[]`). Both run under the thread lock the callers already hold.\n\n**R-L7 \u2014 at most 100 live worktrees.** `THREAD_LIMITS` in `packages/fleet-protocol/src/threads.ts:293` gains `maxWorktrees: 100`, and its API mirror in `apps/api/src/fleet/common/thread-jobs.ts` gains the same field. `ThreadOpenWorktreeRefusal` gains `worktree_limit`. In `RunnerThreadWorktreeService`'s private `claim` (reached through `open`), an open that would add a live row \u2014 a repository with no row, or one whose row is removed \u2014 answers `{ ok: false, reason: 'worktree_limit' }` when the thread already holds `THREAD_LIMITS.maxWorktrees` rows whose `removedAt` is null. Only the idempotent re-open of a live worktree (same repository, same feature) is exempt. The check runs right after the existing live-row branch and before the `feature_taken` check, so a refused open deletes no removed row. The runner's `parseAssign` rejects a `thread.worktrees` list longer than `THREAD_LIMITS.maxWorktrees`, replacing the \"branch fix B5: no count ceiling\" comment in `assign-parser.ts:161`: the API can no longer build a longer list.\n\n**Scope** \u2014 In: API-only ingest fold, publish ack effects, open-worktree claim and THREAD_LIMITS mirror plus existing tests; protocol declaration arrives from US-001. Out: protocol source edits (US-001), runner abort behavior (US-006), runner cleaner/ASSIGN enforcement (US-007), web presentation (US-008), wake/cancel policies (US-002/US-003), job/flow quote formatting (US-004). A visible note for a dropped `write_doc` line that matches no worktree: it carries no outcome, and the warn stays. Making the 100-worktree limit configurable per project.\n\n**Interface** \u2014 Change `ThreadJobEffects.onPublishAck(command: FleetCommandRecord, result: string, detail: string)` from `Promise<void>` to `Promise<string | null>`, the id of the note it wrote. Keep `onInputAck(...): Promise<ThreadLiveEvent[]>`. Local `THREAD_LIMITS` gains `maxWorktrees: 100` and remains deep-equal to the package. Use the existing `allocateThreadSeq(db, threadId)`; do not add a sequence allocator.\n\n**Implementation notes** \u2014 foldWriteLine currently returns a publication event; adapt its connection to the batch messageIds without losing matched publication events or creating a false one for an unmatched line. The ack path must return the existing live-event shapes, not publish inside the transaction. Keep job-before-thread locking, seq allocation and unchanged worktree rows for unmatched results. Count live rows from listWorktrees in the locked claim transaction before any removed-row deletion. Import fleet-protocol with import type only in production API code; the cap value comes from the local runtime mirror.\n\n**Verification** \u2014 Strict TDD for the fenced/permission-gated open route and transcript effects. Extend runner-thread-worktree.service.spec.ts and common/thread-jobs.spec.ts for 99/100, removed versus live rows, idempotent reopen and mirror equality. Extend thread-job-effects.spec.ts and the existing PG worktree-actions/ingest-stream integration suites for exact system messages and their emitted ids, rejected publishing no-op, detail sanitization and unchanged rows. Host testScoped must execute the PG tests, not sandbox-skip them.",
+      "acceptanceCriteria": [
+        "[integration] Ingesting a published line with no repoId for a thread with two worktrees stores one role: 'system' message with content 'Runner reported a published result that matches no worktree of this thread; it was not recorded.'.",
+        "[integration] Regression guard: ingesting that line changes neither worktree row.",
+        "[integration] Ingesting a discarded line whose repoId matches no worktree of a thread with two worktrees stores one role: 'system' message with content 'Runner reported a discarded result that matches no worktree of this thread; it was not recorded.'.",
+        "[integration] The ingest batch that stored such a note returns a message live event naming the note's id.",
+        "[integration] Regression guard: ingesting a write_doc line with no repoId for a thread with two worktrees stores no new message.",
+        "[integration] ThreadJobEffects.onInputAck for a rejected THREAD_PUBLISH ack with detail 'git_error' and no repoId in the command payload, on a thread with two worktrees, stores one role: 'system' message with content 'Runner refused a publish (git_error) that matches no worktree of this thread; it was not recorded.'.",
+        "[integration] That onInputAck call returns a message live event naming the note's id and one thread live event.",
+        "[integration] onInputAck for a rejected THREAD_PUBLISH ack with detail 'git\\nerror' and no repoId, on a thread with two worktrees, stores a note whose content holds '(git error)'.",
+        "[integration] Regression guard: onInputAck for a rejected THREAD_PUBLISH ack with detail 'publishing' stores no message and returns no live event.",
+        "[unit] RunnerThreadWorktreeService.open for a repository with no row on a thread whose listWorktrees returns 100 rows with removedAt null returns { ok: false, reason: 'worktree_limit' }.",
+        "[unit] That refused open never calls insertWorktree.",
+        "[unit] RunnerThreadWorktreeService.open for a repository whose only row is removed, on a thread with 100 other live rows, returns { ok: false, reason: 'worktree_limit' }.",
+        "[unit] Regression guard: RunnerThreadWorktreeService.open for the repository and feature of one of 100 live rows returns { ok: true, created: false } with its worktree.",
+        "[unit] Regression guard: RunnerThreadWorktreeService.open for a repository with no row on a thread with 99 live rows and 5 removed rows returns { ok: true, created: true } with its worktree.",
+        "[unit] The API THREAD_LIMITS deep-equals the package THREAD_LIMITS, and maxWorktrees is 100."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "api",
+        "security",
+        "worktrees",
+        "transcript",
+        "live-events"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Multiple transactional repository paths and live events plus a permission/lease-fenced open route; security override and real-PG integration requirements apply."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/thread-job-effects.ts",
+        "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts"
+      ],
+      "suggestedCriteria": [
+        "Ingesting an unmatched publish_failed or discard_failed line stores the complete system note naming that result type.",
+        "An unmatched rejected publish ack with detail longer than 64 characters stores only its first 64 characters, with control-character runs collapsed to one space.",
+        "Refusing to reopen a removed worktree at the live-row ceiling leaves the removed row and its spec versions untouched.",
+        "A matched published line still emits the existing ThreadSpecPublishedEvent and updates only the addressed worktree."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "`foldWriteLine` inserts a system note for an unmatched result line and adds its id to the batch `messageIds`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-job-effects.ts",
+          "reason": "`onPublishAck` inserts a system note when the rejected ack matches no single worktree and answers its id; `onInputAck` answers live events for it."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-jobs.ts",
+          "reason": "the `THREAD_LIMITS` mirror gains `maxWorktrees: 100`."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-jobs.spec.ts",
+          "reason": "the pinned `THREAD_LIMITS` value gains `maxWorktrees: 100`; the mirror still deep-equals the package."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
+          "reason": "`claim` refuses with `worktree_limit` at 100 live worktrees."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Propagate open-worktree cancellation through HTTP, credentials and git",
+      "description": "**Goal** \u2014 Make koda_open_worktree stop its API and git work when either its turn or session aborts, without retaining locks or credentials.\n\n**Motivation** \u2014 R-L4: `koda_open_worktree` ignores the turn abort signal: its `run` drops the tool context, and the API call, clone and fetch run to the end while holding the repository mutex.\n\n**Approach** \u2014 R-L4 \u2014 the open follows the abort signal. The tool's `run(input, context)` passes `context?.signal` to `open`. `open` refuses with `open cancelled` when the session signal or the turn signal is already aborted. It builds one signal with `AbortSignal.any` from those present and passes it:\n\n- as `signal` to `openThreadWorktree` (`OpenThreadWorktreeFn`'s args gain `signal?: AbortSignal`; the HTTP client already takes one, `sync/http.ts:170`);\n- to `prepareProjectWorktrees` as a new optional `signal` input, which also makes its cancellation check answer true once it is aborted; `prepareOne` passes `acquireRepo` the composite `isCancelled` (the caller's check or the signal) so a credential wait stops too, and passes the signal to `prepareThreadWorktree` as a new optional `signal` input;\n- from `prepareThreadWorktree` to `ensureClone` (`executor/workspace.ts`) through a new optional `EnsureCloneInput.signal`, which `ensureClone` passes as `options.signal` to every git call it makes, including the two `config` calls of `configureRepoHelper`, and to the git call of `fetchOrigin` (`thread-worktree.ts`) as `options.signal`. `Git` already kills the process on abort (`executor/git.ts:151-153`).\n\n`OpenWorktreeToolContext` omits `signal` from the `PrepareProjectWorktreesInput` it extends, so the tool context keeps only `sessionSignal`. An aborted open returns an error result (the existing `open worktree failed: <reason>` paths); the repository mutex and the credential lease are released by the existing `finally` paths. `host-executor.ts` calls `ensureClone` without a signal and is unchanged.\n\n**Scope** \u2014 In: src/thread/tools/open-worktree.ts, src/thread/project-worktrees.ts, src/thread/thread-worktree.ts, src/executor/workspace.ts and existing runner tests. Out: open-answer validation and ASSIGN ceiling (US-007), protocol declarations (US-001), API changes (US-002 through US-005), UI (US-008). Passing an abort signal to `ensureClone` from `host-executor.ts` (nax jobs). US-006 only: aborting the preparation that runs at session start (`prepareProjectWorktrees` called by the session job with `isCancelled`): only `koda_open_worktree` gains the signal.\n\n**Interface** \u2014 `OpenThreadWorktreeFn` retains jobId, leaseEpoch, repo, feature and baseRef? arguments and gains `signal?: AbortSignal`. `PrepareProjectWorktreesInput`, `PrepareThreadWorktreeInput` and `EnsureCloneInput` each gain `readonly signal?: AbortSignal`. `OpenWorktreeToolContext` extends `Omit<PrepareProjectWorktreesInput, 'worktrees' | 'credentials' | 'keep' | 'signal'>` and retains `readonly sessionSignal?: AbortSignal`. `configureRepoHelper` gains an optional signal parameter; all existing callers without it remain valid. No new HTTP transport or credential provider is introduced.\n\n**Failure handling** \u2014 An open aborted during the API call returns the existing sanitized `open worktree failed: <reason>` error result and prepares nothing. An open aborted during clone or fetch fails preparation and returns an error result; existing finally paths release repository mutex and credential lease. Keep API rows already claimed so a later session can prepare them again. Forward the signal to both fetch attempts and all ensureClone git calls, including existing-origin reads/updates and identity/helper config.\n\n**Verification** \u2014 Strict TDD using the existing API, prepareWorktree and Git seams. Extend test/unit/thread-open-worktree-tool.spec.ts; its exact openThreadWorktree argument assertion gains signal, every other existing assertion keeps its value. Extend test/unit/thread-project-worktrees.spec.ts, thread-worktree.spec.ts, workspace.spec.ts and workspace-auth.spec.ts as needed. Include an actual open-to-prepareThreadWorktree chain with fake Git blocked in clone/fetch, abort it externally, and assert failure and unlocked mutex after it resolves. Tests must inspect observable outcomes outside swallowed callbacks; injected unit tests run in the sandbox, and socket/host-dependent existing suites use their established host gates.",
+      "acceptanceCriteria": [
+        "[unit] koda_open_worktree run with a tool context whose signal is already aborted returns the error result 'open cancelled'.",
+        "[unit] That cancelled run never calls openThreadWorktree.",
+        "[unit] koda_open_worktree passes openThreadWorktree a signal that becomes aborted when the turn signal given to run is aborted.",
+        "[unit] koda_open_worktree passes openThreadWorktree a signal that becomes aborted when the context's sessionSignal is aborted.",
+        "[unit] An open whose turn signal is aborted while openThreadWorktree is pending returns an error result and never calls prepareWorktree.",
+        "[unit] prepareProjectWorktrees given an already aborted signal returns empty worktrees and never calls prepareWorktree.",
+        "[unit] prepareThreadWorktree for a repository without a clone passes its signal input as options.signal to the git clone call.",
+        "[unit] prepareThreadWorktree passes its signal input as options.signal to the git fetch call of fetchOrigin.",
+        "[unit] An open driven through the real prepareThreadWorktree with a fake Git whose clone rejects once its signal aborts, with the turn signal aborted during the clone, returns an error result.",
+        "[unit] After that aborted open, mutex.isLocked for the repository's key returns false.",
+        "[unit] When aborting the turn makes a pending openThreadWorktree double reject with Error('turn aborted'), koda_open_worktree returns { content: 'open worktree failed: turn aborted', isError: true }.",
+        "[unit] When a turn is aborted during fetch in the real prepareThreadWorktree chain and the signaled git call fails, koda_open_worktree returns an error result.",
+        "[unit] After an open is aborted during fetch, mutex.isLocked for the repository's key returns false.",
+        "[unit] Regression guard: openWorktreeTool(ctx).run({ repo: 'acme/app', feature: 'f' }) without a tool context or ctx.sessionSignal, given a successful API answer and successful preparation, returns { content: 'Opened acme/app on feat/f at worktrees/acme/app. Its spec, if one is wanted, is .nax/features/f/spec.md (write_doc with repo acme/app).' }, preserving callers that supply no abort signals."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "runner",
+        "security",
+        "cancellation",
+        "credentials",
+        "worktrees"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Propagates cancellation across tool/session lifetime, HTTP, credential waits, mutex cleanup and git subprocesses; credentials and session handling require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/tools/open-worktree.ts",
+        "apps/runner/src/thread/project-worktrees.ts",
+        "apps/runner/src/thread/thread-worktree.ts",
+        "apps/runner/src/executor/workspace.ts",
+        "apps/runner/test/unit/thread-open-worktree-tool.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "koda_open_worktree returns 'open cancelled' without an API call when only sessionSignal is already aborted.",
+        "A pending acquireRepo wait observes isCancelled() become true when the supplied signal aborts.",
+        "An aborted open releases the repository credential lease exactly once.",
+        "Both fetchOrigin attempts receive a signal that is aborted when the turn aborts after a ref-lock retry begins.",
+        "Every git call made by ensureClone, including both credential.helper config calls, receives the supplied signal."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/tools/open-worktree.ts",
+          "reason": "`run` passes the context signal; `open` combines the signals and passes them on; `OpenThreadWorktreeFn` args gain `signal`; `OpenWorktreeToolContext` omits `signal`."
+        },
+        {
+          "path": "apps/runner/src/thread/project-worktrees.ts",
+          "reason": "`PrepareProjectWorktreesInput.signal`; the cancellation check honours it; `prepareOne` passes it to `prepareThreadWorktree`."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-worktree.ts",
+          "reason": "`PrepareThreadWorktreeInput.signal`, passed to `ensureClone` and to the git call of `fetchOrigin`."
+        },
+        {
+          "path": "apps/runner/src/executor/workspace.ts",
+          "reason": "`EnsureCloneInput.signal`, passed as `options.signal` to every git call of `ensureClone`, including `configureRepoHelper`'s (which gains an optional `signal` parameter)."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-open-worktree-tool.spec.ts",
+          "reason": "an assertion that pins the exact arguments of an `openThreadWorktree` double gains the new `signal` argument; every other assertion keeps its value."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Validate opened worktrees and reject oversized ASSIGN lists",
+      "description": "**Goal** \u2014 Reuse the ASSIGN entry cleaner for open-worktree answers and enforce the protocol's 100-entry ceiling in the runner.\n\n**Motivation** \u2014 R-L5: the opened-worktree answer (`open-worktree.ts:71`) reaches `prepareProjectWorktrees` without the field checks the ASSIGN parser applies to `thread.worktrees` (`assign-parser.ts` `cleanThreadWorktrees`), and nothing checks that it is the repository the agent asked for.\n\n**Approach** \u2014 R-L5 \u2014 one cleaner, and the right repository. `assign-parser.ts` exports the per-entry check that `cleanThreadWorktrees` runs today:\n\n```ts\n/** R-L5: one validated worktree, only the validated fields copied; null when any field fails. */\nexport function cleanThreadWorktree(entry: unknown, allowLocalCloneUrls: boolean): ThreadWorktreeAssign | null;\n```\n\n`cleanThreadWorktrees` calls it for each entry. Preserve the existing field rules except for the explicit single-segment owner requirement in US-007 AC-2: `cleanThreadWorktree` must return null for owner `a/b`. The baseline uses `assertOwner`, which permits GitLab group/subgroup paths; enforce the AC's narrower owner rule locally in the shared worktree cleaner, not by changing global `assertOwner` or other repository parsers. `open` runs the answer's `worktree` through it with `ctx.allowLocalCloneUrls ?? false`, then requires `${owner}/${name}` of the result to equal the requested `repo`. Either failure is the error result `open worktree refused: invalid worktree`, and nothing is prepared.\n\n**R-L7 \u2014 at most 100 live worktrees.** `THREAD_LIMITS` in `packages/fleet-protocol/src/threads.ts:293` gains `maxWorktrees: 100`, and its API mirror in `apps/api/src/fleet/common/thread-jobs.ts` gains the same field. `ThreadOpenWorktreeRefusal` gains `worktree_limit`. In `RunnerThreadWorktreeService`'s private `claim` (reached through `open`), an open that would add a live row \u2014 a repository with no row, or one whose row is removed \u2014 answers `{ ok: false, reason: 'worktree_limit' }` when the thread already holds `THREAD_LIMITS.maxWorktrees` rows whose `removedAt` is null. Only the idempotent re-open of a live worktree (same repository, same feature) is exempt. The check runs right after the existing live-row branch and before the `feature_taken` check, so a refused open deletes no removed row. The runner's `parseAssign` rejects a `thread.worktrees` list longer than `THREAD_LIMITS.maxWorktrees`, replacing the \"branch fix B5: no count ceiling\" comment in `assign-parser.ts:161`: the API can no longer build a longer list.\n\n**Scope** \u2014 In: src/supervisor/assign-parser.ts, src/thread/tools/open-worktree.ts after US-006, and existing parser/tool tests. Out: the protocol declaration (US-001), API live-row enforcement/mirror (US-005), abort plumbing already implemented by US-006, wake/cancellation/note fixes (US-002 through US-004), web (US-008). Making the 100-worktree limit configurable per project.\n\n**Interface** \u2014 Export cleanThreadWorktree exactly as declared above; the bulk cleaner returns null for an invalid list or any invalid entry, copying only validated fields for valid entries. It additionally returns null for a list longer than THREAD_LIMITS.maxWorktrees; this ceiling is the intentional change to previous unlimited-list behavior. Apart from rejecting slash-containing owners as required by AC-2, the per-entry acceptance rules stay unchanged, including optional provider/host and the explicit test-only local clone URL policy.\n\n**Implementation notes** \u2014 Validate before reading answer fields into paths, dropping credentials or entering preparation, even for a repository already in the session worktree set. Check the validated owner/name against the requested repo string. Keep the new signal flow from US-006 intact. A route worktree_limit refusal remains a tool error with `open worktree refused: worktree_limit`; do not add retry or silent truncation.\n\n**Verification** \u2014 Strict TDD for the server-answer trust boundary. Add direct cleaner cases and open-tool refusals to existing parser/tool suites. Rename assign-parser-thread.spec.ts's B5 unlimited-list case to pin the new ceiling; its existing 65 entries still parse whole. Add valid 100 and invalid 101 boundaries. Existing tool answers using file URLs must either use valid https values or set allowLocalCloneUrls: true in the test context; never weaken the production default. The invariant is that a valid answer still opens.",
+      "acceptanceCriteria": [
+        "[unit] cleanThreadWorktree returns null for an entry whose repoId is '../x'.",
+        "[unit] cleanThreadWorktree returns null for an entry whose owner is 'a/b'.",
+        "[unit] cleanThreadWorktree returns null for an entry whose feature is '..'.",
+        "[unit] cleanThreadWorktree returns null for an entry whose provider is 'bitbucket'.",
+        "[unit] cleanThreadWorktree returns null for an entry whose host is 256 characters long.",
+        "[unit] cleanThreadWorktree returns null for an entry whose cloneUrl is 'file:///tmp/r.git' when allowLocalCloneUrls is false.",
+        "[unit] cleanThreadWorktree for a valid entry with an extra field evil returns an object without evil.",
+        "[unit] koda_open_worktree given an answer { ok: true, worktree } whose host is 256 characters long returns the error result 'open worktree refused: invalid worktree'.",
+        "[unit] That refused open never calls prepareWorktree.",
+        "[unit] koda_open_worktree asked for 'acme/app' and given a valid answer naming 'acme/other' returns the error result 'open worktree refused: invalid worktree'.",
+        "[unit] koda_open_worktree whose context leaves allowLocalCloneUrls unset, given an answer with a 'file:///tmp/r.git' clone URL, returns the error result 'open worktree refused: invalid worktree'.",
+        "[unit] parseAssign rejects a THREAD ASSIGN whose thread.worktrees holds 101 valid entries.",
+        "[unit] Regression guard: parseAssign accepts a THREAD ASSIGN whose thread.worktrees holds 100 valid entries and keeps all 100.",
+        "[unit] When an open answer fails cleanThreadWorktree or names another repository, koda_open_worktree performs no worktree preparation.",
+        "[unit] When the open route returns { ok: false, reason: 'worktree_limit' }, koda_open_worktree returns the error result 'open worktree refused: worktree_limit'."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "runner",
+        "security",
+        "validation",
+        "protocol",
+        "worktrees"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses an existing validator across two source files with clear boundaries; untrusted path/clone data and credential-adjacent preparation require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/supervisor/assign-parser.ts",
+        "apps/runner/src/supervisor/assign-parser-thread.spec.ts",
+        "apps/runner/src/thread/tools/open-worktree.ts",
+        "apps/runner/test/unit/thread-open-worktree-tool.spec.ts",
+        "apps/runner/src/paths/safe-segment.ts"
+      ],
+      "suggestedCriteria": [
+        "cleanThreadWorktree accepts a valid legacy entry without provider or host and leaves both fields absent.",
+        "koda_open_worktree given an invalid worktree answer does not drop or acquire repository credentials.",
+        "parseAssign still accepts the existing 65-entry worktrees list and keeps every entry unchanged."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/supervisor/assign-parser-thread.spec.ts",
+          "reason": "the test \"B5: keeps a worktrees list past any fixed count whole\" (line 497) is renamed to pin the 100 ceiling; its 65-entry list still parses whole."
+        },
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.ts",
+          "reason": "exports `cleanThreadWorktree`; `cleanThreadWorktrees` uses it and rejects more than `THREAD_LIMITS.maxWorktrees` entries; the B5 comment is replaced."
+        },
+        {
+          "path": "apps/runner/src/thread/tools/open-worktree.ts",
+          "reason": "`open` runs the answer through `cleanThreadWorktree` and checks it names the requested repository."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-open-worktree-tool.spec.ts",
+          "reason": "a fixture answer that fails the cleaner (for example a local file clone URL while the context's `allowLocalCloneUrls` is not true) gains a valid value or `allowLocalCloneUrls: true`; the invariant is that a valid answer still opens."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Keep the spec panel stable and explain disabled approval actions",
+      "description": "**Goal** \u2014 Preserve Flow visibility and spec text during reloads, mount one spec panel at a time, and explain approval-bar disabled states accessibly.\n\n**Motivation** \u2014 W-L1: a spec-versions load failure replaces the Flow pane with the failure note (`ThreadSpecPanel.vue:128-182`), so a thread's flows disappear when only its spec versions failed. W-L2: while the sheet is open the page mounts the panel twice (the desktop column, hidden by CSS on small screens, and the sheet), fetching twice, and the Spec pane blanks on every new version (`useThreadSpecVersions.ts:50-51`). W-L5: the approval bar's disabled button gives no reason (`ThreadSpecApprovalBar.vue:275`).\n\n**Approach** \u2014 **W-L1.** In `ThreadSpecPanel.vue` the load-failure note replaces only the Spec, Source and Changes panes; the Flow pane renders whether or not the versions load failed.\n\n**W-L2.** The thread page renders the desktop panel only while the sheet is closed (`v-if=\"specAvailable && controller.thread.value && !specSheetOpen\"`), so one panel is mounted at a time. `useThreadSpecVersions.select` clears `latest` and `baseline` only when the worktree it loads differs (by `repoId`) from the one it loaded last; a reload of the same worktree keeps both until the new read resolves.\n\n**W-L5.** The approval bar computes `blockedReason`. It is `null` when the button is enabled, while the bar is busy, when it has no worktrees, and while the `bundle-started` status is shown. Otherwise it is, in this order: `sessionOther` (publish step, a live session another principal requested \u2014 this includes an agent's own session, whose requester the DTO answers as null), `permission` (the step's keys are missing), `liveFlow` (start step, a live flow on a bar repository) or `capInvalid` (start step, a cap the API would refuse). When it is not null, the bar renders `<p id=\"bundle-action-reason\" data-testid=\"bundle-action-reason\" class=\"text-xs text-muted-foreground\">` with the text of `fleet.threads.specPanel.bar.blocked.<reason>`, and the button carries `aria-describedby=\"bundle-action-reason\"` and the same text as `title`, as `ThreadActionBar.vue:22` does. English texts:\n\n| key | en |\n|:---|:---|\n| `sessionOther` | Another person's live session is open on this thread; only they can publish from it. |\n| `permission` | You do not have the permission this step needs. |\n| `liveFlow` | A flow is already running for one of these repositories. |\n| `capInvalid` | Fix the cost caps above first. |\n\nBoth `en.json` and `zh.json` carry the four keys.\n\n**Scope** \u2014 In: apps/web/components/fleet/threads/ThreadSpecPanel.vue and ThreadSpecApprovalBar.vue; pages/[project]/threads/[id].vue; composables/useThreadSpecVersions.ts; i18n/locales/{en,zh}.json; existing Jest component/composable/page tests. Out: API authorization/persistence and limits (US-002 through US-005), protocol and runner work (US-001/US-006/US-007); no new client or business-rule duplication. US-008 only: an e2e (Playwright) journey for the panel or the bar; unit and component tests cover them.\n\n**Interface** \u2014 Keep `useThreadSpecVersions.select(worktree: ThreadWorktreeDto): Promise<void>` and existing latest/baseline/loading/failed refs. blockedReason is a computed `null | 'sessionOther' | 'permission' | 'liveFlow' | 'capInvalid'`; its presentation does not change the existing permission, ownership, session, flow or cap gates. Use the existing DTO's requesterUserId null semantics, not a new field.\n\n**Implementation notes** \u2014 Preserve the composable generation guard so a stale response cannot overwrite a newer selection, and preserve existing failure signaling after a failed read. Single mounting uses v-if, not additional CSS hiding; retain the existing sheet dialog focus/Ask-close semantics. Keep markdown sanitization and source text escaping unchanged. Both locales need the exact four keys with English texts above and Chinese translations.\n\n**Verification** \u2014 Strict TDD because the bar renders permission/session eligibility. Extend tests/components/thread-spec-panel.spec.ts, tests/composables/useThreadSpecVersions.spec.ts, tests/pages/threads-detail-page.spec.ts and tests/components/thread-spec-approval-bar.spec.ts with deferred API reads, actual SFC mounts and the existing permission/auth stubs. Assert exact panel count in closed/open sheet states, Flow on failed load, preserved same-repo text, reset on different repo, exact reason text and linked title/aria-describedby. Test the enabled and bundle-started no-reason regressions without adding a Playwright journey.",
+      "acceptanceCriteria": [
+        "[unit] ThreadSpecPanel whose spec-versions load fails, with the Flow tab selected, renders spec-pane-flow.",
+        "[unit] That panel renders no spec-load-failed note while the Flow tab is selected.",
+        "[unit] Regression guard: ThreadSpecPanel whose load fails, with the Spec tab selected, renders the spec-load-failed note.",
+        "[unit] Regression guard: the thread detail page with a spec available and the sheet closed renders exactly one ThreadSpecPanel.",
+        "[unit] The thread detail page after thread-spec-open is clicked renders exactly one ThreadSpecPanel, inside the sheet dialog.",
+        "[unit] useThreadSpecVersions.select called again for the same repoId with a newer latestSpecVersion keeps the previous latest text while the new read is pending.",
+        "[unit] useThreadSpecVersions.select called for a different repoId sets latest to null while its read is pending.",
+        "[unit] The approval bar on the publish step for a viewer without thread.publish renders bundle-action-reason with the text 'You do not have the permission this step needs.'.",
+        "[unit] That bar's button has aria-describedby set to bundle-action-reason and the same reason text as its title.",
+        "[unit] The approval bar on the publish step with a RUNNING session requested by another user renders bundle-action-reason with 'Another person's live session is open on this thread; only they can publish from it.'.",
+        "[unit] The approval bar on the start step with a live flow on a bar repository, before any start from this bar, renders bundle-action-reason with 'A flow is already running for one of these repositories.'.",
+        "[unit] The approval bar on the start step with a cap of 0 renders bundle-action-reason with 'Fix the cost caps above first.'.",
+        "[unit] The approval bar right after a start it made, while bundle-started is shown, renders no bundle-action-reason.",
+        "[unit] The approval bar with an enabled button renders no bundle-action-reason and the button has no aria-describedby."
+      ],
+      "tags": [
+        "review-deferred-lows",
+        "web",
+        "security",
+        "accessibility",
+        "i18n",
+        "spec-panel"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Four existing Vue/page/composable paths need local conditional-rendering, selection-identity and computed-reason changes plus locale entries, with no new abstraction; principal/session permission checks retain strict security TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadSpecPanel.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/composables/useThreadSpecVersions.ts",
+        "apps/web/components/fleet/threads/ThreadSpecApprovalBar.vue",
+        "apps/web/components/fleet/threads/ThreadActionBar.vue"
+      ],
+      "suggestedCriteria": [
+        "useThreadSpecVersions.select retains baseline while reloading the same repoId and clears baseline when selecting a different repoId.",
+        "A stale spec-version response from an earlier selection does not replace latest or baseline for a newer selected repository.",
+        "ThreadSpecPanel renders the spec-load-failed note on the Source and Changes tabs after a failed versions read.",
+        "The approval bar on the publish step renders sessionOther ahead of permission when both reasons apply.",
+        "The approval bar on the publish step renders sessionOther when a RUNNING session's requesterUserId is null.",
+        "The approval bar renders no bundle-action-reason while busy or when it has no worktrees.",
+        "The approval bar renders permission ahead of liveFlow and liveFlow ahead of capInvalid when those start-step conditions overlap."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadSpecPanel.vue",
+          "reason": "the failure note covers only the Spec, Source and Changes panes."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "the desktop panel renders only while the sheet is closed."
+        },
+        {
+          "path": "apps/web/composables/useThreadSpecVersions.ts",
+          "reason": "`select` keeps `latest` and `baseline` while it reloads the same worktree."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadSpecApprovalBar.vue",
+          "reason": "`blockedReason`, the reason paragraph, `aria-describedby` and `title`."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `fleet.threads.specPanel.bar.blocked.{sessionOther,permission,liveFlow,capInvalid}`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same four keys in Chinese."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Purpose and completion: close #689 by implementing all eleven deferred LOW review findings through exactly US-001..US-008. This is an enhancement of existing production paths, not a new subsystem. No new route or tool is needed. The only specified new production file is the nullable-column migration in US-002. Keep all listed acceptance assertions, including regression anchors, in their bound workspace stories. The failure-handling table is covered explicitly: US-006 covers abort during API and clone/fetch plus cleanup, US-007 covers invalid/mismatched worktree answers and oversized ASSIGNs, and US-005/US-007 cover the API worktree_limit response and tool refusal respectively. Additional hardening cases belong only in suggestedCriteria.\n\nNavigation and authoritative architecture: codebase-memory MCP is not exposed in this session, so discovery used direct Read, Glob and Grep against the supplied repository root. Read .nax/mono/apps/{api,runner,web}/context.md before local changes. Despite the supplied detected Next.js label, the web application is Nuxt 4 with Vue SFCs and Jest, as .nax/mono/apps/web/context.md:18 and apps/web/components/fleet/threads/ThreadSpecPanel.vue:1 establish. API is NestJS/Fastify with Prisma 7 and Vitest; runner is Bun-only ESM using bun:test. Root guidance requires API imports of fleet-protocol to remain type-only: API runtime constants are mirrored locally and checked against package constants. Never edit generated clients, generated Prisma output or generated AGENTS.md manually. Existing permission, fencing, transaction, lock and diagnostic-redaction patterns remain intact. Nathapp documentation MCP is also unavailable here; implementers should consult .nax/rules/nathapp-packages.md and available platform docs before writing NestJS code. This feature uses existing platform services, not replacement frameworks.\n\nUS-001 / protocol seams: packages/fleet-protocol/src/threads.ts:122 defines the closed refusal union, currently ending at feature_taken; :293 defines THREAD_LIMITS as an as-const literal without a worktree cap. packages/fleet-protocol/src/threads.type-test.ts:134 pins the union by exact type equality, so adding only the source member breaks that pin. Add maxWorktrees: 100 and its literal type assertion, and update the refusal equality. packages/fleet-protocol/package.json:7 exposes only type-check, with no behavioral test runner. This bound story explicitly uses no-test for additive contract declarations; API/runtime enforcement belongs to US-005 and runner enforcement to US-007. apps/api/src/fleet/common/thread-jobs.ts:46 mirrors THREAD_LIMITS and apps/api/src/fleet/common/thread-jobs.spec.ts:76 checks deep equality and the exact constant object. US-001 must precede US-005 and US-007; there is no requested protocol-version bump. Coordinate the API mirror update before running the all-workspace suite against the intermediate protocol change.\n\nUS-002 / cancellation identity and migration: apps/api/prisma/schema.prisma:1449 stores requester identity/type and :1455 stores cancelRequestedAt, but no canceller identity. apps/api/src/fleet/jobs/domain/fleet-job.domain.ts:180 defines FleetJobRecord with optional requestedByType at :204; Mutable at :319 constrains transition/update patches. Add the two specified optional nullable string fields there and to Mutable; do not introduce a Prisma enum, relation, DTO or UI field. apps/api/src/fleet/jobs/fleet-jobs.service.ts:233 has QUEUED and unacked ASSIGNED immediate transitions and the RUNNING/acked ASSIGNED request path; actor is currently hardcoded USER at :235 and repo.update at :263 only stores the timestamp. cancelBeforeRunner at :288 already uses actorTypeFor but needs the extra patch. The requeue extra patch at :491 resets the timestamp and must reset both new fields. apps/api/src/fleet/sync/command-ack.processor.ts:116 is the other timestamp-clear path. Searches found system cancellation writes for budget/runner disable at fleet-jobs.service.ts:359 and :403: leave them unattributed. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:113 spreads all row columns through toJob, and update at :418 spreads patch rest into Prisma data, so no repository adaptation is necessary. apps/api/src/fleet/jobs/job-outcome.recorder.ts:30 records thread outcomes inside the mutator's transaction and :43 currently wakes for every CANCELLED job; suppress only an exact canceller/requester id+type match, normalizing legacy requestedByType to USER. Preserve the note, outbox record and unrelated notification/FIX behavior. Add migration 20270125090000_job_cancel_requester with two nullable text columns; deploy/apply it before the new API binary accesses these columns, regenerate Prisma via the existing command, and leave historical values null. Existing fixtures remain compatible because domain fields are optional. Tests to extend: src/fleet/jobs/fleet-jobs.service.spec.ts, fleet-jobs.audit.spec.ts, job-outcome.recorder.spec.ts:30, src/fleet/sync/command-ack.processor.spec.ts, and test/integration/fleet/fleet-job-cancel-requeue.integration.spec.ts:38. Real migration verification can use the existing test/helpers/migration-schema helpers demonstrated by test/integration/fleet/thread-worktrees.integration.spec.ts:24; checking only db-push schema shape is not proof the migration SQL works.\n\nUS-003 / wake authorization: apps/api/src/fleet/assistant/outcomes/thread-outcome.domain.ts:37 currently carries only status/wakePending/queuedInput, and threadMayWake at :51 handles archived/pending/full-queue conditions. Add the four row facts and the pure requesterMayWake export without changing threadMayWake semantics. PrismaThreadOutcomeRepository.wakeState at prisma-thread-outcome.repository.ts:60 currently selects only status from the thread; select identity/kind/project from the same row under the existing thread lock. ThreadOutcomeSubscriber is registered by AssistantModule (apps/api/src/fleet/assistant/assistant.module.ts:86), registers its fleet_thread_outcome handler at thread-outcome.subscriber.ts:39, writes note and ledger under txManager.run at :49, publishes only after commit at :62, and inserts the wake at :76. Inject the existing global PermissionService, read effectiveKeys only for non-creators using the state's projectId, and require both domain predicates. permissions/permission.service.ts:99 returns ReadonlySet<string>; permissions/permissions.module.ts:41 is global and :61 exports PermissionService, so no new permissions module wiring should be required. Compare both principal type and id, treating null createdByType as USER. Non-creator WORKSPACE wakes are always refused; other non-creators need the full key, not .own. The downstream send guard in threads/prisma-chat-thread.repository.ts:1630 rechecks the author and currently canHoldKey accepts .own for non-WORKSPACE rows at :1644; changing that existing guard is not this feature. Preserve the ledger's event wake flag and durable note even when no wake message is inserted. Existing subscriber doubles at thread-outcome.subscriber.spec.ts:61 and :86 and constructor at :63 need all new state fields and the permission double, with creator identity defaulting to the requester so old wake expectations retain meaning. PG paths exist in test/integration/fleet/thread-outcome-wake.integration.spec.ts:1, thread-job-outcome.integration.spec.ts and assistant-thread-outcomes.integration.spec.ts. Permission-service read errors must propagate through the transaction for existing outbox retries; do not catch them as denials.\n\nUS-004 / bounded quoted note data and publication guard: apps/api/src/fleet/common/thread-outcome-events.ts:21 sets JOB_NOTE_REASON_MAX=300, jobThreadNote at :54 currently interpolates the cut reason after a colon, and cutJobNoteReason at :62 appends an ellipsis after truncation. Add one pure noteData helper: collapse runs of all specified C0/C1/DEL and Unicode line separators to one space before JSON.stringify. Continue truncating before quoting; preserve empty/null reason output, cost and PR suffixes. apps/api/src/fleet/flows/flow-thread-notes.ts:38 has the analogous 300-character detail suffix and can reuse the helper without adding a module dependency cycle. apps/api/src/fleet/assistant/tools/start-flow-tool.ts:237 currently rejects unequal hashes unconditionally; guard only that comparison with latestSpecSha256 !== null and leave writtenPaths/publishedSha/specPublished checks intact. This is functional hash-comparison correctness, not a hashing change. Update exact text assertions in thread-outcome-events.spec.ts, flow-thread-notes.spec.ts, fleet-flow-advance.service.spec.ts and test/integration/fleet/fleet-flow-failure-stop.integration.spec.ts. Existing start-flow-tool.spec.ts can test the registered tool rather than exposing a private isUnpublished. Subscriber delivery tests sometimes contain old arbitrary note literals; keep fixture meaning distinct from assertions on the changed builders. Only newly generated notes change; do not rewrite historical transcripts or action notes.\n\nUS-005 / unmatched outcomes and live worktree bound: apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:145 tracks batch messageIds; write lines flow through foldWriteLine at :205 and currently return only a publication event. foldWriteLine at :904 resolves an explicit repoId or the sole worktree; :911 currently warns and returns null for an unresolved row. Add a complete system message only for the four result-line kinds, allocate seq with allocateThreadSeq, and carry its id into the existing batch event collection while preserving publication events for matched published lines. Do not fabricate a publication, update either unrelated worktree, or create a write_doc note. ThreadJobEffects.onInputAck at thread-job-effects.ts:44 currently awaits onPublishAck then returns []; onPublishAck at :235 ignores non-rejected and publishing acks, locks the thread at :243, resolves at most two rows at :245, and silently returns on non-unique lookup at :248. Change its return to a note id or null; onInputAck must derive and return message and thread events for the new note, not publish them inside the transaction. Existing messagesChanged (:207) and threadChanged (:212) provide the event pattern. Truncate ack detail to 64 and collapse control/line-separator runs in the new visible text. Keep matched lastWrite updates and existing ack refusals unchanged. Caller lock order remains job then thread. RunnerThreadWorktreeService.claim at runner-thread-worktree.service.ts:92 already holds the job/thread/repository locks, checks gates and keys, and reads listWorktrees at :130. Save/use that list to count only removedAt === null rows. Keep the live existing-row branch at :131 first so same-repo/same-feature reopen stays idempotent; check the count before feature_taken at :138 and before removed-row deletion at :143 so refusal is nondestructive. Use the local API runtime mirror THREAD_LIMITS and the type-only refusal union updated by US-001. Tests to extend include runner-thread-worktree.service.spec.ts:46, thread-job-effects.spec.ts:179, ingest/prisma-thread-ingest.repository.spec.ts, common/thread-jobs.spec.ts:76, test/integration/fleet/thread-worktree-actions.integration.spec.ts and thread-ingest-stream.integration.spec.ts. Transactions/real PG must demonstrate transcript storage, seq/event linkage and unchanged rows. Worktree creation limit does not backfill, remove, or grandfather an oversized ASSIGN: old threads already above the cap may require operational cleanup before an upgraded runner accepts them; do not silently truncate the payload.\n\nUS-006 / abort propagation with existing cleanup: apps/runner/src/thread/tools/open-worktree.ts:10 defines the route seam; :26 extends preparation context, :50 checks session abort only, :59 calls the API without a signal, :90 starts preparation, and :131 drops run's tool context. Introduce optional signals and AbortSignal.any at this seam, keeping sessionSignal as the only signal in OpenWorktreeToolContext. Production client already supports signal at sync/http.ts:170; daemon/daemon.ts:494 forwards args unchanged and thread/thread-job-run.ts:915 builds the tool context, so no alternative network path is needed. project-worktrees.ts:20 defines preparation input, :157 prepareOne acquires repository credentials at :171 and unconditionally releases them in finally at :218; :249 loops with only the caller's isCancelled callback today. Honor the composite callback/signal before preparation and while awaiting credentials and forward the same signal into prepareThreadWorktree. thread-worktree.ts:31 defines its input; ensureRepoClone at :279 holds the repository mutex and releases in finally at :290, prepareThreadWorktree at :294 catches failures, and fetchOrigin at :127 can retry a ref-lock failure. Both fetch attempts must receive the signal. executor/workspace.ts:93 defines EnsureCloneInput; ensureClone at :106 handles existing remote get/set, clone, author configuration and configureRepoHelper at :88. Every git invocation made by ensureClone, including both helper configuration commands, must receive options.signal. createGit at executor/git.ts:151 checks an already-aborted signal and :153 passes it to Bun.spawn for process kill, so reuse that cancellation implementation. Do not leak the repository mutex, credential lease, metadata preparation lock, or unsanitized diagnostic on failure. Do not erase an API row that may already have been claimed: existing preparation-failure/retry semantics stay. HostExecutor's ensureClone call at host-executor.ts:118 supplies no signal and stays unchanged. Tests already have seams for real preparation with fake Git and credential doubles in test/unit/thread-open-worktree-tool.spec.ts:50 plus test/unit/thread-project-worktrees.spec.ts, thread-worktree.spec.ts, workspace.spec.ts and workspace-auth.spec.ts. Inject API/Git waits to observe actual abort ordering and mutex release, not expectations swallowed inside callbacks. Signal support is opt-in: session-start preparation retaining its existing isCancelled path is excluded.\n\nUS-007 / one trust-boundary cleaner: apps/runner/src/supervisor/assign-parser.ts:168 currently inlines the per-entry validators inside cleanThreadWorktrees and :161 explicitly claims no count ceiling. Extract cleanThreadWorktree without widening its accepted fields: repoId/path segment bounds, owner/name safety, defaultBranch/baseRef bounds, clone URL policy, feature safety, optional github/gitlab provider and 1..255-character host. Copy only validated fields. The bulk cleaner should fail the entire malformed/over-100 list, never filter or truncate entries. assign-parser-thread.spec.ts:497 currently asserts a 65-entry list survives; rename that case to the bounded rule and retain 65 as accepted, then test 100/101. After US-006 changes open-worktree.ts, validate answer.worktree before using its paths, comparing its owner/name with the requested repo, dropping a token, or preparing/registering it. Default allowLocalCloneUrls to false. Existing integration-like tool fixtures deliberately use local origins and setup explicitly enables them at test/unit/thread-open-worktree-tool.spec.ts:101; any other fixture using file URLs without that injection must be made explicit or replaced by valid https data. Never weaken production URL policy to preserve a test. The exported cleaner creates a new parser-to-tool dependency but requires no new module or npm package.\n\nUS-008 / render lifecycle and accessible refusal reasons: ThreadSpecPanel.vue:128 currently puts failed before the entire pane chain, suppressing Flow; restrict failure rendering to non-Flow tabs, keeping existing sanitized markdown unchanged. pages/[project]/threads/[id].vue:390 mounts the sheet panel and :404 also mounts a CSS-hidden desktop panel; add !specSheetOpen to the latter to keep a single mounted subtree/approval bar and one reader at a time. Do not replace this with display-only hiding, move the panel into both places, or rewrite modal focus behavior. useThreadSpecVersions.ts:39 has a generation guard against late responses; select at :46 always clears both text refs at :50. Track repoId selection identity and retain latest/baseline on same-repo reload only until its new read resolves; maintain clearing on repo change, existing failure signaling and stale-response protection. ThreadSpecApprovalBar.vue:59 derives a live session requester with null representing non-user/agent requester, :69 gates publish keys/ownership, :73 gates start keys, :76 detects live repository flows and :78 invalid caps. Button at :275 currently disables without explanation. blockedReason is presentation over existing gates, not new authorization/business logic: sessionOther before permission before liveFlow before capInvalid, suppressed when enabled/busy/empty or bundle-started is visible. Match the id, text, aria-describedby and title pattern of ThreadActionBar.vue:22. Add matching en/zh locale keys; no new API/DTO/client generation. Existing Jest SFC harness drives the real panel and composable (tests/components/thread-spec-panel.spec.ts:10), race tests are in tests/composables/useThreadSpecVersions.spec.ts:6, approval permissions are injected in tests/components/thread-spec-approval-bar.spec.ts:52, and tests/pages/threads-detail-page.spec.ts:458 covers placement and modal interactions. Extend these rather than add Playwright journeys. Root UX guidance at docs/ux/redesign/MASTER-PLAN.md:35 requires preserving modal/accessibility/tokens and PR bookkeeping when layout changes; this is not a redesign or navigation story.\n\nOrdering, compatibility and verification: keep binding dependencies exactly: US-005 depends on US-001; US-007 depends on US-001 and US-006; all others have none. API stories deliberately touch neighboring code without artificial dependencies, so rebase shared-file/test fixture edits carefully. US-004 changes text snapshots that US-002/US-003 fixtures can share; do not change event parsing or delivery contracts while resolving them. No new third-party dependency, CLI feature, public DTO canceller field, route, or tool is authorized. The new refusal is additive at the wire contract but the 100-entry parser ceiling is intentional stricter behavior. Optional signals preserve existing callers, while optional canceller domain fields and null defaults preserve legacy records. Security-sensitive identity, permissions, credentials, session behavior and server-answer validation use strict three-session-tdd; the additive protocol-only story uses the spec's explicit no-test exception. API unit specs use Vitest/vi, runner specs bun:test, web specs Jest with the existing SFC harness. DB-backed API specs must use canRunDbTests and the host named testScoped runner in apps/api; confirm intended specs actually ran rather than being sandbox-skipped. Never unset NAX_SANDBOXED, bypass locking, start an alternate DB, or consume inherited production DATABASE_URL; unavailable host Postgres is an infrastructure issue. Real migration verification must execute migration SQL. Run existing affected suites and package quality gates as pipeline validation, never acceptance criteria. No tests or implementation were executed while drafting this PRD.\n\nRefine-pass adversarial audit: re-read spec.md in full and compared every declared AC against the current arrays and the relevant source interfaces. Preservation ledger below enumerates all 89 spec ACs; each source ordinal maps to the identically numbered entry of the same story's acceptanceCriteria, not to a different story. US-001: 1->1, 2->2. US-002: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12. US-003: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12. US-004: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11. US-005: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15. US-006: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10. US-007: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13. US-008: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. No source AC was removed or reassigned. Qualifiers retained include next to existing fields/type pins; actorTypeFor's AGENT identity; still-unacked ASSIGN; the same timestamp update; thread-state projectId rather than the event's; truncation/ellipsis inside quotes; unchanged empty reason/detail output; repository named by unpublished; neither unmatched worktree changing; publishing ack no-op; existing same-feature idempotent reopen at 100; 99 live plus 5 removed rows; the real preparation/fake-Git chain and its repository key; default-denied local clone URLs; 100 entries kept whole; exactly one panel inside the sheet; same-repo text while a newer read is pending; before any start from this bar; right after its own start while bundle-started is shown; and enabled-button absence of both note and aria-describedby.\n\nThe audit found a real design/AC contradiction, not grounds to drop an AC: apps/runner/src/paths/safe-segment.ts:22 assertOwner explicitly admits group/subgroup paths, and assign-parser.ts:175 uses it, so an unchanged extraction would accept owner a/b despite US-007 AC-2 requiring null. Thread-specific paths already require a single owner segment at src/thread/thread-paths.ts:35. The revised US-007 description gives AC-2 precedence and confines the additional slash rejection to cleanThreadWorktree, used by both bulk ASSIGN cleaning and open-answer validation; leave global assertOwner and non-thread repository parsers unchanged. This is an intentional narrowing for thread worktree owners, not an assertion that every legacy per-entry acceptance rule is unchanged. Added safe-segment.ts as read-only context.\n\nOther corrections: US-003 AC-7 now describes effectiveKeys resolving to a ReadonlySet<string>, matching permission.service.ts:99, rather than apparently returning a string. Replaced US-006's interpolated error-message placeholder with a concrete rejection and exact ThreadToolResult; added no-signals success compatibility using the actual openWorktreeTool(ctx).run interface, which accepts an optional context (src/thread/tools/types.ts:47). Added US-001's existing unknown-refusal type rejection and preservation of old cap values as reviewable contract guards without inventing a runtime validator or test runner. Added the existing cancelBeforeRunner RUNNING false-return guard from fleet-jobs.service.ts:298. These extra formal guards satisfy this refinement's explicit negative-path/regression requirements; unrelated hardening remains in suggestedCriteria.\n\nEvery story now has an observable negative path: US-001 AC-3 rejects an unknown refusal at the type contract; US-002 AC-13 returns false after runner start; US-003 AC-2/4/6/8 deny unauthorized wakes; US-004 AC-11 refuses unpublished with the repository; US-005 AC-10/12 refuse worktree_limit; US-006 AC-1/5/9 exercise abort errors; US-007 AC-1..6/8/10..12 reject invalid fields, answers or oversized lists; US-008 AC-1..3 and AC-8/10..12 exercise read failures and disabled actions. Existing regression anchors plus the added US-001 and US-006 compatibility guards protect extraction/signature changes and old no-op cases; new unmatched transcript-message ACs prove the warn-only result path is gone. All assertions remain observable through typed contract/file review, call arguments, return values, stored rows or rendered DOM. The five failure-table rows remain covered by US-006 AC-5/9..13, US-007 AC-8..15 and US-005 AC-10..12.\n\nContext/dependency/scope audit: restored all four spec-recommended US-002 context paths, including prisma-fleet-job.repository.ts, within five entries; schema.prisma remains an explicit modification in the description and analysis rather than an extra context slot. Restored all four recommended US-003 contexts, including prisma-chat-thread.repository.ts, replacing the less critical subscriber test slot while retaining that test in implementation guidance. Every other story retains all its spec-recommended contexts; no story exceeds five, and the new migration is only an expectedFile. The exact binding dependency arrays and workdirs remain unchanged, and every referenced story exists. All 14 feature-level exclusions match spec.md:238..251 verbatim and remain top-level, including the US-003/006/008-qualified bullets that the spec itself placed before Stories; there are no later story-local out-of-scope blocks to hoist. Relevant boundaries remain echoed in descriptions. All extra tests extend existing suites; no invented helper, route, test harness or production file was introduced.\n\nRouting audit: reduced US-002, US-003 and US-008 to medium because their local patches reuse established repository, DI, reactive and rendering patterns; the source does not justify a new architectural/concurrency classification. US-005 remains complex because it connects two independently transactional transcript write/event paths and a locked quota check; US-006 remains complex because it spans HTTP, credential waits, clone/fetch cancellation and mutex cleanup. Retain strict three-session-tdd where principal permissions, credentials, session behavior or untrusted session-input/server-answer boundaries are involved, including US-004's prompt-injection hardening. US-001 remains the spec's explicit no-test, additive contract-only exception. Each routing reason now describes the actual work rather than AC count. This audit did not execute tests or a shell-based JSON validator; changes are planning-only.",
+  "outOfScope": [
+    "A-L5's second half: surfacing a refused spec upload (too large, hash mismatch) on the worktree row and in the web app. It needs a new worktree field, a runner report and UI; it is tracked in #697.",
+    "Quoting the text of action notes (`requestOutcomeNote`): an executed action's result text comes from koda's own tools, not from a job or flow.",
+    "Changing `DELIVERY_HEADER` or the thread instructions to describe quoted note text.",
+    "Quoting feature names in job or flow notes: dispatch validates them with `FEATURE_RE`.",
+    "A visible note for a dropped `write_doc` line that matches no worktree: it carries no outcome, and the warn stays.",
+    "Making the 100-worktree limit configurable per project.",
+    "Changing who may cancel a job, or exposing the canceller anywhere other than the two new `FleetJob` columns (no DTO field, no UI).",
+    "Backfilling `cancelRequestedById` or `cancelRequestedByType` for jobs cancelled before the migration.",
+    "Passing an abort signal to `ensureClone` from `host-executor.ts` (nax jobs).",
+    "US-003 only: a creator who has lost `thread.message.send` since the job started \u2014 the wake message is inserted, and `startWaitingTurn` refuses the turn through `assertBatchAuthorMaySend`, which re-checks the author's key.",
+    "US-003 only: a database error while reading the requester's keys \u2014 the handler runs in one transaction and the outbox relay retries the event, as for any other database error today.",
+    "US-003 only: rate limiting or deduplicating wakes beyond today's `threadMayWake` rules.",
+    "US-006 only: aborting the preparation that runs at session start (`prepareProjectWorktrees` called by the session job with `isCancelled`): only `koda_open_worktree` gains the signal.",
+    "US-008 only: an e2e (Playwright) journey for the panel or the bar; unit and component tests cover them."
+  ],
+  "routingProfile": "native-codex-ds"
+}
