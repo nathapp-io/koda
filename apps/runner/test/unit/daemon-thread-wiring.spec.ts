@@ -314,7 +314,7 @@ describe('US-004 daemon thread spec version wiring', () => {
     return envelope({ content: 'unexpected', isError: true });
   };
 
-  test('US-004: the thread host spec upload reaches ServerClient.uploadThreadSpecVersion with the same arguments', async () => {
+  test('US-005 AC-3: the thread host refusal report reaches ServerClient with the same arguments', async () => {
     const base = await tmp.make('thread-spec-wiring');
     const home = resolveHome({}, join(base, 'home'));
     // The unix socket path cap (100 bytes) rules out a child of the sandbox's deep $TMPDIR.
@@ -326,7 +326,13 @@ describe('US-004 daemon thread spec version wiring', () => {
     }, {});
     const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
     const seen: Array<{ jobId: string; leaseEpoch: number; repoId?: string; sha256: string; content: string }> = [];
+    const refusalCalls: Array<{ jobId: string; leaseEpoch: number; repoId?: string; reason: 'too_large' | 'not_text' | 'unreadable'; bytes?: number }> = [];
     const original = ServerClient.prototype.uploadThreadSpecVersion;
+    const originalReport = ServerClient.prototype.reportThreadSpecRefusal;
+    ServerClient.prototype.reportThreadSpecRefusal = async function (args) {
+      refusalCalls.push(args);
+      return { ok: true };
+    };
     ServerClient.prototype.uploadThreadSpecVersion = async function (args) {
       seen.push(args);
       return { ok: true, version: 1, created: true };
@@ -344,8 +350,13 @@ describe('US-004 daemon thread spec version wiring', () => {
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({ jobId: 'j1', leaseEpoch: 3, repoId: 'r1', sha256: 'a'.repeat(64), content: 'abc' });
       expect(answer).toEqual({ ok: true, version: 1, created: true });
+      const report = deps.threads?.host.reportThreadSpecRefusal;
+      expect(typeof report).toBe('function');
+      await report?.({ jobId: 'j2', leaseEpoch: 4, repoId: 'R2', reason: 'too_large', bytes: 300000 });
+      expect(refusalCalls).toEqual([{ jobId: 'j2', leaseEpoch: 4, repoId: 'R2', reason: 'too_large', bytes: 300000 }]);
     } finally {
       ServerClient.prototype.uploadThreadSpecVersion = original;
+      ServerClient.prototype.reportThreadSpecRefusal = originalReport;
       await daemon.stop();
       await rm(socketDir, { recursive: true, force: true });
     }

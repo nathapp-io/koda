@@ -33,7 +33,7 @@ import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstim
 import type { Catalog, Pricing } from '@nathapp/nax-ai';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
 import {
-  ThreadSpecUploader, THREAD_SPEC_UPLOAD_CLOSE_MS, type ThreadSpecTarget, type UploadThreadSpecVersionFn,
+  ThreadSpecUploader, THREAD_SPEC_UPLOAD_CLOSE_MS, type ReportThreadSpecRefusalFn, type ThreadSpecTarget, type UploadThreadSpecVersionFn,
 } from './thread-spec-upload';
 import { prepareProjectWorktrees, ProjectWorktreeSet, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
 import { stampProjectWorktreeUse } from './thread-worktree';
@@ -185,6 +185,8 @@ export interface ThreadHostDeps {
    * `ServerClient.uploadThreadSpecVersion`; absent, no spec pass runs at all.
    */
   readonly uploadThreadSpecVersion?: UploadThreadSpecVersionFn;
+  /** US-005: optional refusal-report route; older hosts continue uploading without it. */
+  readonly reportThreadSpecRefusal?: ReportThreadSpecRefusalFn;
   /** Optional catalog seam for thread usage estimates; production defaults to the bundled catalog. */
   readonly costCatalog?: () => Promise<Catalog>;
 }
@@ -711,6 +713,7 @@ export class ThreadJobRun {
     return new ThreadSpecUploader({
       jobId: this.jobId, leaseEpoch: this.leaseEpoch, upload, targets, log: this.deps.log,
       now: () => this.deps.now().getTime(), sleep: this.deps.sleep,
+      ...(this.deps.host.reportThreadSpecRefusal === undefined ? {} : { report: this.deps.host.reportThreadSpecRefusal }),
     });
   }
 
