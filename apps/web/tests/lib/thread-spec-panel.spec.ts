@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { askTargets, draftAhead, openQuestions, panelWorktrees, specRefusalNotice } from '~/lib/thread-spec-panel'
+import { askTargets, draftAhead, draftWorktrees, openQuestions, panelWorktrees, specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -112,6 +112,32 @@ describe('US-009 panelWorktrees', () => {
     expect(panelWorktrees(thread([removed, live, legacy]))).toEqual([live, legacy])
     // Only removed worktrees hold a draft: the page has no spec to offer (`specAvailable` reads this list).
     expect(panelWorktrees(thread([removed]))).toEqual([])
+  })
+
+  test('#697: includes a live worktree whose first upload was refused and stores no draft', () => {
+    const refusal = { reason: 'unreadable' as const, bytes: null, at: '2026-12-19T08:00:00.000Z' }
+    const refused = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: null, specRefusal: refusal })
+    const draft = worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: 1 })
+
+    expect(panelWorktrees(thread([refused]))).toEqual([refused])
+    expect(panelWorktrees(thread([draft, refused]))).toEqual([draft, refused])
+  })
+
+  test('#697: keeps refusal-only worktrees out of approval and removed rows out of both lists', () => {
+    const refusal = { reason: 'too_large' as const, bytes: 300000, at: '2026-12-19T08:00:00.000Z' }
+    const liveRefusal = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: null, specRefusal: refusal })
+    const removedRefusal = worktree({
+      id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: null, specRefusal: refusal,
+      removedAt: '2026-12-19T03:11:24.290Z', removedReason: 'pr_done',
+    })
+    const draft = worktree({ id: 'tw3', repoId: 'r3', repo: 'acme/web', latestSpecVersion: 2 })
+
+    expect(panelWorktrees(thread([removedRefusal, liveRefusal, draft]))).toEqual([liveRefusal, draft])
+    // A refusal-only worktree has no stored spec to publish or bundle.
+    expect(draftWorktrees(thread([removedRefusal, liveRefusal, draft]))).toEqual([draft])
+    expect(draftWorktrees(thread([liveRefusal]))).toEqual([])
+    expect(draftWorktrees(thread(undefined))).toEqual([])
+    expect(draftWorktrees(null)).toEqual([])
   })
 })
 

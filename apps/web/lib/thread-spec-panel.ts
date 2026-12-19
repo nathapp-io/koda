@@ -77,15 +77,31 @@ function headingOf(line: SpecLine): { level: number; text: string } | null {
   return match === null ? null : { level: match[1].length, text: match[2].trim() }
 }
 
+/** A live worktree: one the cleanup pass has not removed. */
+const isLive = (worktree: ThreadWorktreeDto): boolean => !worktree.removedAt
+
+/** Whether the worktree has a stored draft the spec panel can load. */
+const hasDraft = (worktree: ThreadWorktreeDto): boolean =>
+  worktree.latestSpecVersion !== null && worktree.latestSpecVersion !== undefined
+
 /**
- * The worktrees the panel offers: those with a stored draft, in the thread's order. A worktree whose runner has not
- * uploaded a draft yet (or whose runner predates the upload) has nothing to show, so it is left out rather than
- * rendered as an empty panel.
+ * The worktrees the spec panel offers: live worktrees with a stored draft or a recorded upload refusal, in the
+ * thread's order. A refusal-only worktree (its first upload was refused, so nothing was stored) still has a notice
+ * to show; `#695`: a removed worktree (cleanup pass) has nothing to show and is left out — the API refuses a bundle
+ * naming it too. A worktree with neither a draft nor a refusal (its runner predates the upload) has nothing to show,
+ * so it is left out rather than rendered as an empty panel.
  */
 export function panelWorktrees(thread: Pick<ThreadDetailDto, 'worktrees'> | null | undefined): ThreadWorktreeDto[] {
-  // #695: a removed worktree (cleanup pass) has nothing to publish or approve; the API refuses a bundle naming it.
   return (thread?.worktrees ?? []).filter((worktree) =>
-    worktree.latestSpecVersion !== null && worktree.latestSpecVersion !== undefined && !worktree.removedAt)
+    isLive(worktree) && (hasDraft(worktree) || worktree.specRefusal != null))
+}
+
+/**
+ * The worktrees the approval bar offers: live worktrees with a stored draft only. A refusal-only worktree has no
+ * stored spec to publish or bundle, so the panel shows its notice without making it approvable.
+ */
+export function draftWorktrees(thread: Pick<ThreadDetailDto, 'worktrees'> | null | undefined): ThreadWorktreeDto[] {
+  return (thread?.worktrees ?? []).filter((worktree) => isLive(worktree) && hasDraft(worktree))
 }
 
 /** The localized refusal notice for a live worktree, or null when there is no refusal to show. */

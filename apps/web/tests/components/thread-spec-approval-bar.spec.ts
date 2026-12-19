@@ -165,6 +165,21 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     app.unmount()
   })
 
+  test('#697: a refusal-only worktree is neither listed nor sent in the bundle body', async () => {
+    const refused = wt('refused', {
+      latestSpecVersion: null,
+      specRefusal: { reason: 'too_large', bytes: 300000, at: '2026-12-19T08:00:00.000Z' },
+    })
+    const { app, post } = await mount({ rows: [wt('visible'), refused] })
+    expect(app.find('input')).toHaveLength(1)
+    expect(app.textOf(app.root)).not.toContain('owner/refused')
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
+      repos: [{ repoId: 'visible', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
+    })
+    app.unmount()
+  })
+
   test('#695: a removed worktree is neither listed, totalled nor sent in the bundle body', async () => {
     const removed = wt('gone', { removedAt: '2026-12-19T03:11:24.290Z', removedReason: 'pr_done', latestSpecVersion: 4 })
     const { app, post } = await mount({ rows: [removed, wt('live')] })

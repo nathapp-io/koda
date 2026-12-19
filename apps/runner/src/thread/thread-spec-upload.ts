@@ -23,6 +23,11 @@ import type { Sleep } from '../time';
 
 /** The most bytes of a spec the API accepts; a larger file is never read into the request. */
 export const THREAD_SPEC_MAX_BYTES = 262_144;
+/**
+ * The API stores a refusal's byte count in a 32-bit signed `Int` column and refuses a report carrying a larger
+ * number, so the runner omits the count above this bound and the panel shows its size-less notice (branch fix B3).
+ */
+export const THREAD_SPEC_REFUSAL_MAX_BYTES = 2_147_483_647;
 /** The whole budget a session close spends on its pending pass and the one final pass after it. */
 export const THREAD_SPEC_UPLOAD_CLOSE_MS = 5_000;
 /** The spec file, inside a worktree's feature directory. */
@@ -561,6 +566,9 @@ export class ThreadSpecUploader {
         this.acknowledged.set(key, sha256);
         return;
       }
+      // Branch fix B2: the refused upload is the API's newest verdict on this worktree, so a spec later restored to
+      // a previously acknowledged hash must be uploaded again — its accepted upload clears the stored refusal.
+      this.acknowledged.delete(key);
       this.options.log.warn('thread spec upload refused', { ...fields, reason: answer.reason, sha256 });
     } catch (error) {
       this.options.log.warn('thread spec upload failed', { ...fields, error: errorMessage(error) });
@@ -572,18 +580,23 @@ export class ThreadSpecUploader {
     const report = this.options.report;
     if (report === undefined) return;
     const key = target.repoId ?? '';
+    // Branch fix B3: a count the API's `Int` column cannot hold would make the whole report a 400 and hide the
+    // refusal for good. Omit it instead, so the API records the refusal and the panel shows the size-less notice.
+    const reportedBytes = bytes !== undefined && Number.isInteger(bytes) && bytes >= 0 && bytes <= THREAD_SPEC_REFUSAL_MAX_BYTES
+      ? bytes
+      : undefined;
     const previous = this.reported.get(key);
-    if (previous?.reason === reason && previous.bytes === bytes) return;
+    if (previous?.reason === reason && previous.bytes === reportedBytes) return;
     try {
       const answer = await report({
         jobId: this.options.jobId,
         leaseEpoch: this.options.leaseEpoch,
         ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
         reason,
-        ...(bytes === undefined ? {} : { bytes }),
+        ...(reportedBytes === undefined ? {} : { bytes: reportedBytes }),
       });
       if (!answer.ok) return;
-      this.reported.set(key, { reason, ...(bytes === undefined ? {} : { bytes }) });
+      this.reported.set(key, { reason, ...(reportedBytes === undefined ? {} : { bytes: reportedBytes }) });
       this.acknowledged.delete(key);
     } catch {
       this.options.log.warn('thread spec refusal report failed', {

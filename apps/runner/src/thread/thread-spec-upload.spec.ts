@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createMemoryLogger, type MemoryLogger } from '../logger';
 import { makeTempDirs } from '../../test/helpers/tmp';
@@ -460,6 +460,56 @@ describe('ThreadSpecUploader refusal reporting (US-004)', () => {
     await uploader(dir, 'f', log, upload, refusalHost('too-large', 300000)).pass();
     expect(log.lines.some((line) => line.message === 'thread spec is too large to upload')).toBe(true);
     expect(calls).toEqual([]);
+  });
+
+  test('branch fix B2: an API too_large refusal of decoded invalid UTF-8 invalidates the acknowledged hash', async () => {
+    const dir = await tmp.make('report-decoded-too-large');
+    await writeSpec(dir, 'f', 'text');
+    const calls: ThreadSpecUploadCall[] = [];
+    // The API counts the decoded content's UTF-8 bytes: 100000 bytes of 0xff decode to 300000 bytes of U+FFFD.
+    const upload: UploadThreadSpecVersionFn = async (call) => {
+      calls.push(call);
+      return Buffer.byteLength(call.content, 'utf8') > 262_144
+        ? { ok: false, reason: 'too_large' }
+        : { ok: true, version: 1, created: true };
+    };
+    const log = createMemoryLogger();
+    const run = uploader(dir, 'f', log, upload);
+
+    await run.pass();
+    await writeSpec(dir, 'f', Buffer.alloc(100_000, 0xff));
+    await run.pass();
+    await writeSpec(dir, 'f', 'text');
+    await run.pass();
+
+    expect(calls.map((call) => Buffer.byteLength(call.content, 'utf8'))).toEqual([4, 300_000, 4]);
+    expect(calls[2]?.content).toBe('text');
+    expect(log.lines.some((line) => line.message === 'thread spec upload refused' && line.level === 'warn')).toBe(true);
+  });
+
+  test('branch fix B3: a measured size above the API Int bound is reported without bytes', async () => {
+    const dir = await tmp.make('report-bytes-overflow');
+    const { calls, report } = spyReport();
+    await uploader(dir, 'f', createMemoryLogger(), spyUpload().upload, refusalHost('too-large', 2_147_483_648), report, 'R1').pass();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({ jobId: 'job-1', leaseEpoch: 2, repoId: 'R1', reason: 'too_large' });
+    expect('bytes' in calls[0]).toBe(false);
+  });
+
+  test('branch fix B3: a real 2 GiB spec file is reported without bytes, while the largest Int count is kept', async () => {
+    const dir = await tmp.make('report-bytes-real-overflow');
+    const path = await writeSpec(dir, 'f', '');
+    await truncate(path, 2_147_483_648);
+    const tooBig = spyReport();
+    await uploader(dir, 'f', createMemoryLogger(), spyUpload().upload, undefined, tooBig.report, 'R1').pass();
+    expect(tooBig.calls).toHaveLength(1);
+    expect(tooBig.calls[0]).toEqual({ jobId: 'job-1', leaseEpoch: 2, repoId: 'R1', reason: 'too_large' });
+    expect('bytes' in tooBig.calls[0]).toBe(false);
+
+    const atBound = spyReport();
+    await uploader(dir, 'f', createMemoryLogger(), spyUpload().upload, refusalHost('too-large', 2_147_483_647), atBound.report, 'R1').pass();
+    expect(atBound.calls).toEqual([{ jobId: 'job-1', leaseEpoch: 2, repoId: 'R1', reason: 'too_large', bytes: 2_147_483_647 }]);
   });
 });
 

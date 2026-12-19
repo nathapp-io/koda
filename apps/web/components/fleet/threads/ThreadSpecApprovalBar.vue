@@ -16,7 +16,7 @@ import {
   PUBLISH_CONFIRM_TIMEOUT_MS,
   type PublishDispatch,
 } from '~/lib/thread-flow-bundle'
-import { panelWorktrees } from '~/lib/thread-spec-panel'
+import { draftWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -40,7 +40,7 @@ const error = ref('')
 const waiting = ref(false)
 /** W-M4: the bundle was started (not held): the flows exist and the shared list has been refreshed. */
 const started = ref(false)
-const worktrees = computed(() => panelWorktrees(props.thread))
+const worktrees = computed(() => draftWorktrees(props.thread))
 const step = computed(() => bundleBarState(worktrees.value))
 const total = computed(() => bundleTotal(worktrees.value.map(worktree => caps[worktree.repoId] ?? 10)))
 const unpublished = (worktree: ThreadWorktreeDto) => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || (worktree.latestSpecSha256 != null && worktree.latestSpecSha256 !== worktree.publishedSpecSha256)
