@@ -2351,6 +2351,7 @@
           "started": "Flows started. Follow them in the Flow tab.",
           "capInvalid": "Enter a cap above 0 and up to {max} USD, with at most four decimals.",
           "blocked": {
+            "archived": "This thread is archived, so its specs cannot be published or started.",
             "sessionOther": "Another person's live session is open on this thread; only they can publish from it.",
             "permission": "You do not have the permission this step needs.",
             "liveFlow": "A flow is already running for one of these repositories.",

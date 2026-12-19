@@ -67,15 +67,18 @@ const canPublish = computed(() => ownsLiveSession.value && (isCreator.value
   ? permissions.value.hasOwn('thread.publish')
   : permissions.value.has('thread.publish')))
 const canStart = computed(() => permissions.value.has('fleet.flow.create') && permissions.value.has('fleet.flow.start'))
-const canAct = computed(() => (step.value === 'publish' ? canPublish.value : canStart.value))
+// #700: the API refuses both steps on an archived thread (409 threads.archived), so the bar never offers them there.
+const archived = computed(() => props.thread.archivedAt !== null)
+const canAct = computed(() => !archived.value && (step.value === 'publish' ? canPublish.value : canStart.value))
 // W-M4: a live flow of any of the bar's repositories makes another start a 409 (one live flow per thread and
 // repository), so Start waits until the shared flow records show none. Publishing is not affected.
 const liveFlow = computed(() => worktrees.value.some(worktree => flowRecords.value.some(flow => flow.repoId === worktree.repoId && isLiveFlow(flow.state))))
 // W-L3: the caps the API would refuse (empty, zero, negative, over 1000, more than four decimals).
 const invalidCapRepos = computed(() => new Set(worktrees.value.filter(worktree => !isValidBundleCap(caps[worktree.repoId] ?? 10)).map(worktree => worktree.repoId)))
 const startBlocked = computed(() => step.value === 'start' && (liveFlow.value || invalidCapRepos.value.size > 0))
-const blockedReason = computed<null | 'sessionOther' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
+const blockedReason = computed<null | 'archived' | 'sessionOther' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
   if (busy.value || worktrees.value.length === 0 || (started.value && liveFlow.value)) return null
+  if (archived.value) return 'archived'
   if (step.value === 'publish' && !ownsLiveSession.value) return 'sessionOther'
   if (!canAct.value) return 'permission'
   if (step.value === 'start' && liveFlow.value) return 'liveFlow'
