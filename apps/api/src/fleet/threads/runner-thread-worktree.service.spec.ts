@@ -333,3 +333,56 @@ describe('RunnerThreadWorktreeService.open (US-009)', () => {
     expect(h.txManager.run).not.toHaveBeenCalled();
   });
 });
+
+describe('RunnerThreadWorktreeService.open at the 100 live worktree cap (review-deferred-lows US-005)', () => {
+  const REMOVED_AT = '2026-10-17T00:00:00.000Z';
+  const one = (index: number, over: Partial<typeof WORKTREE> = {}) => ({
+    ...WORKTREE, id: `w-${index}`, repoId: `repo-${index}`, feature: `feature-${index}`, ...over,
+  });
+  const liveRows = (count: number) => Array.from({ length: count }, (_, index) => one(index));
+  const removedRows = (count: number, start = 0) => Array.from({ length: count }, (_, index) =>
+    one(start + index, { repoId: `gone-${start + index}`, feature: `gone-${start + index}`, removedAt: REMOVED_AT, removedReason: 'idle' as const }));
+
+  it('AC-10: refuses worktree_limit for a repository with no row when the thread already holds 100 live worktrees', async () => {
+    const h = setup({ worktrees: liveRows(100) });
+
+    await expect(open(h)).resolves.toEqual({ ok: false, reason: 'worktree_limit' });
+  });
+
+  it('AC-11: that refused open never inserts a worktree', async () => {
+    const h = setup({ worktrees: liveRows(100) });
+
+    await open(h);
+
+    expect(h.threads.insertWorktree).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('AC-12: refuses worktree_limit for a repository whose only row is removed when the thread holds 100 other live rows', async () => {
+    const removed = { ...WORKTREE, id: 'w-removed', repoId: 'R', feature: 'f', removedAt: REMOVED_AT, removedReason: 'pr_done' as const };
+    const h = setup({ worktrees: [...liveRows(100), removed] });
+
+    await expect(open(h)).resolves.toEqual({ ok: false, reason: 'worktree_limit' });
+    expect(h.threads.deleteWorktree).not.toHaveBeenCalled();
+    expect(h.threads.insertWorktree).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: the idempotent reopen of a live worktree of the repository and feature stays ok at 100 live worktrees', async () => {
+    const existing = { ...WORKTREE, id: 'w-live', repoId: 'R', feature: 'f' };
+    const h = setup({ worktrees: [...liveRows(99), existing] });
+
+    const answer = await open(h);
+
+    expect(answer).toMatchObject({ ok: true, created: false, worktree: { repoId: 'R', feature: 'f' } });
+    expect(h.threads.insertWorktree).not.toHaveBeenCalled();
+  });
+
+  it('AC-14: a thread with 99 live rows and 5 removed rows still opens a repository with no row', async () => {
+    const h = setup({ worktrees: [...liveRows(99), ...removedRows(5, 100)] });
+
+    const answer = await open(h);
+
+    expect(answer).toMatchObject({ ok: true, created: true, worktree: { repoId: 'R', feature: 'f' } });
+    expect(h.threads.insertWorktree).toHaveBeenCalledTimes(1);
+  });
+});

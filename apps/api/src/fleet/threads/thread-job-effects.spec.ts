@@ -226,6 +226,78 @@ describe('ThreadJobEffects.onInputAck for THREAD_PUBLISH (US-004)', () => {
   });
 });
 
+/**
+ * review-deferred-lows US-005: a rejected publish ack whose worktree lookup resolves to no single row is noted on
+ * the thread transcript instead of being dropped, so the page says the runner refused it. The note's id is what the
+ * ack answers so the caller publishes the live events.
+ */
+function publishNotePrisma(opts: { worktrees?: Array<{ id: string }>; noteId?: string } = {}) {
+  const noteId = opts.noteId ?? 'note1';
+  const chatMessage = {
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: noteId, ...data })),
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === noteId ? { threadId: 'T' } : null)),
+  };
+  const threadWorktree = {
+    findMany: vi.fn(async () => opts.worktrees ?? []),
+    updateMany: vi.fn(async () => ({ count: 0 })),
+  };
+  const client = {
+    $queryRaw: vi.fn(async () => [{ nextSeq: 7 }]),
+    chatThread: { update: vi.fn(async () => ({})) },
+    threadWorktree, chatMessage,
+    fleetJob: { findUnique: vi.fn(async () => ({ id: 'JP', threadId: 'T' })) },
+    fleetCommand: { update: vi.fn(async () => ({})) },
+  };
+  return { prisma: { client } as never, chatMessage, threadWorktree, client };
+}
+
+describe('ThreadJobEffects.onInputAck publish ack note (review-deferred-lows US-005)', () => {
+  it('US-005: a rejected publish ack matching no single worktree stores one system note and answers its live events', async () => {
+    const h = publishNotePrisma();
+
+    const events = await new ThreadJobEffects(h.prisma).onInputAck(publishCommand(), 'rejected', 'git_error');
+
+    expect(h.chatMessage.create).toHaveBeenCalledExactlyOnceWith({ data: {
+      threadId: 'T', seq: 7, role: 'system', status: 'complete',
+      content: 'Runner refused a publish (git_error) that matches no worktree of this thread; it was not recorded.',
+    } });
+    expect(h.threadWorktree.updateMany).not.toHaveBeenCalled();
+    expect(events.map((event) => event.type)).toEqual(['message', 'thread']);
+    expect(events[0]).toMatchObject({ type: 'message', threadId: 'T', messageId: 'note1' });
+    expect(events[1]).toMatchObject({ type: 'thread', threadId: 'T' });
+  });
+
+  it('US-005: cuts the detail to 64 characters and collapses each run of control or line separators to one space', async () => {
+    const h = publishNotePrisma({ worktrees: [{ id: 'w1' }, { id: 'w2' }] });
+
+    await new ThreadJobEffects(h.prisma).onInputAck(publishCommand(), 'rejected', `a\r\n\nb${'x'.repeat(70)}`);
+
+    const calls = h.chatMessage.create.mock.calls as unknown as Array<[{ data: { content: string } }]>;
+    // The five-character prefix plus 59 characters keeps 64 in total; the separator run collapses to one space.
+    expect(calls[0]?.[0].data.content).toBe(
+      `Runner refused a publish (a b${'x'.repeat(59)}) that matches no worktree of this thread; it was not recorded.`,
+    );
+  });
+
+  it('US-005: a rejected publish ack resolving to exactly one worktree writes its lastWrite and no note', async () => {
+    const h = publishNotePrisma({ worktrees: [{ id: 'W' }] });
+
+    const events = await new ThreadJobEffects(h.prisma).onInputAck(publishCommand(), 'rejected', 'turn_running');
+
+    expect(events).toEqual([]);
+    expect(h.chatMessage.create).not.toHaveBeenCalled();
+    expect(h.threadWorktree.updateMany).toHaveBeenCalledWith({ where: { id: 'W' }, data: expect.any(Object) });
+  });
+
+  it('US-005: a rejected publish ack with the publishing detail stores no note and returns no event', async () => {
+    const h = publishNotePrisma({ worktrees: [{ id: 'w1' }, { id: 'w2' }] });
+
+    await expect(new ThreadJobEffects(h.prisma).onInputAck(publishCommand(), 'rejected', 'publishing')).resolves.toEqual([]);
+    expect(h.chatMessage.create).not.toHaveBeenCalled();
+    expect(h.threadWorktree.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 const endedJob = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'J', command: 'THREAD', threadId: 'T', state: 'CRASHED', ...over,
 } as FleetJobRecord);

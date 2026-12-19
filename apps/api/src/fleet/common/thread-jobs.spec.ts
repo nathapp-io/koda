@@ -193,3 +193,10 @@ describe('ACP offer rules (thread-agents-modes US-001)', () => {
     expect(apiThreads.THREAD_AGENTS).toEqual(['claude', 'codex', 'cursor']);
   });
 });
+
+describe('worktree limit mirror (review-deferred-lows US-005)', () => {
+  it('AC-15: the API THREAD_LIMITS deep-equals the package and maxWorktrees is 100', () => {
+    expect(apiThreads.THREAD_LIMITS).toEqual(pkg.THREAD_LIMITS);
+    expect(apiThreads.THREAD_LIMITS.maxWorktrees).toBe(100);
+  });
+});

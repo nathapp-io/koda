@@ -11,7 +11,7 @@ import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { VCS_CFG, IVcsConfig } from '../../config/vcs.config';
 import { PermissionService } from '../../permissions/permission.service';
 import { FleetFenceException } from '../artifacts/bundle.exceptions';
-import { isThreadKind } from '../common/thread-jobs';
+import { isThreadKind, THREAD_LIMITS } from '../common/thread-jobs';
 import { cloneUrlFor } from '../git-broker/clone-url';
 import { FEATURE_RE, GIT_REF_RE } from '../jobs/dispatch-input';
 import {
@@ -119,13 +119,20 @@ export class RunnerThreadWorktreeService {
       return { ok: false, reason: 'forbidden' };
     }
     await this.threads.lockRepo(repo.id);
-    const existing = (await this.threads.listWorktrees(threadId)).find((row) => row.repoId === repo.id);
+    const worktrees = await this.threads.listWorktrees(threadId);
+    const existing = worktrees.find((row) => row.repoId === repo.id);
     if (existing && existing.removedAt === null) {
       // A retried open of the same feature is idempotent; another feature on the same repository is not one thread's
       // to hold — a thread keeps one worktree per repository of its project.
       return existing.feature === request.feature
         ? { ok: true, created: false, worktree: assignOf(existing, repo, this.vcs) }
         : { ok: false, reason: 'worktree_exists' };
+    }
+    // review-deferred-lows US-005: this open would add a live row (no row for the repository, or its row is removed),
+    // so a thread already holding the cap refuses it before anything is deleted or inserted. The idempotent reopen of
+    // a live row answered above is the one exemption.
+    if (worktrees.filter((row) => row.removedAt === null).length >= THREAD_LIMITS.maxWorktrees) {
+      return { ok: false, reason: 'worktree_limit' };
     }
     if (await this.threads.findActiveWorktreeHolder(repo.id, request.feature, threadId) !== null) {
       return { ok: false, reason: 'feature_taken' };

@@ -9,6 +9,7 @@ import type { ThreadLiveEvent } from '../../live/thread-event-bus';
 import { isThreadKind } from '../common/thread-jobs';
 import type { FleetCommandRecord, FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import type { ThreadSession, ThreadWriteResult } from './domain/chat-thread.domain';
+import { allocateThreadSeq } from './domain/chat-thread.domain';
 import { APPROVAL_DELIVERY_DETAIL_MAX, readPendingApprovals, setApprovalDelivery } from './domain/pending-approvals';
 import { readApprovalDecision } from './thread-decision';
 import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from './thread-waiting-check.event';
@@ -17,6 +18,15 @@ import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from './thread-wai
 const FAILED_END_STATES: readonly string[] = [FleetJobState.CRASHED, FleetJobState.FAILED];
 
 const ERROR_REASON_MAX = 200;
+
+/** review-deferred-lows US-005: the ack detail a publish refusal note prints, and the runs it collapses to one space. */
+const PUBLISH_ACK_DETAIL_MAX = 64;
+const CONTROL_OR_SEPARATOR_RUN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+
+/** US-005: the detail cut to 64 characters, every run of control or line-separator characters replaced by one space. */
+function publishAckDetail(detail: string): string {
+  return detail.slice(0, PUBLISH_ACK_DETAIL_MAX).replace(CONTROL_OR_SEPARATOR_RUN, ' ');
+}
 
 /**
  * The effects of a THREAD command ack and of a THREAD job ending, run inside the ack and the
@@ -43,8 +53,8 @@ export class ThreadJobEffects {
    */
   async onInputAck(command: FleetCommandRecord, result: string, detail: string): Promise<ThreadLiveEvent[]> {
     if (command.type === FleetCommandType.THREAD_PUBLISH) {
-      await this.onPublishAck(command, result, detail);
-      return [];
+      const noteId = await this.onPublishAck(command, result, detail);
+      return noteId === null ? [] : this.publishNoteEvents(noteId);
     }
     if (command.type === FleetCommandType.THREAD_INPUT) {
       return this.onTextInputAck(command, result, detail);
@@ -231,21 +241,41 @@ export class ThreadJobEffects {
    * A rejected Publish ack records `publish_failed` on the thread so the page can show why. A `publishing` detail is
    * a second click while the first publish runs; its own result line follows and must not be overwritten. An ok ack
    * writes nothing: the `published` line follows on the stream (fleet S5a §4). Caller holds the job lock.
+   *
+   * review-deferred-lows US-005: when the worktree lookup finds no single row to record it on, the refusal is noted
+   * on the thread transcript and the note's id answers the caller, so `onInputAck` publishes its live events.
    */
-  private async onPublishAck(command: FleetCommandRecord, result: string, detail: string): Promise<void> {
-    if (result !== 'rejected' || detail === 'publishing') return;
+  private async onPublishAck(command: FleetCommandRecord, result: string, detail: string): Promise<string | null> {
+    if (result !== 'rejected' || detail === 'publishing') return null;
     const job = await this.prisma.client.fleetJob.findUnique({ where: { id: command.jobId }, select: { id: true, threadId: true } });
-    if (!job?.threadId) return;
-    const lastWrite: ThreadWriteResult = { kind: 'publish_failed', jobId: command.jobId, at: new Date().toISOString(), reason: detail.slice(0, 64) };
+    const threadId = job?.threadId;
+    if (!threadId) return null;
+    const lastWrite: ThreadWriteResult = {
+      kind: 'publish_failed', jobId: command.jobId, at: new Date().toISOString(), reason: detail.slice(0, PUBLISH_ACK_DETAIL_MAX),
+    };
     const data = { lastWrite: lastWrite as unknown as Prisma.InputJsonValue };
     // Like ingest, take job -> thread locks before resolving the checkout.
-    await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${job.threadId} FOR UPDATE`;
+    await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
     const repoId = (command.payload as { repoId?: unknown } | null)?.repoId;
     const worktrees = await this.prisma.client.threadWorktree.findMany({
-      where: { threadId: job.threadId, ...(typeof repoId === 'string' ? { repoId } : {}) }, select: { id: true }, take: 2,
+      where: { threadId, ...(typeof repoId === 'string' ? { repoId } : {}) }, select: { id: true }, take: 2,
     });
-    if (worktrees.length !== 1) return;
-    await this.prisma.client.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data });
+    if (worktrees.length === 1) {
+      await this.prisma.client.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data });
+      return null;
+    }
+    const seq = await allocateThreadSeq(this.prisma.client, threadId);
+    const note = await this.prisma.client.chatMessage.create({ data: {
+      threadId, seq, role: 'system', status: 'complete',
+      content: `Runner refused a publish (${publishAckDetail(detail)}) that matches no worktree of this thread; it was not recorded.`,
+    } });
+    return note.id;
+  }
+
+  /** US-005: the live events of the note just written for a refused publish, so an open page refetches it. */
+  private async publishNoteEvents(noteId: string): Promise<ThreadLiveEvent[]> {
+    const note = await this.prisma.client.chatMessage.findUnique({ where: { id: noteId }, select: { threadId: true } });
+    return note === null ? [] : [...this.messagesChanged(note.threadId, [noteId]), ...this.threadChanged(note.threadId)];
   }
 
   /**
