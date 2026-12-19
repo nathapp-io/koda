@@ -450,6 +450,36 @@ describe('US-009 ThreadSpecPanel', () => {
     app.unmount()
   })
 
+  test('AC-8: selected worktree refusal renders an unreadable notice independently of draft loading', async () => {
+    const { app } = await mountPanel({
+      thread: thread([worktree({
+        latestSpecVersion: 2,
+        latestSpecSha256: DRAFT_SHA,
+        specRefusal: { reason: 'unreadable', bytes: null, at: '2026-12-19T08:00:00.000Z' },
+      })]),
+    })
+    const notice = app.one('[data-testid="spec-upload-refused"]')
+    expect(notice).toBeDefined()
+    expect(app.textOf(notice as FakeNode)).toBe('The spec file cannot be read (a symlink or not a regular file).')
+    // Existing content remains visible while the note explains the most recent refused upload.
+    expect(app.one('[data-testid="spec-pane-spec"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-9: switching to the selected worktree without a refusal removes the refusal note', async () => {
+    const { app } = await mountPanel({
+      thread: thread([
+        worktree({ latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, specRefusal: { reason: 'unreadable', bytes: null, at: '2026-12-19T08:00:00.000Z' } }),
+        worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) }),
+      ]),
+    })
+    expect(app.one('[data-testid="spec-upload-refused"]')).toBeDefined()
+    ;(app.one('[data-testid="spec-worktree"]')?.props.onChange as (event: unknown) => void)({ target: { value: 'r2' } })
+    await settle()
+    expect(app.one('[data-testid="spec-upload-refused"]')).toBeUndefined()
+    app.unmount()
+  })
+
   test('a worktree with no stored draft renders no panel at all', async () => {
     const { app, api } = await mountPanel({ thread: thread([worktree()]) })
 

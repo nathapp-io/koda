@@ -1,3 +1,4 @@
+import { worktreeRemoved } from '~/lib/thread-handoff'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -85,6 +86,25 @@ export function panelWorktrees(thread: Pick<ThreadDetailDto, 'worktrees'> | null
   // #695: a removed worktree (cleanup pass) has nothing to publish or approve; the API refuses a bundle naming it.
   return (thread?.worktrees ?? []).filter((worktree) =>
     worktree.latestSpecVersion !== null && worktree.latestSpecVersion !== undefined && !worktree.removedAt)
+}
+
+/** The localized refusal notice for a live worktree, or null when there is no refusal to show. */
+export function specRefusalNotice(worktree: ThreadWorktreeDto): { key: string; params?: { size: number } } | null {
+  const refusal = worktree.specRefusal
+  if (refusal == null || worktreeRemoved(worktree)) return null
+
+  if (refusal.reason === 'too_large') {
+    return refusal.bytes === null
+      ? { key: 'fleet.threads.specRefusal.tooLargeNoSize' }
+      : { key: 'fleet.threads.specRefusal.tooLarge', params: { size: Math.ceil(refusal.bytes / 1024) } }
+  }
+
+  const keyByReason = {
+    not_text: 'notText',
+    unreadable: 'unreadable',
+    hash_mismatch: 'hashMismatch',
+  } as const
+  return { key: `fleet.threads.specRefusal.${keyByReason[refusal.reason]}` }
 }
 
 /**

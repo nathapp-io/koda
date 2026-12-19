@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { askTargets, draftAhead, openQuestions, panelWorktrees } from '~/lib/thread-spec-panel'
+import { askTargets, draftAhead, openQuestions, panelWorktrees, specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -56,6 +56,35 @@ const SPEC = [
   '',
   '1. Not an acceptance criterion.',
 ].join('\n')
+
+describe('US-006 specRefusalNotice', () => {
+  const refused = (reason: 'too_large' | 'not_text' | 'unreadable' | 'hash_mismatch', bytes: number | null = null, removedAt: string | null = null): ThreadWorktreeDto =>
+    worktree({ specRefusal: { reason, bytes, at: '2026-12-19T08:00:00.000Z' }, removedAt })
+
+  test('AC-1: rounds the byte count up to KiB for a live too-large refusal', () => {
+    expect(specRefusalNotice(refused('too_large', 300000))).toEqual({ key: 'fleet.threads.specRefusal.tooLarge', params: { size: 293 } })
+    expect(specRefusalNotice(refused('too_large', 0))).toEqual({ key: 'fleet.threads.specRefusal.tooLarge', params: { size: 0 } })
+  })
+
+  test('AC-2: uses the size-less key when too-large bytes are null', () => {
+    expect(specRefusalNotice(refused('too_large'))).toEqual({ key: 'fleet.threads.specRefusal.tooLargeNoSize' })
+  })
+
+  test('AC-3: maps every other refusal reason to its localized key', () => {
+    expect(specRefusalNotice(refused('not_text'))).toEqual({ key: 'fleet.threads.specRefusal.notText' })
+    expect(specRefusalNotice(refused('unreadable'))).toEqual({ key: 'fleet.threads.specRefusal.unreadable' })
+    expect(specRefusalNotice(refused('hash_mismatch'))).toEqual({ key: 'fleet.threads.specRefusal.hashMismatch' })
+  })
+
+  test('AC-4: returns null when refusal is null or absent', () => {
+    expect(specRefusalNotice(worktree({ specRefusal: null }))).toBeNull()
+    expect(specRefusalNotice(worktree())).toBeNull()
+  })
+
+  test('AC-5: returns null for removed worktrees', () => {
+    expect(specRefusalNotice(refused('unreadable', null, '2026-12-19T08:00:00.000Z'))).toBeNull()
+  })
+})
 
 describe('US-009 panelWorktrees', () => {
   test('AC-1: answers only the worktrees with a stored draft, in the thread order', () => {

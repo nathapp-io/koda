@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useThreadSpecVersions } from '~/composables/useThreadSpecVersions'
 import { lineDiff } from '~/lib/nax-config-diff'
 import { renderThreadMarkdown } from '~/lib/thread-markdown'
-import { askTargets, draftAhead, openQuestions, panelWorktrees, SPEC_PANEL_TABS } from '~/lib/thread-spec-panel'
+import { askTargets, draftAhead, openQuestions, panelWorktrees, specRefusalNotice, SPEC_PANEL_TABS } from '~/lib/thread-spec-panel'
 import type { DiffLine } from '~/lib/nax-config-diff'
 import type { AskTarget, SpecPanelTab } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto } from '~/lib/thread-types'
@@ -54,6 +54,7 @@ const html = computed(() => (latest.value === null ? '' : renderThreadMarkdown(c
 const questions = computed(() => openQuestions(content.value))
 const targets = computed(() => askTargets(content.value))
 const ahead = computed(() => selected.value !== null && draftAhead(selected.value))
+const refusalNotice = computed(() => selected.value === null ? null : specRefusalNotice(selected.value))
 /** The published spec as the stored draft it matches; null when that draft is not stored (or nothing was published). */
 const diff = computed(() => (baseline.value === null ? null : lineDiff(baseline.value.content, content.value)))
 
@@ -92,6 +93,14 @@ function chooseWorktree(repoId: string): void {
         @update:model-value="chooseWorktree"
       />
     </header>
+
+    <p
+      v-if="refusalNotice"
+      class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+      data-testid="spec-upload-refused"
+    >
+      {{ t(refusalNotice.key, refusalNotice.params ?? {}) }}
+    </p>
 
     <p
       v-if="ahead"

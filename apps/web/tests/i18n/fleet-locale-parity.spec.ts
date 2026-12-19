@@ -1,4 +1,5 @@
 import { describe, test, expect } from '@jest/globals'
+import { createI18n } from 'vue-i18n'
 import { CELL_STATES } from '~/lib/fleet-credential-board'
 import { CREDENTIAL_WHY, SEVERITIES, TILE_IDS, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
 
@@ -316,6 +317,18 @@ describe('Fleet locale parity (en and zh)', () => {
   // thread-spec-panel-flow US-009: the spec panel renders its four tabs through `fleet.threads.specPanel.tab.<tab>`,
   // a dynamic key the source scan cannot see, and the rest of its copy through literal keys. The pin locks the tab
   // set to what `SPEC_PANEL_TABS` renders and checks every key the panel shows is translated in both locales.
+  test('AC-10: Chinese spec refusal keys are translated and tooLarge interpolates its size', () => {
+    const refusal = at(zh, 'fleet.threads.specRefusal') as Tree | undefined
+    expect(Object.keys(refusal ?? {}).sort()).toEqual(['hashMismatch', 'notText', 'tooLarge', 'tooLargeNoSize', 'unreadable'])
+    const i18n = createI18n({ legacy: true, locale: 'zh', messages: { zh: zh as never } })
+    expect(i18n.global.t('fleet.threads.specRefusal.tooLarge', { size: 293 })).toBe('规格文件太大，无法显示（293 KiB，上限 256 KiB）。')
+    for (const locale of [en, zh]) {
+      for (const key of ['tooLarge', 'tooLargeNoSize', 'notText', 'unreadable', 'hashMismatch']) {
+        expect(String(at(locale, `fleet.threads.specRefusal.${key}`) ?? '').trim()).not.toBe('')
+      }
+    }
+  })
+
   test('the spec panel keys cover exactly the tabs and copy the panel renders (US-009)', () => {
     const tabKeys = ['spec', 'source', 'changes', 'flow']
     const panelKeys = [
