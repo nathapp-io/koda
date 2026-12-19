@@ -437,6 +437,9 @@ async function startOwnedDaemon(
   // overlapping pass and `stop()` waits for it as for any other pass.
   const startupPrune = pruneThreadAssets()
     .catch((error: unknown) => { log.warn('runner housekeeping failed', { error: errorMessage(error) }); });
+  // Branch review H1: a start that fails from here on retires this pass before the journal closes and the home is
+  // released, so it can never keep pruning on a home a replacement daemon has taken.
+  opened.push(async () => { housekeepingAbort.abort(); await startupPrune; });
   const capacity = new CapacityTracker(client, log);
   await capacity.refresh();
   const tokens = new TokenCache({ refreshMarginMs: tuning.tokenRefreshMarginMs, cooldownMs: tuning.tokenCooldownMs });
@@ -669,6 +672,7 @@ async function startOwnedDaemon(
     if (crashed || stopping) return;
     crashed = true;
     stopTimers();
+    housekeepingAbort.abort();   // branch review M1: a pass in flight stops at its next item, as on stop()
     loop.stop();
     stopNeedListener();
     stopThreadIdleListener();

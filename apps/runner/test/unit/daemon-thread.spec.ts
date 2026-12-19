@@ -372,6 +372,28 @@ describe('US-008 daemon housekeeping wiring', () => {
     }
   });
 
+  test('branch review H1: a start that fails after the startup prune began aborts that pass and waits for it before the journal closes', async () => {
+    const f = await fixture();
+    let sawSignal: AbortSignal | undefined;
+    let settled = false;
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      sawSignal = input.signal;
+      // The real pass returns at once on an aborted signal; an abort that landed first must not leave this waiting.
+      if (input.signal?.aborted !== true) {
+        await new Promise<void>((resolve) => { input.signal?.addEventListener('abort', () => resolve(), { once: true }); });
+      }
+      settled = true;
+      return { removed: [] };
+    });
+    try {
+      await expect(f.daemon({ executorFactory: () => { throw new Error('executor refused'); } })).rejects.toThrow('executor refused');
+      expect(sawSignal?.aborted).toBe(true);
+      expect(settled).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('#702 R-M1: stop() aborts the prune pass in flight and does not wait for it to finish its walk', async () => {
     const f = await fixture();
     let sawSignal: AbortSignal | undefined;

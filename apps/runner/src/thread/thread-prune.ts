@@ -64,6 +64,8 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
   const failures: unknown[] = [];
   const removed: RemovedWorktree[] = [];
   const now = input.now ?? systemNow;
+  // Branch review H1: a pass whose runner is already stopping (or whose start failed) does nothing at all.
+  if (input.signal?.aborted) return { removed };
   try {
     await pruneArchivedThreads({
       homeDir: input.homeDir, workspaceRoot: input.workspaceRoot, threadIds: input.archivedThreadIds,
@@ -102,6 +104,11 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
     } catch (error) {
       failures.push(error);
     }
+  }
+  // Branch review M2: an aborted pass ends here; the skill cache waits for the next pass.
+  if (input.signal?.aborted) {
+    if (failures.length > 0) throw failures[0];
+    return { removed };
   }
   try {
     await pruneSkillCache(join(input.homeDir, 'skills'), now());
