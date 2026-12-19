@@ -31,7 +31,7 @@ export function buildThreadInstructions(input: { repo: string; baseRef: string; 
       input.mode === 'ask'
         ? 'Mode: ask. Mutating actions require an Approve/Deny decision in the thread; wait for approval and respect denials. Never bypass the approval mechanism.'
         : 'Mode: full. Code edits and shell commands run without approval prompts; stay within the requested scope.',
-      `write_doc writes Markdown (.md) files under docs/ and ${featureDir(input.feature)} only. Other file tools can edit code outside those doc paths.`,
+      `write_doc writes Markdown (.md) files under docs/ and ${featureDir(input.feature)} only; delete_doc deletes one there (to rename, write the new path, then delete the old one). Other file tools can edit code outside those doc paths.`,
       'Leave changes in the worktree for the person to review. Publish commits code and documentation changes; do not commit or push them yourself. Tell the person what changed and which tests ran when the work is ready to publish.',
       KODA_TOOLS_LINE,
     ];
@@ -46,11 +46,18 @@ export function buildThreadInstructions(input: { repo: string; baseRef: string; 
     `2. When the person agrees the intent is settled, call load_skill with "spec-writing" if it is listed below and follow it. Write the spec to ${input.specPath} with write_doc.`,
     '3. Then call load_skill with "spec-review" if it is listed below and review the draft against the code.',
     'Tools: list_files and search_repo find files and text; read files with your read tool; write_doc writes docs. You have no shell and no web access.',
-    `write_doc writes Markdown (.md) files under docs/ and ${featureDir(input.feature)} only. Nothing is committed until the person presses Publish; tell them when a draft is ready to publish.`,
+    `write_doc writes Markdown (.md) files under docs/ and ${featureDir(input.feature)} only; delete_doc deletes one there (to rename, write the new path, then delete the old one). Nothing is committed until the person presses Publish; tell them when a draft is ready to publish.`,
     KODA_TOOLS_LINE,
   ];
   return [...lines, ...skillLines(input.skills)].join('\n');
 }
+
+/**
+ * #692: a PROJECT thread has no single spec path, so the instructions name the per-worktree file koda reads (spec
+ * upload, spec panel, publish and plan all use `.nax/features/<feature>/spec.md`).
+ */
+const PROJECT_SPEC_PATH_LINE =
+  'A feature\'s spec belongs at .nax/features/<feature>/spec.md in its worktree, with exactly that file name; koda reads no other file as the spec.';
 
 /**
  * A PROJECT turn names the project and any opened worktrees rather than one fixed repository/spec. Coding modes
@@ -68,13 +75,17 @@ export function buildProjectThreadInstructions(input: { project: string; skills:
       input.mode === 'ask'
         ? 'Mode: ask. Mutating actions require an Approve/Deny decision in the thread; wait for approval and respect denials. Never bypass the approval mechanism.'
         : 'Mode: full. Code edits and shell commands run without approval prompts; stay within the requested scope.',
-      'Use koda_open_worktree to open a repository before editing it. write_doc takes a repo (owner/name) and writes Markdown (.md) under docs/ and that worktree\'s .nax/features/<feature>/ only. Other file tools can edit code outside those doc paths.',
+      'Use koda_open_worktree to open a repository before editing it. write_doc takes a repo (owner/name) and writes Markdown (.md) under docs/ and that worktree\'s .nax/features/<feature>/ only; delete_doc takes the same repo and path and deletes one there (to rename, write the new path, then delete the old one). Other file tools can edit code outside those doc paths.',
+      PROJECT_SPEC_PATH_LINE,
       'Leave changes in each worktree for the person to review. Publish commits code and documentation changes for the selected repository; do not commit or push them yourself. Tell the person which repository changed and which tests ran when the work is ready to publish.',
     ] : [input.worktrees === undefined
       ? "Ask one question at a time. You have no shell and no web access. You read the project's code only through list_repos, list_files, search_repo and read_file when they are available (read-only, pinned at session start); cite code as owner/name:path@sha7 and never claim facts about code you have not read."
       : "Ask one question at a time. You have no shell and no web access. Read code with list_repos, list_files, search_repo and read_file: opened worktrees expose live files; other repositories expose session-pinned commits. Cite pinned code as owner/name:path@sha7 and identify live worktree reads as such; never claim facts about code you have not read."]),
     ...(input.worktrees === undefined ? [] : [
       'koda_open_worktree opens a repository worktree for this thread.',
+      // #692: read mode keeps its tool wording (no write_doc or Publish, thread-grow-in-place AC-14) but still names
+      // the spec file, so a draft lands where koda reads it.
+      ...(coding ? [] : [PROJECT_SPEC_PATH_LINE]),
       ...input.worktrees.map(w => `${w.owner}/${w.name} on feat/${w.feature} at worktrees/${w.owner}/${w.name}`),
     ]),
     KODA_TOOLS_LINE,

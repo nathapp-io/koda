@@ -74,6 +74,16 @@ describe('US-009 panelWorktrees', () => {
     expect(panelWorktrees({})).toEqual([])
     expect(panelWorktrees(null)).toEqual([])
   })
+
+  test('#695: leaves out a worktree the cleanup pass removed, even with a stored draft', () => {
+    const live = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 1, removedAt: null })
+    const removed = worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: 3, removedAt: '2026-12-19T03:11:24.290Z', removedReason: 'pr_done' })
+    const legacy = worktree({ id: 'tw3', repoId: 'r3', repo: 'acme/old', latestSpecVersion: 1 })
+
+    expect(panelWorktrees(thread([removed, live, legacy]))).toEqual([live, legacy])
+    // Only removed worktrees hold a draft: the page has no spec to offer (`specAvailable` reads this list).
+    expect(panelWorktrees(thread([removed]))).toEqual([])
+  })
 })
 
 describe('US-009 draftAhead', () => {

@@ -57,7 +57,7 @@ describe('buildThreadInstructions (US-004)', () => {
 
   it('AC-11: a line states what write_doc may write and that Publish commits it', () => {
     expect(buildThreadInstructions(input).split('\n')).toContain(
-      'write_doc writes Markdown (.md) files under docs/ and .nax/features/add-auth/ only. Nothing is committed until the person presses Publish; tell them when a draft is ready to publish.',
+      'write_doc writes Markdown (.md) files under docs/ and .nax/features/add-auth/ only; delete_doc deletes one there (to rename, write the new path, then delete the old one). Nothing is committed until the person presses Publish; tell them when a draft is ready to publish.',
     );
   });
 
@@ -88,7 +88,7 @@ describe('REPO instructions follow the session mode', () => {
     expect(text).not.toContain('You have no shell');
     expect(text).not.toContain('Goal: agree with the person');
     expect(text).not.toContain('1. Brainstorm');
-    expect(text).toContain('write_doc writes Markdown (.md) files under docs/ and .nax/features/add-auth/ only.');
+    expect(text).toContain('write_doc writes Markdown (.md) files under docs/ and .nax/features/add-auth/ only; delete_doc deletes one there (to rename, write the new path, then delete the old one).');
     expect(text).toContain('Publish commits code and documentation changes');
     expect(text).toContain('Project brief:\nBuild authentication.');
     expect(text).toContain('acme/app (base ref main)');
@@ -173,6 +173,21 @@ describe('buildProjectThreadInstructions (S5b US-004)', () => {
       for (const word of ['write_doc', 'Publish']) expect(text).not.toContain(word);
       expect(text).toContain('You have no shell');
     }
+  });
+
+  it('#692: a turn with a worktree set names the spec file koda reads, in every mode', () => {
+    const worktrees = [{ owner: 'acme', name: 'app', feature: 'auth' }];
+    const line = 'A feature\'s spec belongs at .nax/features/<feature>/spec.md in its worktree, with exactly that file name; koda reads no other file as the spec.';
+    for (const mode of ['read', 'ask', 'full'] as const) {
+      expect(buildProjectThreadInstructions({ project: 'sandbox', skills: [source], mode, worktrees }).split('\n')).toContain(line);
+    }
+    // A read turn with no worktree set has no worktree to write a spec into.
+    expect(buildProjectThreadInstructions({ project: 'sandbox', skills: [source], mode: 'read' })).not.toContain('spec.md');
+  });
+
+  it('#693: a coding turn names delete_doc and how to rename a doc', () => {
+    const text = buildProjectThreadInstructions({ project: 'sandbox', skills: [source], mode: 'full', worktrees: [] });
+    expect(text).toContain('delete_doc takes the same repo and path and deletes one there (to rename, write the new path, then delete the old one).');
   });
 
   it('AC-14: the line before the skills block is the koda tools data-fence line', () => {

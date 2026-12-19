@@ -96,7 +96,13 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     for (const path of dirty) {
       let regular = false;
       if (input.mode !== 'read' || isAllowedThreadDocPath(path, input.feature)) {
-        try { regular = (await lstat(join(worktree, path))).isFile(); } catch { regular = false; }
+        // #693: a tracked doc that delete_doc removed is staged as a removal. Only allowlisted doc paths: a deleted
+        // code file stays in `ignored`, as before delete_doc existed.
+        try {
+          regular = (await lstat(join(worktree, path))).isFile();
+        } catch (error) {
+          regular = isMissing(error) && isAllowedThreadDocPath(path, input.feature);
+        }
       }
       (regular ? paths : ignored).push(path);
     }
@@ -154,4 +160,9 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
   } finally {
     release();
   }
+}
+
+/** #693: the path no longer exists in the worktree (ENOENT), so `git add` would stage its removal. */
+function isMissing(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
 }

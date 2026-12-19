@@ -210,9 +210,9 @@ describe('write_doc (US-003)', () => {
 });
 
 describe('buildThreadTools with write_doc (US-003)', () => {
-  test('US-003 AC-11: returns the five tools in order, write_doc last', () => {
+  test('US-003 AC-11: returns the six tools in order, delete_doc last (#693)', () => {
     const tools = buildThreadTools(contextFor('/unused'));
-    expect(tools.map((tool) => tool.name)).toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc']);
+    expect(tools.map((tool) => tool.name)).toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', 'delete_doc']);
   });
 });
 

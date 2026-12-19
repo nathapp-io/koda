@@ -129,7 +129,7 @@ describe('koda_open_worktree (US-012)', () => {
     const c = await setup();
     const result = await c.run({ repo: 'acme/app', feature: 'f' });
 
-    expect(result).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app.' });
+    expect(result).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app. Its spec, if one is wanted, is .nax/features/f/spec.md (write_doc with repo acme/app).' });
     expect(c.requests).toEqual([{
       method: 'POST',
       path: `/api/fleet/runner/jobs/${jobId}/thread-worktrees?leaseEpoch=${leaseEpoch}`,
@@ -181,12 +181,12 @@ describe('koda_open_worktree (US-012)', () => {
   test('AC-5: created: false for a worktree the session already has answers Opened without a second worktree', async () => {
     const created = { value: true };
     const c = await setup({ created });
-    expect(await c.run({ repo: 'acme/app', feature: 'f' })).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app.' });
+    expect(await c.run({ repo: 'acme/app', feature: 'f' })).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app. Its spec, if one is wanted, is .nax/features/f/spec.md (write_doc with repo acme/app).' });
 
     created.value = false;
     const second = await c.run({ repo: 'acme/app', feature: 'f' });
 
-    expect(second).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app.' });
+    expect(second).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app. Its spec, if one is wanted, is .nax/features/f/spec.md (write_doc with repo acme/app).' });
     expect(c.requests).toHaveLength(2);
     const listed = (await git(c.cloneDir, 'worktree', 'list')).split('\n').filter((line) => line.includes(c.dir));
     expect(listed).toHaveLength(1);
@@ -246,7 +246,7 @@ describe('PROJECT session tool set (US-012)', () => {
 
     expect(buildProjectThreadTools(base).map((tool) => tool.name)).toEqual(['load_skill', 'read_skill_file']);
     expect(buildProjectThreadTools({ ...base, worktrees: new ProjectWorktreeSet([]), openWorktree: c.context })
-      .map((tool) => tool.name)).toEqual(['load_skill', 'read_skill_file', 'koda_open_worktree', 'write_doc']);
+      .map((tool) => tool.name)).toEqual(['load_skill', 'read_skill_file', 'koda_open_worktree', 'write_doc', 'delete_doc']);
   });
 });
 
