@@ -457,6 +457,22 @@ function headTitle(head: CapturedHead): unknown {
 
 describe('US-010 spec panel placement and Ask interactions', () => {
   const withSpec = () => threadDetail({ worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
+
+  test('AC-4: with the sheet closed, exactly one spec panel is mounted', () => {
+    const page = mountPage({ thread: withSpec(), specPanelMarker: true })
+    expect(page.app.find('[data-testid="thread-spec-panel-marker"]')).toHaveLength(1)
+    page.app.unmount()
+  })
+
+  test('AC-5: opening the sheet mounts exactly one spec panel inside its dialog', async () => {
+    const page = mountPage({ thread: withSpec(), specPanelMarker: true })
+    await click(page.app, '[data-testid="thread-spec-open"]')
+    const sheet = page.app.one('[data-testid="thread-spec-sheet"]')
+    expect(page.app.find('[data-testid="thread-spec-panel-marker"]')).toHaveLength(1)
+    expect(sheet).toBeDefined()
+    expect(page.app.find('[data-testid="thread-spec-panel-marker"]', sheet)).toHaveLength(1)
+    page.app.unmount()
+  })
   const click = async (app: ReturnType<typeof mountPage>['app'], selector: string) => {
     const node = app.one(selector)
     expect(node).toBeDefined()

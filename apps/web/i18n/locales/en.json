@@ -2343,6 +2343,12 @@
           "waiting": "Waiting for approval.",
           "started": "Flows started. Follow them in the Flow tab.",
           "capInvalid": "Enter a cap above 0 and up to {max} USD, with at most four decimals.",
+          "blocked": {
+            "sessionOther": "Another person's live session is open on this thread; only they can publish from it.",
+            "permission": "You do not have the permission this step needs.",
+            "liveFlow": "A flow is already running for one of these repositories.",
+            "capInvalid": "Fix the cost caps above first."
+          },
           "publishFailed": "Could not publish every spec.",
           "publishTimeout": "Timed out waiting for a publish to finish.",
           "reviewer": "Reviewer model",
