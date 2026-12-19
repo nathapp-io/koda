@@ -282,6 +282,30 @@ integration('repository-addressed thread worktree actions', () => {
     }]);
   });
 
+  it('review A-L1: a published line with no repoId does not fold onto a sole removed worktree', async () => {
+    const seed = await fresh('PROJECT', true);
+    await wt(seed, world.repoId, { removedAt: REMOVED_AT, removedReason: 'idle' });
+    const before = await rows(seed.threadId);
+
+    await fold(seed, [unrepoPublished]);
+
+    expect(await rows(seed.threadId)).toEqual(before);
+    expect(await noteTexts(seed.threadId)).toEqual([{
+      content: 'Runner reported a published result that matches no worktree of this thread; it was not recorded.',
+      status: 'complete',
+    }]);
+  });
+
+  it('review A-L1: legacy stale marks the sole live worktree beside a removed row', async () => {
+    const seed = await fresh('PROJECT', true);
+    const live = await wt(seed, world.repoId);
+    await wt(seed, r2, { feature: 'gone-feature', removedAt: REMOVED_AT, removedReason: 'pr_done' });
+
+    await fold(seed, [{ type: 'session_started', resumed: false, stale: true }]);
+
+    expect(await db.threadWorktree.findUniqueOrThrow({ where: { id: live.id } })).toMatchObject({ stale: true });
+  });
+
   it('US-005 AC-2: ingesting that unmatched published line changes neither worktree row', async () => {
     const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
     const before = await rows(seed.threadId);

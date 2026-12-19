@@ -372,24 +372,82 @@ describe('US-008 daemon housekeeping wiring', () => {
     }
   });
 
-  test('US-008: startup prune removals ride the first sync with the disk measurement and settle after 2xx', async () => {
+  test('branch review H1: a start that fails after the startup prune began aborts that pass and waits for it before the journal closes', async () => {
+    const f = await fixture();
+    let sawSignal: AbortSignal | undefined;
+    let settled = false;
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      sawSignal = input.signal;
+      // The real pass returns at once on an aborted signal; an abort that landed first must not leave this waiting.
+      if (input.signal?.aborted !== true) {
+        await new Promise<void>((resolve) => { input.signal?.addEventListener('abort', () => resolve(), { once: true }); });
+      }
+      settled = true;
+      return { removed: [] };
+    });
+    try {
+      await expect(f.daemon({ executorFactory: () => { throw new Error('executor refused'); } })).rejects.toThrow('executor refused');
+      expect(sawSignal?.aborted).toBe(true);
+      expect(settled).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('#702 R-M1: stop() aborts the prune pass in flight and does not wait for it to finish its walk', async () => {
+    const f = await fixture();
+    let sawSignal: AbortSignal | undefined;
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      sawSignal = input.signal;
+      // A pass that would run for ever unless its signal stops it.
+      await new Promise<void>((resolve) => { input.signal?.addEventListener('abort', () => resolve(), { once: true }); });
+      return { removed: [] };
+    });
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 600_000 } });
+      await waitFor(() => sawSignal !== undefined, { timeoutMs: 10_000 });
+      await daemon.stop();
+      expect(sawSignal?.aborted).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('review R-M1: a slow startup prune does not hold back the first sync; its removals and disk measurement ride a later sync and settle after 2xx', async () => {
     const f = await fixture();
     const removal = { threadId: 't1', repoId: 'r1', reason: 'idle' as const };
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
     // Branch fix B2: the daemon records what the worktree phase hands to `onRemoved`, so a later phase of the pass
     // failing cannot lose a removal that already happened.
     const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      await gate;
       input.onRemoved?.([removal]);
       return { removed: [removal] };
     });
     let daemon: DaemonHandle | undefined;
     try {
       daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 600_000 } });
-      await waitFor(() => f.fleet.syncs.length >= 2, { timeoutMs: 10_000 });
+      await waitFor(() => f.fleet.syncs.length >= 1, { timeoutMs: 10_000, message: 'the first sync waited for the startup prune' });
+      expect(f.fleet.syncs[0]).not.toHaveProperty('housekeeping');
 
-      expect(f.fleet.syncs[0].housekeeping?.removedWorktrees).toEqual([removal]);
-      expect(f.fleet.syncs[0].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
-      expect(f.fleet.syncs[1]).not.toHaveProperty('housekeeping');
+      release();
+      // The removal is recorded as the worktree phase reports it and the disk measurement only after the walk, so a
+      // sync in between can carry the removal alone: each is waited for on its own.
+      const carries = (test: (sync: (typeof f.fleet.syncs)[number]) => boolean): number => f.fleet.syncs.findIndex(test);
+      await waitFor(() => carries((sync) => (sync.housekeeping?.removedWorktrees ?? []).length > 0) >= 0
+        && carries((sync) => sync.housekeeping?.diskUsage !== undefined) >= 0, { timeoutMs: 10_000 });
+      const withRemoval = carries((sync) => (sync.housekeeping?.removedWorktrees ?? []).length > 0);
+      const withDisk = carries((sync) => sync.housekeeping?.diskUsage !== undefined);
+      expect(f.fleet.syncs[withRemoval].housekeeping?.removedWorktrees).toEqual([removal]);
+      expect(f.fleet.syncs[withDisk].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
+      // Settled after 2xx: once both have ridden a sync, a later sync carries no housekeeping.
+      const last = Math.max(withRemoval, withDisk);
+      await waitFor(() => f.fleet.syncs.length >= last + 2, { timeoutMs: 10_000 });
+      expect(f.fleet.syncs[last + 1]).not.toHaveProperty('housekeeping');
     } finally {
+      release();
       await daemon?.stop();
       spy.mockRestore();
     }

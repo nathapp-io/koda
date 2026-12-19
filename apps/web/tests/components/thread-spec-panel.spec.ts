@@ -441,6 +441,22 @@ describe('US-009 ThreadSpecPanel', () => {
     app.unmount()
   })
 
+  test('#702 W-L5: while a newer draft loads, the shown draft stays and an Updating line says it is being replaced', async () => {
+    const { app, api } = await mountPanel()
+    expect(app.one('[data-testid="spec-refreshing"]')).toBeUndefined()
+    api.get.mockImplementation(() => new Promise<unknown>(() => undefined))
+
+    app.setProps({ thread: thread([worktree({ latestSpecVersion: 3, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: PUBLISHED_SHA })]) })
+    await settle()
+
+    const line = app.one('[data-testid="spec-refreshing"]')
+    expect(line).toBeDefined()
+    expect(line?.props.role).toBe('status')
+    expect(app.textOf(line as FakeNode)).toBe('Updating…')
+    expect(app.one('[data-testid="spec-pane-empty"]')).toBeUndefined()
+    app.unmount()
+  })
+
   test('the bar slot is rendered for the page to fill, and stays empty by itself', async () => {
     const { app } = await mountPanel()
 
@@ -461,6 +477,8 @@ describe('US-009 ThreadSpecPanel', () => {
     const notice = app.one('[data-testid="spec-upload-refused"]')
     expect(notice).toBeDefined()
     expect(app.textOf(notice as FakeNode)).toBe('The spec file cannot be read (a symlink or not a regular file).')
+    // #702 W-L4: announced to assistive technology like the other status lines.
+    expect(notice?.props.role).toBe('status')
     // Existing content remains visible while the note explains the most recent refused upload.
     expect(app.one('[data-testid="spec-pane-spec"]')).toBeDefined()
     app.unmount()

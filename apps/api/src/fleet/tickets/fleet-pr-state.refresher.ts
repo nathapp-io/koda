@@ -166,6 +166,13 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
       try {
         const pr = await read(worktree.prNumber);
         checked += 1;
+        // Review A-M1: a PR the forge cannot find (404) is unknown, not closed. GitHub PRs cannot be deleted, so a
+        // 404 is a moved repository or lost access, and `closed` would offer the worktree for pr_done removal. Only
+        // the attempt is recorded, so the row still rotates behind the rest of the queue.
+        if (pr === null) {
+          await this.touchWorktrees([worktree.id]);
+          continue;
+        }
         if (await this.applyWorktree(worktree, pr)) changed += 1;
       } catch (error) {
         this.logger.debug(`Fleet PR refresh: worktree ${worktree.id} skipped (${errorName(error)})`);
@@ -186,16 +193,16 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * True when this pass changed the worktree. A deleted PR (null) becomes `closed`, like the ticket link's 404; the
-   * head is the forge's `headSha` or null when it reported none. No event is emitted for a worktree PR.
+   * True when this pass changed the worktree. The caller handles a PR the forge cannot find (review A-M1); the head
+   * is the forge's `headSha` or null when it reported none. No event is emitted for a worktree PR.
    *
    * Branch fix B3: the attempt is stored even when the state did not change, so an unchanged PR rotates behind the
    * rest of the queue instead of filling every batch. Branch fix B1: the write is conditioned on the PR number the
    * read was for, so a delayed read that raced a publish onto a new PR stores nothing and counts as unchanged.
    */
-  private async applyWorktree(worktree: RefreshableWorktreePr, pr: VcsPrStatus | null): Promise<boolean> {
-    const next = pr === null ? 'closed' : mapPrState(pr);
-    const head = pr?.headSha ?? null;
+  private async applyWorktree(worktree: RefreshableWorktreePr, pr: VcsPrStatus): Promise<boolean> {
+    const next = mapPrState(pr);
+    const head = pr.headSha ?? null;
     const stateChanged = next !== worktree.prState || head !== worktree.prHeadSha;
     const written = await this.threads.setWorktreePrState(worktree.id, worktree.prNumber, next, head);
     return stateChanged && written;

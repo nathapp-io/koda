@@ -2335,6 +2335,7 @@
         },
         "openQuestions": "待定问题",
         "ask": "提问",
+        "refreshing": "正在更新…",
         "loading": "正在加载规格…",
         "empty": "此工作树尚未存储草稿。",
         "loadFailed": "无法加载已存储的规格草稿。",
@@ -2352,6 +2353,7 @@
           "capInvalid": "请输入大于 0 且不超过 {max} 美元的上限，最多四位小数。",
           "blocked": {
             "archived": "此线程已归档，无法发布规格或启动流程。",
+            "sessionAgent": "此线程中代理的会话仍在运行；请从该会话发布。",
             "sessionOther": "此线程中另一位用户的会话仍在运行；只有该用户可以从此会话发布。",
             "permission": "你没有此步骤所需的权限。",
             "liveFlow": "其中一个仓库已有正在运行的流程。",
@@ -2715,6 +2717,7 @@
         "status": "状态",
         "labels": "标签",
         "capacity": "容量",
+        "diskHigh": "磁盘占用较高",
         "disk": "磁盘",
         "capabilities": "能力",
         "lastSeen": "最后在线",

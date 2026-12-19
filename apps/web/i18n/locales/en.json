@@ -2335,6 +2335,7 @@
         },
         "openQuestions": "Open questions",
         "ask": "Ask",
+        "refreshing": "Updating…",
         "loading": "Loading the spec…",
         "empty": "No draft has been stored for this worktree yet.",
         "loadFailed": "Could not load the stored spec drafts.",
@@ -2352,6 +2353,7 @@
           "capInvalid": "Enter a cap above 0 and up to {max} USD, with at most four decimals.",
           "blocked": {
             "archived": "This thread is archived, so its specs cannot be published or started.",
+            "sessionAgent": "An agent's live session is open on this thread; publish from that session.",
             "sessionOther": "Another person's live session is open on this thread; only they can publish from it.",
             "permission": "You do not have the permission this step needs.",
             "liveFlow": "A flow is already running for one of these repositories.",
@@ -2715,6 +2717,7 @@
         "status": "Status",
         "labels": "Labels",
         "capacity": "Capacity",
+        "diskHigh": "High disk use",
         "disk": "Disk",
         "capabilities": "Capabilities",
         "lastSeen": "Last seen",

@@ -178,7 +178,9 @@ export class RunnerThreadSpecVersionService {
     if (!latest) return { ok: false, reason: 'no_worktree' };
     // The runner uploads at the end of every turn, so most uploads repeat the draft the API already holds.
     if (latest.version !== null && latest.sha256 === request.sha256) {
-      await this.recordRefusal(worktree.id, null);
+      // Review A-L2: most uploads repeat the stored draft, so clear only a refusal the row holds. The row was read
+      // before the lock; a refusal recorded in between is cleared by the next unchanged upload, which reads it.
+      if (worktree.specRefusal != null) await this.recordRefusal(worktree.id, null);
       return { ok: true, version: latest.version, created: false };
     }
     const version = (latest.version ?? 0) + 1;
@@ -193,7 +195,9 @@ export class RunnerThreadSpecVersionService {
       await this.versions.setRefusal(worktree.id, null);
       // worktree-cleanup US-005 (A-L4): retention, in the same locked transaction as the insert — the newest
       // SPEC_VERSION_KEEP drafts plus the published spec's own draft, which is spared however old it is.
-      await this.versions.pruneVersions(worktree.id, SPEC_VERSION_KEEP, worktree.publishedSpecSha256);
+      // #702 A-L3: the published digest read under the lock wins over the row read before it.
+      const published = latest.publishedSpecSha256 !== undefined ? latest.publishedSpecSha256 : worktree.publishedSpecSha256;
+      await this.versions.pruneVersions(worktree.id, SPEC_VERSION_KEEP, published);
     });
     return { ok: true, version, created: true };
   }

@@ -33,6 +33,8 @@ interface ControlsProps {
   maxCostUsd?: string
   /** worktree-cleanup US-009: the thread's worktrees, as the page hands them to the archive dialog. */
   worktrees?: ThreadWorktreeDto[]
+  /** worktree-cleanup US-009: the page's reopen token after a 409 `threads.archiveUnpublished`. */
+  archiveReopen?: number
   /** The translator a test asserts rendered copy with (`enI18n()` — the real English strings). */
   i18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
 }
@@ -46,6 +48,7 @@ const mountControls = (over: ControlsProps = {}): Mounted =>
       archived: over.archived ?? false,
       maxCostUsd: over.maxCostUsd ?? '5',
       ...(over.worktrees === undefined ? {} : { worktrees: over.worktrees }),
+      ...(over.archiveReopen === undefined ? {} : { archiveReopen: over.archiveReopen }),
     },
     components: uiStubs,
     globals: { useI18n: over.i18n ?? (() => i18nStub()) },
@@ -338,6 +341,25 @@ describe('worktree-cleanup US-009: the archive dialog names unpublished work', (
     await settle()
 
     expect(app.emitted('archive')).toEqual([[{ force: false }]])
+    app.unmount()
+  })
+
+  test('review W-L2: a dialog reopened after the unpublished-work refusal offers Archive anyway even when the reload listed none', async () => {
+    const app = mountControls({ isCreator: true, i18n: () => enI18n(), worktrees: [], archiveReopen: 0 })
+    app.setProps({ archiveReopen: 1 })
+    await settle()
+
+    expect(app.one('[data-testid="thread-archive-unpublished"]')).toBeDefined()
+    const anyway = actionButton(app, 'Archive anyway')
+    expect(anyway).toBeDefined()
+    if (anyway === undefined) {
+      app.unmount()
+      return
+    }
+    click(anyway)
+    await settle()
+
+    expect(app.emitted('archive')).toEqual([[{ force: true }]])
     app.unmount()
   })
 

@@ -300,6 +300,17 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     expect(h.versions.setRefusal).not.toHaveBeenCalled();
   });
 
+  it('#702 A-L3: retention spares the published draft read under the worktree lock, not the earlier row read', async () => {
+    const h = setup({
+      latest: { version: 2, sha256: sha('old'), publishedSpecSha256: sha('published-now') },
+      worktrees: [{ ...WORKTREE, publishedSpecSha256: sha('published-before') }],
+    });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 3, created: true });
+
+    expect(h.versions.pruneVersions).toHaveBeenCalledWith('w1', expect.any(Number), sha('published-now'));
+  });
+
   it('US-002 AC-10: the upload that stores a new draft clears any stored refusal', async () => {
     const h = setup();
 
@@ -309,11 +320,20 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
   });
 
   it('US-002 AC-11: the upload of an unchanged draft clears any stored refusal too', async () => {
-    const h = setup({ latest: { version: 2, sha256: sha('abc') } });
+    const refused = { ...WORKTREE, specRefusal: { reason: 'too_large' as const, bytes: 300_000, at: '2026-12-19T00:00:00.000Z' } };
+    const h = setup({ latest: { version: 2, sha256: sha('abc') }, worktrees: [refused] });
 
     await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
 
     expect(h.versions.setRefusal).toHaveBeenCalledExactlyOnceWith('w1', null);
+  });
+
+  it('review A-L2: the upload of an unchanged draft with no stored refusal writes nothing', async () => {
+    const h = setup({ latest: { version: 2, sha256: sha('abc') }, worktrees: [{ ...WORKTREE, specRefusal: null }] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
+
+    expect(h.versions.setRefusal).not.toHaveBeenCalled();
   });
 
   it('US-002 AC-14: a too_large upload naming a repository with no live worktree answers too_large and records nothing', async () => {

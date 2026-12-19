@@ -412,6 +412,8 @@ describe('ThreadSpecUploader refusal reporting (US-004)', () => {
     await run.pass(); await run.pass();
     expect(count).toBe(2);
     expect(log.lines.some((line) => line.message === 'thread spec refusal report failed')).toBe(true);
+    // #702 R-L4: the failure names its cause, like the upload path's warning does.
+    expect(log.lines.find((line) => line.message === 'thread spec refusal report failed')?.fields).toMatchObject({ error: 'offline' });
   });
 
   test('AC-11: successful refusal report invalidates the acknowledged hash', async () => {

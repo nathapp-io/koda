@@ -187,6 +187,12 @@ describe('ThreadJobEffects.onInputAck for THREAD_PUBLISH (US-004)', () => {
     expect(chatThread.updateMany).not.toHaveBeenCalled();
   });
 
+  it('review A-L1: a rejected publish ack resolves its worktree among live rows only', async () => {
+    const { prisma, threadWorktree } = publishPrisma();
+    await new ThreadJobEffects(prisma).onInputAck(publishCommand(), 'rejected', 'turn_running');
+    expect(threadWorktree.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { threadId: 'T', removedAt: null } }));
+  });
+
   it('AC-8: the publish_failed lastWrite is stamped with the ack time', async () => {
     const { prisma, threadWorktree } = publishPrisma();
     const before = Date.now();

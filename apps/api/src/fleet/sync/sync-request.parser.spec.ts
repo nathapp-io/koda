@@ -147,6 +147,8 @@ describe('parseSyncRequest housekeeping (worktree-cleanup US-003)', () => {
     ['an unsafe byte count', { ...usage, workspaceBytes: Number.MAX_SAFE_INTEGER + 1 }],
     ['a missing measuredAt', { threadsBytes: 1, workspaceBytes: 2 }],
     ['an empty measuredAt', { ...usage, measuredAt: '' }],
+    ['#702 A-L4: a measuredAt that is not a date', { ...usage, measuredAt: 'yesterday' }],
+    ['#702 A-L4: a measuredAt that is a date without a time', { ...usage, measuredAt: '2026-12-19' }],
   ])('rejects diskUsage with %s', (_label, disk) => {
     expect(() => withHousekeeping({ removedWorktrees: [], diskUsage: disk })).toThrow(ValidationAppException);
   });

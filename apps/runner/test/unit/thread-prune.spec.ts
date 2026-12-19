@@ -166,6 +166,23 @@ describe('thread prune pass isolation (US-007)', () => {
     expect(existsSync(one.dir)).toBe(false);
     expect(existsSync(snapshot)).toBe(false);
   });
+
+  test('#702 R-M1: a pass whose signal is already aborted removes nothing', async () => {
+    const f = await fixture();
+    const one = await f.seed('t9', false);
+    const snapshot = join(f.homeDir, 'skills', 's1', 'a'.repeat(40));
+    await mkdir(snapshot, { recursive: true });
+    const old = new Date(Date.now() - 31 * 86_400_000);
+    await utimes(snapshot, old, old);
+    const abort = new AbortController();
+    abort.abort();
+
+    await expect(pruneThreads({ ...pruneInput({ homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, archivedThreadIds: ['t9'], now: () => new Date() }), signal: abort.signal }))
+      .resolves.toEqual({ removed: [] });
+
+    expect(existsSync(one.dir)).toBe(true);
+    expect(existsSync(snapshot)).toBe(true);
+  });
 });
 
 /** git prints the real path of a registered worktree, which on macOS differs from `tmpdir()`'s `/var` alias. */

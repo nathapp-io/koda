@@ -76,10 +76,11 @@ const liveFlow = computed(() => worktrees.value.some(worktree => flowRecords.val
 // W-L3: the caps the API would refuse (empty, zero, negative, over 1000, more than four decimals).
 const invalidCapRepos = computed(() => new Set(worktrees.value.filter(worktree => !isValidBundleCap(caps[worktree.repoId] ?? 10)).map(worktree => worktree.repoId)))
 const startBlocked = computed(() => step.value === 'start' && (liveFlow.value || invalidCapRepos.value.size > 0))
-const blockedReason = computed<null | 'archived' | 'sessionOther' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
+const blockedReason = computed<null | 'archived' | 'sessionOther' | 'sessionAgent' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
   if (busy.value || worktrees.value.length === 0 || (started.value && liveFlow.value)) return null
   if (archived.value) return 'archived'
-  if (step.value === 'publish' && !ownsLiveSession.value) return 'sessionOther'
+  // #702 W-L7: a null requester is an agent's own session (the API maps a non-USER requester away), not a person's.
+  if (step.value === 'publish' && !ownsLiveSession.value) return liveSessionRequester.value === null ? 'sessionAgent' : 'sessionOther'
   if (!canAct.value) return 'permission'
   if (step.value === 'start' && liveFlow.value) return 'liveFlow'
   if (step.value === 'start' && invalidCapRepos.value.size > 0) return 'capInvalid'
@@ -267,16 +268,16 @@ async function submit(): Promise<void> {
     <div v-for="worktree in worktrees" :key="worktree.repoId" class="flex flex-wrap items-center justify-between gap-2 text-xs">
       <div><span class="font-medium">{{ worktree.repo ?? worktree.repoId }}</span><span class="ms-2 text-muted-foreground">feat/{{ worktree.feature }}</span></div>
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.cap') }}
-        <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-invalid="invalidCapRepos.has(worktree.repoId)" :data-testid="`bundle-cap-${worktree.repoId}`" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
+        <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-invalid="invalidCapRepos.has(worktree.repoId)" :disabled="archived" :data-testid="`bundle-cap-${worktree.repoId}`" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
       </label>
       <p v-if="invalidCapRepos.has(worktree.repoId)" role="alert" class="w-full text-status-rejected" :data-testid="`bundle-cap-error-${worktree.repoId}`">{{ t('fleet.threads.specPanel.bar.capInvalid', { max: BUNDLE_MAX_CAP_USD }) }}</p>
     </div>
     <div v-if="needsRoles" class="flex flex-wrap gap-2 text-xs">
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.reviewer') }}
-        <input :value="roles.reviewer" type="text" data-testid="bundle-reviewer" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.reviewer = ($event.target as HTMLInputElement).value" />
+        <input :value="roles.reviewer" type="text" :disabled="archived" data-testid="bundle-reviewer" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.reviewer = ($event.target as HTMLInputElement).value" />
       </label>
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.supervisor') }}
-        <input :value="roles.supervisor" type="text" data-testid="bundle-supervisor" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.supervisor = ($event.target as HTMLInputElement).value" />
+        <input :value="roles.supervisor" type="text" :disabled="archived" data-testid="bundle-supervisor" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.supervisor = ($event.target as HTMLInputElement).value" />
       </label>
     </div>
     <p class="text-xs text-muted-foreground" data-testid="bundle-total">{{ t('fleet.threads.specPanel.bar.total', { total }) }}</p>

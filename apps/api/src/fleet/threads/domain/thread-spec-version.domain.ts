@@ -52,6 +52,11 @@ export interface ThreadSpecVersionLatest {
   version: number | null;
   /** Null before the worktree's first draft. */
   sha256: string | null;
+  /**
+   * #702 A-L3: the worktree's published spec digest, read under the same lock, so retention spares the draft a
+   * publish folded in just before this upload took the lock. Absent from a caller that did not read it.
+   */
+  publishedSpecSha256?: string | null;
 }
 
 /**

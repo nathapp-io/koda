@@ -421,13 +421,22 @@ const WORKTREE = {
 describe('cleanThreadWorktree (US-007)', () => {
   test.each([
     ['AC-1 repoId traversal', { repoId: '../x' }],
-    ['AC-2 owner path', { owner: 'a/b' }],
+    ['AC-2 owner traversal', { owner: 'a/..' }],
     ['AC-3 feature traversal', { feature: '..' }],
     ['AC-4 unsupported provider', { provider: 'bitbucket' }],
     ['AC-5 oversized host', { host: 'x'.repeat(256) }],
     ['AC-6 local clone URL by default', { cloneUrl: 'file:///tmp/r.git' }],
   ])('US-007 cleaner rejects %s', (_label, over) => {
     expect(cleanThreadWorktree({ ...WORKTREE, ...over }, false)).toBeNull();
+  });
+
+  test('review R-M2: a GitLab subgroup owner passes the cleaner, as in v0.5.14 (prepare refuses that worktree alone)', () => {
+    const subgroup = { ...WORKTREE, owner: 'group/sub', provider: 'gitlab' as const, cloneUrl: 'https://gitlab.com/group/sub/app.git' };
+    expect(cleanThreadWorktree(subgroup, false)).toEqual(subgroup);
+    const { assign } = threadFixture({ kind: 'PROJECT', worktrees: [WORKTREE, { ...subgroup, repoId: 'r2' }] } as never);
+    const parsed = parseAssign(cmd(assign));
+    if (!parsed.ok) throw new Error(parsed.detail);
+    expect(parsed.assign.thread?.worktrees?.map((w) => w.owner)).toEqual(['acme', 'group/sub']);
   });
 
   test('US-007 AC-7: valid entry copies only validated fields', () => {

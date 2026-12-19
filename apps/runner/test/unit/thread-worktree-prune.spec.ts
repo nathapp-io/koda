@@ -299,6 +299,34 @@ describe('thread worktree prune pass (US-007)', () => {
     expect(await branchSha(w.repoDir, 'feat1')).toBe(head);
   });
 
+  test('review R-L3: an idle worktree whose thread becomes active during the safety check is kept', async () => {
+    const f = await setup();
+    const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - 15 * DAY }]);
+    let calls = 0;
+    // The first read is the check under the clone key; the thread is assigned while the git safety checks run.
+    const result = await pruneThreadWorktrees(pruneInput(f, {
+      currentActiveThreadIds: () => new Set((calls += 1) > 1 ? ['T'] : []),
+    }));
+
+    expect(calls).toBeGreaterThan(1);
+    expect(existsSync(w.dir)).toBe(true);
+    expect(result.removed).toEqual([]);
+    expect(await f.entries('T')).toHaveLength(1);
+  });
+
+  test('#702 R-M1: an aborted pass examines no entry', async () => {
+    const f = await setup();
+    const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - 15 * DAY }]);
+    const abort = new AbortController();
+    abort.abort();
+
+    const result = await pruneThreadWorktrees(pruneInput(f, { signal: abort.signal }));
+
+    expect(existsSync(w.dir)).toBe(true);
+    expect(result.removed).toEqual([]);
+    expect(await f.entries('T')).toHaveLength(1);
+  });
+
   test('AC-6: a safe worktree idle 13 days is kept', async () => {
     const f = await setup();
     const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - 13 * DAY }]);

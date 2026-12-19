@@ -386,6 +386,9 @@ async function startOwnedDaemon(
         .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : [])),
     ]);
   const client = new ServerClient({ serverUrl: config.serverUrl, apiKey: identity.apiKey, fetchFn: options.fetchFn, syncTimeoutMs: tuning.syncTimeoutMs });
+  // #702 R-M1: aborted by stop(), so a pass in flight stops between worktrees, clones and directories instead of
+  // holding the shutdown for its whole walk.
+  const housekeepingAbort = new AbortController();
   const pruneThreadAssets = async (): Promise<void> => {
     try {
       await pruneProjectCode({
@@ -405,6 +408,7 @@ async function startOwnedDaemon(
         activeThreadIds: [...currentActiveThreadIds()],
         mutex, doneWorktrees: offered, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
         confirmDoneWorktree: async (worktree) => (await client.checkDoneWorktree(worktree)).eligible === true,
+        signal: housekeepingAbort.signal,
         // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
         jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
         // Review B2: record the removals the moment the worktree phase reports them. A later phase of the pass can
@@ -422,12 +426,20 @@ async function startOwnedDaemon(
       }
     }
     try {
-      housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now));
+      housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now, housekeepingAbort.signal));
     } catch (error) {
-      log.warn('disk usage measurement failed', { error: errorMessage(error) });
+      if (!housekeepingAbort.signal.aborted) log.warn('disk usage measurement failed', { error: errorMessage(error) });
     }
   };
-  await pruneThreadAssets();
+  // Review R-M1: the startup pass (archived prune, idle checks, `git gc --auto`, the disk walk) runs beside the sync
+  // loop rather than before it, so a slow pass does not hold back enrolment and the first sync. Its removals and disk
+  // measurement ride whichever sync follows. `housekeeping` (below) adopts it, so the interval skips a second
+  // overlapping pass and `stop()` waits for it as for any other pass.
+  const startupPrune = pruneThreadAssets()
+    .catch((error: unknown) => { log.warn('runner housekeeping failed', { error: errorMessage(error) }); });
+  // Branch review H1: a start that fails from here on retires this pass before the journal closes and the home is
+  // released, so it can never keep pruning on a home a replacement daemon has taken.
+  opened.push(async () => { housekeepingAbort.abort(); await startupPrune; });
   const capacity = new CapacityTracker(client, log);
   await capacity.refresh();
   const tokens = new TokenCache({ refreshMarginMs: tuning.tokenRefreshMarginMs, cooldownMs: tuning.tokenCooldownMs });
@@ -604,6 +616,7 @@ async function startOwnedDaemon(
       .finally(() => { housekeeping.delete(task); });
     housekeeping.set(task, done);
   };
+  housekeeping.set(pruneThreadAssets, startupPrune.finally(() => { housekeeping.delete(pruneThreadAssets); }));
   const pruneJobDirs = () => pruneJobs(journal, config, log);
   const timers = [
     setInterval(() => { void capacity.refresh(); }, tuning.capacityRefreshMs),
@@ -615,6 +628,7 @@ async function startOwnedDaemon(
   const stopTimers = (): void => { for (const timer of timers) clearInterval(timer); };
   opened.push(async () => {
     stopTimers();
+    housekeepingAbort.abort();
     await Promise.all(housekeeping.values());
   });
 
@@ -624,6 +638,7 @@ async function startOwnedDaemon(
     if (crashed) return stopping ?? Promise.resolve();
     stopping ??= (async () => {
       stopTimers();
+      housekeepingAbort.abort();   // #702 R-M1: a prune pass in flight stops at its next item rather than finishing
       loop.stop();
       stopNeedListener();
       stopThreadIdleListener();
@@ -657,6 +672,7 @@ async function startOwnedDaemon(
     if (crashed || stopping) return;
     crashed = true;
     stopTimers();
+    housekeepingAbort.abort();   // branch review M1: a pass in flight stops at its next item, as on stop()
     loop.stop();
     stopNeedListener();
     stopThreadIdleListener();

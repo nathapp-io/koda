@@ -48,6 +48,41 @@ describe('pruneAndGcClones (US-008)', () => {
     expect(calls).toContainEqual({ args: ['worktree', 'prune'], cwd: clone });
   });
 
+  test('#702 R-L5: git worktree prune skips a clone whose key is locked or held by a job, and runs under the key otherwise', async () => {
+    const { workspaceRoot, dirs } = await workspaceWithClones(['acme', 'free'], ['acme', 'held'], ['acme', 'locked']);
+    const mutex = new RepoMutex();
+    await mutex.acquire('acme/locked');
+    const { git, calls } = fakeGit();
+    const lockedDuringPrune: boolean[] = [];
+    const wrapped: Git = {
+      ...git,
+      run: async (args, options) => {
+        if (args[0] === 'worktree') lockedDuringPrune.push(mutex.isLocked('acme/free'));
+        return await git.run(args, options);
+      },
+    };
+
+    await pruneAndGcClones({
+      mutex, git: wrapped, workspaceRoot, clones: dirs,
+      jobHoldsRepo: (key) => key === 'acme/held',
+      log: createMemoryLogger(),
+    });
+
+    expect(calls.filter((call) => call.args[0] === 'worktree').map((call) => call.cwd)).toEqual([dirs[0]]);
+    expect(lockedDuringPrune).toEqual([true]);
+  });
+
+  test('#702 R-M1: an aborted pass starts no further git worktree prune or gc', async () => {
+    const { workspaceRoot, dirs } = await workspaceWithClones(['acme', 'aa'], ['acme', 'bb']);
+    const { git, calls } = fakeGit();
+    const abort = new AbortController();
+    abort.abort();
+
+    await pruneAndGcClones({ git, workspaceRoot, mutex: new RepoMutex(), clones: dirs, jobHoldsRepo: () => false, log: createMemoryLogger(), signal: abort.signal });
+
+    expect(calls).toEqual([]);
+  });
+
   test('AC-4: a failing git gc on one clone is logged as a warning and the next clone still runs', async () => {
     const { workspaceRoot, dirs } = await workspaceWithClones(['acme', 'aa'], ['acme', 'bb']);
     const { git, calls } = fakeGit({ gcFails: new Set([dirs[0]]) });

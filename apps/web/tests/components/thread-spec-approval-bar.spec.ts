@@ -383,6 +383,26 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     idle.app.unmount()
   })
 
+  test('#702 W-L7: an agent\'s own live session gives its own reason, not "another person"', async () => {
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] })]
+    const { app } = await mount({ rows, keys: ['thread.publish'], userId: 'u1', thread: thread(rows, { activeJob: { id: 'job-1', state: 'RUNNING', requesterUserId: null } }) })
+    expect(app.textOf(app.one('[data-testid="bundle-action-reason"]') as FakeNode)).toBe("An agent's live session is open on this thread; publish from that session.")
+    app.unmount()
+  })
+
+  test('#702 (#701 LOW2): an archived thread also disables the cap and role inputs', async () => {
+    const archivedAcp = thread([wt('r1')], { status: 'ARCHIVED', archivedAt: '2026-12-19T10:00:00.000Z', backend: { kind: 'acp', agent: 'claude', model: 'claude-sonnet' } })
+    const { app } = await mount({ thread: archivedAcp })
+    for (const testId of ['bundle-cap-r1', 'bundle-reviewer', 'bundle-supervisor']) {
+      expect(app.one(`[data-testid="${testId}"]`)?.props.disabled).toBe(true)
+    }
+    app.unmount()
+
+    const active = await mount()
+    expect(active.app.one('[data-testid="bundle-cap-r1"]')?.props.disabled).toBe(false)
+    active.app.unmount()
+  })
+
   test('AC-7, AC-9: sends one bundle with default roles and shows the approval wait response', async () => {
     const { app, post } = await mount({ rows: [wt('r1')], response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
     await click(app.one('[data-testid="bundle-action"]'))

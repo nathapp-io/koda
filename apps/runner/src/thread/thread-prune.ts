@@ -34,6 +34,8 @@ export interface PruneThreadsInput {
   readonly idleTtlMs: number;
   /** US-008: true when an active journal job holds the clone `owner/name`; its clone is not gc'd. */
   readonly jobHoldsRepo: (repoKey: string) => boolean;
+  /** #702 R-M1: aborted when the runner stops; the worktree and clone phases stop between items. */
+  readonly signal?: AbortSignal;
   /**
    * Branch fix B2: receives the worktree phase's removals as soon as that phase reports them — before the clone
    * `git worktree prune`/`gc` and the skill-cache prune run. Those phases' failures are re-raised below, so a caller
@@ -62,6 +64,8 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
   const failures: unknown[] = [];
   const removed: RemovedWorktree[] = [];
   const now = input.now ?? systemNow;
+  // Branch review H1: a pass whose runner is already stopping (or whose start failed) does nothing at all.
+  if (input.signal?.aborted) return { removed };
   try {
     await pruneArchivedThreads({
       homeDir: input.homeDir, workspaceRoot: input.workspaceRoot, threadIds: input.archivedThreadIds,
@@ -81,6 +85,7 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
         ...(input.confirmDoneWorktree ? { confirmDoneWorktree: input.confirmDoneWorktree } : {}),
         currentActiveThreadIds: input.currentActiveThreadIds, idleTtlMs: input.idleTtlMs,
         nowMs: now().getTime(), log: input.log,
+        ...(input.signal ? { signal: input.signal } : {}),
       });
       removed.push(...result.removed);
       clones = result.clones;
@@ -94,10 +99,16 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
       await pruneAndGcClones({
         git, workspaceRoot: input.workspaceRoot, mutex: input.mutex,
         clones, jobHoldsRepo: input.jobHoldsRepo, log: input.log,
+        ...(input.signal ? { signal: input.signal } : {}),
       });
     } catch (error) {
       failures.push(error);
     }
+  }
+  // Branch review M2: an aborted pass ends here; the skill cache waits for the next pass.
+  if (input.signal?.aborted) {
+    if (failures.length > 0) throw failures[0];
+    return { removed };
   }
   try {
     await pruneSkillCache(join(input.homeDir, 'skills'), now());
