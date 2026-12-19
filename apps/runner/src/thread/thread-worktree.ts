@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { GitIdentity } from '@nathapp/fleet-protocol';
 import { GitError, reasonFromError, type Git } from '../executor/git';
@@ -173,6 +173,12 @@ async function placeWorktree(git: Git, repoDir: string, wt: string, tipSha: stri
   const present = await exists(wt);
   if (registered.has(key) && !present) await git.ok(['worktree', 'remove', ...FORCE_LOCKED, wt], { cwd: repoDir });
   if (!registered.has(key) || !present) {
+    // #702 R-L1: a directory the clone no longer registers (the clone was wiped or re-cloned) may still hold work
+    // nobody published. It is moved aside next to the worktree, never deleted; the archive prune removes it with the
+    // thread. An empty one is simply removed.
+    if (present && !registered.has(key) && (await readdir(wt)).length > 0) {
+      await rename(wt, `${wt}.orphaned-${Date.now()}`);
+    }
     await rm(wt, { recursive: true, force: true });
     await git.ok(['worktree', 'add', '--detach', '--lock', '--reason', LOCK_REASON, wt, tipSha], { cwd: repoDir });
   }

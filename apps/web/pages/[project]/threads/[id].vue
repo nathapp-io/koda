@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { panelWorktrees } from '~/lib/thread-spec-panel'
+import { panelWorktrees, type SpecPanelTab } from '~/lib/thread-spec-panel'
 import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import { apiPath } from '~/lib/api-path'
@@ -48,6 +48,16 @@ const slug = route.params.project as string
 const threadId = route.params.id as string
 const controller = useThread(slug, threadId)
 const specSheetOpen = ref(false)
+/**
+ * #702 W-M2: the side panel mounts only on a wide screen (`lg`, 1024 px). On a phone it would be hidden by CSS yet
+ * still read the spec history; there the sheet holds the one panel. Decided after mount so the server and the client
+ * render the same markup; without `matchMedia` (tests) the screen counts as wide.
+ */
+const specSideWide = ref(false)
+let stopSpecSideWatch: (() => void) | null = null
+/** #702 W-M2: the worktree and tab the spec panel shows, kept across the sheet's remounts. */
+const specRepoId = ref<string | null>(null)
+const specTab = ref<SpecPanelTab>('spec')
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
 /**
  * worktree-cleanup US-009: bumped after an archive refusal so the controls' archive dialog opens again over the
@@ -163,6 +173,19 @@ onBeforeUnmount(() => {
 useHead(() => ({
   title: turnRunning.value ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
 }))
+
+onMounted(() => {
+  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 1024px)')
+    : null
+  specSideWide.value = query === null ? true : query.matches
+  if (query !== null) {
+    const onChange = (event: MediaQueryListEvent): void => { specSideWide.value = event.matches }
+    query.addEventListener('change', onChange)
+    stopSpecSideWatch = () => query.removeEventListener('change', onChange)
+  }
+})
+onBeforeUnmount(() => { stopSpecSideWatch?.() })
 
 onMounted(() => {
   // useThread owns the thread lifecycle (load then start on mount with the EventSource guard,
@@ -394,14 +417,14 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           :aria-describedby="undefined"
         >
           <div class="mb-3 flex items-center justify-between"><DialogTitle class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</DialogTitle><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
-          <FleetThreadsThreadSpecPanel :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+          <FleetThreadsThreadSpecPanel v-model:repo-id="specRepoId" v-model:tab="specTab" :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
         </DialogContent>
       </Dialog>
       <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen" class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
     <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}
     </p>

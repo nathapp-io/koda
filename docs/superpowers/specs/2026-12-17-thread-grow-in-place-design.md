@@ -187,6 +187,13 @@ forever. With 0..n worktrees per thread:
    nothing.
 4. **Unpublished work is never deleted automatically.** An idle worktree with local changes is kept; the thread shows
    a "draft not published" banner with Publish and Discard. Only the owner (or a confirmed archive) removes it.
+   - "Unpublished" means what `git status` shows: tracked changes and untracked files. **Gitignored files do not
+     count** (#702 R-L6): a clean, pushed worktree whose only local files are ignored (build output, `node_modules`,
+     scratch under an ignored path) is removed with them. Thread worktrees hold specs and docs, which are tracked or
+     untracked, never ignored; anything that must survive belongs in a tracked or untracked path.
+   - A worktree directory its clone no longer registers (the clone was wiped or re-cloned) is kept with its
+     `thread.json` entry and never reported removed (#702 R-L1). The next session's prepare moves it aside as
+     `<dir>.orphaned-<ms>` instead of deleting it; the archive prune removes it with the thread.
 5. **Shared store hygiene:** `git worktree prune` after removals and a periodic `git gc` on
    `workspace/<owner>/<repo>.git`.
 6. **Disk visibility:** the runner reports worktree disk usage; the runner page shows it with a warning threshold

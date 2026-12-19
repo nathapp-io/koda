@@ -21,13 +21,23 @@ import type { ThreadDetailDto } from '~/lib/thread-types'
  * Nothing here edits a spec: the panel is read-only plus Ask, and the `bar` slot under the tabs is where the page
  * places the approval bar (`US-011`).
  */
-const props = defineProps<{ slug: string; thread: ThreadDetailDto }>()
-const emit = defineEmits<{ (event: 'ask', quote: string): void }>()
+/**
+ * #702 W-M2: `repoId` and `tab` are where a panel mounted again starts (the phone sheet mounts a fresh one on every
+ * open); the panel reports changes to them so the page can keep them. Both are optional: alone, the panel keeps its
+ * own state.
+ */
+const props = defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab }>()
+const emit = defineEmits<{
+  (event: 'ask', quote: string): void
+  (event: 'update:repoId', repoId: string | null): void
+  (event: 'update:tab', tab: SpecPanelTab): void
+}>()
 
 const { t } = useI18n()
 
 const worktrees = computed(() => panelWorktrees(props.thread))
-const selectedRepoId = ref<string | null>(null)
+const selectedRepoId = ref<string | null>(props.repoId ?? null)
+watch(selectedRepoId, (repoId) => { emit('update:repoId', repoId) })
 const selected = computed(() =>
   worktrees.value.find(worktree => worktree.repoId === selectedRepoId.value) ?? worktrees.value[0] ?? null)
 
@@ -46,7 +56,8 @@ watch(identity, () => {
   if (worktree !== null) void select(worktree)
 }, { immediate: true })
 
-const tab = ref<SpecPanelTab>('spec')
+const tab = ref<SpecPanelTab>(props.tab ?? 'spec')
+watch(tab, (value) => { emit('update:tab', value) })
 const worktreeOptions = computed(() =>
   worktrees.value.map(worktree => ({ value: worktree.repoId, label: worktree.repo ?? worktree.repoId })))
 const content = computed(() => latest.value?.content ?? '')

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createMemoryLogger } from '../../src/logger';
@@ -164,6 +164,21 @@ describe('thread worktree preparation (US-005)', () => {
     await writeFile(join(threadDirFor(homeDir, threadId), 'thread.json'), JSON.stringify({ repoDir }));
     const result = await prepare(git);
     expect(result?.ok).toBe(true);
+  });
+
+  test('#702 R-L1: a directory its clone no longer registers is moved aside, never deleted, before the worktree is re-added', async () => {
+    const git = fakeGit();
+    const wt = threadWorktreeDir(homeDir, threadId);
+    await mkdir(wt, { recursive: true });
+    await writeFile(join(wt, 'unpublished.md'), 'draft');
+
+    const result = await prepare(git);
+
+    expect(result?.ok).toBe(true);
+    const siblings = await readdir(threadDirFor(homeDir, threadId));
+    const aside = siblings.filter((name) => name.startsWith('wt.orphaned-'));
+    expect(aside).toHaveLength(1);
+    expect(await readFile(join(threadDirFor(homeDir, threadId), aside[0] as string, 'unpublished.md'), 'utf8')).toBe('draft');
   });
 
   test('US-005 AC-8: reports a missing base ref with the checkout reason', async () => {
