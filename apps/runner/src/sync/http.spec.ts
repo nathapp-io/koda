@@ -90,6 +90,29 @@ describe('ServerClient', () => {
   });
 });
 
+describe('reportThreadSpecRefusal', () => {
+  test('posts a refusal report with optional fields and unwraps the response', async () => {
+    const seen: { value?: { url: string; init: RequestInit | undefined } } = {};
+    const c = client(async (url, init) => { seen.value = { url, init }; return ok({ ok: true }); });
+    await expect(c.reportThreadSpecRefusal({ jobId: 'j1', leaseEpoch: 3, repoId: 'R1', reason: 'too_large', bytes: 300000 })).resolves.toEqual({ ok: true });
+    expect(seen.value?.url).toBe('https://koda.example.com/koda/api/fleet/runner/jobs/j1/thread-spec-versions?leaseEpoch=3');
+    expect(seen.value?.init?.method).toBe('POST');
+    expect((seen.value?.init?.headers as Record<string, string>)['authorization']).toBe('Bearer kr_secret');
+    expect((seen.value?.init?.headers as Record<string, string>)['content-type']).toBe('application/json');
+    expect(JSON.parse(String(seen.value?.init?.body))).toEqual({ repoId: 'R1', refused: { reason: 'too_large', bytes: 300000 } });
+  });
+
+  test('omits absent repoId and bytes, and surfaces an older API 400 as ServerError', async () => {
+    let body: unknown;
+    const c = client(async (_url, init) => { body = JSON.parse(String(init?.body)); return ok({ ok: true }); });
+    await c.reportThreadSpecRefusal({ jobId: 'j1', leaseEpoch: 3, reason: 'unreadable' });
+    expect(body).toEqual({ refused: { reason: 'unreadable' } });
+    const oldApi = client(async () => new Response(JSON.stringify({ ret: 1, message: 'unsupported' }), { status: 400 }));
+    await expect(oldApi.reportThreadSpecRefusal({ jobId: 'j1', leaseEpoch: 3, reason: 'unreadable' })).rejects.toBeInstanceOf(ServerError);
+    await expect(oldApi.reportThreadSpecRefusal({ jobId: 'j1', leaseEpoch: 3, reason: 'unreadable' })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
 describe('uploadBundle', () => {
   // The nax sandbox withholds real TCP/Unix socket binding or ps.
   test.skipIf(isNaxSandboxed())('PUTs the file with Content-Length, gzip type, sha header and the epoch, and returns the status', async () => {

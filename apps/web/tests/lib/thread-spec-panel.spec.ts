@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { askTargets, draftAhead, openQuestions, panelWorktrees } from '~/lib/thread-spec-panel'
+import { askTargets, draftAhead, draftWorktrees, openQuestions, panelWorktrees, specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -57,6 +57,35 @@ const SPEC = [
   '1. Not an acceptance criterion.',
 ].join('\n')
 
+describe('US-006 specRefusalNotice', () => {
+  const refused = (reason: 'too_large' | 'not_text' | 'unreadable' | 'hash_mismatch', bytes: number | null = null, removedAt: string | null = null): ThreadWorktreeDto =>
+    worktree({ specRefusal: { reason, bytes, at: '2026-12-19T08:00:00.000Z' }, removedAt })
+
+  test('AC-1: rounds the byte count up to KiB for a live too-large refusal', () => {
+    expect(specRefusalNotice(refused('too_large', 300000))).toEqual({ key: 'fleet.threads.specRefusal.tooLarge', params: { size: 293 } })
+    expect(specRefusalNotice(refused('too_large', 0))).toEqual({ key: 'fleet.threads.specRefusal.tooLarge', params: { size: 0 } })
+  })
+
+  test('AC-2: uses the size-less key when too-large bytes are null', () => {
+    expect(specRefusalNotice(refused('too_large'))).toEqual({ key: 'fleet.threads.specRefusal.tooLargeNoSize' })
+  })
+
+  test('AC-3: maps every other refusal reason to its localized key', () => {
+    expect(specRefusalNotice(refused('not_text'))).toEqual({ key: 'fleet.threads.specRefusal.notText' })
+    expect(specRefusalNotice(refused('unreadable'))).toEqual({ key: 'fleet.threads.specRefusal.unreadable' })
+    expect(specRefusalNotice(refused('hash_mismatch'))).toEqual({ key: 'fleet.threads.specRefusal.hashMismatch' })
+  })
+
+  test('AC-4: returns null when refusal is null or absent', () => {
+    expect(specRefusalNotice(worktree({ specRefusal: null }))).toBeNull()
+    expect(specRefusalNotice(worktree())).toBeNull()
+  })
+
+  test('AC-5: returns null for removed worktrees', () => {
+    expect(specRefusalNotice(refused('unreadable', null, '2026-12-19T08:00:00.000Z'))).toBeNull()
+  })
+})
+
 describe('US-009 panelWorktrees', () => {
   test('AC-1: answers only the worktrees with a stored draft, in the thread order', () => {
     const app = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2 })
@@ -83,6 +112,32 @@ describe('US-009 panelWorktrees', () => {
     expect(panelWorktrees(thread([removed, live, legacy]))).toEqual([live, legacy])
     // Only removed worktrees hold a draft: the page has no spec to offer (`specAvailable` reads this list).
     expect(panelWorktrees(thread([removed]))).toEqual([])
+  })
+
+  test('#697: includes a live worktree whose first upload was refused and stores no draft', () => {
+    const refusal = { reason: 'unreadable' as const, bytes: null, at: '2026-12-19T08:00:00.000Z' }
+    const refused = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: null, specRefusal: refusal })
+    const draft = worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: 1 })
+
+    expect(panelWorktrees(thread([refused]))).toEqual([refused])
+    expect(panelWorktrees(thread([draft, refused]))).toEqual([draft, refused])
+  })
+
+  test('#697: keeps refusal-only worktrees out of approval and removed rows out of both lists', () => {
+    const refusal = { reason: 'too_large' as const, bytes: 300000, at: '2026-12-19T08:00:00.000Z' }
+    const liveRefusal = worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: null, specRefusal: refusal })
+    const removedRefusal = worktree({
+      id: 'tw2', repoId: 'r2', repo: 'acme/lib', latestSpecVersion: null, specRefusal: refusal,
+      removedAt: '2026-12-19T03:11:24.290Z', removedReason: 'pr_done',
+    })
+    const draft = worktree({ id: 'tw3', repoId: 'r3', repo: 'acme/web', latestSpecVersion: 2 })
+
+    expect(panelWorktrees(thread([removedRefusal, liveRefusal, draft]))).toEqual([liveRefusal, draft])
+    // A refusal-only worktree has no stored spec to publish or bundle.
+    expect(draftWorktrees(thread([removedRefusal, liveRefusal, draft]))).toEqual([draft])
+    expect(draftWorktrees(thread([liveRefusal]))).toEqual([])
+    expect(draftWorktrees(thread(undefined))).toEqual([])
+    expect(draftWorktrees(null)).toEqual([])
   })
 })
 

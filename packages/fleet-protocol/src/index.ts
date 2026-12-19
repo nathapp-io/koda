@@ -13,7 +13,15 @@ export * from './config-jobs';
 export * from './threads';
 export * from './agent-jobs';
 export * from './thread-doc-paths';
-export type { ThreadSpecVersionRefusal, ThreadSpecVersionUpload, ThreadSpecVersionUploadResponse } from './threads';
+export type {
+  ThreadSpecRefusalReason,
+  ThreadSpecRefusalReport,
+  ThreadSpecRefusalReportResponse,
+  ThreadSpecRefusedReason,
+  ThreadSpecVersionRefusal,
+  ThreadSpecVersionUpload,
+  ThreadSpecVersionUploadResponse,
+} from './threads';
 import type { ConfigJobKind, ConfigJobResult } from './config-jobs';
 import type { AgentAssign, AgentJobResult } from './agent-jobs';
 import type { ThreadAcpModelEfforts, ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload, ThreadSteerPayload } from './threads';

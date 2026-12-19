@@ -494,6 +494,8 @@ async function startOwnedDaemon(
       openThreadWorktree: (args) => client.openThreadWorktree(args),
       // US-004: a session's spec drafts go to the API's runner route, fenced by the same lease.
       uploadThreadSpecVersion: (args) => client.uploadThreadSpecVersion(args),
+      // US-005: report a refused local spec through the same authenticated, lease-fenced route.
+      reportThreadSpecRefusal: (args) => client.reportThreadSpecRefusal(args),
       // review-1118 US-001: test-only, the same value the executor got.
       allowLocalCloneUrls: options.allowLocalCloneUrls === true,
     },

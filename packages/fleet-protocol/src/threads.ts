@@ -164,6 +164,17 @@ export type ThreadSpecVersionUploadResponse =
   | { ok: true; version: number; created: boolean }
   | { ok: false; reason: ThreadSpecVersionRefusal };
 
+/** #697: why the runner did not upload a worktree's spec file. */
+export type ThreadSpecRefusedReason = 'too_large' | 'not_text' | 'unreadable';
+/** #697: a refusal as the API stores and answers it: the runner's reasons plus the route's own digest refusal. */
+export type ThreadSpecRefusalReason = ThreadSpecRefusedReason | 'hash_mismatch';
+/** #697: the runner's refusal report, sent to the spec-version upload route instead of a draft. */
+export interface ThreadSpecRefusalReport {
+  repoId?: string;
+  refused: { reason: ThreadSpecRefusedReason; bytes?: number };
+}
+export type ThreadSpecRefusalReportResponse = { ok: true } | { ok: false; reason: 'no_worktree' };
+
 export type ThreadAction = 'SESSION' | 'PUBLISH' | 'DISCARD';
 export type ThreadPublishFailReason = 'branch_moved' | 'repo_busy' | 'no_worktree' | 'git_error';
 export type ThreadDiscardFailReason = 'no_worktree' | 'git_error';

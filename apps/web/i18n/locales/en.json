@@ -2316,6 +2316,13 @@
       "projectCode": {
         "unavailable": "project code is unavailable on runner {runner}; this session cannot read the project's repositories."
       },
+      "specRefusal": {
+        "tooLarge": "The spec file is too large to show ({size} KiB, limit 256 KiB).",
+        "tooLargeNoSize": "The spec file is too large to show (limit 256 KiB).",
+        "notText": "The spec file is not plain text, so it cannot be shown.",
+        "unreadable": "The spec file cannot be read (a symlink or not a regular file).",
+        "hashMismatch": "The last spec upload was damaged in transit; it is retried at the next turn."
+      },
       "specPanel": {
         "title": "Spec",
         "worktree": "Worktree",

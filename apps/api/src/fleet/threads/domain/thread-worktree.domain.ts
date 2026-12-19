@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client';
+import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { WorktreeRemovalReason } from '../../common/protocol';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
 
@@ -65,6 +66,7 @@ export interface ThreadWorktreeRecord {
    * or a live row whose newest draft hash differs from the published spec hash. A removed row never counts.
    */
   unpublished: boolean;
+  specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -96,6 +98,9 @@ export interface ThreadWorktreeRow {
   removedAt: Date | null;
   /** The column is a plain string; `mapThreadWorktree` narrows it to the two reasons this API writes. */
   removedReason: string | null;
+  specRefusalReason?: string | null;
+  specRefusalBytes?: number | null;
+  specRefusedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   repo?: { owner: string; name: string } | null;
@@ -131,15 +136,29 @@ export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields): bool
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
 export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord {
-  const { repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason, ...rest } = row;
+  const {
+    repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason,
+    specRefusalReason: storedSpecRefusalReason, specRefusalBytes: storedSpecRefusalBytes,
+    specRefusedAt: storedSpecRefusedAt, ...rest
+  } = row;
   const removedAt = storedRemovedAt ?? null;
   const removedReason: WorktreeRemovalReason | null =
     storedRemovedReason === 'pr_done' || storedRemovedReason === 'idle' ? storedRemovedReason : null;
+  const refusalReasons: readonly string[] = ['too_large', 'not_text', 'unreadable', 'hash_mismatch'];
+  const specRefusal =
+    refusalReasons.includes(storedSpecRefusalReason ?? '') && storedSpecRefusedAt
+      ? {
+          reason: storedSpecRefusalReason as ThreadSpecRefusalReason,
+          bytes: storedSpecRefusalBytes ?? null,
+          at: storedSpecRefusedAt.toISOString(),
+        }
+      : null;
   return {
     ...rest,
     repo: repo ? `${repo.owner}/${repo.name}` : null,
     lastWrite: (lastWrite as ThreadWriteResult | null) ?? null,
     removedReason,
+    specRefusal,
     // worktree-cleanup US-004: the persistence instant as an ISO string; null while the checkout is live.
     removedAt: removedAt === null ? null : removedAt.toISOString(),
     // Unpublished work: the same rule the archive route refuses on (US-005).

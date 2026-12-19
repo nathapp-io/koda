@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
   ConfigEditPayload, DoneWorktree, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse, ThreadOpenWorktreeResponse,
-  ThreadSpecVersionUploadResponse,
+  ThreadSpecRefusalReportResponse, ThreadSpecRefusedReason, ThreadSpecVersionUploadResponse,
 } from '@nathapp/fleet-protocol';
 import type { PutLogAnswer, PutLogArgs, PutLogOutcome } from '../logs/types';
 import { errorMessage } from '../errors';
@@ -190,6 +190,20 @@ export class ServerClient {
     const body = { ...(args.repoId === undefined ? {} : { repoId: args.repoId }), sha256: args.sha256, content: args.content };
     const response = await this.send(url, { method: 'POST', headers, body: JSON.stringify(body) }, SPEC_VERSION_TIMEOUT_MS, args.signal);
     return this.json<ThreadSpecVersionUploadResponse>(response);
+  }
+
+  /** US-005: report a runner-side spec refusal through the existing job-scoped upload route. */
+  async reportThreadSpecRefusal(
+    args: { jobId: string; leaseEpoch: number; repoId?: string; reason: ThreadSpecRefusedReason; bytes?: number; signal?: AbortSignal },
+  ): Promise<ThreadSpecRefusalReportResponse> {
+    const url = `${this.url(`/fleet/runner/jobs/${encodeURIComponent(args.jobId)}/thread-spec-versions`)}?leaseEpoch=${args.leaseEpoch}`;
+    const headers = { ...this.bearer(), 'content-type': 'application/json', 'accept-language': 'en' };
+    const body = {
+      ...(args.repoId === undefined ? {} : { repoId: args.repoId }),
+      refused: { reason: args.reason, ...(args.bytes === undefined ? {} : { bytes: args.bytes }) },
+    };
+    const response = await this.send(url, { method: 'POST', headers, body: JSON.stringify(body) }, SPEC_VERSION_TIMEOUT_MS, args.signal);
+    return this.json<ThreadSpecRefusalReportResponse>(response);
   }
 
   async uploadBundle(args: { jobId: string; leaseEpoch: number; filePath: string; sha256: string; signal?: AbortSignal }): Promise<{ status: number; message?: string }> {

@@ -377,6 +377,26 @@ const removedWorktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeD
   ...over,
 })
 
+describe('US-006 worktree refusal notice', () => {
+  test('AC-6: displays localized too-large refusal text with rounded KiB', () => {
+    const m = mountStrip({ thread: thread({ worktrees: [worktree({ specRefusal: { reason: 'too_large', bytes: 300000, at: '2026-12-19T08:00:00.000Z' } })] }) })
+    const notice = m.app.one('[data-testid="thread-worktree-spec-refused"]')
+    expect(notice).toBeDefined()
+    expect(m.app.textOf(notice as FakeNode)).toBe('The spec file is too large to show (293 KiB, limit 256 KiB).')
+    m.app.unmount()
+  })
+
+  test('AC-7: renders a refusal only on the row that has one', () => {
+    const m = mountStrip({ thread: thread({ worktrees: [
+      worktree({ specRefusal: { reason: 'too_large', bytes: 300000, at: '2026-12-19T08:00:00.000Z' } }),
+      worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib' }),
+    ] }) })
+    expect(m.app.find('[data-testid="thread-worktree-spec-refused"]')).toHaveLength(1)
+    expect(m.app.one('[data-testid="thread-worktree-spec-refused"]', m.row(1))).toBeUndefined()
+    m.app.unmount()
+  })
+})
+
 describe('worktree-cleanup US-009: the worktree row states', () => {
   test('AC-9: an unpublished worktree on an idle thread shows the Draft not published banner beside Publish and Discard', () => {
     const m = mountStrip({

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { WorktreeRemovalReason } from '../../common/protocol';
+import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { ChatThreadHandoff, ThreadWriteResult } from '../domain/chat-thread.domain';
 
 /**
@@ -51,6 +52,14 @@ export class ThreadWorktreeDto {
   @ApiProperty({ nullable: true, type: String }) prError: string | null;
   @ApiProperty({ nullable: true, type: String }) prReviewJobId: string | null;
   @ApiProperty({ nullable: true, type: String }) prReviewError: string | null;
+  @ApiProperty({
+    nullable: true, type: 'object', description: 'The most recently refused spec upload, or null when no refusal is stored',
+    properties: {
+      reason: { type: 'string', enum: ['too_large', 'not_text', 'unreadable', 'hash_mismatch'] },
+      bytes: { type: 'number', nullable: true },
+      at: { type: 'string', format: 'date-time' },
+    },
+  }) specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   @ApiProperty({
     description: 'Whether the checkout holds work the owner has not published: a live worktree with written paths, or whose newest draft differs from the published spec (worktree-cleanup US-004)',
   }) unpublished: boolean;

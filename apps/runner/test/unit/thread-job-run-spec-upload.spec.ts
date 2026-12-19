@@ -11,7 +11,7 @@ import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger, type MemoryLogger } from '../../src/logger';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
 import { ThreadJobRun } from '../../src/thread/thread-job-run';
-import { THREAD_SPEC_UPLOAD_CLOSE_MS, type ThreadSpecUploadCall, type UploadThreadSpecVersionFn } from '../../src/thread/thread-spec-upload';
+import { THREAD_SPEC_UPLOAD_CLOSE_MS, type ReportThreadSpecRefusalFn, type ThreadSpecUploadCall, type UploadThreadSpecVersionFn } from '../../src/thread/thread-spec-upload';
 import { threadProjectWorktreeDir } from '../../src/thread/thread-paths';
 import { assignFor } from '../helpers/assign';
 import { isolateGit, makeOrigin } from '../helpers/git-fixture';
@@ -59,6 +59,7 @@ function deferred<T>() {
 /** A REPO session: one worktree on disk, no git binary work, a journal in memory and a manual clock. */
 function repoSetup(options: {
   upload?: UploadThreadSpecVersionFn;
+  report?: ReportThreadSpecRefusalFn;
   /** False leaves `ThreadHostDeps.uploadThreadSpecVersion` out entirely (US-004 AC-20). */
   withSeam?: boolean;
   initialMessage?: { messageId: string; text: string };
@@ -90,6 +91,7 @@ function repoSetup(options: {
     async prepareWorktree() { return { ok: true as const, worktree, tipSha: 'b'.repeat(40) }; },
     async ensureSkills() { return { ok: true as const }; },
     ...(options.withSeam === false ? {} : { uploadThreadSpecVersion: upload }),
+    ...(options.report === undefined ? {} : { reportThreadSpecRefusal: options.report }),
   };
   const logs = { register() { streamRegistered = true; }, wake() {}, async drain() { return 'drained' as const; }, stopJob() {} };
   const deps = {
@@ -302,6 +304,32 @@ describe('ThreadJobRun spec upload — REPO session (US-004)', () => {
     context.turn('m3');
     await callsSettled(calls, 1);
     expect(calls[0]).toMatchObject({ content: 'small enough', sha256: sha256Of('small enough') });
+    await context.finish();
+  });
+
+  test('US-005 AC-4: an oversized spec is reported once across a turn and close', async () => {
+    const reports: Parameters<ReportThreadSpecRefusalFn>[0][] = [];
+    const report: ReportThreadSpecRefusalFn = async (call) => { reports.push(call); return { ok: true }; };
+    const context = repoSetup({ report });
+    await context.started();
+    await context.writeSpec(Buffer.alloc(300_000, 0x61));
+    context.turn('m2');
+    await waitFor(() => reports.length === 1);
+    await context.turnEnded();
+    expect(context.run.command('THREAD_CLOSE', {})).toEqual({ result: 'ok' });
+    await waitFor(() => context.state() === 'COMPLETED');
+    expect(reports).toEqual([{ jobId, leaseEpoch, reason: 'too_large', bytes: 300_000 }]);
+    await context.finish();
+  });
+
+  test('US-005 AC-6: omitting the reporter preserves the existing content upload seam', async () => {
+    const { calls, upload } = recorder();
+    const context = repoSetup({ upload });
+    await context.started();
+    await context.writeSpec('abc');
+    context.turn('m2');
+    await callsSettled(calls, 1);
+    expect(calls[0]).toEqual({ jobId, leaseEpoch, sha256: sha256Of('abc'), content: 'abc' });
     await context.finish();
   });
 

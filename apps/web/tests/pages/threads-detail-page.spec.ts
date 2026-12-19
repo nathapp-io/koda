@@ -501,6 +501,18 @@ describe('US-010 spec panel placement and Ask interactions', () => {
     } finally { withPanel.app.unmount() }
   })
 
+  test('#697: a refusal-only worktree makes the panel and opener available', () => {
+    const refused = worktree({
+      repoId: 'r1',
+      specRefusal: { reason: 'unreadable', bytes: null, at: '2026-12-19T08:00:00.000Z' },
+    })
+    const page = mountPage({ thread: threadDetail({ worktrees: [refused] }), specPanelMarker: true })
+    try {
+      expect(page.app.one('[data-testid="thread-spec-panel-marker"]')).toBeDefined()
+      expect(page.app.one('[data-testid="thread-spec-open"]')).toBeDefined()
+    } finally { page.app.unmount() }
+  })
+
   test('narrow Spec opener starts closed, opens the sheet, Ask appends into draft and closes it, and close dismisses it', async () => {
     const page = mountPage({ thread: withSpec(), specPanelMarker: true, composerMarker: true })
     try {

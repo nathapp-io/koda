@@ -217,6 +217,8 @@ export interface ThreadHandoff {
  * the runner reported the checkout stale (`stale`), the PR and review state, and the worktree's own handoff jobs — a
  * PLAN or RUN on one repository says nothing about another.
  */
+export type ThreadSpecRefusalReason = 'too_large' | 'not_text' | 'unreadable' | 'hash_mismatch'
+
 export interface ThreadWorktreeDto {
   /** The ThreadWorktree row id. Actions address a worktree by `repoId`, never by this id. */
   id: string
@@ -269,6 +271,8 @@ export interface ThreadWorktreeDto {
    * the idle TTL; null (or absent) while it is live.
    */
   removedReason?: WorktreeRemovalReason | null
+  /** The most recent reason the worktree's spec could not be stored as a draft. */
+  specRefusal?: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null
 }
 
 /** worktree-cleanup US-004/US-009: the two reasons a runner removes a thread worktree (mirrors `WorktreeRemovalReason`). */

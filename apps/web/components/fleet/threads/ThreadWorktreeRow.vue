@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { handoffActionState, showDraftBanner, showStaleBanner, worktreeRemoved } from '~/lib/thread-handoff'
+import { specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
@@ -32,6 +33,7 @@ const repoLabel = computed(() => props.worktree.repo ?? props.worktree.repoId)
 const prErrorDetail = computed(() => props.worktree.lastWrite?.kind === 'published' ? props.worktree.lastWrite.pr?.detail ?? null : null)
 /** worktree-cleanup US-009: a removed row names why it went; an absent reason reads as the idle-TTL removal. */
 const removedNotice = computed(() => t(`fleet.threads.worktrees.removed.${props.worktree.removedReason === 'pr_done' ? 'prDone' : 'idle'}`))
+const refusalNotice = computed(() => specRefusalNotice(props.worktree))
 /** Branch fix B5: the draft banner's Discard, offered to a creator when the stale banner is not already showing one. */
 const draftDiscardOpen = ref(false)
 const draftDiscardState = computed(() => handoffActionState(props.thread, props.worktree, props.messages, 'discard'))
@@ -53,6 +55,7 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       <span class="text-xs text-muted-foreground" data-testid="thread-worktree-written">{{ t('fleet.threads.worktrees.writtenFiles', { count: props.worktree.writtenPaths.length }) }}</span>
       <!-- worktree-cleanup US-009: a removed worktree says why it went and offers nothing to act on. -->
       <span v-if="worktreeRemoved(props.worktree)" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
+      <span v-if="refusalNotice" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-spec-refused">{{ t(refusalNotice.key, refusalNotice.params ?? {}) }}</span>
     </header>
     <FleetThreadsThreadPrStatus
       :slug="props.slug"
