@@ -43,7 +43,7 @@ export function isThreadKind(command: string): command is typeof THREAD_JOB_KIND
  *  `THREAD_STEER` after the five older commands, so their order never moves. */
 export const THREAD_COMMAND_TYPES: readonly ThreadCommandType[] = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH', 'THREAD_STEER'];
 
-export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
+export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100, maxWorktrees: 100 } as const;
 
 /** Mirror of the package's THREAD_IMAGE_LIMITS; the API runtime image does not ship workspace values. */
 export const THREAD_IMAGE_LIMITS = {
