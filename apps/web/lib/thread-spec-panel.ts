@@ -110,7 +110,7 @@ export function specRefusalNotice(worktree: ThreadWorktreeDto): { key: string; p
   if (refusal == null || worktreeRemoved(worktree)) return null
 
   if (refusal.reason === 'too_large') {
-    return refusal.bytes === null
+    return refusal.bytes == null
       ? { key: 'fleet.threads.specRefusal.tooLargeNoSize' }
       : { key: 'fleet.threads.specRefusal.tooLarge', params: { size: Math.ceil(refusal.bytes / 1024) } }
   }

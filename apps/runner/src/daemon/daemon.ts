@@ -427,7 +427,12 @@ async function startOwnedDaemon(
       log.warn('disk usage measurement failed', { error: errorMessage(error) });
     }
   };
-  await pruneThreadAssets();
+  // Review R-M1: the startup pass (archived prune, idle checks, `git gc --auto`, the disk walk) runs beside the sync
+  // loop rather than before it, so a slow pass does not hold back enrolment and the first sync. Its removals and disk
+  // measurement ride whichever sync follows. `housekeeping` (below) adopts it, so the interval skips a second
+  // overlapping pass and `stop()` waits for it as for any other pass.
+  const startupPrune = pruneThreadAssets()
+    .catch((error: unknown) => { log.warn('runner housekeeping failed', { error: errorMessage(error) }); });
   const capacity = new CapacityTracker(client, log);
   await capacity.refresh();
   const tokens = new TokenCache({ refreshMarginMs: tuning.tokenRefreshMarginMs, cooldownMs: tuning.tokenCooldownMs });
@@ -604,6 +609,7 @@ async function startOwnedDaemon(
       .finally(() => { housekeeping.delete(task); });
     housekeeping.set(task, done);
   };
+  housekeeping.set(pruneThreadAssets, startupPrune.finally(() => { housekeeping.delete(pruneThreadAssets); }));
   const pruneJobDirs = () => pruneJobs(journal, config, log);
   const timers = [
     setInterval(() => { void capacity.refresh(); }, tuning.capacityRefreshMs),

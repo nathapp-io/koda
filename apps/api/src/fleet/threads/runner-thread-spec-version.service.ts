@@ -178,7 +178,9 @@ export class RunnerThreadSpecVersionService {
     if (!latest) return { ok: false, reason: 'no_worktree' };
     // The runner uploads at the end of every turn, so most uploads repeat the draft the API already holds.
     if (latest.version !== null && latest.sha256 === request.sha256) {
-      await this.recordRefusal(worktree.id, null);
+      // Review A-L2: most uploads repeat the stored draft, so clear only a refusal the row holds. The row was read
+      // before the lock; a refusal recorded in between is cleared by the next unchanged upload, which reads it.
+      if (worktree.specRefusal != null) await this.recordRefusal(worktree.id, null);
       return { ok: true, version: latest.version, created: false };
     }
     const version = (latest.version ?? 0) + 1;

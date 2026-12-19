@@ -180,6 +180,9 @@ async function pruneEntryUnderKey(input: PruneThreadWorktreesInput, ctx: EntryCo
   if (input.nowMs - entry.lastUsedAt <= input.idleTtlMs) return;
   // Idle safety never takes the API's headSha: a done worktree's PR head exception is for done removal only.
   if (!(await worktreeIsSafe(input.git, entry.dir))) return;
+  // Review R-L3: as on the done path, re-read the live threads right before the destructive command; a session
+  // assigned while the safety checks ran would otherwise start on a directory this pass removes.
+  if (input.currentActiveThreadIds().has(threadId)) return;
   await withdraw(input, ctx, 'idle');
 }
 

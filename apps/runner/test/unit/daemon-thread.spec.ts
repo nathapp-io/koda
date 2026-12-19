@@ -372,24 +372,33 @@ describe('US-008 daemon housekeeping wiring', () => {
     }
   });
 
-  test('US-008: startup prune removals ride the first sync with the disk measurement and settle after 2xx', async () => {
+  test('review R-M1: a slow startup prune does not hold back the first sync; its removals and disk measurement ride a later sync and settle after 2xx', async () => {
     const f = await fixture();
     const removal = { threadId: 't1', repoId: 'r1', reason: 'idle' as const };
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
     // Branch fix B2: the daemon records what the worktree phase hands to `onRemoved`, so a later phase of the pass
     // failing cannot lose a removal that already happened.
     const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      await gate;
       input.onRemoved?.([removal]);
       return { removed: [removal] };
     });
     let daemon: DaemonHandle | undefined;
     try {
       daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 600_000 } });
-      await waitFor(() => f.fleet.syncs.length >= 2, { timeoutMs: 10_000 });
+      await waitFor(() => f.fleet.syncs.length >= 1, { timeoutMs: 10_000, message: 'the first sync waited for the startup prune' });
+      expect(f.fleet.syncs[0]).not.toHaveProperty('housekeeping');
 
-      expect(f.fleet.syncs[0].housekeeping?.removedWorktrees).toEqual([removal]);
-      expect(f.fleet.syncs[0].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
-      expect(f.fleet.syncs[1]).not.toHaveProperty('housekeeping');
+      release();
+      await waitFor(() => f.fleet.syncs.some((sync) => sync.housekeeping?.removedWorktrees !== undefined), { timeoutMs: 10_000 });
+      const carrying = f.fleet.syncs.findIndex((sync) => sync.housekeeping?.removedWorktrees !== undefined);
+      expect(f.fleet.syncs[carrying].housekeeping?.removedWorktrees).toEqual([removal]);
+      expect(f.fleet.syncs[carrying].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
+      await waitFor(() => f.fleet.syncs.length >= carrying + 2, { timeoutMs: 10_000 });
+      expect(f.fleet.syncs[carrying + 1]).not.toHaveProperty('housekeeping');
     } finally {
+      release();
       await daemon?.stop();
       spy.mockRestore();
     }

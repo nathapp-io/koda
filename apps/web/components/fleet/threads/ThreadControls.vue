@@ -51,8 +51,18 @@ const showArchive = computed(() => !props.archived && (props.isCreator || props.
 /** The worktrees with work the owner has not published, as the API answers them; spec-only ones count too. */
 const unpublishedWorktrees = computed(() => (props.worktrees ?? []).filter(worktree => worktree.unpublished === true))
 
+/**
+ * Review W-L2: true once the archive route refused with unpublished work. The reopened dialog then offers "Archive
+ * anyway" even when the page could not re-read the worktrees, so the person is not sent back into the same refusal.
+ */
+const refusedUnpublished = ref(false)
+const forceArchive = computed(() => unpublishedWorktrees.value.length > 0 || refusedUnpublished.value)
+
 watch(() => props.archiveReopen ?? 0, (token) => {
-  if (token > 0) archiveOpen.value = true
+  if (token > 0) {
+    refusedUnpublished.value = true
+    archiveOpen.value = true
+  }
 })
 
 function onCapInput(event: Event): void {
@@ -73,7 +83,7 @@ function openArchive(): void {
 }
 
 function closeArchive(): void {
-  archiveOpen.value = false
+  setArchiveOpen(false)
 }
 
 function setCapOpen(value: boolean): void {
@@ -82,6 +92,7 @@ function setCapOpen(value: boolean): void {
 
 function setArchiveOpen(value: boolean): void {
   archiveOpen.value = value
+  if (!value) refusedUnpublished.value = false
 }
 
 function confirmCap(): void {
@@ -95,8 +106,8 @@ function confirmCap(): void {
 }
 
 function confirmArchive(): void {
-  emit('archive', { force: unpublishedWorktrees.value.length > 0 })
-  archiveOpen.value = false
+  emit('archive', { force: forceArchive.value })
+  setArchiveOpen(false)
 }
 </script>
 
@@ -156,9 +167,9 @@ function confirmArchive(): void {
         </DialogHeader>
         <p class="text-sm text-muted-foreground">{{ t('fleet.threads.controls.archiveBody') }}</p>
         <!-- worktree-cleanup US-009: the repository name and its unpublished file count are interpolated text. -->
-        <div v-if="unpublishedWorktrees.length" class="space-y-2" data-testid="thread-archive-unpublished">
+        <div v-if="forceArchive" class="space-y-2" data-testid="thread-archive-unpublished">
           <p class="text-sm font-medium">{{ t('fleet.threads.controls.archiveUnpublishedHead') }}</p>
-          <ul class="space-y-1 text-sm text-muted-foreground">
+          <ul v-if="unpublishedWorktrees.length" class="space-y-1 text-sm text-muted-foreground">
             <li v-for="worktree in unpublishedWorktrees" :key="worktree.id" data-testid="thread-archive-unpublished-worktree">
               <span class="font-medium text-foreground">{{ worktree.repo ?? worktree.repoId }}</span>
               <span class="ms-2">{{ t('fleet.threads.controls.unpublishedFiles', { count: worktree.writtenPaths.length }) }}</span>
@@ -167,7 +178,7 @@ function confirmArchive(): void {
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" @click="closeArchive">{{ t('common.cancel') }}</Button>
-          <Button type="button" data-testid="thread-archive-confirm" @click="confirmArchive">{{ unpublishedWorktrees.length ? t('fleet.threads.controls.archiveAnyway') : t('fleet.threads.controls.confirm') }}</Button>
+          <Button type="button" data-testid="thread-archive-confirm" @click="confirmArchive">{{ forceArchive ? t('fleet.threads.controls.archiveAnyway') : t('fleet.threads.controls.confirm') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

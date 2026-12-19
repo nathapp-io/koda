@@ -70,6 +70,11 @@ describe('US-006 specRefusalNotice', () => {
     expect(specRefusalNotice(refused('too_large'))).toEqual({ key: 'fleet.threads.specRefusal.tooLargeNoSize' })
   })
 
+  test('review W-L1: a too-large refusal whose bytes field is missing uses the size-less key, never NaN', () => {
+    const partial = worktree({ specRefusal: { reason: 'too_large', at: '2026-12-19T08:00:00.000Z' } as unknown as ThreadWorktreeDto['specRefusal'] })
+    expect(specRefusalNotice(partial)).toEqual({ key: 'fleet.threads.specRefusal.tooLargeNoSize' })
+  })
+
   test('AC-3: maps every other refusal reason to its localized key', () => {
     expect(specRefusalNotice(refused('not_text'))).toEqual({ key: 'fleet.threads.specRefusal.notText' })
     expect(specRefusalNotice(refused('unreadable'))).toEqual({ key: 'fleet.threads.specRefusal.unreadable' })

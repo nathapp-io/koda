@@ -309,11 +309,20 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
   });
 
   it('US-002 AC-11: the upload of an unchanged draft clears any stored refusal too', async () => {
-    const h = setup({ latest: { version: 2, sha256: sha('abc') } });
+    const refused = { ...WORKTREE, specRefusal: { reason: 'too_large' as const, bytes: 300_000, at: '2026-12-19T00:00:00.000Z' } };
+    const h = setup({ latest: { version: 2, sha256: sha('abc') }, worktrees: [refused] });
 
     await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
 
     expect(h.versions.setRefusal).toHaveBeenCalledExactlyOnceWith('w1', null);
+  });
+
+  it('review A-L2: the upload of an unchanged draft with no stored refusal writes nothing', async () => {
+    const h = setup({ latest: { version: 2, sha256: sha('abc') }, worktrees: [{ ...WORKTREE, specRefusal: null }] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
+
+    expect(h.versions.setRefusal).not.toHaveBeenCalled();
   });
 
   it('US-002 AC-14: a too_large upload naming a repository with no live worktree answers too_large and records nothing', async () => {

@@ -719,7 +719,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         await db.threadWorktree.updateMany({ where: { threadId, repoId: { in: line.staleRepoIds } }, data: { stale: true } });
         await db.threadWorktree.updateMany({ where: { threadId, repoId: { notIn: line.staleRepoIds } }, data: { stale: false } });
       } else if (line.stale === true) {
-        const worktrees = await db.threadWorktree.findMany({ where: { threadId }, select: { id: true }, take: 2 });
+        // Review A-L1: a removed row (cleanup pass) is not a checkout; only live rows can be the sole one.
+        const worktrees = await db.threadWorktree.findMany({ where: { threadId, removedAt: null }, select: { id: true }, take: 2 });
         if (worktrees.length === 1) await db.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data: { stale: true } });
         else this.logger.warn('thread ingest: stale without worktree');
       } else {
@@ -913,7 +914,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     const db = this.prisma.client;
     const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: THREAD_WITH_WORKTREES });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
-    const worktrees = (thread.worktrees ?? []).map(mapThreadWorktree);
+    // Review A-L1: a removed row (cleanup pass) has no checkout to have written or published anything.
+    const worktrees = (thread.worktrees ?? []).filter((row) => row.removedAt === null).map(mapThreadWorktree);
     const worktree = line.repoId !== undefined ? worktrees.find((row) => row.repoId === line.repoId) : worktrees.length === 1 ? worktrees[0] : undefined;
     if (!worktree) {
       this.logger.warn('thread ingest: write line has no worktree');

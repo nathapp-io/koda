@@ -258,7 +258,8 @@ export class ThreadJobEffects {
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
     const repoId = (command.payload as { repoId?: unknown } | null)?.repoId;
     const worktrees = await this.prisma.client.threadWorktree.findMany({
-      where: { threadId, ...(typeof repoId === 'string' ? { repoId } : {}) }, select: { id: true }, take: 2,
+      // Review A-L1: only a live row (not removed by the cleanup pass) can take the refusal.
+      where: { threadId, removedAt: null, ...(typeof repoId === 'string' ? { repoId } : {}) }, select: { id: true }, take: 2,
     });
     if (worktrees.length === 1) {
       await this.prisma.client.threadWorktree.updateMany({ where: { id: worktrees[0].id }, data });

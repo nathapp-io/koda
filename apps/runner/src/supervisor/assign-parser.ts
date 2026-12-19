@@ -159,8 +159,10 @@ export function cleanThreadWorktree(entry: unknown, allowLocalCloneUrls: boolean
   if (!isObj(entry)) return null;
   const { repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef, provider, host } = entry;
   if (!text(repoId, 64) || !checked(() => assertSegment('repoId', repoId))) return null;
-  // Worktree paths identify a single repository owner, not GitLab group/subgroup paths.
-  if (typeof owner !== 'string' || owner.includes('/') || !checked(() => assertOwner(owner))) return null;
+  // Review R-M2: a GitLab group/subgroup owner (`group/sub`) is a valid owner here, as in v0.5.14. The worktree path
+  // (`threadProjectWorktreeDir`) takes one owner segment, so preparing that one worktree is refused on its own; the
+  // other worktrees of the session still start. Refusing it here would reject the whole ASSIGN.
+  if (typeof owner !== 'string' || !checked(() => assertOwner(owner))) return null;
   if (typeof name !== 'string' || !checked(() => assertSegment('repo name', name))) return null;
   if (!plain(defaultBranch, 255)) return null;
   if (typeof cloneUrl !== 'string' || !checked(() => assertCloneUrl(cloneUrl, { allowLocalCloneUrls }))) return null;

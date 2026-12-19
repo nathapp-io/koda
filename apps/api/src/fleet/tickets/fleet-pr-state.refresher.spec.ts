@@ -228,13 +228,16 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
   });
 
-  it('closes a worktree PR the forge reports gone (404) with no head', async () => {
+  // Review A-M1: a 404 means the repository moved or the App lost access far more often than a closed PR (GitHub PRs
+  // cannot be deleted), and `closed` would offer the worktree for pr_done removal. The worktree keeps its state.
+  it('leaves a worktree PR the forge cannot find (404) unchanged and records the attempt', async () => {
     threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7, { prState: 'open', prHeadSha: 'abc' })]);
     github.getPullRequest.mockResolvedValue(null);
 
-    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 0, failedRepos: 0 });
 
-    expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 7, 'closed', null);
+    expect(threads.setWorktreePrState).not.toHaveBeenCalled();
+    expect(threads.touchWorktreePrRefresh.mock.calls).toEqual([[['w1']]]);
   });
 
   // Branch fix B3: an unchanged read still records the attempt, which is what rotates a stable prefix of open PRs
