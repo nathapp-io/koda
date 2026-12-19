@@ -64,6 +64,44 @@ describe('thread-worktree domain mapping (US-002)', () => {
     expect(mapped.publishedSha).toBe('s1');
   });
 
+  it('AC-1: maps a stored spec refusal with its reason, byte count, and ISO instant', () => {
+    expect(mapThreadWorktree(row({
+      specRefusalReason: 'too_large', specRefusalBytes: 300000,
+      specRefusedAt: new Date('2026-12-19T08:00:00.000Z'),
+    })).specRefusal).toEqual({ reason: 'too_large', bytes: 300000, at: '2026-12-19T08:00:00.000Z' });
+  });
+
+  it('AC-2: maps null refusal columns to null', () => {
+    expect(mapThreadWorktree(row({ specRefusalReason: null, specRefusalBytes: null, specRefusedAt: null })).specRefusal).toBeNull();
+  });
+
+  it('AC-3: maps absent refusal columns to null', () => {
+    expect(mapThreadWorktree(row()).specRefusal).toBeNull();
+  });
+
+  it('AC-4: ignores an unknown refusal reason', () => {
+    expect(mapThreadWorktree(row({
+      specRefusalReason: 'bogus', specRefusalBytes: 12, specRefusedAt: new Date('2026-12-19T08:00:00.000Z'),
+    })).specRefusal).toBeNull();
+  });
+
+  it('AC-5: does not expose raw refusal persistence columns', () => {
+    const mapped = mapThreadWorktree(row({
+      specRefusalReason: 'too_large', specRefusalBytes: 12, specRefusedAt: new Date('2026-12-19T08:00:00.000Z'),
+    }));
+    expect(mapped).not.toHaveProperty('specRefusalReason');
+    expect(mapped).not.toHaveProperty('specRefusalBytes');
+    expect(mapped).not.toHaveProperty('specRefusedAt');
+  });
+
+  it('AC-7: preserves every existing row field while adding a null refusal', () => {
+    expect(mapThreadWorktree(row()).specRefusal).toBeNull();
+    expect(mapThreadWorktree(row())).toMatchObject({
+      repo: 'acme/app', lastWrite: { kind: 'published', jobId: 'j1' }, publishedSha: 's1',
+      publishedSpecSha256: null, removedAt: null, removedReason: null, unpublished: true,
+    });
+  });
+
   it('answers repo null and lastWrite null for a row that carries neither', () => {
     const mapped = mapThreadWorktree(row({ repo: null, lastWrite: null }));
     expect(mapped.repo).toBeNull();
