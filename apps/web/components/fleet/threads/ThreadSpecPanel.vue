@@ -125,7 +125,7 @@ function chooseWorktree(repoId: string): void {
       </Button>
     </div>
 
-    <p v-if="failed" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
+    <p v-if="failed && tab !== 'flow'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
       {{ t('fleet.threads.specPanel.loadFailed') }}
     </p>
 

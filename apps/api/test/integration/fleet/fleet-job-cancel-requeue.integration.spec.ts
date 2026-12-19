@@ -51,6 +51,11 @@ describeIntegration('fleet job cancel and requeue (PG)', () => {
     await expect(expectGuardActive(app)).resolves.toBeUndefined();
   });
 
+  it('US-002 AC-1: new rows default both cancellation requester fields to null', async () => {
+    const job = await insertJob('c-requester-defaults');
+    expect(job).toEqual(expect.objectContaining({ cancelRequestedById: null, cancelRequestedByType: null }));
+  });
+
   it('cancels a QUEUED job on the server', async () => {
     const job = await insertJob('c-queued');
     await post('dev', job.id, 'cancel').expect(200);

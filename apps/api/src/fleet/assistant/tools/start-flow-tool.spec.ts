@@ -279,6 +279,27 @@ describe('koda_start_flow preview (US-008)', () => {
     expect(failure.refusalText).toContain('acme/app');
   });
 
+  it('AC-10: accepts a published spec when no draft hash is stored', async () => {
+    const thread = threadOf({
+      worktrees: [worktree({ latestSpecSha256: null, publishedSpecSha256: SPEC_HASH_APP })],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    await expect(previewOf(tool, context, {})).resolves.toContain('acme/app');
+  });
+
+  it('AC-11: refuses a non-null draft hash that differs from the published spec, naming the repository', async () => {
+    const thread = threadOf({
+      worktrees: [worktree({ latestSpecSha256: '3'.repeat(64), publishedSpecSha256: SPEC_HASH_APP })],
+    } as Partial<ChatThreadDetail>);
+    const { tool, context } = harness({ thread });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(failure.reason).toBe('unpublished');
+    expect(failure.refusalText).toContain('acme/app');
+  });
+
   it('AC-4: refuses a worktree whose latest spec hash differs from the published one', async () => {
     const thread = threadOf({
       worktrees: [{ ...worktree(), latestSpecSha256: '3'.repeat(64) }],

@@ -30,10 +30,23 @@ export interface PrepareProjectWorktreesInput {
   readonly worktrees: readonly ThreadWorktreeAssign[];
   readonly allowLocalCloneUrls?: boolean;
   readonly isCancelled?: () => boolean;
+  /**
+   * US-006 (R-L4): aborted when the open that asked for these worktrees is cancelled. It stops the loop like
+   * `isCancelled` does, reaches the credential wait as its cancellation check, and goes on to the clone and the fetch.
+   */
+  readonly signal?: AbortSignal;
   /** Operator lines only: a worktree that cannot be prepared is told to the agent through `list_repos`. */
   readonly log?: Pick<Logger, 'warn'>;
   /** The one-worktree step; production's `prepareThreadWorktree`, a spec's double. */
   readonly prepareWorktree?: (input: PrepareThreadWorktreeInput) => Promise<ThreadWorktreeResult>;
+}
+
+/**
+ * US-006: the caller's own check, or the open's signal — a credential wait and the loop over the worktrees both stop
+ * when either says stop.
+ */
+function cancellationOf(input: Pick<PrepareProjectWorktreesInput, 'isCancelled' | 'signal'>): () => boolean {
+  return () => input.isCancelled?.() === true || input.signal?.aborted === true;
 }
 
 /** One worktree this session can use. */
@@ -168,9 +181,10 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
   try {
     let credentialHelper: string | null = null;
     try {
+      // US-006: the credential wait stops on the open's signal too, so a cancelled open does not hold a wanted token.
       const acquired = await input.credentials.acquireRepo(
         input.row, { repoId, cloneUrl },
-        { wait: true, ...(input.isCancelled === undefined ? {} : { isCancelled: input.isCancelled }) },
+        { wait: true, isCancelled: cancellationOf(input) },
       );
       if (!acquired.ok) return { ok: false, reason: `token: ${acquired.reason}` };
       credentialHelper = acquired.credentials.helper;
@@ -196,6 +210,7 @@ async function prepareOne(input: PrepareProjectWorktreesInput, worktree: ThreadW
       feature,
       dir,
       ...(input.allowLocalCloneUrls === undefined ? {} : { allowLocalCloneUrls: input.allowLocalCloneUrls }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     if (!result.ok) {
       const kept = await leftoverRegistration(input, { repoId, repoDir, dir }, registered);
@@ -253,7 +268,7 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
   const unavailable: ProjectWorktreeFailure[] = [];
   const staleRepoIds: string[] = [];
   for (const worktree of input.worktrees) {
-    if (input.isCancelled?.() === true) break;
+    if (cancellationOf(input)()) break;
     const release = await preparationLocks.acquire(preparationKey(input.homeDir, input.threadId, worktree.repoId));
     try {
       const result = await prepareOne(input, worktree);

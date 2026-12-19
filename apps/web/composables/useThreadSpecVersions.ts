@@ -37,6 +37,7 @@ export function useThreadSpecVersions(slug: string, threadId: string): ThreadSpe
    * arrives afterwards must not overwrite the worktree the person is looking at now.
    */
   let generation = 0
+  let loadedRepoId: string | null = null
 
   const list = (repoId: string): string =>
     apiPath`/projects/${slug}/threads/${threadId}/worktrees/${repoId}/spec-versions`
@@ -47,8 +48,11 @@ export function useThreadSpecVersions(slug: string, threadId: string): ThreadSpe
     const mine = ++generation
     loading.value = true
     failed.value = false
-    latest.value = null
-    baseline.value = null
+    if (loadedRepoId !== worktree.repoId) {
+      latest.value = null
+      baseline.value = null
+    }
+    loadedRepoId = worktree.repoId
     try {
       const versions = await $api.get<ThreadSpecVersionSummary[]>(list(worktree.repoId))
       if (mine !== generation) return

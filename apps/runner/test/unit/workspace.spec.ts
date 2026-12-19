@@ -159,6 +159,41 @@ describe('ensureClone', () => {
     const base = await tmp.make('ws');
     await expect(ensureClone(g, { repoDir: join(base, 'w', 'r'), cloneUrl: `file://${join(base, 'missing.git')}`, identity, allowLocalCloneUrls: true })).rejects.toThrow(/git clone failed/);
   });
+  test('US-006: the open signal reaches every git call of a clone, including the credential helper config', async () => {
+    const git = recordingGit();
+    const cancel = new AbortController();
+    const repoDir = join(await tmp.make('ws'), 'w', 'r');
+
+    await ensureClone(git, {
+      repoDir, cloneUrl: 'https://github.com/acme/app.git', identity, credentialHelper: '/job/git-cred', signal: cancel.signal,
+    });
+
+    const command = ({ args }: { args: readonly string[] }): string => args.slice(0, 3).join(' ');
+    expect(git.calls.map(command)).toEqual([
+      'clone -- https://github.com/acme/app.git',
+      `config user.name ${identity.name}`,
+      `config user.email ${identity.email}`,
+      'config --local --replace-all',
+      'config --local --add',
+    ]);
+    expect(git.calls.every(({ options }) => options.signal === cancel.signal)).toBe(true);
+  });
+  test('US-006: an existing clone reads and repoints origin with the open signal, and adds none without one', async () => {
+    const base = await tmp.make('ws');
+    const origin = await makeOrigin(base, 'o', { files: { 'a.txt': '1' } });
+    const repoDir = join(base, 'work', 'acme', 'app');
+    await ensureClone(g, { repoDir, cloneUrl: origin.url, identity, allowLocalCloneUrls: true });
+    const git = recordingGit();
+    const cancel = new AbortController();
+
+    await ensureClone(git, { repoDir, cloneUrl: 'https://github.com/acme/app.git', identity: { name: 'other', email: 'o@x' }, signal: cancel.signal });
+    expect(git.calls.map(({ args }) => args[0])).toEqual(['remote', 'remote', 'config', 'config']);
+    expect(git.calls.every(({ options }) => options.signal === cancel.signal)).toBe(true);
+
+    const plain = recordingGit();
+    await ensureClone(plain, { repoDir, cloneUrl: 'https://github.com/acme/app.git', identity });
+    expect(plain.calls.every(({ options }) => options.signal === undefined)).toBe(true);
+  });
 });
 
 describe('cleanWorkspace (design §2 step 2)', () => {

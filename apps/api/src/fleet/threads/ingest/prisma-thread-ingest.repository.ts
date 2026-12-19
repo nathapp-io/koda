@@ -202,8 +202,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               threadChanged = true;
             }
             else if (isWriteLine(line)) {
-              const publication = await this.foldWriteLine(batch, threadId, line);
-              if (publication) publications.push(publication);
+              const folded = await this.foldWriteLine(batch, threadId, line);
+              if (folded.publication) publications.push(folded.publication);
+              if (folded.noteId) messageIds.add(folded.noteId);
               threadChanged = true;
             }
             else if (line.type === 'mcp_catalog') {
@@ -900,8 +901,15 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
    * Folds one write-path line (fleet S5a §4) into the addressed worktree row: its write state, its PR and its review
    * live there since thread-grow-in-place US-003/US-016. The caller holds the thread row lock, so the row read here is
    * the one the single update writes back over.
+   *
+   * review-deferred-lows US-005: a result line (`published`, `publish_failed`, `discarded`, `discard_failed`) that
+   * resolves to no worktree of the thread is noted on the transcript instead of dropped with only a warn. The note's
+   * id answers the caller so it joins the batch's `messageIds` and its message live event is published. A `write_doc`
+   * line carries no outcome and keeps the warn alone.
    */
-  private async foldWriteLine(batch: ThreadIngestBatch, threadId: string, line: WriteLine): Promise<ThreadSpecPublishedEvent | null> {
+  private async foldWriteLine(
+    batch: ThreadIngestBatch, threadId: string, line: WriteLine,
+  ): Promise<{ publication: ThreadSpecPublishedEvent | null; noteId: string | null }> {
     const db = this.prisma.client;
     const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: THREAD_WITH_WORKTREES });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
@@ -909,7 +917,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     const worktree = line.repoId !== undefined ? worktrees.find((row) => row.repoId === line.repoId) : worktrees.length === 1 ? worktrees[0] : undefined;
     if (!worktree) {
       this.logger.warn('thread ingest: write line has no worktree');
-      return null;
+      return { publication: null, noteId: line.type === 'write_doc' ? null : await this.noteUnmatchedResult(threadId, line.type) };
     }
     const previousSha = worktree.publishedSha;
     const previousPrNumber = worktree.prNumber;
@@ -927,10 +935,23 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // update with empty data. The caller still marks the thread changed, so the live event is emitted.
     const data = this.worktreePatchData(patch);
     if (Object.keys(data).length > 0) await db.threadWorktree.updateMany({ where: { id: worktree.id }, data });
-    return line.type === 'published' ? {
-      threadId, repoId: worktree.repoId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
-      ...(line.pr !== undefined ? { pr: line.pr } : {}),
-    } : null;
+    return {
+      publication: line.type === 'published' ? {
+        threadId, repoId: worktree.repoId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
+        ...(line.pr !== undefined ? { pr: line.pr } : {}),
+      } : null,
+      noteId: null,
+    };
+  }
+
+  /** US-005: the system note one unmatched result line leaves on the thread. Caller holds the thread row lock. */
+  private async noteUnmatchedResult(threadId: string, type: Exclude<WriteLine['type'], 'write_doc'>): Promise<string> {
+    const seq = await this.allocateSeq(threadId);
+    const message = await this.prisma.client.chatMessage.create({ data: {
+      threadId, seq, role: 'system', status: 'complete',
+      content: `Runner reported a ${type} result that matches no worktree of this thread; it was not recorded.`,
+    } });
+    return message.id;
   }
 
   /**

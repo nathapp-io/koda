@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ThreadOpenWorktreeResponse, ThreadWorktreeAssign } from '@nathapp/fleet-protocol';
-import type { Git } from '../../src/executor/git';
+import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createGit } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { CredentialBroker } from '../../src/credentials/broker';
@@ -18,11 +18,12 @@ import { prepareProjectWorktrees, ProjectWorktreeSet, type ProjectWorktreeEntry 
 import { threadMetaPath, threadProjectDir, threadProjectWorktreeDir } from '../../src/thread/thread-paths';
 import { writeThreadMeta, type PrepareThreadWorktreeInput, type ThreadMetaWorktree, type ThreadWorktreeResult } from '../../src/thread/thread-worktree';
 import { buildProjectThreadTools } from '../../src/thread/tools';
-import { openWorktreeTool, type OpenWorktreeToolContext } from '../../src/thread/tools/open-worktree';
+import { openWorktreeTool, type OpenThreadWorktreeFn, type OpenWorktreeToolContext } from '../../src/thread/tools/open-worktree';
 import type { ThreadToolContext } from '../../src/thread/tools/types';
 import { writeDocTool } from '../../src/thread/tools/write-doc';
 import { assignFor } from '../helpers/assign';
 import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
+import { waitFor } from '../helpers/wait';
 
 /**
  * US-012: `koda_open_worktree` opens one worktree of a PROJECT thread through the runner's open route, prepares it
@@ -37,6 +38,10 @@ const threadId = 't1';
 const jobId = 'j-open';
 const leaseEpoch = 3;
 const APP = { repoId: 'r-app', owner: 'acme', name: 'app' } as const;
+const openedWorktree: ThreadWorktreeAssign = {
+  repoId: APP.repoId, owner: APP.owner, name: APP.name, defaultBranch: 'main',
+  cloneUrl: 'https://github.com/acme/app.git', feature: 'f', baseRef: 'main',
+};
 
 interface SetupOptions {
   /** The route's answer for one call; the default is a newly created worktree of acme/app on the asked feature. */
@@ -47,6 +52,14 @@ interface SetupOptions {
   readonly worktrees?: readonly ProjectWorktreeEntry[];
   /** The one-worktree step, when a test replaces it. */
   readonly prepareWorktree?: (input: PrepareThreadWorktreeInput) => Promise<ThreadWorktreeResult>;
+  /** US-006: a git that blocks a clone or a fetch, instead of the real one. */
+  readonly git?: Git;
+  /** US-006: the route itself, when a test observes its arguments or keeps it pending instead of the loopback stub. */
+  readonly openThreadWorktree?: OpenThreadWorktreeFn;
+  /** US-006: the session's own signal, aborted when the session closes or halts. */
+  readonly sessionSignal?: AbortSignal;
+  /** Tests whether an absent policy keeps the production-local-clone default. */
+  readonly omitAllowLocalCloneUrls?: boolean;
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -94,14 +107,16 @@ async function setup(options: SetupOptions = {}) {
     async dropRepo(_row: unknown, repoId: string) { calls.push(`drop:${repoId}`); },
   };
   const worktrees = new ProjectWorktreeSet(options.worktrees ?? []);
+  const mutex = new RepoMutex();
   const context: OpenWorktreeToolContext = {
-    git: createGit(), mutex: new RepoMutex(), credentials, row, homeDir, workspaceRoot, threadId,
+    git: options.git ?? createGit(), mutex, credentials, row, homeDir, workspaceRoot, threadId,
     identity: { owner: APP.owner, repo: APP.name },
     worktrees,
-    openThreadWorktree: (args) => client.openThreadWorktree(args),
-    allowLocalCloneUrls: true,
+    openThreadWorktree: options.openThreadWorktree ?? ((args) => client.openThreadWorktree(args)),
+    ...(options.omitAllowLocalCloneUrls === true ? {} : { allowLocalCloneUrls: true }),
     log: createMemoryLogger(),
     ...(options.prepareWorktree === undefined ? {} : { prepareWorktree: options.prepareWorktree }),
+    ...(options.sessionSignal === undefined ? {} : { sessionSignal: options.sessionSignal }),
   };
   contexts.push(async () => {
     server.stop(true);
@@ -109,13 +124,16 @@ async function setup(options: SetupOptions = {}) {
     await rm(root, { recursive: true, force: true });
   });
   return {
-    root, homeDir, workspaceRoot, origin, requests, calls, worktrees, context, client, row,
+    root, homeDir, workspaceRoot, origin, requests, calls, worktrees, context, client, row, mutex,
     dir: threadProjectWorktreeDir(homeDir, threadId, APP.owner, APP.name),
     cloneDir: repoDirFor(workspaceRoot, APP.owner, APP.name),
     worktreeOf,
-    run: (input: unknown) => openWorktreeTool(context).run(input, {
-      sessionId: 's1', toolCallId: 'call1', signal: new AbortController().signal,
+    /** A call with a turn, as the session makes it: `signal` aborts when the turn is cancelled or times out. */
+    run: (input: unknown, signal: AbortSignal = new AbortController().signal) => openWorktreeTool(context).run(input, {
+      sessionId: 's1', toolCallId: 'call1', signal,
     }),
+    /** US-006: a call with no tool context at all, as a caller that supplies no abort signals makes it. */
+    runWithoutContext: (input: unknown) => openWorktreeTool(context).run(input),
     seedMeta: (entries: readonly ThreadMetaWorktree[]) => writeThreadMeta(homeDir, threadId, { worktrees: entries }),
     async meta(): Promise<Record<string, unknown> | null> {
       const text = await readFile(threadMetaPath(homeDir, threadId), 'utf8').catch(() => null);
@@ -232,6 +250,267 @@ describe('koda_open_worktree (US-012)', () => {
     await c.run({ repo: 'acme/app', feature: 'f', baseRef: 'release/1.0' });
 
     expect(c.requests[0]?.body).toEqual({ repo: 'acme/app', feature: 'f', baseRef: 'release/1.0' });
+  });
+
+  test('US-007 AC-8/9: refuses a malformed opened worktree without preparation', async () => {
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      answer: () => ({ ok: true, created: true, worktree: { ...openedWorktree, host: 'x'.repeat(256) } }),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'unexpected' }; },
+    });
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+    expect(result).toEqual({ content: 'open worktree refused: invalid worktree', isError: true });
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-007 AC-10/14: refuses an answer for a different repository without preparation', async () => {
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      answer: () => ({ ok: true, created: true, worktree: { ...openedWorktree, owner: 'acme', name: 'other' } }),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'unexpected' }; },
+    });
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+    expect(result).toEqual({ content: 'open worktree refused: invalid worktree', isError: true });
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-007 AC-11: refuses a local clone URL when the context policy is unset', async () => {
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      omitAllowLocalCloneUrls: true,
+      answer: () => ({ ok: true, created: true, worktree: { ...openedWorktree, cloneUrl: 'file:///tmp/r.git' } }),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'unexpected' }; },
+    });
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+    expect(result).toEqual({ content: 'open worktree refused: invalid worktree', isError: true });
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-007 AC-15: surfaces the route worktree_limit refusal', async () => {
+    const c = await setup({ answer: () => ({ ok: false, reason: 'worktree_limit' }) });
+    expect(await c.run({ repo: 'acme/app', feature: 'f' })).toEqual({ content: 'open worktree refused: worktree_limit', isError: true });
+  });
+});
+
+/**
+ * US-006 (R-L4): the open follows the turn's abort signal — the route call, the clone and the fetch stop with it, and
+ * nothing is left locked. The route double behaves as the HTTP client does: pending until its signal aborts.
+ */
+describe('koda_open_worktree abort signal (US-006)', () => {
+  type OpenArgs = Parameters<OpenThreadWorktreeFn>[0];
+
+  /** The open's answer, or null when it has not settled in time — an open that was never told the turn was cancelled. */
+  async function settledWithin<T>(running: Promise<T>, ms = 2_000): Promise<T | null> {
+    return Promise.race([running, Bun.sleep(ms).then(() => null)]);
+  }
+
+  /**
+   * The route, as `ServerClient.openThreadWorktree` behaves: it stays pending, and rejects when the signal it was given
+   * aborts. Given no signal it never learns of the abort, so it stays pending for good.
+   */
+  function pendingOpen(seen: OpenArgs[]): OpenThreadWorktreeFn {
+    return (args) => {
+      seen.push(args);
+      return new Promise<never>((_resolve, reject) => {
+        const signal = args.signal;
+        if (signal === undefined) return;
+        if (signal.aborted) { reject(new Error('turn aborted')); return; }
+        signal.addEventListener('abort', () => reject(new Error('turn aborted')), { once: true });
+      });
+    };
+  }
+
+  /**
+   * A git that blocks one command until the signal it was given aborts and then fails, as `createGit` kills the child
+   * and the call fails. A blocked call given no signal fails at once and says so, so a missing signal is not mistaken
+   * for a cancelled one.
+   */
+  function abortBlockedGit(blocked: 'clone' | 'fetch') {
+    const calls: { args: readonly string[]; options: GitOptions }[] = [];
+    const started = Promise.withResolvers<void>();
+    const block = (command: string, signal: AbortSignal | undefined): Promise<never> => new Promise<never>((_resolve, reject) => {
+      if (signal === undefined) { reject(new Error(`${command} call had no signal`)); return; }
+      const stopped = () => reject(new Error(`${command} stopped by its signal`));
+      if (signal.aborted) { stopped(); return; }
+      signal.addEventListener('abort', stopped, { once: true });
+    });
+    const answer = async (args: readonly string[], options: GitOptions): Promise<GitResult> => {
+      calls.push({ args, options });
+      if (args[0] === blocked) {
+        started.resolve();
+        return await block(args[0], options.signal);
+      }
+      // A clone that succeeds leaves the `.git` the next `isClone` check looks for, as the real one does.
+      if (args[0] === 'clone') await mkdir(join(String(args.at(-1)), '.git'), { recursive: true });
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const git: Git = {
+      run: (args, options) => answer(args, options),
+      async ok(args, options) {
+        const result = await answer(args, options);
+        if (result.code !== 0) throw new Error(result.stderr);
+        return result.stdout;
+      },
+    };
+    return {
+      git, calls, started: started.promise,
+      /** The signal the blocked command was given, when the command ran at all. */
+      signalFor: (command: string) => calls.find(({ args }) => args[0] === command)?.options.signal,
+    };
+  }
+
+  test('US-006 AC-1: a run whose turn signal is already aborted answers open cancelled', async () => {
+    const c = await setup();
+
+    const result = await c.run({ repo: 'acme/app', feature: 'f' }, AbortSignal.abort());
+
+    expect(result).toEqual({ content: 'open cancelled', isError: true });
+    expect(c.calls).toEqual([]);
+    expect(existsSync(c.dir)).toBe(false);
+  });
+
+  test('US-006 AC-2: a cancelled run never calls openThreadWorktree', async () => {
+    const seen: OpenArgs[] = [];
+    const c = await setup({ openThreadWorktree: pendingOpen(seen) });
+
+    const result = await settledWithin(c.run({ repo: 'acme/app', feature: 'f' }, AbortSignal.abort()));
+
+    expect(result).toEqual({ content: 'open cancelled', isError: true });
+    expect(seen).toEqual([]);
+    expect(c.requests).toEqual([]);
+  });
+
+  test('US-006 AC-3: the signal openThreadWorktree gets aborts when the turn signal is aborted', async () => {
+    const seen: OpenArgs[] = [];
+    const c = await setup({ openThreadWorktree: pendingOpen(seen) });
+    const turn = new AbortController();
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await waitFor(() => seen.length === 1);
+    expect(seen[0]).toEqual({ jobId, leaseEpoch, repo: 'acme/app', feature: 'f', signal: expect.any(AbortSignal) });
+    expect(seen[0]?.signal?.aborted).toBe(false);
+
+    turn.abort();
+    await running;
+
+    expect(seen[0]?.signal?.aborted).toBe(true);
+  });
+
+  test('US-006 AC-4: the signal openThreadWorktree gets aborts when the session signal is aborted', async () => {
+    const seen: OpenArgs[] = [];
+    const session = new AbortController();
+    const c = await setup({ openThreadWorktree: pendingOpen(seen), sessionSignal: session.signal });
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' });
+    await waitFor(() => seen.length === 1);
+    expect(seen[0]?.signal?.aborted).toBe(false);
+
+    session.abort();
+    await running;
+
+    expect(seen[0]?.signal?.aborted).toBe(true);
+  });
+
+  test('US-006 AC-5: an open aborted while the route is pending answers an error and prepares nothing', async () => {
+    const seen: OpenArgs[] = [];
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      openThreadWorktree: pendingOpen(seen),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'must not run' }; },
+    });
+    const turn = new AbortController();
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await waitFor(() => seen.length === 1);
+    turn.abort();
+    const result = await settledWithin(running);
+
+    expect(result?.isError).toBe(true);
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-006 AC-9: an open aborted during the clone of the real preparation fails', async () => {
+    const turn = new AbortController();
+    const blocked = abortBlockedGit('clone');
+    const c = await setup({ git: blocked.git });
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await blocked.started;
+    turn.abort();
+    const result = await running;
+
+    expect(result).toEqual({ content: 'open worktree failed: workspace: clone stopped by its signal', isError: true });
+    expect(c.worktrees.find('acme/app')).toBeUndefined();
+  });
+
+  test('US-006 AC-10: the repository mutex is released after an open aborted during the clone', async () => {
+    const turn = new AbortController();
+    const blocked = abortBlockedGit('clone');
+    const c = await setup({ git: blocked.git });
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await blocked.started;
+    // The clone runs under the repository's key, so a cancelled open that kept it would block every later one.
+    expect(c.mutex.isLocked('acme/app')).toBe(true);
+
+    turn.abort();
+    const result = await running;
+
+    expect(result.isError).toBe(true);
+    expect(blocked.signalFor('clone')?.aborted).toBe(true);
+    expect(c.mutex.isLocked('acme/app')).toBe(false);
+  });
+
+  test('US-006 AC-11: an open whose route rejects with turn aborted answers the sanitized failure', async () => {
+    const seen: OpenArgs[] = [];
+    const c = await setup({ openThreadWorktree: pendingOpen(seen) });
+    const turn = new AbortController();
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await waitFor(() => seen.length === 1);
+    turn.abort();
+    const result = await settledWithin(running);
+
+    expect(result).toEqual({ content: 'open worktree failed: turn aborted', isError: true });
+  });
+
+  test('US-006 AC-12: an open aborted during the fetch of the real preparation fails', async () => {
+    const turn = new AbortController();
+    const blocked = abortBlockedGit('fetch');
+    const c = await setup({ git: blocked.git });
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await blocked.started;
+    turn.abort();
+    const result = await running;
+
+    expect(result).toEqual({ content: 'open worktree failed: workspace: fetch stopped by its signal', isError: true });
+    expect(blocked.signalFor('fetch')?.aborted).toBe(true);
+  });
+
+  test('US-006 AC-13: the repository mutex is released after an open aborted during the fetch', async () => {
+    const turn = new AbortController();
+    const blocked = abortBlockedGit('fetch');
+    const c = await setup({ git: blocked.git });
+
+    const running = c.run({ repo: 'acme/app', feature: 'f' }, turn.signal);
+    await blocked.started;
+    turn.abort();
+    const result = await running;
+
+    expect(result.isError).toBe(true);
+    expect(blocked.signalFor('fetch')?.aborted).toBe(true);
+    expect(c.mutex.isLocked('acme/app')).toBe(false);
+  });
+
+  test('US-006 AC-14: a call with no tool context and no session signal still opens the worktree', async () => {
+    const c = await setup();
+
+    const result = await c.runWithoutContext({ repo: 'acme/app', feature: 'f' });
+
+    expect(result).toEqual({ content: 'Opened acme/app on feat/f at worktrees/acme/app. Its spec, if one is wanted, is .nax/features/f/spec.md (write_doc with repo acme/app).' });
+    expect(existsSync(c.dir)).toBe(true);
+    expect(c.requests).toHaveLength(1);
   });
 });
 

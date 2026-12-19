@@ -154,37 +154,38 @@ function cleanProjectRepos(v: unknown): ProjectRepoAssign[] | null {
   return out;
 }
 
+/** R-L5: one validated worktree, only the validated fields copied; null when any field fails. */
+export function cleanThreadWorktree(entry: unknown, allowLocalCloneUrls: boolean): ThreadWorktreeAssign | null {
+  if (!isObj(entry)) return null;
+  const { repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef, provider, host } = entry;
+  if (!text(repoId, 64) || !checked(() => assertSegment('repoId', repoId))) return null;
+  // Worktree paths identify a single repository owner, not GitLab group/subgroup paths.
+  if (typeof owner !== 'string' || owner.includes('/') || !checked(() => assertOwner(owner))) return null;
+  if (typeof name !== 'string' || !checked(() => assertSegment('repo name', name))) return null;
+  if (!plain(defaultBranch, 255)) return null;
+  if (typeof cloneUrl !== 'string' || !checked(() => assertCloneUrl(cloneUrl, { allowLocalCloneUrls }))) return null;
+  if (typeof feature !== 'string' || !checked(() => assertFeature(feature))) return null;
+  if (!plain(baseRef, 255)) return null;
+  if (provider !== undefined && provider !== 'github' && provider !== 'gitlab') return null;
+  if (host !== undefined && (typeof host !== 'string' || host.length < 1 || host.length > 255)) return null;
+  return {
+    repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef,
+    ...(provider === undefined ? {} : { provider }),
+    ...(host === undefined ? {} : { host }),
+  };
+}
+
 /**
- * US-011: a PROJECT session's worktrees, one per repository of the project. Like `projectRepos`, every field that
- * reaches a path, a git argv or a clone URL is re-validated, and only the validated fields are copied.
- *
- * branch fix B5: no count ceiling here. The specification puts no limit on a thread's worktrees beyond one per
- * project repository, so a list longer than any fixed number is kept whole.
- *
- * branch fix B4: `provider` (and `host` when given) are the target repository's forge, so a publication of that
- * worktree opens its PR on its own forge instead of the session job's anchor repository's. Both are optional: an
- * older API sends neither and the job's own repository answers the forge as before.
+ * US-011: re-check every PROJECT session worktree and copy only validated fields. The protocol bounds this list.
+ * Provider and host identify the target repository's forge for publication; both remain optional for older APIs.
  */
 function cleanThreadWorktrees(v: unknown, allowLocalCloneUrls: boolean): ThreadWorktreeAssign[] | null {
-  if (!Array.isArray(v)) return null;
+  if (!Array.isArray(v) || v.length > THREAD_LIMITS.maxWorktrees) return null;
   const out: ThreadWorktreeAssign[] = [];
   for (const entry of v) {
-    if (!isObj(entry)) return null;
-    const { repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef, provider, host } = entry;
-    if (!text(repoId, 64) || !checked(() => assertSegment('repoId', repoId))) return null;
-    if (typeof owner !== 'string' || !checked(() => assertOwner(owner))) return null;
-    if (typeof name !== 'string' || !checked(() => assertSegment('repo name', name))) return null;
-    if (!plain(defaultBranch, 255)) return null;
-    if (typeof cloneUrl !== 'string' || !checked(() => assertCloneUrl(cloneUrl, { allowLocalCloneUrls }))) return null;
-    if (typeof feature !== 'string' || !checked(() => assertFeature(feature))) return null;
-    if (!plain(baseRef, 255)) return null;
-    if (provider !== undefined && provider !== 'github' && provider !== 'gitlab') return null;
-    if (host !== undefined && (typeof host !== 'string' || host.length < 1 || host.length > 255)) return null;
-    out.push({
-      repoId, owner, name, defaultBranch, cloneUrl, feature, baseRef,
-      ...(provider === undefined ? {} : { provider }),
-      ...(host === undefined ? {} : { host }),
-    });
+    const cleaned = cleanThreadWorktree(entry, allowLocalCloneUrls);
+    if (cleaned === null) return null;
+    out.push(cleaned);
   }
   return out;
 }

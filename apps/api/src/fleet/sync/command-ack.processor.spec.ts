@@ -3,6 +3,7 @@ import type { FleetCommandRecord, FleetJobRecord } from '../jobs/domain/fleet-jo
 import { CommandAckProcessor } from './command-ack.processor';
 import { mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
 import { currentBookkeepingReason } from '../../action-context/audit-coverage';
+import { CANCEL_CUTOFF_DETAIL } from '../common/protocol';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 
@@ -49,6 +50,14 @@ function makeProcessor(commandRecord: FleetCommandRecord) {
 }
 
 describe('CommandAckProcessor live lists (S1.5 2a)', () => {
+  it('US-002 AC-7: cancel cutoff clears all requester fields in one update', async () => {
+    const cancel = command({ type: 'CANCEL' });
+    const { processor, repo } = makeProcessor(cancel);
+    await processor.process('r1', 'boot-1', [{ commandId: cancel.id, leaseEpoch: 1, result: 'rejected', detail: CANCEL_CUTOFF_DETAIL }], NOW);
+    expect(repo.update).toHaveBeenCalledWith('job-1', {
+      cancelRequestedAt: null, cancelRequestedById: null, cancelRequestedByType: null, cancelReason: null,
+    });
+  });
   it('AC-12: marks pending ASSIGN boot reconciliation on its update', async () => {
     const { processor, repo } = makeProcessor(command());
     repo.findRunnerHeld.mockResolvedValue([{ ...runningJob, state: 'ASSIGNED', runnerBootId: 'old-boot' }]);

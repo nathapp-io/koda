@@ -86,7 +86,7 @@ function cloningGit(): FakeGit {
 const configCalls = (git: FakeGit, key: string): { args: readonly string[]; options: GitOptions }[] =>
   git.calls.filter(({ args }) => args[0] === 'config' && args[1] === key);
 
-async function prepare(git: Git, mutex = noOpMutex, identity: ThreadIdentity = repoIdentity) {
+async function prepare(git: Git, mutex = noOpMutex, identity: ThreadIdentity = repoIdentity, signal?: AbortSignal) {
   return worktreeModule?.prepareThreadWorktree({
     git,
     mutex,
@@ -99,6 +99,7 @@ async function prepare(git: Git, mutex = noOpMutex, identity: ThreadIdentity = r
     threadId,
     baseRef,
     feature,
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
@@ -303,6 +304,30 @@ describe('thread worktree preparation (US-005)', () => {
     expect(git.calls.some(({ args }) => args[0] === 'clone')).toBe(true);
     expect(configCalls(git, 'user.name')).toEqual([]);
     expect(configCalls(git, 'user.email')).toEqual([]);
+  });
+
+  test('US-006 AC-7: a missing clone is created with the open signal on the git clone call', async () => {
+    await rm(repoDir, { recursive: true, force: true });
+    const git = cloningGit();
+    const cancel = new AbortController();
+
+    const result = await prepare(git, noOpMutex, repoIdentity, cancel.signal);
+
+    expect(result?.ok).toBe(true);
+    const clone = git.calls.find(({ args }) => args[0] === 'clone' && args[1] === '--');
+    expect(clone?.options.signal).toBe(cancel.signal);
+  });
+
+  test('US-006 AC-8: the refresh fetch carries the open signal', async () => {
+    const git = fakeGit();
+    const cancel = new AbortController();
+
+    const result = await prepare(git, noOpMutex, repoIdentity, cancel.signal);
+
+    expect(result?.ok).toBe(true);
+    const fetch = git.calls.filter(({ args }) => args[0] === 'fetch');
+    expect(fetch).toHaveLength(1);
+    expect(fetch[0]?.options.signal).toBe(cancel.signal);
   });
 });
 

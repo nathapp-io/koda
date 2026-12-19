@@ -35,16 +35,26 @@ describe('flow thread notes (US-006)', () => {
       .toBe('Flow flow-1 (f) is waiting for an answer at PRD_REVIEW: 2 question(s). Answer them on the flow page.');
   });
 
+  it('AC-8: quotes stop detail and replaces line breaks with one space', () => {
+    expect(flowStoppedNote('flow-1', 'f', 'step_failed', 'first\nsecond'))
+      .toBe('Flow flow-1 (f) stopped: step_failed, detail "first second"');
+  });
+
+  it('AC-9: omits the detail clause when the detail is empty', () => {
+    expect(flowStoppedNote('flow-1', 'f', 'internal_error', ''))
+      .toBe('Flow flow-1 (f) stopped: internal_error');
+  });
+
   it('AC-2: flowStoppedNote cuts a detail longer than 300 characters to its first 300 followed by …', () => {
     const detail = `${'x'.repeat(FLOW_NOTE_DETAIL_MAX)}never-shown`;
     expect(flowStoppedNote('flow-1', 'f', 'step_failed', detail))
-      .toBe(`Flow flow-1 (f) stopped: step_failed — ${'x'.repeat(FLOW_NOTE_DETAIL_MAX)}…`);
+      .toBe(`Flow flow-1 (f) stopped: step_failed, detail "${'x'.repeat(FLOW_NOTE_DETAIL_MAX)}…"`);
   });
 
   it('keeps a stop detail at exactly 300 characters whole', () => {
     const detail = 'x'.repeat(FLOW_NOTE_DETAIL_MAX);
     expect(flowStoppedNote('flow-1', 'f', 'step_failed', detail))
-      .toBe(`Flow flow-1 (f) stopped: step_failed — ${detail}`);
+      .toBe(`Flow flow-1 (f) stopped: step_failed, detail "${detail}"`);
   });
 
   it('omits the detail clause of a stopped note when there is none', () => {

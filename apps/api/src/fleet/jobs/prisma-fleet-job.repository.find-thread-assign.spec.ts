@@ -191,13 +191,13 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
     const action = noteRow({ requestId: 'a1', status: 'executed', result: { text: 'did it' } });
     const { repo } = stub({
       initialMessageId: 'm1', delivered: [action], content: 'go',
-      outcomes: [{ id: 'o1', content: 'Job j1 (RUN f in acme/app) ended FAILED: boom. Cost $0.' }],
+      outcomes: [{ id: 'o1', content: 'Job j1 (RUN f in acme/app) ended FAILED, reason "boom". Cost $0.' }],
     });
 
     const assign = await repo.findThreadAssign('j1');
 
     const note = requestOutcomeNote({ requestId: action.requestId, tool: action.tool, status: action.request.status, result: action.request.result });
-    expect(assign?.initialMessage?.text).toBe(`${DELIVERY_HEADER}\n${note}\nJob j1 (RUN f in acme/app) ended FAILED: boom. Cost $0.\n\ngo`);
+    expect(assign?.initialMessage?.text).toBe(`${DELIVERY_HEADER}\n${note}\nJob j1 (RUN f in acme/app) ended FAILED, reason "boom". Cost $0.\n\ngo`);
   });
 
   it('US-004: reads the batch by the lead and the messages whose batchLeadId is it, ordered by seq', async () => {

@@ -78,7 +78,7 @@ describe('thread limits (US-001)', () => {
   });
 
   it('US-001: the package THREAD_LIMITS holds the pinned protocol caps', () => {
-    expect(pkg.THREAD_LIMITS).toEqual({ messageMaxBytes: 32768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 });
+    expect(pkg.THREAD_LIMITS).toEqual({ messageMaxBytes: 32768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100, maxWorktrees: 100 });
   });
 });
 
@@ -191,5 +191,12 @@ describe('ACP offer rules (thread-agents-modes US-001)', () => {
 
   it('mirrors the three agents the package admits', () => {
     expect(apiThreads.THREAD_AGENTS).toEqual(['claude', 'codex', 'cursor']);
+  });
+});
+
+describe('worktree limit mirror (review-deferred-lows US-005)', () => {
+  it('AC-15: the API THREAD_LIMITS deep-equals the package and maxWorktrees is 100', () => {
+    expect(apiThreads.THREAD_LIMITS).toEqual(pkg.THREAD_LIMITS);
+    expect(apiThreads.THREAD_LIMITS.maxWorktrees).toBe(100);
   });
 });

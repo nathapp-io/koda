@@ -16,6 +16,7 @@ import type {
   ThreadWebTrust,
   ThreadWorktreeAssign,
 } from './index';
+import { THREAD_LIMITS } from './index';
 
 type Expect<T extends true> = T;
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends (<T>() => T extends Y ? 1 : 2) ? true : false;
@@ -131,7 +132,16 @@ type WorktreeForge = Expect<Equal<Pick<ThreadWorktreeAssign, 'provider' | 'host'
 type AssignWorktrees = Expect<Equal<ThreadAssign['worktrees'], ThreadWorktreeAssign[] | undefined>>;
 type AssignTargetRepoId = Expect<Equal<ThreadAssign['targetRepoId'], string | undefined>>;
 type PublishPayload = Expect<Equal<ThreadPublishPayload, { repoId?: string } | { repoId?: string; openPr: true; prBody: string }>>;
-type Refusal = Expect<Equal<ThreadOpenWorktreeRefusal, 'thread_not_project' | 'repo_unknown' | 'repo_not_fetchable' | 'feature_invalid' | 'baseRef_invalid' | 'forbidden' | 'worktree_exists' | 'feature_taken'>>;
+type Refusal = Expect<Equal<ThreadOpenWorktreeRefusal, 'thread_not_project' | 'repo_unknown' | 'repo_not_fetchable' | 'feature_invalid' | 'baseRef_invalid' | 'forbidden' | 'worktree_exists' | 'feature_taken' | 'worktree_limit'>>;
+type WorktreeLimit = Expect<Equal<typeof THREAD_LIMITS['maxWorktrees'], 100>>;
+type ThreadLimits = Expect<Equal<typeof THREAD_LIMITS, {
+  readonly messageMaxBytes: 32_768;
+  readonly maxNativeModels: 32;
+  readonly maxNativeCatalogModels: 256;
+  readonly maxAcpAgents: 8;
+  readonly maxArchivedThreadIds: 100;
+  readonly maxWorktrees: 100;
+}>>;
 type Capability = Expect<Equal<RunnerCapabilities['threadWorktrees'], true | undefined>>;
 type Request = Expect<Equal<ThreadOpenWorktreeRequest, { repo: string; feature: string; baseRef?: string }>>;
 type Response = Expect<Equal<ThreadOpenWorktreeResponse, { ok: true; worktree: ThreadWorktreeAssign; created: boolean } | { ok: false; reason: ThreadOpenWorktreeRefusal }>>;

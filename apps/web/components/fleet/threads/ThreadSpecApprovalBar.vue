@@ -74,6 +74,14 @@ const liveFlow = computed(() => worktrees.value.some(worktree => flowRecords.val
 // W-L3: the caps the API would refuse (empty, zero, negative, over 1000, more than four decimals).
 const invalidCapRepos = computed(() => new Set(worktrees.value.filter(worktree => !isValidBundleCap(caps[worktree.repoId] ?? 10)).map(worktree => worktree.repoId)))
 const startBlocked = computed(() => step.value === 'start' && (liveFlow.value || invalidCapRepos.value.size > 0))
+const blockedReason = computed<null | 'sessionOther' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
+  if (busy.value || worktrees.value.length === 0 || (started.value && liveFlow.value)) return null
+  if (step.value === 'publish' && !ownsLiveSession.value) return 'sessionOther'
+  if (!canAct.value) return 'permission'
+  if (step.value === 'start' && liveFlow.value) return 'liveFlow'
+  if (step.value === 'start' && invalidCapRepos.value.size > 0) return 'capInvalid'
+  return null
+})
 
 // Branch fix B5: native threads inherit their model for both roles; an ACP-backed thread names them explicitly.
 const roleDefaults = computed(() => defaultFlowRoles(props.thread))
@@ -272,7 +280,8 @@ async function submit(): Promise<void> {
     <p v-if="error" role="alert" data-testid="bundle-error">{{ error }}</p>
     <p v-if="waiting" role="status" data-testid="bundle-waiting">{{ t('fleet.threads.specPanel.bar.waiting') }}</p>
     <p v-if="started && liveFlow" role="status" data-testid="bundle-started">{{ t('fleet.threads.specPanel.bar.started') }}</p>
-    <Button type="button" :disabled="busy || worktrees.length === 0 || !canAct || startBlocked" data-testid="bundle-action" @click="submit">
+    <p v-if="blockedReason" id="bundle-action-reason" class="text-xs text-muted-foreground" data-testid="bundle-action-reason">{{ t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) }}</p>
+    <Button type="button" :disabled="busy || worktrees.length === 0 || !canAct || startBlocked" :aria-describedby="blockedReason ? 'bundle-action-reason' : undefined" :title="blockedReason ? t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) : undefined" data-testid="bundle-action" @click="submit">
       {{ step === 'publish' ? t('fleet.threads.specPanel.bar.publish') : t('fleet.threads.specPanel.bar.start') }}
     </Button>
   </section>

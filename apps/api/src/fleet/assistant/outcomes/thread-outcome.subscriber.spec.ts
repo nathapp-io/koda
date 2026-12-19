@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { createMock } from '@golevelup/ts-vitest';
 import type { ITransactionManager } from '@nathapp/nestjs-data';
+import type { PermissionService } from '../../../permissions/permission.service';
 import { FanOutPublisher } from '../../../outbox/fan-out-publisher';
 import { ThreadEventBus } from '../../../live/thread-event-bus';
 import { FLEET_THREAD_OUTCOME, THREAD_WAKE_TEXT, type ThreadOutcomePayload } from '../../common/thread-outcome-events';
@@ -26,7 +27,7 @@ describe('ThreadOutcomeSubscriber', () => {
     eventId: 'j1:3:thread',
     threadId: 't1',
     projectId: 'p1',
-    note: 'Job j1 (RUN f in acme/app) ended FAILED: checkout: no prd.json at ref. Cost $0.',
+    note: 'Job j1 (RUN f in acme/app) ended FAILED, reason "checkout: no prd.json at ref". Cost $0.',
     wake: false,
     requester: { type: 'USER', id: 'u1' },
   };
@@ -37,11 +38,13 @@ describe('ThreadOutcomeSubscriber', () => {
   let emitter: EventEmitter2;
   let publisher: FanOutPublisher;
   let tx: ReturnType<typeof createMock<ITransactionManager>>;
+  let permissions: ReturnType<typeof createMock<PermissionService>>;
   let inTransaction: boolean;
   let ledger: ThreadOutcomeRecord;
 
   beforeEach(() => {
     outcomes = createMock<ThreadOutcomeRepository>();
+    permissions = createMock<PermissionService>({ effectiveKeys: vi.fn(async () => new Set(['thread.message.send'])) });
     bus = new ThreadEventBus();
     emitter = new EventEmitter2();
     publisher = new FanOutPublisher({ recordLastError: vi.fn() });
@@ -58,9 +61,12 @@ describe('ThreadOutcomeSubscriber', () => {
     outcomes.findByEventId.mockResolvedValue(null);
     outcomes.insertSystemNote.mockResolvedValue('m1');
     outcomes.insertOutcome.mockResolvedValue(ledger);
-    outcomes.wakeState.mockResolvedValue({ status: 'ACTIVE', wakePending: false, queuedInput: 0 });
+    outcomes.wakeState.mockResolvedValue({
+      status: 'ACTIVE', wakePending: false, queuedInput: 0, kind: 'PROJECT', projectId: 'thread-project',
+      createdById: 'u1', createdByType: 'USER',
+    });
     outcomes.insertWakeMessage.mockResolvedValue('m2');
-    new ThreadOutcomeSubscriber(publisher, outcomes, tx, bus, emitter).onModuleInit();
+    new ThreadOutcomeSubscriber(publisher, outcomes, tx, bus, emitter, permissions).onModuleInit();
   });
 
   const record = (p: unknown) => ({ id: 'e1', type: FLEET_THREAD_OUTCOME, payload: p });
@@ -84,7 +90,10 @@ describe('ThreadOutcomeSubscriber', () => {
   };
 
   const wakeState = (state: Partial<ThreadWakeState>): void => {
-    outcomes.wakeState.mockResolvedValue({ status: 'ACTIVE', wakePending: false, queuedInput: 0, ...state });
+    outcomes.wakeState.mockResolvedValue({
+      status: 'ACTIVE', wakePending: false, queuedInput: 0, kind: 'PROJECT', projectId: 'thread-project',
+      createdById: 'u1', createdByType: 'USER', ...state,
+    });
   };
 
   afterEach(() => { vi.restoreAllMocks(); });
@@ -187,6 +196,45 @@ describe('ThreadOutcomeSubscriber', () => {
     expect(outcomes.insertWakeMessage).toHaveBeenLastCalledWith(expect.objectContaining({ authorUserId: 'u7', authorType: 'USER' }));
     // The note itself is the event's, never the requester's: only the wake message carries an author.
     expect(outcomes.insertSystemNote).toHaveBeenNthCalledWith(1, 't1', payload.note);
+  });
+
+  it('AC-7: the registered handler inserts a non-creator wake with the requester as author when they hold full send', async () => {
+    const requester = { type: 'AGENT' as const, id: 'agent-2' };
+    wakeState({ createdById: 'u1', createdByType: 'USER', projectId: 'actual-project' });
+    permissions.effectiveKeys.mockResolvedValue(new Set(['thread.message.send']));
+
+    await publish(wakePayload({ requester, projectId: 'event-project' }));
+
+    expect(outcomes.insertWakeMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ authorUserId: requester.id, authorType: requester.type }));
+    expect(permissions.effectiveKeys).toHaveBeenCalledExactlyOnceWith(requester, { projectId: 'actual-project' });
+  });
+
+  it('AC-8/AC-9: own-send only denies wake but keeps note and outcome writes', async () => {
+    wakeState({ createdById: 'u2', createdByType: 'USER' });
+    permissions.effectiveKeys.mockResolvedValue(new Set(['thread.message.send.own']));
+
+    await publish(wakePayload({ requester: { type: 'USER', id: 'u1' } }));
+
+    expect(outcomes.insertWakeMessage).not.toHaveBeenCalled();
+    expect(outcomes.insertSystemNote).toHaveBeenCalledExactlyOnceWith('t1', payload.note);
+    expect(outcomes.insertOutcome).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-10: creator fast path inserts wake without reading effective keys', async () => {
+    await publish(wakePayload());
+
+    expect(outcomes.insertWakeMessage).toHaveBeenCalledTimes(1);
+    expect(permissions.effectiveKeys).not.toHaveBeenCalled();
+  });
+
+  it('AC-11: non-creator keys are read in the thread project, not the event project', async () => {
+    wakeState({ createdById: 'u2', createdByType: 'USER', projectId: 'thread-project' });
+    permissions.effectiveKeys.mockResolvedValue(new Set(['thread.message.send']));
+    const requester = { type: 'USER' as const, id: 'u1' };
+
+    await publish(wakePayload({ requester, projectId: 'event-project' }));
+
+    expect(permissions.effectiveKeys).toHaveBeenCalledExactlyOnceWith(requester, { projectId: 'thread-project' });
   });
 
   it('US-007 AC-3: after the commit the note and wake frames go out, then one THREAD_WAITING_CHECK', async () => {

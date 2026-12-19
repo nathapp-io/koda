@@ -207,6 +207,10 @@ export interface FleetJobRecord {
   startedAt: Date | null;
   finishedAt: Date | null;
   cancelRequestedAt: Date | null;
+  /** US-002: principal who requested cancellation; absent on rows predating the migration. */
+  cancelRequestedById?: string | null;
+  /** US-002: principal type who requested cancellation. */
+  cancelRequestedByType?: string | null;
   naxRunId: string | null;
   naxLogRunId: string | null;
   naxCostRunId: string | null;
@@ -318,7 +322,7 @@ export interface NewFleetJob {
 
 type Mutable =
   | 'state' | 'stateReason' | 'runnerId' | 'runnerBootId' | 'assignedAt' | 'startedAt' | 'finishedAt'
-  | 'cancelRequestedAt' | 'naxRunId' | 'naxLogRunId' | 'naxCostRunId' | 'progress' | 'currentStoryId'
+  | 'cancelRequestedAt' | 'cancelRequestedById' | 'cancelRequestedByType' | 'naxRunId' | 'naxLogRunId' | 'naxCostRunId' | 'progress' | 'currentStoryId'
   | 'currentPhase' | 'costSpentUsd' | 'costCarriedUsd' | 'firstStartedAt' | 'cancelReason' | 'lastHeartbeatAt'
   | 'finishResult' | 'escalationReason' | 'exitCode' | 'workflow'
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'

@@ -1,0 +1,13 @@
+{
+  "kind": "captured",
+  "source": "preflight",
+  "capturedAt": "2026-12-19T04:29:26.293Z",
+  "baseRef": "58f0614342bf29d75ce6f8ab9822232cdcf4e724",
+  "packageDirs": [
+    "apps/api",
+    "apps/runner",
+    "apps/web",
+    "packages/fleet-protocol"
+  ],
+  "entries": []
+}

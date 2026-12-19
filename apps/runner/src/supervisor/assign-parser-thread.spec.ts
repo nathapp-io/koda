@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { FleetCommandOut, KodaToolDescriptor, ThreadAssign, ThreadBackend } from '@nathapp/fleet-protocol';
 import { assignFor } from '../../test/helpers/assign';
-import { parseAssign } from './assign-parser';
+import { cleanThreadWorktree, parseAssign } from './assign-parser';
 
 const cmd = (payload: unknown, over: Partial<FleetCommandOut> = {}): FleetCommandOut => ({ commandId: 'c1', type: 'ASSIGN', jobId: 'j1', leaseEpoch: 1, payload: payload as never, ...over });
 
@@ -418,6 +418,25 @@ const WORKTREE = {
   cloneUrl: 'https://github.com/acme/app.git', feature: 'f', baseRef: 'main',
 };
 
+describe('cleanThreadWorktree (US-007)', () => {
+  test.each([
+    ['AC-1 repoId traversal', { repoId: '../x' }],
+    ['AC-2 owner path', { owner: 'a/b' }],
+    ['AC-3 feature traversal', { feature: '..' }],
+    ['AC-4 unsupported provider', { provider: 'bitbucket' }],
+    ['AC-5 oversized host', { host: 'x'.repeat(256) }],
+    ['AC-6 local clone URL by default', { cloneUrl: 'file:///tmp/r.git' }],
+  ])('US-007 cleaner rejects %s', (_label, over) => {
+    expect(cleanThreadWorktree({ ...WORKTREE, ...over }, false)).toBeNull();
+  });
+
+  test('US-007 AC-7: valid entry copies only validated fields', () => {
+    const cleaned = cleanThreadWorktree({ ...WORKTREE, evil: true }, false);
+    expect(cleaned).toEqual(WORKTREE);
+    expect(cleaned).not.toHaveProperty('evil');
+  });
+});
+
 describe('PROJECT worktree ASSIGN (US-011)', () => {
   test('US-011 AC-1: keeps thread.worktrees and thread.targetRepoId', () => {
     const { assign } = threadFixture({ kind: 'PROJECT', worktrees: [WORKTREE], targetRepoId: 'r1' } as never);
@@ -494,12 +513,17 @@ describe('PROJECT worktree ASSIGN (US-011)', () => {
     expect(parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees } as never).assign))).toEqual({ ok: false, detail: 'invalid thread worktrees' });
   });
 
-  test('B5: keeps a worktrees list past any fixed count whole — the specification puts no ceiling on it', () => {
-    const worktrees = Array.from({ length: 65 }, (_, i) => ({ ...WORKTREE, repoId: `r${i}`, name: `app${i}` }));
+  test('US-007 AC-12: rejects 101 valid worktrees', () => {
+    const worktrees = Array.from({ length: 101 }, (_, i) => ({ ...WORKTREE, repoId: `r${i}`, name: `app${i}` }));
+    expect(parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees } as never).assign))).toEqual({ ok: false, detail: 'invalid thread worktrees' });
+  });
+
+  test('US-007 AC-13: accepts and keeps all 100 valid worktrees', () => {
+    const worktrees = Array.from({ length: 100 }, (_, i) => ({ ...WORKTREE, repoId: `r${i}`, name: `app${i}` }));
     const parsed = parseAssign(cmd(threadFixture({ kind: 'PROJECT', worktrees } as never).assign));
     if (!parsed.ok) throw new Error(parsed.detail);
-    expect(parsed.assign.thread?.worktrees).toHaveLength(65);
-    expect(parsed.assign.thread?.worktrees?.[64]).toEqual(worktrees[64]);
+    expect(parsed.assign.thread?.worktrees).toHaveLength(100);
+    expect(parsed.assign.thread?.worktrees?.[99]).toEqual(worktrees[99]);
   });
 
   test('US-011: rejects a targetRepoId that is not a bounded string', () => {

@@ -2343,6 +2343,12 @@
           "waiting": "等待批准。",
           "started": "流程已启动，可在“流程”标签页中查看。",
           "capInvalid": "请输入大于 0 且不超过 {max} 美元的上限，最多四位小数。",
+          "blocked": {
+            "sessionOther": "此线程中另一位用户的会话仍在运行；只有该用户可以从此会话发布。",
+            "permission": "你没有此步骤所需的权限。",
+            "liveFlow": "其中一个仓库已有正在运行的流程。",
+            "capInvalid": "请先修正上方的费用上限。"
+          },
           "publishFailed": "无法发布所有规格。",
           "publishTimeout": "等待发布完成超时。",
           "reviewer": "评审模型",

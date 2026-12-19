@@ -234,6 +234,25 @@ const diffRows = (app: Mounted): string[] =>
 const markerOf = (kind: string): string => (kind === 'add' ? '+' : kind === 'del' ? '-' : '')
 
 describe('US-009 ThreadSpecPanel', () => {
+  test('AC-1: a failed spec-version load still renders the Flow pane when selected', async () => {
+    const { app } = await mountPanel({ specs: {} })
+    await click(app.one('[data-testid="spec-tab-flow"]'))
+    expect(app.one('[data-testid="spec-pane-flow"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-2: a failed spec-version load does not show the failure note in the Flow pane', async () => {
+    const { app } = await mountPanel({ specs: {} })
+    await click(app.one('[data-testid="spec-tab-flow"]'))
+    expect(app.one('[data-testid="spec-load-failed"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-3: a failed spec-version load shows the failure note in the Spec pane', async () => {
+    const { app } = await mountPanel({ specs: {} })
+    expect(app.one('[data-testid="spec-load-failed"]')).toBeDefined()
+    app.unmount()
+  })
   test('AC-5: renders the Spec tab with the latest version rendered as markdown', async () => {
     const { app, markdown } = await mountPanel()
 

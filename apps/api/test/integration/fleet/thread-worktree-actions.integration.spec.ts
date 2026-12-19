@@ -13,6 +13,9 @@ import { FleetFlowsService } from '../../../src/fleet/flows/fleet-flows.service'
 import { PrismaFleetJobRepository } from '../../../src/fleet/jobs/prisma-fleet-job.repository';
 import { ThreadsService } from '../../../src/fleet/threads/threads.service';
 import { CommandAckProcessor } from '../../../src/fleet/sync/command-ack.processor';
+import { ThreadJobEffects } from '../../../src/fleet/threads/thread-job-effects';
+import { FleetCommandType } from '../../../src/common/enums';
+import type { FleetCommandRecord } from '../../../src/fleet/jobs/domain/fleet-job.domain';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
@@ -258,5 +261,116 @@ integration('repository-addressed thread worktree actions', () => {
     await withTestActor({ type: 'SYSTEM', id: 'thread' }, () => app.get(ThreadsService).recordPrReview(seed.threadId, { jobId: 'review-1' }, world.repoId));
     expect(await db.threadWorktree.findFirstOrThrow({ where: { threadId: seed.threadId, repoId: world.repoId } })).toMatchObject({ lastWrite: { reason: 'branch_moved' }, prReviewJobId: 'review-1' });
     expect(await db.threadWorktree.findUniqueOrThrow({ where: { id: other.id } })).toEqual(other);
+  });
+
+  /** The thread's system transcript notes, oldest first. */
+  const systemMessages = (threadId: string) =>
+    db.chatMessage.findMany({ where: { threadId, role: 'system' }, orderBy: { seq: 'asc' } });
+  const noteTexts = async (threadId: string) =>
+    (await systemMessages(threadId)).map(({ content, status }) => ({ content, status }));
+  /** A result line that names no repository of the thread: `published` and `discarded` with no repoId. */
+  const unrepoPublished = { type: 'published', sha: SHA, paths: ['docs/a.md'], ignored: [], specPresent: true };
+
+  it('US-005 AC-1: a published line with no repoId on a thread with two worktrees stores one system note', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+
+    await fold(seed, [unrepoPublished]);
+
+    expect(await noteTexts(seed.threadId)).toEqual([{
+      content: 'Runner reported a published result that matches no worktree of this thread; it was not recorded.',
+      status: 'complete',
+    }]);
+  });
+
+  it('US-005 AC-2: ingesting that unmatched published line changes neither worktree row', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+    const before = await rows(seed.threadId);
+
+    await fold(seed, [unrepoPublished]);
+
+    expect(await rows(seed.threadId)).toEqual(before);
+  });
+
+  it('US-005 AC-3: a discarded line whose repoId matches no worktree of the thread stores one system note', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+
+    await fold(seed, [{ type: 'discarded', repoId: 'not-a-worktree-of-this-thread', tipSha: SHA }]);
+
+    expect(await noteTexts(seed.threadId)).toEqual([{
+      content: 'Runner reported a discarded result that matches no worktree of this thread; it was not recorded.',
+      status: 'complete',
+    }]);
+  });
+
+  it('US-005 AC-4: the ingest batch that stored the note returns a message live event naming its id', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+
+    const result = await fold(seed, [unrepoPublished]);
+
+    const [note] = await systemMessages(seed.threadId);
+    expect(note).toBeDefined();
+    expect(result.events).toContainEqual(expect.objectContaining({ type: 'message', threadId: seed.threadId, messageId: note?.id }));
+  });
+
+  it('US-005 AC-5: a write_doc line with no repoId for a thread with two worktrees stores no new message', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+    const before = await db.chatMessage.count({ where: { threadId: seed.threadId } });
+
+    await fold(seed, [{ type: 'write_doc', path: 'new.md', bytes: 1 }]);
+
+    expect(await db.chatMessage.count({ where: { threadId: seed.threadId } })).toBe(before);
+  });
+
+  /** `ThreadJobEffects.onInputAck` for a THREAD_PUBLISH command of the fixture job, as the ack processor calls it. */
+  const publishAck = (seed: ThreadJobSeed, result: string, detail: string, payload: object = {}) => withTestActor(
+    { type: 'RUNNER', id: seed.runnerId },
+    () => app.get(ThreadJobEffects, { strict: false }).onInputAck({
+      id: `publish-ack-${seed.jobId}`, runnerId: seed.runnerId, jobId: seed.jobId, type: FleetCommandType.THREAD_PUBLISH,
+      leaseEpoch: 1, payload, createdAt: new Date(), deliveredAt: null, ackedAt: null, ackResult: null,
+    } as FleetCommandRecord, result, detail),
+  );
+
+  it('US-005 AC-6: a rejected THREAD_PUBLISH ack with no repoId on a thread with two worktrees stores one system note', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); const other = await wt(seed, r2);
+
+    await publishAck(seed, 'rejected', 'git_error');
+
+    expect(await noteTexts(seed.threadId)).toEqual([{
+      content: 'Runner refused a publish (git_error) that matches no worktree of this thread; it was not recorded.',
+      status: 'complete',
+    }]);
+    expect(await db.threadWorktree.findUniqueOrThrow({ where: { id: other.id } })).toEqual(other);
+  });
+
+  it('US-005 AC-7: that onInputAck call returns a message live event naming the note and one thread live event', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+
+    const events = await publishAck(seed, 'rejected', 'git_error');
+
+    const [note] = await systemMessages(seed.threadId);
+    expect(events.map((event) => event.type)).toEqual(['message', 'thread']);
+    expect(events[0]).toMatchObject({ type: 'message', threadId: seed.threadId, messageId: note?.id });
+    expect(events[1]).toMatchObject({ type: 'thread', threadId: seed.threadId });
+  });
+
+  it('US-005 AC-8: a rejected THREAD_PUBLISH ack detail with a newline stores a note holding "(git error)"', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+
+    await publishAck(seed, 'rejected', 'git\nerror');
+
+    expect(await noteTexts(seed.threadId)).toEqual([{
+      content: 'Runner refused a publish (git error) that matches no worktree of this thread; it was not recorded.',
+      status: 'complete',
+    }]);
+  });
+
+  it('US-005 AC-9: a rejected THREAD_PUBLISH ack with detail publishing stores no note and returns no live event', async () => {
+    const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); await wt(seed, r2);
+    const before = await db.chatMessage.count({ where: { threadId: seed.threadId } });
+
+    const events = await publishAck(seed, 'rejected', 'publishing');
+
+    expect(await db.chatMessage.count({ where: { threadId: seed.threadId } })).toBe(before);
+    expect(events).toEqual([]);
   });
 });

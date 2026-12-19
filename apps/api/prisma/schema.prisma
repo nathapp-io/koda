@@ -1453,6 +1453,8 @@ model FleetJob {
   startedAt          DateTime?
   finishedAt         DateTime?
   cancelRequestedAt  DateTime?
+  cancelRequestedById   String?
+  cancelRequestedByType String? // USER | AGENT
   naxRunId           String?
   naxLogRunId        String?
   naxCostRunId       String?

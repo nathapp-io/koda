@@ -518,3 +518,60 @@ describe('PROJECT thread.json registrations (branch fix B2)', () => {
     expect(typeof saved.worktrees[0]?.lastUsedAt).toBe('number');
   });
 });
+
+/**
+ * US-006 (R-L4): an open that is cancelled stops preparing — the loop prepares nothing more and a credential wait is
+ * told to stop too, so a cancelled open does not hold the repository mutex or a wanted token.
+ */
+describe('PROJECT worktree preparation abort signal (US-006)', () => {
+  test('US-006 AC-6: an already aborted signal prepares no worktree and asks for no credential', async () => {
+    const f = await pruneFixture(['taborted']);
+    const app = await originWorktree(f.root, { repoId: 'r-app', owner: 'acme', name: 'app' });
+    const prepared: unknown[] = [];
+    const acquired: string[] = [];
+    const credentials: RepoCredentialProvider = {
+      async acquireRepo(_row, repo) { acquired.push(repo.repoId); return { ok: true, credentials: { helper: null, binDir: null } }; },
+      async releaseRepo() {},
+      async dropRepo() {},
+    };
+
+    const preparedWorktrees = await prepareProjectWorktrees({
+      git: createGit(), mutex: new RepoMutex(), credentials, row: f.row.row,
+      homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadId: 'taborted', identity: { owner: 'acme', repo: 'app' },
+      worktrees: [app], allowLocalCloneUrls: true, log: f.log,
+      signal: AbortSignal.abort(),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'must not run' }; },
+    });
+
+    expect(preparedWorktrees).toEqual({ worktrees: [], unavailable: [], staleRepoIds: [] });
+    expect(prepared).toEqual([]);
+    expect(acquired).toEqual([]);
+  });
+
+  test('US-006: a credential wait is told to stop once the signal aborts', async () => {
+    const f = await pruneFixture(['tcred']);
+    const app = await originWorktree(f.root, { repoId: 'r-app', owner: 'acme', name: 'app' });
+    const cancel = new AbortController();
+    const answers: boolean[] = [];
+    const credentials: RepoCredentialProvider = {
+      async acquireRepo(_row, _repo, options) {
+        answers.push(options.isCancelled?.() === true);
+        cancel.abort();
+        answers.push(options.isCancelled?.() === true);
+        return { ok: false, reason: 'git token: cancelled' };
+      },
+      async releaseRepo() {},
+      async dropRepo() {},
+    };
+
+    const preparedWorktrees = await prepareProjectWorktrees({
+      git: createGit(), mutex: new RepoMutex(), credentials, row: f.row.row,
+      homeDir: f.homeDir, workspaceRoot: f.workspaceRoot, threadId: 'tcred', identity: { owner: 'acme', repo: 'app' },
+      worktrees: [app], allowLocalCloneUrls: true, log: f.log, signal: cancel.signal,
+    });
+
+    expect(answers).toEqual([false, true]);
+    expect(preparedWorktrees.worktrees).toEqual([]);
+    expect(preparedWorktrees.unavailable).toHaveLength(1);
+  });
+});

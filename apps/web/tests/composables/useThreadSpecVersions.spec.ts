@@ -119,6 +119,44 @@ describe('US-009 useThreadSpecVersions', () => {
     expect(first.baseline.value).toBeNull()
   })
 
+  test('AC-6: reloading the same repo keeps the displayed latest spec until the new read resolves', async () => {
+    let selection = 0
+    let release: (value: ThreadSpecVersionDto) => void = () => undefined
+    const pending = new Promise<ThreadSpecVersionDto>((resolve) => { release = resolve })
+    const get = jest.fn(async (path: string): Promise<unknown> => {
+      if (path.endsWith('/spec-versions')) {
+        selection += 1
+        return selection === 1 ? [summary(2, 'b'.repeat(64)), summary(1, 'a'.repeat(64))] : [summary(3, 'd'.repeat(64)), summary(1, 'a'.repeat(64))]
+      }
+      if (path.endsWith('/3')) return pending
+      if (path.endsWith('/2')) return NEW
+      return OLD
+    })
+    g.useApi = () => ({ $api: { get } })
+    const handle = useThreadSpecVersions('web', 'th1')
+    await handle.select(worktree())
+
+    const loading = handle.select(worktree({ latestSpecVersion: 3, latestSpecSha256: 'd'.repeat(64) }))
+
+    expect(handle.latest.value).toEqual(NEW)
+    release(withText(3, 'd'.repeat(64), 'newer draft'))
+    await loading
+    expect(handle.latest.value?.content).toBe('newer draft')
+  })
+
+  test('AC-7: selecting a different repo clears the displayed spec while its read is pending', async () => {
+    installApi([NEW, OLD])
+    const handle = useThreadSpecVersions('web', 'th1')
+    await handle.select(worktree())
+    let release: () => void = () => undefined
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    g.useApi = () => ({ $api: { get: async () => { await pending; return [] } } })
+    const loading = handle.select(worktree({ repoId: 'r2' }))
+    expect(handle.latest.value).toBeNull()
+    release()
+    await loading
+  })
+
   test('an earlier selection that answers late cannot overwrite the worktree selected after it', async () => {
     let release: (rows: ThreadSpecVersionSummary[]) => void = () => undefined
     const slow = new Promise<ThreadSpecVersionSummary[]>((resolve) => { release = resolve })

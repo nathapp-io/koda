@@ -1,3 +1,4 @@
+import { noteData } from '../common/thread-outcome-events';
 import type { FlowStopReason } from './flow-step-decision';
 import type { FlowStep } from './flow-steps';
 
@@ -34,11 +35,11 @@ export function flowQuestionsNote(flowId: string, feature: string, step: FlowSte
   return `Flow ${flowId} (${feature}) is waiting for an answer at ${step}: ${count} question(s). Answer them on the flow page.`;
 }
 
-/** `Flow <flowId> (<feature>) stopped: <stopReason>[ — <detail>]` — detail cut at 300 characters. */
+/** `Flow <flowId> (<feature>) stopped: <stopReason>[, detail "<quoted>"]` — detail cut at 300 characters. */
 export function flowStoppedNote(
   flowId: string, feature: string, reason: FlowStopReason, detail: string,
 ): string {
-  const suffix = detail.length === 0 ? '' : ` — ${cutFlowNoteDetail(detail)}`;
+  const suffix = detail.length === 0 ? '' : `, detail ${noteData(cutFlowNoteDetail(detail))}`;
   return `Flow ${flowId} (${feature}) stopped: ${reason}${suffix}`;
 }
 

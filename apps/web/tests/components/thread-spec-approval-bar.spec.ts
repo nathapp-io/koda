@@ -94,6 +94,53 @@ async function mount(over: MountOptions = {}) {
 }
 
 describe('US-011 ThreadSpecApprovalBar', () => {
+  test('AC-8/AC-9: a viewer without publish permission gets an accessible reason and linked button title', async () => {
+    const { app } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] })], keys: [] })
+    const reason = app.one('[data-testid="bundle-action-reason"]')
+    const button = app.one('[data-testid="bundle-action"]')
+    expect(reason && app.textOf(reason)).toBe('You do not have the permission this step needs.')
+    expect(button?.props['aria-describedby']).toBe('bundle-action-reason')
+    expect(button?.props.title).toBe('You do not have the permission this step needs.')
+    app.unmount()
+  })
+
+  test("AC-10: another user's live RUNNING session explains the disabled publish action", async () => {
+    const { app } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] })], keys: ['thread.publish'], userId: 'viewer', thread: thread([wt('r1', { writtenPaths: ['spec.md'] })], { activeJob: { id: 'j', state: 'RUNNING', requesterUserId: 'other' } }) })
+    expect(app.textOf(app.one('[data-testid="bundle-action-reason"]') as FakeNode)).toBe("Another person's live session is open on this thread; only they can publish from it.")
+    app.unmount()
+  })
+
+  test('AC-11: a live flow for a bar repository explains the blocked start action', async () => {
+    const { app } = await mount({ flowRecords: Vue.ref([{ id: 'f', repoId: 'r1', state: 'RUNNING' }]) })
+    expect(app.textOf(app.one('[data-testid="bundle-action-reason"]') as FakeNode)).toBe('A flow is already running for one of these repositories.')
+    app.unmount()
+  })
+
+  test('AC-12: a zero cap explains the blocked start action', async () => {
+    const { app } = await mount()
+    ;(app.find('input')[0]?.props.onInput as (event: unknown) => void)({ target: { value: '0' } })
+    await settle()
+    expect(app.textOf(app.one('[data-testid="bundle-action-reason"]') as FakeNode)).toBe('Fix the cost caps above first.')
+    app.unmount()
+  })
+
+  test('AC-13: a bundle started by this bar shows no blocked reason', async () => {
+    const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
+    const recordCreated = jest.fn((flow: { id: string; state: string; repoId?: string }) => { flowRecords.value = [flow] })
+    const { app } = await mount({ flowRecords, recordCreated, response: [{ id: 'f', repoId: 'r1', state: 'RUNNING' }] })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.one('[data-testid="bundle-started"]')).toBeDefined()
+    expect(app.one('[data-testid="bundle-action-reason"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-14: an enabled action has no blocked reason or aria-describedby', async () => {
+    const { app } = await mount()
+    expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    expect(app.one('[data-testid="bundle-action-reason"]')).toBeUndefined()
+    expect(app.one('[data-testid="bundle-action"]')?.props['aria-describedby']).toBeUndefined()
+    app.unmount()
+  })
   test('AC-5, AC-10: renders repository rows with default caps and total; editing a cap updates total', async () => {
     const { app } = await mount({ rows: [wt('r1'), wt('r2')] })
     expect(app.find('input').map(input => input.props.value)).toEqual([10, 10])

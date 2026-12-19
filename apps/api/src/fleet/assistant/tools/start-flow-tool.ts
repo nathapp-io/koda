@@ -238,7 +238,7 @@ function isUnpublished(worktree: ThreadWorktreeRecord): boolean {
   return worktree.writtenPaths.length > 0
     || worktree.publishedSha === null
     || !worktree.specPublished
-    || worktree.latestSpecSha256 !== worktree.publishedSpecSha256;
+    || (worktree.latestSpecSha256 !== null && worktree.latestSpecSha256 !== worktree.publishedSpecSha256);
 }
 
 /** Refuses once, naming every covered repository that is not published, in cover order. */

@@ -33,6 +33,9 @@ export class FleetJobOutcomeRecorder {
       (job.flowId === null || job.flowId === undefined) && !isThreadKind(job.command)) {
       const repo = await this.repo.findRepo(job.repoId);
       const requestedByType = job.requestedByType === 'AGENT' ? 'AGENT' : 'USER';
+      const requesterCancelled = job.state === FleetJobState.CANCELLED
+        && job.cancelRequestedById === job.requestedById
+        && job.cancelRequestedByType === requestedByType;
       await this.outbox.record({
         type: FLEET_THREAD_OUTCOME,
         payload: {
@@ -40,8 +43,8 @@ export class FleetJobOutcomeRecorder {
           threadId: job.originThreadId,
           projectId: job.projectId,
           note: jobThreadNote(job, repo),
-          wake: job.state === FleetJobState.FAILED || job.state === FleetJobState.CRASHED ||
-            job.state === FleetJobState.ESCALATED || job.state === FleetJobState.CANCELLED,
+          wake: !requesterCancelled && (job.state === FleetJobState.FAILED || job.state === FleetJobState.CRASHED ||
+            job.state === FleetJobState.ESCALATED || job.state === FleetJobState.CANCELLED),
           requester: { type: requestedByType, id: job.requestedById },
         },
         metadata: { projectId: job.projectId, eventId: `${job.id}:${job.leaseEpoch}:thread` },

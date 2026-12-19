@@ -3,6 +3,7 @@ import type { RepoCredentialProvider } from '../../credentials/broker';
 import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import { prepareProjectWorktrees, type PrepareProjectWorktreesInput, type ProjectWorktreeSet } from '../project-worktrees';
+import { cleanThreadWorktree } from '../../supervisor/assign-parser';
 import { fieldOf, InvalidToolInput, refused, refuseInvalidInput } from './shared';
 import type { ThreadTool, ThreadToolResult } from './types';
 
@@ -13,6 +14,8 @@ export type OpenThreadWorktreeFn = (args: {
   repo: string;
   feature: string;
   baseRef?: string;
+  /** US-006: aborts when the session closes or the turn is cancelled, so the request stops with it. */
+  signal?: AbortSignal;
 }) => Promise<ThreadOpenWorktreeResponse>;
 
 /** US-012: the credential seams an open needs — the acquire and release of a preparation, plus the token drop. */
@@ -21,14 +24,27 @@ export type OpenWorktreeCredentials = Pick<RepoCredentialProvider, 'acquireRepo'
 /**
  * US-012: everything `koda_open_worktree` needs. US-011's preparation of one worktree, over the session's own
  * repository state, plus the route and the live worktree set the code tools read.
+ * US-006: the abort signal is not part of the context — the turn's comes from each `run` call, and the session's is
+ * `sessionSignal`, so one context serves every turn and the two are combined per open.
  */
-export interface OpenWorktreeToolContext extends Omit<PrepareProjectWorktreesInput, 'worktrees' | 'credentials' | 'keep'> {
+export interface OpenWorktreeToolContext extends Omit<PrepareProjectWorktreesInput, 'worktrees' | 'credentials' | 'keep' | 'signal'> {
   readonly credentials: OpenWorktreeCredentials;
   /** The session's current worktree set: a new set that includes an opened worktree replaces it. */
   readonly worktrees: ProjectWorktreeSet;
   readonly openThreadWorktree: OpenThreadWorktreeFn;
   /** Aborted when the owning session closes or halts. */
   readonly sessionSignal?: AbortSignal;
+}
+
+/**
+ * US-006 (R-L4): one signal that aborts when any of the given ones does — the session's or the turn's — so the API
+ * call, the clone and the fetch stop together. Undefined when the caller supplied neither, so a caller with no abort
+ * signals stays exactly as it was.
+ */
+function openSignal(signals: readonly (AbortSignal | undefined)[]): AbortSignal | undefined {
+  const present = signals.filter((signal): signal is AbortSignal => signal !== undefined);
+  if (present.length === 0) return undefined;
+  return present.length === 1 ? present[0] : AbortSignal.any(present);
 }
 
 /** A repository name the agent typed; the route refuses one it does not know, so only the shape is checked here. */
@@ -47,8 +63,10 @@ function checkBaseRef(value: unknown): string {
   return value;
 }
 
-async function open(ctx: OpenWorktreeToolContext, input: unknown): Promise<ThreadToolResult> {
-  if (ctx.sessionSignal?.aborted) return refused('open cancelled');
+async function open(ctx: OpenWorktreeToolContext, input: unknown, turnSignal?: AbortSignal): Promise<ThreadToolResult> {
+  if (ctx.sessionSignal?.aborted === true || turnSignal?.aborted === true) return refused('open cancelled');
+  // US-006: one signal for everything this open does, built once so the route, the clone and the fetch stop together.
+  const signal = openSignal([ctx.sessionSignal, turnSignal]);
   const repo = checkRepo(fieldOf(input, 'repo'));
   const feature = checkFeature(fieldOf(input, 'feature'));
   const rawBaseRef = fieldOf(input, 'baseRef');
@@ -59,15 +77,21 @@ async function open(ctx: OpenWorktreeToolContext, input: unknown): Promise<Threa
     answer = await ctx.openThreadWorktree({
       jobId: ctx.row.jobId, leaseEpoch: ctx.row.leaseEpoch, repo, feature,
       ...(baseRef === undefined ? {} : { baseRef }),
+      ...(signal === undefined ? {} : { signal }),
     });
   } catch (error) {
     // A lease fence or a transport failure: the agent hears why, and the row the API may have written is left alone.
     return refused(sanitizeDiagnostic(`open worktree failed: ${errorMessage(error)}`));
   }
+  // The turn ended while the route was answering: the row the API may have written is kept for the next session.
+  if (signal?.aborted === true) return refused('open cancelled');
   // A domain refusal (`feature_taken`, `worktree_exists`, `repo_unknown`, …) is the route's answer, not a failure to retry.
   if (!answer.ok) return refused(sanitizeDiagnostic(`open worktree refused: ${answer.reason}`));
 
-  const target = answer.worktree;
+  const target = cleanThreadWorktree(answer.worktree, ctx.allowLocalCloneUrls ?? false);
+  if (target === null || `${target.owner}/${target.name}` !== repo) {
+    return refused('open worktree refused: invalid worktree');
+  }
   const name = `${target.owner}/${target.name}`;
   // #692: the result names the one file koda reads as this feature's spec.
   const opened = `Opened ${name} on feat/${target.feature} at worktrees/${target.owner}/${target.name}. Its spec, if one is wanted, is .nax/features/${target.feature}/spec.md (write_doc with repo ${name}).`;
@@ -96,6 +120,7 @@ async function open(ctx: OpenWorktreeToolContext, input: unknown): Promise<Threa
     worktrees: [target],
     ...(ctx.allowLocalCloneUrls === undefined ? {} : { allowLocalCloneUrls: ctx.allowLocalCloneUrls }),
     ...(ctx.isCancelled === undefined ? {} : { isCancelled: ctx.isCancelled }),
+    ...(signal === undefined ? {} : { signal }),
     ...(ctx.log === undefined ? {} : { log: ctx.log }),
     ...(ctx.prepareWorktree === undefined ? {} : { prepareWorktree: ctx.prepareWorktree }),
   });
@@ -128,6 +153,7 @@ export function openWorktreeTool(ctx: OpenWorktreeToolContext): ThreadTool {
       additionalProperties: false,
     },
     approval: 'never',
-    run: (input) => refuseInvalidInput(() => open(ctx, input)),
+    // US-006: the turn's abort signal reaches the open; a caller that passes no context is unchanged.
+    run: (input, context) => refuseInvalidInput(() => open(ctx, input, context?.signal)),
   };
 }

@@ -7,8 +7,9 @@ import { FanOutPublisher } from '../../../outbox/fan-out-publisher';
 import { SystemWriter } from '../../../permissions/system-writer.decorator';
 import { FLEET_THREAD_OUTCOME, THREAD_WAKE_TEXT, parseThreadOutcomePayload, type ThreadOutcomePayload } from '../../common/thread-outcome-events';
 import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from '../../threads/thread-waiting-check.event';
+import { PermissionService } from '../../../permissions/permission.service';
 import {
-  THREAD_OUTCOME_REPOSITORY, threadMayWake, type ThreadOutcomeRepository,
+  THREAD_OUTCOME_REPOSITORY, requesterMayWake, threadMayWake, type ThreadOutcomeRepository,
 } from './thread-outcome.domain';
 
 /**
@@ -33,6 +34,7 @@ export class ThreadOutcomeSubscriber implements OnModuleInit {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly bus: ThreadEventBus,
     private readonly emitter: EventEmitter2,
+    private readonly permissions: PermissionService,
   ) {}
 
   onModuleInit(): void {
@@ -75,7 +77,14 @@ export class ThreadOutcomeSubscriber implements OnModuleInit {
    */
   private async wakeIfAllowed(event: ThreadOutcomePayload, outcomeId: string): Promise<string | null> {
     if (!event.wake) return null;
-    if (!threadMayWake(await this.outcomes.wakeState(event.threadId))) return null;
+    const state = await this.outcomes.wakeState(event.threadId);
+    if (!threadMayWake(state)) return null;
+    const isCreator = state.createdById === event.requester.id
+      && (state.createdByType ?? 'USER') === event.requester.type;
+    const heldKeys = isCreator
+      ? new Set<string>()
+      : await this.permissions.effectiveKeys(event.requester, { projectId: state.projectId });
+    if (!requesterMayWake(state, event.requester, heldKeys)) return null;
     return this.outcomes.insertWakeMessage({
       threadId: event.threadId, clientMessageId: `wake-${outcomeId}`, content: THREAD_WAKE_TEXT,
       authorUserId: event.requester.id, authorType: event.requester.type,

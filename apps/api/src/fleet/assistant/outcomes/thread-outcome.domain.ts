@@ -41,6 +41,22 @@ export interface ThreadWakeState {
   wakePending: boolean;
   /** How many queued messages (`waiting` or `steering`) the thread holds, against `THREAD_QUEUED_INPUT_LIMIT`. */
   queuedInput: number;
+  /** Thread ownership/scope used to authorize the outcome requester. */
+  kind: string | null;
+  projectId: string;
+  createdById: string;
+  createdByType: string | null;
+}
+
+/** A-L1: whether the event's requester may start a turn on this thread. */
+export function requesterMayWake(
+  state: Pick<ThreadWakeState, 'kind' | 'createdById' | 'createdByType'>,
+  requester: ThreadOutcomeRequester,
+  heldKeys: ReadonlySet<string>,
+): boolean {
+  const creatorType = state.createdByType ?? 'USER';
+  if (requester.id === state.createdById && requester.type === creatorType) return true;
+  return state.kind !== 'WORKSPACE' && heldKeys.has('thread.message.send');
 }
 
 /**
