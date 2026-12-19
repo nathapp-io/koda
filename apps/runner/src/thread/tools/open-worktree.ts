@@ -3,6 +3,7 @@ import type { RepoCredentialProvider } from '../../credentials/broker';
 import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import { prepareProjectWorktrees, type PrepareProjectWorktreesInput, type ProjectWorktreeSet } from '../project-worktrees';
+import { cleanThreadWorktree } from '../../supervisor/assign-parser';
 import { fieldOf, InvalidToolInput, refused, refuseInvalidInput } from './shared';
 import type { ThreadTool, ThreadToolResult } from './types';
 
@@ -87,7 +88,10 @@ async function open(ctx: OpenWorktreeToolContext, input: unknown, turnSignal?: A
   // A domain refusal (`feature_taken`, `worktree_exists`, `repo_unknown`, …) is the route's answer, not a failure to retry.
   if (!answer.ok) return refused(sanitizeDiagnostic(`open worktree refused: ${answer.reason}`));
 
-  const target = answer.worktree;
+  const target = cleanThreadWorktree(answer.worktree, ctx.allowLocalCloneUrls ?? false);
+  if (target === null || `${target.owner}/${target.name}` !== repo) {
+    return refused('open worktree refused: invalid worktree');
+  }
   const name = `${target.owner}/${target.name}`;
   // #692: the result names the one file koda reads as this feature's spec.
   const opened = `Opened ${name} on feat/${target.feature} at worktrees/${target.owner}/${target.name}. Its spec, if one is wanted, is .nax/features/${target.feature}/spec.md (write_doc with repo ${name}).`;

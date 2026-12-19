@@ -38,6 +38,10 @@ const threadId = 't1';
 const jobId = 'j-open';
 const leaseEpoch = 3;
 const APP = { repoId: 'r-app', owner: 'acme', name: 'app' } as const;
+const openedWorktree: ThreadWorktreeAssign = {
+  repoId: APP.repoId, owner: APP.owner, name: APP.name, defaultBranch: 'main',
+  cloneUrl: 'https://github.com/acme/app.git', feature: 'f', baseRef: 'main',
+};
 
 interface SetupOptions {
   /** The route's answer for one call; the default is a newly created worktree of acme/app on the asked feature. */
@@ -54,6 +58,8 @@ interface SetupOptions {
   readonly openThreadWorktree?: OpenThreadWorktreeFn;
   /** US-006: the session's own signal, aborted when the session closes or halts. */
   readonly sessionSignal?: AbortSignal;
+  /** Tests whether an absent policy keeps the production-local-clone default. */
+  readonly omitAllowLocalCloneUrls?: boolean;
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -107,7 +113,7 @@ async function setup(options: SetupOptions = {}) {
     identity: { owner: APP.owner, repo: APP.name },
     worktrees,
     openThreadWorktree: options.openThreadWorktree ?? ((args) => client.openThreadWorktree(args)),
-    allowLocalCloneUrls: true,
+    ...(options.omitAllowLocalCloneUrls === true ? {} : { allowLocalCloneUrls: true }),
     log: createMemoryLogger(),
     ...(options.prepareWorktree === undefined ? {} : { prepareWorktree: options.prepareWorktree }),
     ...(options.sessionSignal === undefined ? {} : { sessionSignal: options.sessionSignal }),
@@ -244,6 +250,45 @@ describe('koda_open_worktree (US-012)', () => {
     await c.run({ repo: 'acme/app', feature: 'f', baseRef: 'release/1.0' });
 
     expect(c.requests[0]?.body).toEqual({ repo: 'acme/app', feature: 'f', baseRef: 'release/1.0' });
+  });
+
+  test('US-007 AC-8/9: refuses a malformed opened worktree without preparation', async () => {
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      answer: () => ({ ok: true, created: true, worktree: { ...openedWorktree, host: 'x'.repeat(256) } }),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'unexpected' }; },
+    });
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+    expect(result).toEqual({ content: 'open worktree refused: invalid worktree', isError: true });
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-007 AC-10/14: refuses an answer for a different repository without preparation', async () => {
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      answer: () => ({ ok: true, created: true, worktree: { ...openedWorktree, owner: 'acme', name: 'other' } }),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'unexpected' }; },
+    });
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+    expect(result).toEqual({ content: 'open worktree refused: invalid worktree', isError: true });
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-007 AC-11: refuses a local clone URL when the context policy is unset', async () => {
+    const prepared: PrepareThreadWorktreeInput[] = [];
+    const c = await setup({
+      omitAllowLocalCloneUrls: true,
+      answer: () => ({ ok: true, created: true, worktree: { ...openedWorktree, cloneUrl: 'file:///tmp/r.git' } }),
+      prepareWorktree: async (input) => { prepared.push(input); return { ok: false, reason: 'unexpected' }; },
+    });
+    const result = await c.run({ repo: 'acme/app', feature: 'f' });
+    expect(result).toEqual({ content: 'open worktree refused: invalid worktree', isError: true });
+    expect(prepared).toEqual([]);
+  });
+
+  test('US-007 AC-15: surfaces the route worktree_limit refusal', async () => {
+    const c = await setup({ answer: () => ({ ok: false, reason: 'worktree_limit' }) });
+    expect(await c.run({ repo: 'acme/app', feature: 'f' })).toEqual({ content: 'open worktree refused: worktree_limit', isError: true });
   });
 });
 
