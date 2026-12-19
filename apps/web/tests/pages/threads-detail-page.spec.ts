@@ -458,10 +458,40 @@ function headTitle(head: CapturedHead): unknown {
 describe('US-010 spec panel placement and Ask interactions', () => {
   const withSpec = () => threadDetail({ worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
 
-  test('AC-4: with the sheet closed, exactly one spec panel is mounted', () => {
+  test('AC-4: with the sheet closed, exactly one spec panel is mounted', async () => {
     const page = mountPage({ thread: withSpec(), specPanelMarker: true })
+    // #702 W-M2: the side panel mounts once the page knows the screen is wide, one tick after mount.
+    await Vue.nextTick()
     expect(page.app.find('[data-testid="thread-spec-panel-marker"]')).toHaveLength(1)
     page.app.unmount()
+  })
+
+  test('#702 W-M2: on a narrow screen no side panel is mounted; the sheet holds the only one', async () => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    const listeners: Array<(event: { matches: boolean }) => void> = []
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches: false, addEventListener: (_: string, fn: (event: { matches: boolean }) => void) => { listeners.push(fn) }, removeEventListener: () => undefined }),
+    }
+    try {
+      const page = mountPage({ thread: withSpec(), specPanelMarker: true })
+      await Vue.nextTick()
+      expect(page.app.find('[data-testid="thread-spec-panel-marker"]')).toHaveLength(0)
+
+      await click(page.app, '[data-testid="thread-spec-open"]')
+      const sheet = page.app.one('[data-testid="thread-spec-sheet"]')
+      expect(page.app.find('[data-testid="thread-spec-panel-marker"]', sheet)).toHaveLength(1)
+      expect(page.app.find('[data-testid="thread-spec-panel-marker"]')).toHaveLength(1)
+
+      // Widening the window mounts the side panel once the sheet is closed.
+      listeners.forEach((fn) => fn({ matches: true }))
+      await click(page.app, '[data-testid="thread-spec-close"]')
+      expect(page.app.find('[data-testid="thread-spec-panel-marker"]')).toHaveLength(1)
+      page.app.unmount()
+    } finally {
+      host.window = original
+    }
   })
 
   test('AC-5: opening the sheet mounts exactly one spec panel inside its dialog', async () => {
@@ -482,8 +512,9 @@ describe('US-010 spec panel placement and Ask interactions', () => {
     await Vue.nextTick()
   }
 
-  test('desktop with a stored spec renders it beside the conversation; no spec has no panel or opener', () => {
+  test('desktop with a stored spec renders it beside the conversation; no spec has no panel or opener', async () => {
     const withPanel = mountPage({ thread: withSpec(), specPanelMarker: true })
+    await Vue.nextTick()
     try {
       const root = withPanel.app.one('[data-testid="thread-page"]')
       const panel = withPanel.app.one('[data-testid="thread-spec-panel-marker"]')
@@ -501,12 +532,13 @@ describe('US-010 spec panel placement and Ask interactions', () => {
     } finally { withPanel.app.unmount() }
   })
 
-  test('#697: a refusal-only worktree makes the panel and opener available', () => {
+  test('#697: a refusal-only worktree makes the panel and opener available', async () => {
     const refused = worktree({
       repoId: 'r1',
       specRefusal: { reason: 'unreadable', bytes: null, at: '2026-12-19T08:00:00.000Z' },
     })
     const page = mountPage({ thread: threadDetail({ worktrees: [refused] }), specPanelMarker: true })
+    await Vue.nextTick()
     try {
       expect(page.app.one('[data-testid="thread-spec-panel-marker"]')).toBeDefined()
       expect(page.app.one('[data-testid="thread-spec-open"]')).toBeDefined()

@@ -21,13 +21,23 @@ import type { ThreadDetailDto } from '~/lib/thread-types'
  * Nothing here edits a spec: the panel is read-only plus Ask, and the `bar` slot under the tabs is where the page
  * places the approval bar (`US-011`).
  */
-const props = defineProps<{ slug: string; thread: ThreadDetailDto }>()
-const emit = defineEmits<{ (event: 'ask', quote: string): void }>()
+/**
+ * #702 W-M2: `repoId` and `tab` are where a panel mounted again starts (the phone sheet mounts a fresh one on every
+ * open); the panel reports changes to them so the page can keep them. Both are optional: alone, the panel keeps its
+ * own state.
+ */
+const props = defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab }>()
+const emit = defineEmits<{
+  (event: 'ask', quote: string): void
+  (event: 'update:repoId', repoId: string | null): void
+  (event: 'update:tab', tab: SpecPanelTab): void
+}>()
 
 const { t } = useI18n()
 
 const worktrees = computed(() => panelWorktrees(props.thread))
-const selectedRepoId = ref<string | null>(null)
+const selectedRepoId = ref<string | null>(props.repoId ?? null)
+watch(selectedRepoId, (repoId) => { emit('update:repoId', repoId) })
 const selected = computed(() =>
   worktrees.value.find(worktree => worktree.repoId === selectedRepoId.value) ?? worktrees.value[0] ?? null)
 
@@ -46,7 +56,9 @@ watch(identity, () => {
   if (worktree !== null) void select(worktree)
 }, { immediate: true })
 
-const tab = ref<SpecPanelTab>('spec')
+// The local name differs from the `tab` prop, which is only the initial value.
+const activeTab = ref<SpecPanelTab>(props.tab ?? 'spec')
+watch(activeTab, (value) => { emit('update:tab', value) })
 const worktreeOptions = computed(() =>
   worktrees.value.map(worktree => ({ value: worktree.repoId, label: worktree.repo ?? worktree.repoId })))
 const content = computed(() => latest.value?.content ?? '')
@@ -126,20 +138,20 @@ function chooseWorktree(repoId: string): void {
         :key="name"
         size="sm"
         role="tab"
-        :aria-selected="tab === name ? 'true' : 'false'"
-        :variant="tab === name ? 'default' : 'outline'"
+        :aria-selected="activeTab === name ? 'true' : 'false'"
+        :variant="activeTab === name ? 'default' : 'outline'"
         :data-testid="`spec-tab-${name}`"
-        @click="tab = name"
+        @click="activeTab = name"
       >
         {{ t(`fleet.threads.specPanel.tab.${name}`) }}
       </Button>
     </div>
 
-    <p v-if="failed && tab !== 'flow'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
+    <p v-if="failed && activeTab !== 'flow'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
       {{ t('fleet.threads.specPanel.loadFailed') }}
     </p>
 
-    <div v-else-if="tab === 'spec'" role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-spec">
+    <div v-else-if="activeTab === 'spec'" role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-spec">
       <!-- #702 W-L5: a reload keeps the shown draft until the newer one arrives; say that it is being replaced. -->
       <p v-if="loading && latest !== null" role="status" class="text-xs text-muted-foreground" data-testid="spec-refreshing">
         {{ t('fleet.threads.specPanel.refreshing') }}
@@ -165,13 +177,13 @@ function chooseWorktree(repoId: string): void {
     </div>
 
     <pre
-      v-else-if="tab === 'source'"
+      v-else-if="activeTab === 'source'"
       role="tabpanel"
       class="min-w-0 overflow-x-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
       data-testid="spec-pane-source"
     >{{ content }}</pre>
 
-    <div v-else-if="tab === 'changes'" role="tabpanel" class="flex min-w-0 flex-col gap-2" data-testid="spec-pane-changes">
+    <div v-else-if="activeTab === 'changes'" role="tabpanel" class="flex min-w-0 flex-col gap-2" data-testid="spec-pane-changes">
       <p v-if="diff === null" class="text-xs text-muted-foreground" data-testid="spec-missing-baseline">
         {{ t('fleet.threads.specPanel.missingBaseline') }}
       </p>

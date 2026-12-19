@@ -10,6 +10,7 @@ import { threadProjectWorktreesDir } from './thread-paths';
 import { worktreeIsSafe } from './thread-worktree-cleanup';
 import {
   readThreadMeta, refSha, updateThreadWorktrees, withdrawThreadWorktree, worktreeRegistered, type ThreadMetaWorktree,
+  isNonEmptyDir,
 } from './thread-worktree';
 
 export interface PruneThreadWorktreesInput {
@@ -135,6 +136,15 @@ async function dropEntry(input: PruneThreadWorktreesInput, threadId: string, rep
 
 /** A registration whose directory is gone is history only: drop it and count it as an idle removal. */
 async function recordMissing(input: PruneThreadWorktreesInput, ctx: EntryContext): Promise<void> {
+  // #702 R-L1: a directory its clone no longer registers (the clone was wiped or re-cloned) may still hold work. Its
+  // entry stays, so nothing reports it removed and the next session's prepare moves it aside instead of losing it.
+  // An empty directory (or a stray file) is a failed add's leftover, not work: it is dropped as before.
+  if (await isNonEmptyDir(ctx.entry.dir)) {
+    input.log.warn('thread prune: kept a worktree directory its clone no longer registers', {
+      threadId: ctx.threadId, repoId: ctx.entry.repoId, dir: ctx.entry.dir,
+    });
+    return;
+  }
   await dropEntry(input, ctx.threadId, ctx.entry.repoId);
   ctx.removed.push({ threadId: ctx.threadId, repoId: ctx.entry.repoId, reason: 'idle' });
 }

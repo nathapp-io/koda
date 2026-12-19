@@ -14,4 +14,5 @@ export const PARTIAL_UNIQUE_INDEXES: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "RoleBinding_principalId_roleId_global_key" ON "RoleBinding" ("principalType", "principalId", "roleId") WHERE "projectId" IS NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "VcsConnection_legacy_project_key" ON "VcsConnection" ("projectId") WHERE "fleetRepoId" IS NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "Ticket_projectId_externalVcsId_legacy_key" ON "Ticket" ("projectId", "externalVcsId") WHERE "externalVcsRepo" IS NULL`,
+  `CREATE INDEX IF NOT EXISTS "ThreadWorktree_live_prState_idx" ON "ThreadWorktree" ("prState") WHERE "removedAt" IS NULL`,
 ];

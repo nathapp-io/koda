@@ -167,11 +167,16 @@ interface PanelMount {
   markdown: Array<{ content: string; slug?: string }>
 }
 
-async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec> } = {}): Promise<PanelMount> {
+async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string } = {}): Promise<PanelMount> {
   const api = fakeApi(options.specs ?? { r1: appSpec(), r2: libSpec() })
   const markdown: Array<{ content: string; slug?: string }> = []
   const app = mountSfc(panelFile, {
-    props: { slug: SLUG, thread: options.thread ?? thread([worktree({ latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA })]) },
+    props: {
+      slug: SLUG,
+      thread: options.thread ?? thread([worktree({ latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA })]),
+      ...(options.repoId === undefined ? {} : { repoId: options.repoId }),
+      ...(options.tab === undefined ? {} : { tab: options.tab }),
+    },
     components: {
       ...uiStubs,
       FleetNativeSelect: loadSfc(selectFile),
@@ -454,6 +459,31 @@ describe('US-009 ThreadSpecPanel', () => {
     expect(line?.props.role).toBe('status')
     expect(app.textOf(line as FakeNode)).toBe('Updating…')
     expect(app.one('[data-testid="spec-pane-empty"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('#702 W-M2: a panel mounted again starts on the tab and worktree the page kept, and reports changes to them', async () => {
+    const { app } = await mountPanel({ tab: 'source' })
+    expect(app.one('[data-testid="spec-pane-source"]')).toBeDefined()
+
+    const changes = app.one('[data-testid="spec-tab-changes"]')
+    ;(changes?.props.onClick as (() => void) | undefined)?.()
+    await settle()
+    expect(app.emitted('update:tab')).toEqual([['changes']])
+    app.unmount()
+  })
+
+  test('#702 W-M2: a panel mounted again starts on the worktree the page kept, and reports a new choice', async () => {
+    const two = thread([
+      worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA }),
+      worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) }),
+    ])
+    const { app, api } = await mountPanel({ thread: two, repoId: 'r2' })
+    expect(api.calls[0]).toContain('/worktrees/r2/spec-versions')
+
+    ;(app.one('[data-testid="spec-worktree"]')?.props.onChange as (event: unknown) => void)({ target: { value: 'r1' } })
+    await settle()
+    expect(app.emitted('update:repoId')).toEqual([['r1']])
     app.unmount()
   })
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { GitIdentity } from '@nathapp/fleet-protocol';
 import { GitError, reasonFromError, type Git } from '../executor/git';
@@ -167,12 +167,32 @@ export type WorktreePlacement =
  * because local changes or untracked files would be overwritten leaves the worktree untouched and reports its
  * HEAD as a stale start; any other refusal is a conflict.
  */
+/**
+ * #702 R-L1: whether `path` is a directory holding something, without following a symlink. An empty directory or a
+ * file is a leftover of a failed add, not work, and both the prune and the prepare treat it as absent.
+ */
+export async function isNonEmptyDir(path: string): Promise<boolean> {
+  try {
+    if (!(await lstat(path)).isDirectory()) return false;
+    return (await readdir(path)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function placeWorktree(git: Git, repoDir: string, wt: string, tipSha: string): Promise<WorktreePlacement> {
   const registered = await listWorktrees(git, repoDir);
   const key = await normalizeWorktreePath(wt);
   const present = await exists(wt);
   if (registered.has(key) && !present) await git.ok(['worktree', 'remove', ...FORCE_LOCKED, wt], { cwd: repoDir });
   if (!registered.has(key) || !present) {
+    // #702 R-L1: a directory the clone no longer registers (the clone was wiped or re-cloned) may still hold work
+    // nobody published. It is moved aside next to the worktree, never deleted; the archive prune removes it with the
+    // thread. An empty one is simply removed.
+    if (present && !registered.has(key) && await isNonEmptyDir(wt)) {
+      // A hidden sibling, so an agent listing its tree does not wander into a checkout whose gitdir is gone.
+      await rename(wt, join(dirname(wt), `.${basename(wt)}.orphaned-${Date.now()}`));
+    }
     await rm(wt, { recursive: true, force: true });
     await git.ok(['worktree', 'add', '--detach', '--lock', '--reason', LOCK_REASON, wt, tipSha], { cwd: repoDir });
   }

@@ -462,7 +462,23 @@ describe('thread worktree prune pass (US-007)', () => {
     expect(result.clones).toEqual([]);
   });
 
-  test('AC-11 (unregistered): an entry no longer registered with its clone is dropped as idle and its directory stays', async () => {
+  test('#702 R-L1 (was AC-11 unregistered): a directory its clone no longer registers is kept, with its entry, and no removal is reported', async () => {
+    const f = await setup();
+    const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - 15 * DAY }]);
+    await git(w.repoDir, 'worktree', 'remove', '--force', '--force', w.dir);
+    await mkdir(w.dir, { recursive: true });
+    await writeFile(join(w.dir, 'unpublished.md'), 'draft');
+
+    const result = await pruneThreadWorktrees(pruneInput(f, { doneWorktrees: [{ threadId: 'T', repoId: 'r1', feature: 'feat1' }] }));
+
+    expect(result.removed).toEqual([]);
+    expect(result.clones).toEqual([]);
+    expect(await f.entries('T')).toHaveLength(1);
+    expect(existsSync(join(w.dir, 'unpublished.md'))).toBe(true);
+    expect(f.log.lines.some((line) => line.message === 'thread prune: kept a worktree directory its clone no longer registers')).toBe(true);
+  });
+
+  test('#702 R-L1: an empty unregistered directory is a leftover, not work: its entry is dropped as before', async () => {
     const f = await setup();
     const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - DAY }]);
     await git(w.repoDir, 'worktree', 'remove', '--force', '--force', w.dir);
@@ -472,8 +488,6 @@ describe('thread worktree prune pass (US-007)', () => {
 
     expect(await f.entries('T')).toEqual([]);
     expect(result.removed).toEqual([{ threadId: 'T', repoId: 'r1', reason: 'idle' }]);
-    expect(result.clones).toEqual([]);
-    expect(existsSync(w.dir)).toBe(true);
   });
 
   test('AC-12: a thread named in archivedThreadIds is not examined', async () => {
