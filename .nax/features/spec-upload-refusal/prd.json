@@ -3,7 +3,7 @@
   "feature": "spec-upload-refusal",
   "branchName": "feat/spec-upload-refusal",
   "createdAt": "2026-12-19T10:51:43.974Z",
-  "updatedAt": "2026-12-19T11:42:28.112Z",
+  "updatedAt": "2026-12-19T11:51:07.204Z",
   "userStories": [
     {
       "id": "US-001",
@@ -326,14 +326,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard client-to-daemon-to-session seam wiring follows the existing uploader, with the strict security override for authenticated lease-bearing transport and thread-session integration."
+        "reasoning": "Standard client-to-daemon-to-session seam wiring follows the existing uploader, with the strict security override for authenticated lease-bearing transport and thread-session integration.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/sync/http.ts",
@@ -364,7 +367,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "696ea85891dce523b8908d2c4261f903f664d15f"
     },
     {
       "id": "US-006",
