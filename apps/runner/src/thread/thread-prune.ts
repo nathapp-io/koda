@@ -26,6 +26,8 @@ export interface PruneThreadsInput {
   readonly mutex: Pick<RepoMutex, 'acquire' | 'isLocked'>;
   /** US-008: the completed worktrees the server listed; the worktree phase removes their safe worktrees. */
   readonly doneWorktrees: readonly DoneWorktree[];
+  /** The daemon revalidates retained offers; direct callers may supply a freshly authoritative list. */
+  readonly confirmDoneWorktree?: (worktree: DoneWorktree) => Promise<boolean>;
   /** US-008: read again under each worktree's clone key, so a session started mid-pass is never touched. */
   readonly currentActiveThreadIds: () => ReadonlySet<string>;
   /** US-008: how long a worktree no session used may sit before the idle rule removes it (14 days). */
@@ -76,6 +78,7 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
       const result = await pruneThreadWorktrees({
         git, homeDir: input.homeDir, workspaceRoot: input.workspaceRoot, mutex: input.mutex,
         doneWorktrees: input.doneWorktrees, archivedThreadIds: input.archivedThreadIds,
+        ...(input.confirmDoneWorktree ? { confirmDoneWorktree: input.confirmDoneWorktree } : {}),
         currentActiveThreadIds: input.currentActiveThreadIds, idleTtlMs: input.idleTtlMs,
         nowMs: now().getTime(), log: input.log,
       });

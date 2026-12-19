@@ -18,6 +18,20 @@ import { SyncService } from './sync.service';
 export class RunnerSyncController {
   constructor(private readonly syncService: SyncService) {}
 
+  @Post('worktrees/check-done')
+  @HttpCode(200)
+  @SkipThrottle() // runner-key authenticated, single-row lookup; a cleanup batch must not throttle its syncs
+  @Requires('runner.sync')
+  @ApiOperation({ summary: 'Revalidate a done-worktree offer before local removal' })
+  @ApiBody({ schema: { type: 'object', description: 'DoneWorktree (packages/fleet-protocol)' } })
+  @ApiResponse({ status: 200, description: 'Current eligibility', schema: {
+    type: 'object', properties: { eligible: { type: 'boolean' } }, required: ['eligible'],
+  } })
+  @ApiResponse({ status: 400, description: 'Malformed worktree offer' })
+  async checkDoneWorktree(@Principal() runner: RunnerPrincipal, @Body() body: unknown) {
+    return JsonResponse.Ok(await this.syncService.checkDoneWorktree(runner.id, body));
+  }
+
   @Post('sync')
   @HttpCode(200)
   @SkipThrottle() // plan D20: runner-key authenticated; a 429 would delay acks and cancels

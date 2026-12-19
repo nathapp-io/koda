@@ -32,7 +32,7 @@ import { FenceService } from './fence.service';
 import { CommandAckProcessor } from './command-ack.processor';
 import { JobReportProcessor } from './job-report.processor';
 import { PrAttributionService } from './pr-attribution.service';
-import { parseSyncRequest } from './sync-request.parser';
+import { parseDoneWorktree, parseSyncRequest } from './sync-request.parser';
 import { ThreadJobEffects } from '../threads/thread-job-effects';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 
@@ -228,6 +228,13 @@ export class SyncService {
       // must not put a `reprobe` key on the wire.
       ...(reprobe === true ? { reprobe: true as const } : {}),
     };
+  }
+
+  /** Retained sync pages are hints: check current PR/flow eligibility and the exact feature/head before removal. */
+  async checkDoneWorktree(runnerId: string, raw: unknown): Promise<{ eligible: boolean }> {
+    const candidate = parseDoneWorktree(raw);
+    const rows = await this.threads.doneWorktreesFor(runnerId, candidate);
+    return { eligible: rows.length === 1 };
   }
 
   /** Spec §6.3: fence each request (ABANDON on a stale epoch), then mint outside any transaction. */

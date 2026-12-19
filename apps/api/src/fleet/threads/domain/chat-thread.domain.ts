@@ -459,8 +459,9 @@ export interface ChatThreadRepository {
    *
    * Branch fix B4: the list is a rotating window of at most 100 — least recently listed first — and a full window is
    * stamped as listed, so worktrees the runner cannot clean up never hold every place in it.
+   * With `candidate`, revalidate that exact feature/head identity without rotating the offer window.
    */
-  doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]>;
+  doneWorktreesFor(runnerId: string, candidate?: DoneWorktree): Promise<DoneWorktree[]>;
   /**
    * worktree-cleanup US-003: records the removals a runner's housekeeping report names. An entry is applied only to
    * a worktree on a thread pinned to this runner that is not already removed — and, for `pr_done`, only when its PR

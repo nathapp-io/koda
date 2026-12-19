@@ -363,10 +363,9 @@ async function startOwnedDaemon(
    * again while later safe worktrees starved. Here every page offered since the last pass is retained beside the
    * last list a sync answered with, and a pass is handed all of them.
    *
-   * What stays after a pass is that last list alone (`lastOffered`), which is an offer at most one sync old: an
-   * answer without the field keeps it (an older API is not a reason to drop worktrees), while an entry the API has
-   * stopped listing — a worktree whose row is gone, a thread archived, a flow gone live on it, or a worktree
-   * reopened fresh — is not applied a second time off a page the runner read hours ago.
+   * A pass takes its own snapshot; offers received while it runs remain queued for the next pass. The latest
+   * list is also kept for retry (an absent field keeps that list). These retained pages are hints, NOT deletion
+   * authorization: each done removal must confirm the offer's identity and eligibility with the API.
    */
   const doneWorktrees = new Map<string, DoneWorktree>();
   let lastOffered: readonly DoneWorktree[] = [];
@@ -386,6 +385,7 @@ async function startOwnedDaemon(
         .filter((job) => job.command === 'THREAD')
         .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : [])),
     ]);
+  const client = new ServerClient({ serverUrl: config.serverUrl, apiKey: identity.apiKey, fetchFn: options.fetchFn, syncTimeoutMs: tuning.syncTimeoutMs });
   const pruneThreadAssets = async (): Promise<void> => {
     try {
       await pruneProjectCode({
@@ -397,11 +397,14 @@ async function startOwnedDaemon(
     }
     // Review B4: every worktree the syncs offered since the last pass, plus the last list a sync answered with.
     const offered = [...doneWorktrees.values()];
+    // Detach the in-flight snapshot before yielding: later sync pages belong to the next pass.
+    doneWorktrees.clear();
     try {
       await pruneThreads({
         git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
         activeThreadIds: [...currentActiveThreadIds()],
         mutex, doneWorktrees: offered, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
+        confirmDoneWorktree: async (worktree) => (await client.checkDoneWorktree(worktree)).eligible === true,
         // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
         jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
         // Review B2: record the removals the moment the worktree phase reports them. A later phase of the pass can
@@ -412,11 +415,11 @@ async function startOwnedDaemon(
     } catch (error) {
       log.warn('thread prune failed', { error: errorMessage(error) });
     } finally {
-      // Review B4: this pass has evaluated every offered worktree. What is retained for the next one is the last
-      // list a sync answered with — read here, so an offer that landed while the pass ran is in it — and nothing
-      // older: a worktree the API stopped listing must not be judged again off a page read hours ago.
-      doneWorktrees.clear();
-      for (const worktree of lastOffered) doneWorktrees.set(doneWorktreeKey(worktree), worktree);
+      // Retire only the detached snapshot. Never clear arrivals made while the pass was awaiting filesystem/git.
+      for (const worktree of lastOffered) {
+        const key = doneWorktreeKey(worktree);
+        if (!doneWorktrees.has(key)) doneWorktrees.set(key, worktree);
+      }
     }
     try {
       housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now));
@@ -425,8 +428,6 @@ async function startOwnedDaemon(
     }
   };
   await pruneThreadAssets();
-
-  const client = new ServerClient({ serverUrl: config.serverUrl, apiKey: identity.apiKey, fetchFn: options.fetchFn, syncTimeoutMs: tuning.syncTimeoutMs });
   const capacity = new CapacityTracker(client, log);
   await capacity.refresh();
   const tokens = new TokenCache({ refreshMarginMs: tuning.tokenRefreshMarginMs, cooldownMs: tuning.tokenCooldownMs });

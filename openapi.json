@@ -11744,6 +11744,55 @@
         ]
       }
     },
+    "/api/fleet/runner/worktrees/check-done": {
+      "post": {
+        "operationId": "RunnerSyncController_checkDoneWorktree",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "DoneWorktree (packages/fleet-protocol)"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current eligibility",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "eligible": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "eligible"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed worktree offer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revalidate a done-worktree offer before local removal",
+        "tags": [
+          "fleet-runner"
+        ]
+      }
+    },
     "/api/fleet/runner/sync": {
       "post": {
         "operationId": "RunnerSyncController_sync",

@@ -1879,6 +1879,31 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(updateMany).not.toHaveBeenCalled();
   });
 
+  it.each(['abc', undefined])('D-2: revalidation scopes the exact identity and all eligibility rules without rotating (%s)', async (headSha) => {
+    const queryRaw = vi.fn(async () => []);
+    const updateMany = vi.fn();
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+    await expect(repo.doneWorktreesFor('ours', {
+      threadId: 'T', repoId: 'R', feature: 'f', ...(headSha ? { headSha } : {}),
+    })).resolves.toEqual([]);
+    const args = queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+    const statement = Prisma.sql(...args);
+    expect(statement.sql).toContain('w."removedAt" IS NULL');
+    expect(statement.sql).toContain('w."prState" IN');
+    expect(statement.sql).toContain('t."kind" = \'PROJECT\'');
+    expect(statement.sql).toContain('t."status" = \'ACTIVE\'');
+    expect(statement.sql).toContain('t."runnerId" = ?');
+    expect(statement.sql).toContain('NOT EXISTS');
+    expect(statement.sql).toContain('f."threadId" = w."threadId"');
+    expect(statement.sql).toContain('f."repoId" = w."repoId"');
+    expect(statement.sql).toContain('f."state" IN');
+    expect(statement.sql).toContain('w."threadId" = ? AND w."repoId" = ?');
+    expect(statement.sql).toContain('w."feature" = ? AND w."prHeadSha" IS NOT DISTINCT FROM ?');
+    expect(statement.values).toEqual(expect.arrayContaining(['ours', 'T', 'R', 'f', headSha ?? null]));
+    expect(statement.values.at(-1)).toBe(1);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it('B4: a rotation stamp that fails only warns, and the page is still answered', async () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id: `w${i}`, threadId: `t${i}`, repoId: 'R', feature: `f${i}`, prHeadSha: null,

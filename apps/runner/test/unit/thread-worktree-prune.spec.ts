@@ -238,6 +238,52 @@ describe('thread worktree prune pass (US-007)', () => {
     expect(result.removed).toEqual([{ threadId: 'T', repoId: 'r1', reason: 'pr_done' }]);
   });
 
+  for (const change of ['new open PR', 'live flow', 'changed feature or PR head', 'unavailable API']) {
+    test(`D-2: a retained done offer does not authorize removal after ${change}`, async () => {
+      const f = await setup();
+      const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW }]);
+      const head = await headSha(w.dir);
+      await setBranch(w.repoDir, 'feat1', head);
+      const offer = { threadId: 'T', repoId: 'r1', feature: 'feat1', headSha: head };
+      const checks: unknown[] = [];
+      const mutex = new RepoMutex();
+      const result = await pruneThreadWorktrees(pruneInput(f, {
+        mutex, doneWorktrees: [offer],
+        confirmDoneWorktree: async (candidate) => {
+          checks.push({ candidate, locked: mutex.isLocked('acme/r1') });
+          if (change === 'unavailable API') throw new Error('offline');
+          return false;
+        },
+      }));
+      expect(checks).toEqual([{ candidate: offer, locked: true }]);
+      expect(result.removed).toEqual([]);
+      expect(existsSync(w.dir)).toBe(true);
+      expect(await branchSha(w.repoDir, 'feat1')).toBe(head);
+      expect(await f.entries('T')).toHaveLength(1);
+    });
+  }
+
+  for (const becomesActive of [false, true]) {
+    test(`D-2: a confirmed offer is removed only if the thread is still inactive (active=${becomesActive})`, async () => {
+      const f = await setup();
+      const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW }]);
+      let active = false;
+      let checked = false;
+      const result = await pruneThreadWorktrees(pruneInput(f, {
+        doneWorktrees: [{ threadId: 'T', repoId: 'r1', feature: 'feat1' }],
+        currentActiveThreadIds: () => new Set(active ? ['T'] : []),
+        confirmDoneWorktree: async () => {
+          checked = true;
+          active = becomesActive;
+          return true;
+        },
+      }));
+      expect(checked).toBe(true);
+      expect(existsSync(w.dir)).toBe(becomesActive);
+      expect(result.removed).toEqual(becomesActive ? [] : [{ threadId: 'T', repoId: 'r1', reason: 'pr_done' }]);
+    });
+  }
+
   test('AC-5: a safe worktree idle 15 days past the TTL is withdrawn as idle and its local branch is kept', async () => {
     const f = await setup();
     const [w] = await f.seed([{ threadId: 'T', owner: 'acme', name: 'r1', repoId: 'r1', lastUsedAt: NOW - 15 * DAY }]);

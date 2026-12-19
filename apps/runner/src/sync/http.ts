@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type {
-  ConfigEditPayload, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse, ThreadOpenWorktreeResponse,
+  ConfigEditPayload, DoneWorktree, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse, ThreadOpenWorktreeResponse,
   ThreadSpecVersionUploadResponse,
 } from '@nathapp/fleet-protocol';
 import type { PutLogAnswer, PutLogArgs, PutLogOutcome } from '../logs/types';
@@ -138,6 +138,11 @@ export class ServerClient {
       throw new ServerError(response.status, body || response.statusText, body || null);
     }
     return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /** Revalidate a retained offer; old APIs and transport failures must fail closed at the prune caller. */
+  checkDoneWorktree(worktree: DoneWorktree): Promise<{ eligible: boolean }> {
+    return this.post('/fleet/runner/worktrees/check-done', worktree, true, this.options.requestTimeoutMs ?? 15_000);
   }
 
   sync(request: SyncRequest, signal?: AbortSignal): Promise<SyncResponse> {

@@ -18,6 +18,8 @@ export interface PruneThreadWorktreesInput {
   readonly workspaceRoot: string;
   readonly mutex: Pick<RepoMutex, 'acquire' | 'isLocked'>;
   readonly doneWorktrees: readonly DoneWorktree[];
+  /** Retained sync pages are hints only; recheck current server eligibility before withdrawing a done worktree. */
+  readonly confirmDoneWorktree?: (worktree: DoneWorktree) => Promise<boolean>;
   readonly archivedThreadIds: readonly string[];
   /** Read again under each clone's key, so a session assigned during the pass is never touched. */
   readonly currentActiveThreadIds: () => ReadonlySet<string>;
@@ -161,6 +163,10 @@ async function pruneEntryUnderKey(input: PruneThreadWorktreesInput, ctx: EntryCo
   if (done !== undefined && await worktreeIsSafe(input.git, entry.dir, done.headSha)) {
     // Read the branch before the withdrawal: the worktree's HEAD is gone with it.
     const branch = await branchToDelete(input.git, entry.repoDir, entry.dir, done.feature);
+    // Pages can be hours old. Check after local safety/branch reads, immediately before the destructive command.
+    // A failed/unsupported API call throws and leaves this entry alone; it never authorizes a fallback removal.
+    if (input.confirmDoneWorktree && !(await input.confirmDoneWorktree(done))) return;
+    if (input.currentActiveThreadIds().has(threadId)) return;
     await withdraw(input, ctx, 'pr_done', branch);
     return;
   }

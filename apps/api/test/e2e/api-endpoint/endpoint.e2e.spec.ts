@@ -6662,6 +6662,16 @@ describeIntegration('API Integration Tests', () => {
     });
   });
 
+  describe('Done-worktree eligibility runner route', () => {
+    it('refuses a user token with 401 fleet.runnerAuth', async () => {
+      // Runner-key happy path and malformed/foreign/stale offers: runner-sync.integration.spec.ts.
+      const res = await request(httpServer).post('/api/fleet/runner/worktrees/check-done')
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ threadId: 'T', repoId: 'R', feature: 'f' }).expect(401);
+      refusal(res, 'fleet.runnerAuth.40000');
+    });
+  });
+
   describe('US-002 Spec-version upload runner route', () => {
     it('refuses a user token on the spec-version upload route with 401 fleet.runnerAuth', async () => {
       // Like the open-worktree route above: the happy path needs a runner key holding a job (the DB-backed route

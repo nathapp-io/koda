@@ -336,6 +336,39 @@ describeIntegration('runner sync (PG)', () => {
       ]);
     });
 
+    it('D-2: revalidates a retained offer after a new PR or live flow revokes it', async () => {
+      const { thread, worktree, feature } = await seedWorktree({ prState: 'merged', prHeadSha: 'abc' });
+      const offer = listed(await cleanSync(), thread.id)[0];
+      expect(offer).toBeDefined();
+      const postCheck = (key = cleaner.apiKey, body: unknown = offer) =>
+        request(server).post('/api/fleet/runner/worktrees/check-done')
+          .set({ Authorization: `Bearer ${key}` }).send(body as object);
+      const check = async (key = cleaner.apiKey, body: unknown = offer) =>
+        data<{ eligible: boolean }>(await postCheck(key, body).expect(200));
+      expect(await check()).toEqual({ eligible: true });
+      expect(await check(runner.apiKey)).toEqual({ eligible: false });
+      expect(await check(cleaner.apiKey, { ...offer, feature: 'other' })).toEqual({ eligible: false });
+      expect(await check(cleaner.apiKey, { ...offer, headSha: 'def' })).toEqual({ eligible: false });
+      await postCheck(world.tokens.root).expect(401);
+      await postCheck(cleaner.apiKey, { threadId: thread.id }).expect(400);
+
+      await prisma.threadWorktree.update({ where: { id: worktree.id }, data: { prNumber: 99, prState: 'open', prHeadSha: null } });
+      expect(listed(await cleanSync(), thread.id)).toEqual([]);
+      expect(await check()).toEqual({ eligible: false });
+      await prisma.threadWorktree.update({ where: { id: worktree.id }, data: { prState: 'merged', prHeadSha: 'abc' } });
+      const flow = await prisma.fleetFlow.create({ data: {
+        projectId: world.projectId, repoId: world.repoId, threadId: thread.id, entry: 'THREAD', createdByType: 'USER',
+        createdById: world.ids.dev, branch: `feat/${feature}`, specSha: 'a'.repeat(40), setSha: 'a'.repeat(40),
+        reviewerRole: 'native:m1', supervisorRole: 'native:m1', costCapUsd: 5, state: 'RUNNING',
+      } });
+      expect(listed(await cleanSync(), thread.id)).toEqual([]);
+      expect(await check()).toEqual({ eligible: false });
+      await prisma.fleetFlow.update({ where: { id: flow.id }, data: { state: 'COMPLETED' } });
+      expect(await check()).toEqual({ eligible: true });
+      await prisma.threadWorktree.update({ where: { id: worktree.id }, data: { removedAt: new Date() } });
+      expect(await check()).toEqual({ eligible: false });
+    });
+
     it('AC-3: lists a closed worktree whose row has no prHeadSha, without a headSha', async () => {
       const { thread, feature } = await seedWorktree({ prState: 'closed', prHeadSha: null });
       const entries = listed(await cleanSync(), thread.id);

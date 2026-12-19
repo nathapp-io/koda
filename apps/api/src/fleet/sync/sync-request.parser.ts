@@ -1,5 +1,5 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import type { CommandAck, JobReport, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
+import type { CommandAck, DoneWorktree, JobReport, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
 import { PROVIDER_ID_PATTERN } from '../provider-credentials/provider-credential.domain';
 
 export const SYNC_LIMITS = Object.freeze({
@@ -116,6 +116,16 @@ function parseHousekeeping(v: unknown): RunnerHousekeepingReport {
   return {
     removedWorktrees: list(v.removedWorktrees, SYNC_LIMITS.removedWorktrees, 'housekeeping').map(parseRemovedWorktree),
     ...(v.diskUsage !== undefined ? { diskUsage: parseDiskUsage(v.diskUsage) } : {}),
+  };
+}
+
+/** A single retained offer to revalidate, not an unbounded list or a caller-selected runner identity. */
+export function parseDoneWorktree(v: unknown): DoneWorktree {
+  if (!isObj(v) || !isStr(v.threadId, 64) || !isStr(v.repoId, 64) || !isStr(v.feature, 128)
+    || (v.headSha !== undefined && !isStr(v.headSha, 64))) fail('doneWorktree');
+  return {
+    threadId: v.threadId as string, repoId: v.repoId as string, feature: v.feature as string,
+    ...(v.headSha !== undefined ? { headSha: v.headSha as string } : {}),
   };
 }
 

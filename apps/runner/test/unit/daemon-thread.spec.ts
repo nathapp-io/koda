@@ -265,6 +265,80 @@ describe('US-008 daemon housekeeping wiring', () => {
     }
   });
 
+  test('D-1: multiple pages arriving during a blocked prune survive for the next pass', async () => {
+    const f = await fixture();
+    const seen: Array<readonly DoneWorktree[]> = [];
+    let release = (): void => undefined;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    let entered = false;
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      seen.push(input.doneWorktrees);
+      if (!entered && input.doneWorktrees.length > 0) {
+        entered = true;
+        await blocked;
+      }
+      return { removed: [] };
+    });
+    f.fleet.doneWorktrees = [{ threadId: 'A', repoId: 'r1', feature: 'a' }];
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, pruneIntervalMs: 40 } });
+      await waitFor(() => entered, { timeoutMs: 10_000 });
+      for (const id of ['B', 'C']) {
+        f.fleet.doneWorktrees = [{ threadId: id, repoId: 'r1', feature: id.toLowerCase() }];
+        const syncCount = f.fleet.syncs.length;
+        await waitFor(() => f.fleet.syncs.length > syncCount + 1, { timeoutMs: 10_000 });
+      }
+      // No more offers: neither B nor C may depend on being offered again.
+      f.fleet.doneWorktrees = undefined;
+      release();
+      await waitFor(() => seen.some((list) => ['B', 'C'].every((id) => list.some((w) => w.threadId === id))),
+        { timeoutMs: 2_000, message: 'an unevaluated page was lost when the blocked pass finished' });
+    } finally {
+      release();
+      await daemon?.stop();
+      spy.mockRestore();
+    }
+  });
+
+  test('D-2: retained offers are revalidated even after an explicit empty sync list', async () => {
+    const f = await fixture();
+    const offer: DoneWorktree = { threadId: 'T', repoId: 'R', feature: 'old', headSha: 'abc' };
+    let eligible = true;
+    const checks: Array<{ body: unknown; headers: RequestInit['headers'] }> = [];
+    const results: Array<boolean | undefined> = [];
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      for (const candidate of input.doneWorktrees) results.push(await input.confirmDoneWorktree?.(candidate));
+      return { removed: [] };
+    });
+    const fetchFn: FetchFn = async (url, init) => {
+      if (url.endsWith('/worktrees/check-done')) {
+        checks.push({ body: JSON.parse(String(init?.body)), headers: init?.headers });
+        return new Response(JSON.stringify({ ret: 0, data: { eligible } }));
+      }
+      return f.fleet.fetchFn(url, init);
+    };
+    f.fleet.doneWorktrees = [offer];
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ fetchFn, tuning: { syncMinGapMs: 5, pruneIntervalMs: 100 } });
+      await waitFor(() => results.length > 0, { timeoutMs: 10_000 });
+      expect(results[0]).toBe(true);
+      // A new PR or flow makes the old page stale before the next daily pass.
+      eligible = false;
+      f.fleet.doneWorktrees = [];
+      const syncs = f.fleet.syncs.length;
+      await waitFor(() => f.fleet.syncs.length > syncs + 1, { timeoutMs: 10_000 });
+      await waitFor(() => results.includes(false), { timeoutMs: 2_000 });
+      expect(checks.length).toBeGreaterThanOrEqual(2);
+      expect(checks.map((check) => check.body)).toEqual(checks.map(() => offer));
+      for (const check of checks) expect(check.headers).toMatchObject({ authorization: 'Bearer kr_test' });
+    } finally {
+      await daemon?.stop();
+      spy.mockRestore();
+    }
+  });
+
   test('B4: a worktree the API stops listing leaves the retained list; one still listed stays offered', async () => {
     const f = await fixture();
     const seen: Array<readonly DoneWorktree[]> = [];

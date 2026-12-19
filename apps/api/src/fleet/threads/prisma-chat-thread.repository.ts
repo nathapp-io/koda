@@ -670,8 +670,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * The runner keeps every page it is answered with until its prune pass has evaluated it (daemon review fix B4), so
    * the pages served between two daily passes are not lost: this rotation only has to keep cycling, never to pace the
    * runner, and a runner that sees fewer syncs a day advances a page a sync, not a page a pass.
+   * A `candidate` check uses the same eligibility query, restricted to that feature/head identity, with no rotation.
    */
-  async doneWorktreesFor(runnerId: string): Promise<DoneWorktree[]> {
+  async doneWorktreesFor(runnerId: string, candidate?: DoneWorktree): Promise<DoneWorktree[]> {
     const rows = await this.prisma.client.$queryRaw<Array<{ id: string; threadId: string; repoId: string; feature: string; prHeadSha: string | null }>>`
       SELECT w."id" AS "id", w."threadId" AS "threadId", w."repoId" AS "repoId",
              w."feature" AS "feature", w."prHeadSha" AS "prHeadSha"
@@ -688,9 +689,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
               AND f."repoId" = w."repoId"
               AND f."state" IN (${Prisma.join([...LIVE_FLOW_STATES])})
          )
+         ${candidate ? Prisma.sql`AND w."threadId" = ${candidate.threadId} AND w."repoId" = ${candidate.repoId}
+           AND w."feature" = ${candidate.feature} AND w."prHeadSha" IS NOT DISTINCT FROM ${candidate.headSha ?? null}` : Prisma.empty}
        ORDER BY w."doneOfferedAt" ASC NULLS FIRST, w."threadId" ASC, w."repoId" ASC
-       LIMIT ${MAX_DONE_WORKTREES}`;
-    if (rows.length === MAX_DONE_WORKTREES) {
+       LIMIT ${candidate ? 1 : MAX_DONE_WORKTREES}`;
+    if (!candidate && rows.length === MAX_DONE_WORKTREES) {
       try {
         const offered = new Date();
         await bookkeeping('runner.worktree-done-offer', () => this.prisma.client.threadWorktree.updateMany({
