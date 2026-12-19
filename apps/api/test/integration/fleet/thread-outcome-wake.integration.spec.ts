@@ -23,6 +23,7 @@ import { FLEET_THREAD_OUTCOME, THREAD_WAKE_TEXT, type ThreadOutcomeRequester } f
 import { PrismaChatThreadRepository } from '../../../src/fleet/threads/prisma-chat-thread.repository';
 import { ThreadsService } from '../../../src/fleet/threads/threads.service';
 import { PrismaFleetJobRepository } from '../../../src/fleet/jobs/prisma-fleet-job.repository';
+import { PrismaThreadOutcomeRepository } from '../../../src/fleet/assistant/outcomes/prisma-thread-outcome.repository';
 import { DELIVERY_HEADER } from '../../../src/fleet/assistant/actions/outcome-delivery';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -39,6 +40,7 @@ describeIntegration('thread outcome wake (PG, thread-pipeline-awareness US-007)'
   let threadsRepo: PrismaChatThreadRepository;
   let threadsService: ThreadsService;
   let jobs: PrismaFleetJobRepository;
+  let outcomes: PrismaThreadOutcomeRepository;
   let runnerId: string;
   /** A pinned runner nobody has heard from for ten minutes: a turn on it is refused offline. */
   let offlineRunnerId: string;
@@ -126,6 +128,7 @@ describeIntegration('thread outcome wake (PG, thread-pipeline-awareness US-007)'
     threadsRepo = app.get(PrismaChatThreadRepository, { strict: false });
     threadsService = app.get(ThreadsService, { strict: false });
     jobs = app.get(PrismaFleetJobRepository, { strict: false });
+    outcomes = app.get(PrismaThreadOutcomeRepository, { strict: false });
     world = await seedFleetHttpWorld(app.getHttpServer(), prisma);
     // A runner that hosts the thread's native backend: the send checks and the turn start need one.
     ({ id: runnerId } = await insertRunner(prisma, {
@@ -155,6 +158,19 @@ describeIntegration('thread outcome wake (PG, thread-pipeline-awareness US-007)'
 
   it('writes need an action context', async () => {
     await expect(expectGuardActive(app)).resolves.toBeUndefined();
+  });
+
+  it('AC-12: wakeState returns the project thread ownership and scope projection', async () => {
+    const thread = await asDev(() => threadsRepo.create({
+      kind: 'PROJECT', projectId: world.projectId, repoId: null, baseRef: null, feature: null,
+      title: 'Outcome projection', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' },
+      skills: [], maxCostUsd: '5', ticketId: null,
+    }));
+
+    await expect(outcomes.wakeState(thread.id)).resolves.toMatchObject({
+      status: 'ACTIVE', wakePending: false, queuedInput: 0, kind: 'PROJECT', projectId: world.projectId,
+      createdById: world.ids.dev, createdByType: 'USER',
+    });
   });
 
   it('AC-9: a wake record starts one THREAD job as the event requester, its assign text carrying the note and the wake text', async () => {

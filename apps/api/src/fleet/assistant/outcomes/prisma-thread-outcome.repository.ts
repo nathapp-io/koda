@@ -59,11 +59,17 @@ export class PrismaThreadOutcomeRepository
    */
   async wakeState(threadId: string): Promise<ThreadWakeState | null> {
     const [thread, wake, queuedInput] = await Promise.all([
-      this.db.chatThread.findUnique({ where: { id: threadId }, select: { status: true } }),
+      this.db.chatThread.findUnique({
+        where: { id: threadId },
+        select: { status: true, kind: true, projectId: true, createdById: true, createdByType: true },
+      }),
       this.db.chatMessage.findFirst({ where: { threadId, status: 'waiting', origin: 'wake' }, select: { id: true } }),
       this.db.chatMessage.count({ where: { threadId, status: { in: [...THREAD_QUEUED_INPUT_STATUSES] } } }),
     ]);
-    return thread ? { status: thread.status, wakePending: wake !== null, queuedInput } : null;
+    return thread ? {
+      status: thread.status, wakePending: wake !== null, queuedInput, kind: thread.kind, projectId: thread.projectId,
+      createdById: thread.createdById, createdByType: thread.createdByType,
+    } : null;
   }
 
   /**
