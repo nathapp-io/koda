@@ -68,8 +68,9 @@ Every `setRefusal` call, including the clearing `setRefusal(worktreeId, null)` o
 ### Runner report memory
 
 The uploader keeps one slot per worktree key (`repoId`, or `''` for a REPO session): the last refusal `report`
-answered (either `{ ok: true }` or `{ ok: false }`), as `{ reason, bytes }`. A pass reports a refusal unless the slot
-holds the same reason and bytes. A content upload answered `ok: true` empties the slot. A report answered `ok: true`
+answered `{ ok: true }`, as `{ reason, bytes }`. A pass reports a refusal unless the slot holds the same reason and
+bytes. A report answered `{ ok: false }` leaves the slot unchanged, so the next pass reports again. Any answered content
+upload (`ok: true` or `ok: false`) empties the slot, because the API has then replaced or cleared the stored refusal. A report answered `ok: true`
 also deletes the worktree's entry from the acknowledged-hash map, so a spec later restored to an already acknowledged
 text is uploaded again and its accepted upload clears the API's refusal. A rejected report call leaves the slot
 unchanged, so the next pass tries again. The forced final pass of `close()` bypasses only the acknowledged-hash map,
@@ -118,7 +119,11 @@ Symbols this feature changes. The baseline only locates the code; implement the 
   `reportThreadSpecRefusal(args: { jobId; leaseEpoch; repoId?; reason: ThreadSpecRefusedReason; bytes?; signal? }): Promise<ThreadSpecRefusalReportResponse>`.
 - `ThreadHostDeps` (`apps/runner/src/thread/thread-job-run.ts:125`). Target adds optional
   `reportThreadSpecRefusal?: ReportThreadSpecRefusalFn`.
-- `ThreadSpecUploaderOptions` (`thread-spec-upload.ts:48`). Target adds optional `report?: ReportThreadSpecRefusalFn`.
+- `ThreadSpecUploaderOptions` (`thread-spec-upload.ts:48`). Target adds optional `report?: ReportThreadSpecRefusalFn`,
+  where `ReportThreadSpecRefusalFn = (call: { jobId: string; leaseEpoch: number; repoId?: string; reason: ThreadSpecRefusedReason; bytes?: number }) => Promise<ThreadSpecRefusalReportResponse>`
+  (new export of `thread-spec-upload.ts`, the shape of `ServerClient.reportThreadSpecRefusal`'s arguments without `signal`).
+- `specRefusalNotice(worktree)` (new export of `apps/web/lib/thread-spec-panel.ts`). Target answers
+  `{ key: string; params?: { size: number } } | null`, the i18n key and its parameters.
 - `ThreadWorktreeDto` in the web (`apps/web/lib/thread-types.ts:220`). Target adds optional
   `specRefusal?: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null`.
 
@@ -144,7 +149,7 @@ All four are exported from `packages/fleet-protocol/src/index.ts`.
 ### Report body rules
 
 A body that carries the key `refused` is a report. It is valid when `refused` is an object whose `reason` is one of
-`too_large`, `not_text`, `unreadable`, whose `bytes` (when present) is a non-negative safe integer, and the body
+`too_large`, `not_text`, `unreadable`, whose `bytes` (when present) is an integer from 0 to 2147483647 (the `Int` column's range), and the body
 carries neither `sha256` nor `content`; `repoId` follows the content upload's rule. Any other report shape is the
 route's 400 `threads.input` with `reason: 'refused'`. The fences (threads enabled, lease, RUNNING THREAD job, SESSION
 turn) apply to a report exactly as to a content upload.
@@ -170,6 +175,7 @@ turn) apply to a report exactly as to a content upload.
 | The worktree row is gone when it is locked | `{ ok: false, reason: 'no_worktree' }`; nothing is written. |
 | A content upload is `too_large` or `hash_mismatch` and its worktree does not resolve, or its row is gone when locked | The answer is the size or digest refusal, as today; nothing is written. |
 | The API's `too_large` for content the runner decoded | `bytes` is the decoded content's UTF-8 length, which can exceed the file size when invalid UTF-8 became U+FFFD; the note shows that number. |
+| A report answered `{ ok: false, reason: 'no_worktree' }` | The runner keeps no memory of it and reports again at the next pass. |
 | The report call rejects (transport, fence, an older API answering 400) | The runner logs `thread spec refusal report failed` and tries again at the next pass. |
 | A host with no `reportThreadSpecRefusal` wired | The uploader keeps today's warnings and reports nothing. |
 
@@ -283,7 +289,7 @@ for the selected worktree, both from one helper in `lib/thread-spec-panel.ts`.
 - `apps/api/src/fleet/threads/domain/thread-spec-version.domain.ts` — `ThreadSpecVersionRepository` gains `setRefusal`.
 - `apps/api/src/fleet/threads/prisma-thread-spec-version.repository.ts` — implements `setRefusal`.
 - `apps/api/src/fleet/threads/runner-thread-spec-version.service.ts` — `parseUpload` accepts a report; `store` records and clears refusals; `upload` answers the report response.
-- `apps/api/src/fleet/threads/runner-thread-spec-version.service.spec.ts` — the repository double gains a `setRefusal` mock; the test "answers too_large for 262145 UTF-8 bytes, before it looks at the digest or a worktree" (line 216) now expects the worktree to be resolved after the size refusal and keeps its `too_large` answer and its no-insert assertion; the `WORKTREE` fixture (line 14) gains `specRefusal: null` if type-check needs it.
+- `apps/api/src/fleet/threads/runner-thread-spec-version.service.spec.ts` — the repository double gains a `setRefusal` mock; the test "answers too_large for 262145 UTF-8 bytes, before it looks at the digest or a worktree" (line 216) now expects the worktree to be resolved after the size refusal and keeps its `too_large` answer and its no-insert assertion; the test "answers hash_mismatch for a digest that is not the content's, writing nothing" (line 226) likewise now expects `listWorktrees` to be called and keeps its `hash_mismatch` answer and its no-insert assertion; the `WORKTREE` fixture (line 14) gains `specRefusal: null` if type-check needs it.
 - `apps/api/src/action-context/audit-coverage.reasons.ts` — the `thread.spec-version` reason text also names the worktree's spec-refusal columns; the key is unchanged.
 - `apps/api/src/fleet/threads/runner-thread-spec-version.controller.ts` — the 200 `@ApiResponse` description also names a report's answers `{ ok: true }` and `{ ok: false, reason: 'no_worktree' }`.
 
@@ -334,13 +340,13 @@ for the selected worktree, both from one helper in `lib/thread-spec-panel.ts`.
 ### US-002
 
 1. [integration] Through the route `POST fleet/runner/jobs/:jobId/thread-spec-versions`, a report `{ refused: { reason: 'too_large', bytes: 300000 } }` on a thread with one live worktree answers 200 with `{ ok: true }` (the write runs inside the `thread.spec-version` bookkeeping scope, so no `UnauditedWriteError`) and the worktree row holds `specRefusalReason` `too_large` and `specRefusalBytes` 300000.
-2. [integration] `PrismaThreadSpecVersionRepository.setRefusal('w1', { reason: 'too_large', bytes: 300000 })` stores `specRefusalReason` `too_large`, `specRefusalBytes` 300000 and a non-null `specRefusedAt` on worktree `w1`.
+2. [integration] In the database integration harness (`thread-spec-versions.integration.spec.ts`), `PrismaThreadSpecVersionRepository.setRefusal('w1', { reason: 'too_large', bytes: 300000 })` stores `specRefusalReason` `too_large`, `specRefusalBytes` 300000 and a non-null `specRefusedAt` on worktree `w1`.
 3. [unit] A content upload of 262145 UTF-8 bytes whose worktree resolves but whose `lockLatest` answers null answers `{ ok: false, reason: 'too_large' }` and never calls `setRefusal`.
 4. [unit] `RunnerThreadSpecVersionService.upload` with the body `{ repoId: 'R1', refused: { reason: 'too_large', bytes: 300000 } }` on a RUNNING SESSION job whose thread has a live worktree `w1` on `R1` answers `{ ok: true }`, calls `lockLatest('w1')`, and calls `setRefusal('w1', { reason: 'too_large', bytes: 300000 })`.
 5. [unit] `upload` with the body `{ refused: { reason: 'unreadable' } }` on a thread whose only live worktree is `w1` calls `setRefusal('w1', { reason: 'unreadable', bytes: null })`.
 6. [unit] `upload` with a report naming a repository with no live worktree on the thread answers `{ ok: false, reason: 'no_worktree' }` and never calls `setRefusal`.
 7. [unit] `upload` with a report whose `refused.reason` is `hash_mismatch` throws a `ValidationAppException` with `reason: 'refused'`.
-8. [unit] `upload` with a report whose `refused.bytes` is `-1` throws a `ValidationAppException` with `reason: 'refused'`.
+8. [unit] `upload` with a report whose `refused.bytes` is `-1`, and one whose `refused.bytes` is `2147483648`, each throw a `ValidationAppException` with `reason: 'refused'`.
 9. [unit] `upload` with a body carrying both `refused` and `content` throws a `ValidationAppException` with `reason: 'refused'`.
 10. [unit] A content upload that stores a new draft (answer `created: true`) calls `setRefusal` with the worktree id and null.
 11. [unit] A content upload whose digest equals the stored latest digest (answer `created: false`) calls `setRefusal` with the worktree id and null.
@@ -360,7 +366,7 @@ for the selected worktree, both from one helper in `lib/thread-spec-panel.ts`.
 
 ### US-004
 
-1. [unit] A `ThreadSpecUploader` pass whose open answers `too-large` with `bytes: 300000` for the worktree of `R1` calls `report` with `repoId: 'R1'`, `reason: 'too_large'` and `bytes: 300000`, and never calls `upload`.
+1. [unit] A `ThreadSpecUploader` pass whose open answers `too-large` with `bytes: 300000` for the worktree of `R1` calls `report` with the uploader's `jobId` and `leaseEpoch`, `repoId: 'R1'`, `reason: 'too_large'` and `bytes: 300000`, and never calls `upload`.
 2. [unit] A pass whose open answers `symlink` calls `report` with `reason: 'unreadable'` and no `bytes`.
 3. [unit] A pass whose open answers `not-file` calls `report` with `reason: 'unreadable'`.
 4. [unit] A pass whose open answers `refused-path` calls `report` with `reason: 'unreadable'`.
@@ -372,7 +378,9 @@ for the selected worktree, both from one helper in `lib/thread-spec-panel.ts`.
 10. [unit] After `report` rejects, the next pass with the same refusal calls `report` again, and the rejection is logged as `thread spec refusal report failed`.
 11. [unit] A spec acknowledged by `upload`, then refused as `too-large` (reported, answered `{ ok: true }`), then restored to the acknowledged content, is uploaded again on the next pass.
 12. [unit] `close()` after a reported `too-large` refusal with unchanged `bytes` does not call `report` again.
-13. [unit] An uploader built without a `report` option, on a `too-large` refusal, logs `thread spec is too large to upload` and calls nothing.
+13. [unit] A pass refused `not_text` at 12 bytes (reported), then a pass whose content upload answers `{ ok: false, reason: 'too_large' }`, then a pass refused `not_text` at 12 bytes again calls `report` twice in all.
+14. [unit] A refusal whose `report` answered `{ ok: false, reason: 'no_worktree' }` is reported again on the next pass.
+15. [unit] An uploader built without a `report` option, on a `too-large` refusal, logs `thread spec is too large to upload` and calls nothing.
 
 ### US-005
 
