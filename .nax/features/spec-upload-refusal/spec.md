@@ -124,7 +124,6 @@ turn) apply to a report exactly as to a content upload.
 | `not_text` | `The spec file is not plain text, so it cannot be shown.` | `规格文件不是纯文本，无法显示。` |
 | `unreadable` | `The spec file cannot be read (a symlink or not a regular file).` | `无法读取规格文件（符号链接或非普通文件）。` |
 | `hash_mismatch` | `The last spec upload was damaged in transit; it is retried at the next turn.` | `上次规格上传在传输中损坏，将在下一轮重试。` |
-
 | `too_large`, `bytes` null (key `tooLargeNoSize`) | `The spec file is too large to show (limit 256 KiB).` | `规格文件太大，无法显示（上限 256 KiB）。` |
 
 `{size}` is `Math.ceil(bytes / 1024)`. The keys live under `fleet.threads.specRefusal`: `tooLarge`, `tooLargeNoSize`,
