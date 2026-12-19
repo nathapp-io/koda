@@ -127,7 +127,8 @@ export type ThreadOpenWorktreeRefusal =
   | 'baseRef_invalid'
   | 'forbidden'
   | 'worktree_exists'
-  | 'feature_taken';
+  | 'feature_taken'
+  | 'worktree_limit';
 
 export type ThreadOpenWorktreeResponse =
   | { ok: true; worktree: ThreadWorktreeAssign; created: boolean }
@@ -290,7 +291,7 @@ export type ThreadAnswerPayload =
   | { requestId: string; decision: 'deny'; text?: never; webTrust?: never }
   | { requestId: string; decision: 'allow'; text?: never; webTrust?: ThreadWebTrust };
 
-export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
+export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxNativeCatalogModels: 256, maxAcpAgents: 8, maxArchivedThreadIds: 100, maxWorktrees: 100 } as const;
 
 /** The log stream a THREAD job writes (PUT /fleet/runner/jobs/:jobId/logs/thread). */
 export const THREAD_STREAM = 'thread' as const;
