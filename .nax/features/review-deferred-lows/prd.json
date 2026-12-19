@@ -3,7 +3,7 @@
   "feature": "review-deferred-lows",
   "branchName": "feat/review-deferred-lows",
   "createdAt": "2026-12-19T04:23:10.556Z",
-  "updatedAt": "2026-12-19T05:11:52.992Z",
+  "updatedAt": "2026-12-19T06:06:38.049Z",
   "userStories": [
     {
       "id": "US-001",
@@ -414,14 +414,17 @@
         "worktrees"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Propagates cancellation across tool/session lifetime, HTTP, credential waits, mutex cleanup and git subprocesses; credentials and session handling require strict security TDD."
+        "reasoning": "Propagates cancellation across tool/session lifetime, HTTP, credential waits, mutex cleanup and git subprocesses; credentials and session handling require strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/tools/open-worktree.ts",
@@ -463,7 +466,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b821a4f5e14645df26f0c7a1e53670914139b50f"
     },
     {
       "id": "US-007",
