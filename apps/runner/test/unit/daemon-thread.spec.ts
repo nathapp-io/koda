@@ -433,12 +433,19 @@ describe('US-008 daemon housekeeping wiring', () => {
       expect(f.fleet.syncs[0]).not.toHaveProperty('housekeeping');
 
       release();
-      await waitFor(() => f.fleet.syncs.some((sync) => sync.housekeeping?.removedWorktrees !== undefined), { timeoutMs: 10_000 });
-      const carrying = f.fleet.syncs.findIndex((sync) => sync.housekeeping?.removedWorktrees !== undefined);
-      expect(f.fleet.syncs[carrying].housekeeping?.removedWorktrees).toEqual([removal]);
-      expect(f.fleet.syncs[carrying].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
-      await waitFor(() => f.fleet.syncs.length >= carrying + 2, { timeoutMs: 10_000 });
-      expect(f.fleet.syncs[carrying + 1]).not.toHaveProperty('housekeeping');
+      // The removal is recorded as the worktree phase reports it and the disk measurement only after the walk, so a
+      // sync in between can carry the removal alone: each is waited for on its own.
+      const carries = (test: (sync: (typeof f.fleet.syncs)[number]) => boolean): number => f.fleet.syncs.findIndex(test);
+      await waitFor(() => carries((sync) => (sync.housekeeping?.removedWorktrees ?? []).length > 0) >= 0
+        && carries((sync) => sync.housekeeping?.diskUsage !== undefined) >= 0, { timeoutMs: 10_000 });
+      const withRemoval = carries((sync) => (sync.housekeeping?.removedWorktrees ?? []).length > 0);
+      const withDisk = carries((sync) => sync.housekeeping?.diskUsage !== undefined);
+      expect(f.fleet.syncs[withRemoval].housekeeping?.removedWorktrees).toEqual([removal]);
+      expect(f.fleet.syncs[withDisk].housekeeping?.diskUsage).toMatchObject({ threadsBytes: expect.any(Number), workspaceBytes: expect.any(Number) });
+      // Settled after 2xx: once both have ridden a sync, a later sync carries no housekeeping.
+      const last = Math.max(withRemoval, withDisk);
+      await waitFor(() => f.fleet.syncs.length >= last + 2, { timeoutMs: 10_000 });
+      expect(f.fleet.syncs[last + 1]).not.toHaveProperty('housekeeping');
     } finally {
       release();
       await daemon?.stop();
