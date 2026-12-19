@@ -86,10 +86,10 @@ export class PrismaThreadSpecVersionRepository
       SELECT "id" FROM "ThreadWorktree" WHERE "id" = ${worktreeId} FOR UPDATE`;
     if (locked.length === 0) return null;
     const row = await this.prisma.client.threadWorktree.findUnique({
-      where: { id: worktreeId }, select: { latestSpecVersion: true, latestSpecSha256: true },
+      where: { id: worktreeId }, select: { latestSpecVersion: true, latestSpecSha256: true, publishedSpecSha256: true },
     });
     if (!row) return null;
-    return { version: row.latestSpecVersion, sha256: row.latestSpecSha256 };
+    return { version: row.latestSpecVersion, sha256: row.latestSpecSha256, publishedSpecSha256: row.publishedSpecSha256 };
   }
 
   /** Stores one draft. The `(worktreeId, version)` unique index answers a second row for the same number. */

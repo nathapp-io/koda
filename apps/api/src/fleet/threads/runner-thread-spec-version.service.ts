@@ -195,7 +195,9 @@ export class RunnerThreadSpecVersionService {
       await this.versions.setRefusal(worktree.id, null);
       // worktree-cleanup US-005 (A-L4): retention, in the same locked transaction as the insert — the newest
       // SPEC_VERSION_KEEP drafts plus the published spec's own draft, which is spared however old it is.
-      await this.versions.pruneVersions(worktree.id, SPEC_VERSION_KEEP, worktree.publishedSpecSha256);
+      // #702 A-L3: the published digest read under the lock wins over the row read before it.
+      const published = latest.publishedSpecSha256 !== undefined ? latest.publishedSpecSha256 : worktree.publishedSpecSha256;
+      await this.versions.pruneVersions(worktree.id, SPEC_VERSION_KEEP, published);
     });
     return { ok: true, version, created: true };
   }

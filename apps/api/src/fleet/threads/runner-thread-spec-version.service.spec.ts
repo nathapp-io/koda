@@ -300,6 +300,17 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     expect(h.versions.setRefusal).not.toHaveBeenCalled();
   });
 
+  it('#702 A-L3: retention spares the published draft read under the worktree lock, not the earlier row read', async () => {
+    const h = setup({
+      latest: { version: 2, sha256: sha('old'), publishedSpecSha256: sha('published-now') },
+      worktrees: [{ ...WORKTREE, publishedSpecSha256: sha('published-before') }],
+    });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 3, created: true });
+
+    expect(h.versions.pruneVersions).toHaveBeenCalledWith('w1', expect.any(Number), sha('published-now'));
+  });
+
   it('US-002 AC-10: the upload that stores a new draft clears any stored refusal', async () => {
     const h = setup();
 

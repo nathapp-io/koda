@@ -104,9 +104,13 @@ function parseRemovedWorktree(v: unknown): RemovedWorktree {
   return { threadId: v.threadId as string, repoId: v.repoId as string, reason: v.reason as RemovedWorktree['reason'] };
 }
 
+/** #702 A-L4: an ISO 8601 date-time with a time zone, as the runner's `toISOString()` writes it and the DTO declares. */
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+const isDateTime = (v: unknown): boolean => isStr(v, 64) && ISO_DATE_TIME.test(v as string) && Number.isFinite(Date.parse(v as string));
+
 /** worktree-cleanup US-003: the runner's two disk totals and when it measured them. */
 function parseDiskUsage(v: unknown): RunnerDiskUsage {
-  if (!isObj(v) || !isByteCount(v.threadsBytes) || !isByteCount(v.workspaceBytes) || !isStr(v.measuredAt, 64)) fail('housekeeping');
+  if (!isObj(v) || !isByteCount(v.threadsBytes) || !isByteCount(v.workspaceBytes) || !isDateTime(v.measuredAt)) fail('housekeeping');
   return { threadsBytes: v.threadsBytes as number, workspaceBytes: v.workspaceBytes as number, measuredAt: v.measuredAt as string };
 }
 
