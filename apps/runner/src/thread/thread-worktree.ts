@@ -49,6 +49,11 @@ export interface PrepareThreadWorktreeInput {
   readonly dir?: string;
   /** review-1118 US-001: test-only; the daemon's value, so a spec's `file://` origin can be cloned. */
   readonly allowLocalCloneUrls?: boolean;
+  /**
+   * US-006 (R-L4): aborted when the open that asked for this worktree is cancelled — the clone and the fetch of the
+   * refresh stop with it, instead of running to the end for a turn that is over.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export interface PruneArchivedThreadsInput {
@@ -125,12 +130,14 @@ export async function resolveTip(git: Git, repoDir: string, feature: string, bas
 }
 
 /** A concurrent fetch holds the ref lock; one retry rides it out (D86 keeps the rest of the rules unchanged). */
-async function fetchOrigin(git: Git, repoDir: string, credentialHelper: string | null): Promise<void> {
+async function fetchOrigin(git: Git, repoDir: string, credentialHelper: string | null, signal?: AbortSignal): Promise<void> {
   const args = ['fetch', 'origin'];
-  const first = await git.run(args, { cwd: repoDir, credentialHelper });
+  // US-006: both attempts carry the open's signal; an aborted open kills the fetch rather than waiting it out.
+  const options = { cwd: repoDir, credentialHelper, ...(signal === undefined ? {} : { signal }) };
+  const first = await git.run(args, options);
   if (first.code === 0) return;
   if (!REF_LOCK_ERROR.test(first.stderr)) throw new GitError(args, first);
-  const retry = await git.run(args, { cwd: repoDir, credentialHelper });
+  const retry = await git.run(args, options);
   if (retry.code !== 0) throw new GitError(args, retry);
 }
 
@@ -274,6 +281,7 @@ function commitIdentity(identity: ThreadWorktreeIdentity): GitIdentity | undefin
 /**
  * Design §2 step 1: a missing clone is created under the repository mutex, an existing one is left alone —
  * neither its `user.*` nor its `credential.helper` configuration is rewritten (D85).
+ * US-006: the clone carries the open's signal, so a cancelled open stops cloning and releases the mutex.
  */
 async function ensureRepoClone(input: PrepareThreadWorktreeInput, credentialHelper: string | null): Promise<void> {
   if (await isClone(input.repoDir)) return;
@@ -283,6 +291,7 @@ async function ensureRepoClone(input: PrepareThreadWorktreeInput, credentialHelp
       await ensureClone(input.git, {
         repoDir: input.repoDir, cloneUrl: input.cloneUrl, identity: commitIdentity(input.identity), credentialHelper,
         allowLocalCloneUrls: input.allowLocalCloneUrls === true,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
     }
   } finally {
@@ -297,7 +306,7 @@ export async function prepareThreadWorktree(input: PrepareThreadWorktreeInput): 
   const credentialHelper = input.credentialHelper ?? null;
   try {
     await ensureRepoClone(input, credentialHelper);
-    await fetchOrigin(input.git, input.repoDir, credentialHelper);
+    await fetchOrigin(input.git, input.repoDir, credentialHelper, input.signal);
     const tip = await resolveTip(input.git, input.repoDir, feature, input.baseRef);
     if (!tip.ok) return { ok: false, reason: tip.reason };
     const wt = input.dir ?? threadWorktreeDir(input.homeDir, threadId);

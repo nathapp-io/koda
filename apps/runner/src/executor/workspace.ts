@@ -2,7 +2,7 @@ import { mkdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { GitIdentity } from '@nathapp/fleet-protocol';
 import { PathError } from '../paths/safe-segment';
-import type { Git } from './git';
+import type { Git, GitOptions } from './git';
 
 const CLONE_SCHEMES = new Set(['https:', 'http:', 'file:']);
 /** review-1118 US-001: a plain transport or a local path; admitted only by the test-only injection. */
@@ -84,10 +84,12 @@ async function exists(path: string): Promise<boolean> {
 /**
  * D85: the clone's own helper list for nax's git (the finish push): an empty entry resets system and global helpers,
  * then the job's helper. Replaced, never appended, at every prepare; not removed at cleanup.
+ * US-006: a `signal` is forwarded to both calls, so an aborted open stops configuring a clone it no longer needs.
  */
-export async function configureRepoHelper(git: Git, repoDir: string, helper: string): Promise<void> {
-  await git.ok(['config', '--local', '--replace-all', 'credential.helper', ''], { cwd: repoDir });
-  await git.ok(['config', '--local', '--add', 'credential.helper', helper], { cwd: repoDir });
+export async function configureRepoHelper(git: Git, repoDir: string, helper: string, signal?: AbortSignal): Promise<void> {
+  const options: GitOptions = { cwd: repoDir, ...(signal === undefined ? {} : { signal }) };
+  await git.ok(['config', '--local', '--replace-all', 'credential.helper', ''], options);
+  await git.ok(['config', '--local', '--add', 'credential.helper', helper], options);
 }
 
 export interface EnsureCloneInput extends CloneUrlPolicy {
@@ -95,6 +97,8 @@ export interface EnsureCloneInput extends CloneUrlPolicy {
   readonly cloneUrl: string;
   readonly identity?: GitIdentity;
   readonly credentialHelper?: string | null;
+  /** US-006: aborted when the open that needs this clone is cancelled; every git call of the clone carries it. */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -102,6 +106,8 @@ export interface EnsureCloneInput extends CloneUrlPolicy {
  * The commit identity is written when the caller has one; without it git's own configuration answers.
  * review-1118 US-001: the URL is checked before any git call, and the clone itself refuses the file transport unless
  * the test-only option admitted the URL in the first place.
+ * US-006: the open's signal reaches every git call, so an aborted open kills the clone it started (Git kills the
+ * child at the abort) instead of cloning for a turn that is over.
  */
 export async function ensureClone(git: Git, input: EnsureCloneInput): Promise<void> {
   const allowLocalCloneUrls = input.allowLocalCloneUrls === true;
@@ -109,20 +115,24 @@ export async function ensureClone(git: Git, input: EnsureCloneInput): Promise<vo
   const fileProtocol = allowLocalCloneUrls ? 'always' : 'never';
   const env = transportEnv(allowLocalCloneUrls);
   const credentialHelper = input.credentialHelper ?? null;
+  const signal = input.signal;
+  const inCloneDir: GitOptions = { cwd: input.repoDir, ...(signal === undefined ? {} : { signal }) };
   const parent = dirname(input.repoDir);
   await mkdir(parent, { recursive: true });
   if (await exists(join(input.repoDir, '.git'))) {
-    const current = (await git.ok(['remote', 'get-url', 'origin'], { cwd: input.repoDir })).trim();
-    if (current !== input.cloneUrl) await git.ok(['remote', 'set-url', 'origin', input.cloneUrl], { cwd: input.repoDir });
+    const current = (await git.ok(['remote', 'get-url', 'origin'], inCloneDir)).trim();
+    if (current !== input.cloneUrl) await git.ok(['remote', 'set-url', 'origin', input.cloneUrl], inCloneDir);
   } else {
     await rm(input.repoDir, { recursive: true, force: true });
-    await git.ok(['clone', '--', input.cloneUrl, input.repoDir], { cwd: parent, credentialHelper, fileProtocol, env });
+    await git.ok(['clone', '--', input.cloneUrl, input.repoDir], {
+      cwd: parent, credentialHelper, fileProtocol, env, ...(signal === undefined ? {} : { signal }),
+    });
   }
   if (input.identity) {
-    await git.ok(['config', 'user.name', input.identity.name], { cwd: input.repoDir });
-    await git.ok(['config', 'user.email', input.identity.email], { cwd: input.repoDir });
+    await git.ok(['config', 'user.name', input.identity.name], inCloneDir);
+    await git.ok(['config', 'user.email', input.identity.email], inCloneDir);
   }
-  if (credentialHelper) await configureRepoHelper(git, input.repoDir, credentialHelper);
+  if (credentialHelper) await configureRepoHelper(git, input.repoDir, credentialHelper, signal);
 }
 
 /**
