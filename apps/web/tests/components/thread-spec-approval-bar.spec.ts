@@ -118,6 +118,19 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     app.unmount()
   })
 
+  test('#695: a removed worktree is neither listed, totalled nor sent in the bundle body', async () => {
+    const removed = wt('gone', { removedAt: '2026-12-19T03:11:24.290Z', removedReason: 'pr_done', latestSpecVersion: 4 })
+    const { app, post } = await mount({ rows: [removed, wt('live')] })
+    expect(app.find('input')).toHaveLength(1)
+    expect(app.textOf(app.root)).not.toContain('owner/gone')
+    expect(app.textOf(app.find('[data-testid="bundle-total"]')[0])).toContain('10.00')
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
+      repos: [{ repoId: 'live', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
+    })
+    app.unmount()
+  })
+
   test('AC-6, AC-11: publish step invokes each unpublished repo only; refreshed thread shows start step', async () => {
     const { app, publish, setThread } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2')] })
     expect(app.textOf(app.one('[data-testid="bundle-action"]') as FakeNode)).toBe('Publish specs')

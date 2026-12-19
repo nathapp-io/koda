@@ -82,7 +82,9 @@ function headingOf(line: SpecLine): { level: number; text: string } | null {
  * rendered as an empty panel.
  */
 export function panelWorktrees(thread: Pick<ThreadDetailDto, 'worktrees'> | null | undefined): ThreadWorktreeDto[] {
-  return (thread?.worktrees ?? []).filter((worktree) => worktree.latestSpecVersion !== null && worktree.latestSpecVersion !== undefined)
+  // #695: a removed worktree (cleanup pass) has nothing to publish or approve; the API refuses a bundle naming it.
+  return (thread?.worktrees ?? []).filter((worktree) =>
+    worktree.latestSpecVersion !== null && worktree.latestSpecVersion !== undefined && !worktree.removedAt)
 }
 
 /**
