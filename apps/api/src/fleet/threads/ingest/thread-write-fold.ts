@@ -16,6 +16,11 @@ export interface WriteFoldState {
    * turn asked for nothing, which leaves `prError` alone.
    */
   openPr?: boolean;
+  /**
+   * worktree-cleanup US-002: the PR number the worktree row holds now, or null when it holds none. A `published` line
+   * naming a different number starts a new PR, so the stored PR state and head are reset with it.
+   */
+  prNumber?: number | null;
 }
 
 /**
@@ -38,6 +43,14 @@ export interface WriteFoldPatch {
   prUrl?: string;
   prNumber?: number;
   prError?: string | null;
+  /**
+   * worktree-cleanup US-002: set to null only when this line names a different PR number than the row held, clearing
+   * the previous PR's refreshed state (`prState`/`prHeadSha`) so the new PR is never judged by it. Branch fix B3: the
+   * refresh attempt goes with them, so the new PR sorts with the worktrees never attempted.
+   */
+  prState?: string | null;
+  prHeadSha?: string | null;
+  prRefreshedAt?: null;
   specPublished?: boolean;
   /**
    * thread-spec-panel-flow US-003: the SHA-256 of the spec the last publish committed, as the runner reported it, or
@@ -65,6 +78,8 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
       return {
         publishedSha: line.sha,
         ...(line.pr && 'url' in line.pr ? { prUrl: line.pr.url, prNumber: line.pr.number, prError: null } : {}),
+        // worktree-cleanup US-002: a new PR number resets the refreshed state and head with the number itself.
+        ...(line.pr && 'url' in line.pr && line.pr.number !== (state.prNumber ?? null) ? { prState: null, prHeadSha: null, prRefreshedAt: null } : {}),
         ...(line.pr && 'error' in line.pr ? { prError: line.pr.error } : {}),
         // US-011 (PUBLISH-ENH-2): no `pr` at all on a turn that asked for one, so the runner could not try.
         ...(!line.pr && state.openPr ? { prError: RUNNER_OUTDATED_PR_ERROR } : {}),

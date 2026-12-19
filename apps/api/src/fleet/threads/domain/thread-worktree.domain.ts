@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client';
+import type { WorktreeRemovalReason } from '../../common/protocol';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
 
 /**
@@ -47,6 +48,23 @@ export interface ThreadWorktreeRecord {
    * its `published` line, or null when that publish had no committed spec.
    */
   publishedSpecSha256: string | null;
+  /**
+   * worktree-cleanup US-002: the PR state the refresher last read for this checkout's PR (open | draft | merged |
+   * closed), or null before a read.
+   */
+  prState: string | null;
+  /**
+   * worktree-cleanup US-004: when the runner reported this checkout removed, as an ISO instant — null while the
+   * checkout is live. A removed row stays for history and is left out of every execution consumer.
+   */
+  removedAt: string | null;
+  /** worktree-cleanup US-004: why it was removed (`pr_done` after a merged PR, `idle` after the TTL), null while live. */
+  removedReason: WorktreeRemovalReason | null;
+  /**
+   * worktree-cleanup US-004: the checkout holds work the owner has not published — a live row with written paths,
+   * or a live row whose newest draft hash differs from the published spec hash. A removed row never counts.
+   */
+  unpublished: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -74,9 +92,38 @@ export interface ThreadWorktreeRow {
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
   publishedSpecSha256: string | null;
+  prState: string | null;
+  removedAt: Date | null;
+  /** The column is a plain string; `mapThreadWorktree` narrows it to the two reasons this API writes. */
+  removedReason: string | null;
   createdAt: Date;
   updatedAt: Date;
   repo?: { owner: string; name: string } | null;
+}
+
+/**
+ * worktree-cleanup US-005: the columns the unpublished-work rule reads — a stored row, or the same four fields read
+ * on their own by the archive check, which never loads the whole worktree list.
+ */
+export type WorktreeUnpublishedFields = Pick<
+  ThreadWorktreeRow,
+  'writtenPaths' | 'latestSpecSha256' | 'publishedSpecSha256' | 'removedAt'
+>;
+
+/**
+ * worktree-cleanup US-005: the archive warning's rule (rule 2). A checkout holds *unpublished work* when it is still
+ * live and the owner has written into it (`writtenPaths` is not empty) or its newest uploaded draft is not the
+ * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`). A removed row is history and
+ * never counts, so archiving a thread whose worktrees the runner already cleaned up is never refused.
+ *
+ * The grouping is the rule itself: `removedAt is null AND (written paths OR a non-null differing latest hash)`.
+ */
+export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields): boolean {
+  if ((row.removedAt ?? null) !== null) return false;
+  const writtenPaths = row.writtenPaths ?? [];
+  const latestSpecSha256 = row.latestSpecSha256 ?? null;
+  const publishedSpecSha256 = row.publishedSpecSha256 ?? null;
+  return writtenPaths.length > 0 || (latestSpecSha256 !== null && latestSpecSha256 !== publishedSpecSha256);
 }
 
 /**
@@ -84,11 +131,19 @@ export interface ThreadWorktreeRow {
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
 export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord {
-  const { repo, lastWrite, ...rest } = row;
+  const { repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason, ...rest } = row;
+  const removedAt = storedRemovedAt ?? null;
+  const removedReason: WorktreeRemovalReason | null =
+    storedRemovedReason === 'pr_done' || storedRemovedReason === 'idle' ? storedRemovedReason : null;
   return {
     ...rest,
     repo: repo ? `${repo.owner}/${repo.name}` : null,
     lastWrite: (lastWrite as ThreadWriteResult | null) ?? null,
+    removedReason,
+    // worktree-cleanup US-004: the persistence instant as an ISO string; null while the checkout is live.
+    removedAt: removedAt === null ? null : removedAt.toISOString(),
+    // Unpublished work: the same rule the archive route refuses on (US-005).
+    unpublished: worktreeHasUnpublishedWork({ ...row, removedAt }),
   };
 }
 

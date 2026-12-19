@@ -7,7 +7,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } from '../../common/enums';
-import type { RunnerCapabilities, BashMode, RuleOverrideAssign } from '../common/protocol';
+import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import type { ThreadAssign } from '../common/thread-jobs';
@@ -489,8 +489,8 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.map((r) => r.id);
   }
 
-  async recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities }) {
-    const before = await this.db.runner.findUnique({ where: { id: runnerId }, select: { bootId: true, enabled: true } });
+  async recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage }) {
+    const before = await this.db.runner.findUnique({ where: { id: runnerId }, select: { bootId: true, enabled: true, capabilities: true } });
     if (!before) return null;
     await this.db.runner.update({
       where: { id: runnerId },
@@ -499,9 +499,14 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         // D131: a new boot id is a daemon restart; the same boot id keeps the recorded start.
         ...(before.bootId !== s.bootId ? { bootedAt: s.now } : {}),
         ...(s.capabilities ? { capabilities: s.capabilities as unknown as Prisma.InputJsonValue } : {}),
+        // worktree-cleanup US-003: the runner's latest disk measurement; a sync that carries none keeps the last one.
+        ...(s.diskUsage !== undefined ? { diskUsage: s.diskUsage as unknown as Prisma.InputJsonValue } : {}),
       },
     });
-    return { previousBootId: before.bootId, enabled: before.enabled };
+    // worktree-cleanup US-003: the capabilities in force after this sync — the reported ones, or the ones already
+    // stored when the request carries none — so the response is built from what placement trusts.
+    const capabilities = (s.capabilities ?? before.capabilities) as unknown as RunnerCapabilities | null | undefined;
+    return { previousBootId: before.bootId, enabled: before.enabled, ...(capabilities ? { capabilities } : {}) };
   }
 
   /**
@@ -589,6 +594,8 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       select: {
         feature: true, title: true, kind: true,
         ...(turn.action === 'SESSION' ? { worktrees: {
+          // worktree-cleanup US-004: a removed worktree is history, never part of the runner's assignment.
+          where: { removedAt: null },
           orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
           select: ASSIGN_WORKTREE_SELECT,
         } } : {}),
@@ -621,9 +628,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     // One row per repository of this project: do not apply the mirror repository cap here.
     const sessionWorktrees = thread.kind === 'PROJECT' && turn.action === 'SESSION' ? thread.worktrees ?? [] : undefined;
     // US-013 (F1): the one worktree a PROJECT PUBLISH or DISCARD addresses, named by the turn's repository.
+    // worktree-cleanup US-004: a removed row is left out of the assignment, exactly as if the repository had no row.
     const actionWorktree = thread.kind === 'PROJECT' && turn.action !== 'SESSION' && turn.repoId
       ? await this.db.threadWorktree.findUnique({
-        where: { threadId_repoId: { threadId: turn.threadId, repoId: turn.repoId } },
+        where: { threadId_repoId: { threadId: turn.threadId, repoId: turn.repoId }, removedAt: null },
         select: ASSIGN_WORKTREE_SELECT,
       })
       : null;

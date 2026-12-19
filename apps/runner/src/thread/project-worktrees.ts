@@ -263,7 +263,9 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
         if (result.stale) staleRepoIds.push(entry.repoId);
         await updateThreadWorktrees(input.homeDir, input.threadId, (current) => {
           const next = new Map(current.map((item) => [item.repoId, item]));
-          next.set(entry.repoId, { repoId: entry.repoId, repoDir: entry.repoDir, dir: entry.dir });
+          next.set(entry.repoId, {
+            repoId: entry.repoId, repoDir: entry.repoDir, dir: entry.dir, lastUsedAt: Date.now(),
+          });
           return [...next.values()];
         });
         continue;
@@ -272,7 +274,11 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
       if (kept !== undefined) {
         await updateThreadWorktrees(input.homeDir, input.threadId, (current) => {
           const next = new Map(current.map((item) => [item.repoId, item]));
-          next.set(kept.repoId, kept);
+          const existing = next.get(kept.repoId);
+          next.set(kept.repoId, {
+            ...kept,
+            ...(existing?.lastUsedAt === undefined ? {} : { lastUsedAt: existing.lastUsedAt }),
+          });
           return [...next.values()];
         });
       } else if (result.drop === true) {

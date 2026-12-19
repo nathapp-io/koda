@@ -76,7 +76,7 @@ describeIntegration('PrismaFleetJobRepository (PG)', () => {
     try {
       await expect(repo.recordRunnerSync(runnerId, {
         now: new Date(), bootId: 'boot-2', daemonVersion: '0.1.0', protocolVersion: 1,
-      })).resolves.toEqual({ previousBootId: 'boot-1', enabled: false });
+      })).resolves.toEqual({ previousBootId: 'boot-1', enabled: false, capabilities: { executors: ['host'] } });
     } finally {
       await prisma.runner.update({ where: { id: runnerId }, data: { enabled: true, bootId: 'boot-1' } });
     }

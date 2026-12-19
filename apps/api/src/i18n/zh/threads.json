@@ -46,6 +46,7 @@
   "imageNotFound": { "404": "找不到图片" },
   "specVersionNotFound": { "404": "找不到该规范版本" },
   "imageExpired": { "410": "图片已过期" },
+  "archiveUnpublished": { "409": "此线程的工作树中有未发布的改动；如需放弃请使用强制归档" },
   "noWorktree": { "409": "此会话没有该仓库的工作树" },
   "sessionTurn": { "409": "只有会话轮次才能打开工作树" },
   "worktreeRequired": { "-2": "请选择此操作的仓库工作树", "400": "请选择此操作的仓库工作树" }

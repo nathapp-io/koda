@@ -1,12 +1,16 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import type { CommandAck, JobReport, ProviderKeyRequest, RunnerEvent, SyncRequest, TokenRequest } from '../common/protocol';
+import type { CommandAck, DoneWorktree, JobReport, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
 import { PROVIDER_ID_PATTERN } from '../provider-credentials/provider-credential.domain';
 
 export const SYNC_LIMITS = Object.freeze({
   jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, payloadBytes: 16_384,
+  /** worktree-cleanup US-003: the most removals one housekeeping report may carry. */
+  removedWorktrees: 256,
 });
 const EVENT_TYPES: readonly string[] = ['state', 'snapshot', 'lifecycle', 'log', 'approval_request'];
 const MAX_INT = 2_147_483_647;
+/** worktree-cleanup US-003: the two reasons a runner may report for a removal (`WorktreeRemovalReason`). */
+const REMOVAL_REASONS: readonly string[] = ['pr_done', 'idle'];
 
 export type ParsedSync = Omit<SyncRequest, 'capabilities'> & { capabilities?: unknown };
 
@@ -14,6 +18,12 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !v.includes('\u0000');
 const isInt = (v: unknown, min: number, max = MAX_INT): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+/**
+ * worktree-cleanup US-003: a byte count is any non-negative safe integer. A runner's disk holds multi-GiB totals,
+ * which the parser's signed-32-bit `isInt` default would refuse.
+ */
+const isByteCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
 function fail(reason: string): never {
   throw new ValidationAppException({ reason }, 'fleet.sync');
@@ -83,6 +93,42 @@ function parseProviderRequest(v: unknown): ProviderKeyRequest {
   };
 }
 
+/**
+ * worktree-cleanup US-003: one reported removal. Its thread and repo ids follow the sync's other id bounds
+ * (1 to 64 characters, no NUL) and its reason is one of the two the runner may report.
+ */
+function parseRemovedWorktree(v: unknown): RemovedWorktree {
+  if (!isObj(v) || !isStr(v.threadId, 64) || !isStr(v.repoId, 64) || typeof v.reason !== 'string' || !REMOVAL_REASONS.includes(v.reason)) {
+    fail('housekeeping');
+  }
+  return { threadId: v.threadId as string, repoId: v.repoId as string, reason: v.reason as RemovedWorktree['reason'] };
+}
+
+/** worktree-cleanup US-003: the runner's two disk totals and when it measured them. */
+function parseDiskUsage(v: unknown): RunnerDiskUsage {
+  if (!isObj(v) || !isByteCount(v.threadsBytes) || !isByteCount(v.workspaceBytes) || !isStr(v.measuredAt, 64)) fail('housekeeping');
+  return { threadsBytes: v.threadsBytes as number, workspaceBytes: v.workspaceBytes as number, measuredAt: v.measuredAt as string };
+}
+
+/** worktree-cleanup US-003: bounded removals plus an optional disk measurement (spec §"Recording removals"). */
+function parseHousekeeping(v: unknown): RunnerHousekeepingReport {
+  if (!isObj(v)) fail('housekeeping');
+  return {
+    removedWorktrees: list(v.removedWorktrees, SYNC_LIMITS.removedWorktrees, 'housekeeping').map(parseRemovedWorktree),
+    ...(v.diskUsage !== undefined ? { diskUsage: parseDiskUsage(v.diskUsage) } : {}),
+  };
+}
+
+/** A single retained offer to revalidate, not an unbounded list or a caller-selected runner identity. */
+export function parseDoneWorktree(v: unknown): DoneWorktree {
+  if (!isObj(v) || !isStr(v.threadId, 64) || !isStr(v.repoId, 64) || !isStr(v.feature, 128)
+    || (v.headSha !== undefined && !isStr(v.headSha, 64))) fail('doneWorktree');
+  return {
+    threadId: v.threadId as string, repoId: v.repoId as string, feature: v.feature as string,
+    ...(v.headSha !== undefined ? { headSha: v.headSha as string } : {}),
+  };
+}
+
 /** Envelope validation of an untrusted runner sync (spec §3.2). Payload semantics: interpretEvent. */
 export function parseSyncRequest(raw: unknown): ParsedSync {
   if (!isObj(raw)) fail('body');
@@ -104,5 +150,6 @@ export function parseSyncRequest(raw: unknown): ParsedSync {
     commandAcks: list(raw.commandAcks, SYNC_LIMITS.acks, 'commandAcks').map(parseAck),
     tokenRequests: list(raw.tokenRequests, SYNC_LIMITS.tokenRequests, 'tokenRequests').map(parseTokenRequest),
     providerRequests: list(raw.providerRequests, SYNC_LIMITS.providerRequests, 'providerRequests').map(parseProviderRequest),
+    ...(raw.housekeeping !== undefined ? { housekeeping: parseHousekeeping(raw.housekeeping) } : {}),
   };
 }

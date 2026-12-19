@@ -4,8 +4,8 @@ import { describe, expect, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
-import { i18nStub, uiStubs } from '../helpers/fleet-harness'
-import type { SessionLabel } from '~/lib/thread-types'
+import { enI18n, i18nStub, uiStubs } from '../helpers/fleet-harness'
+import type { SessionLabel, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
  * US-007 AC8-AC11: components/fleet/threads/ThreadControls.vue — the creator's session
@@ -31,6 +31,10 @@ interface ControlsProps {
   sessionLabel?: SessionLabel
   archived?: boolean
   maxCostUsd?: string
+  /** worktree-cleanup US-009: the thread's worktrees, as the page hands them to the archive dialog. */
+  worktrees?: ThreadWorktreeDto[]
+  /** The translator a test asserts rendered copy with (`enI18n()` — the real English strings). */
+  i18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
 }
 
 const mountControls = (over: ControlsProps = {}): Mounted =>
@@ -41,9 +45,10 @@ const mountControls = (over: ControlsProps = {}): Mounted =>
       sessionLabel: over.sessionLabel ?? 'live',
       archived: over.archived ?? false,
       maxCostUsd: over.maxCostUsd ?? '5',
+      ...(over.worktrees === undefined ? {} : { worktrees: over.worktrees }),
     },
     components: uiStubs,
-    globals: { useI18n: () => i18nStub() },
+    globals: { useI18n: over.i18n ?? (() => i18nStub()) },
   })
 
 const settle = async (): Promise<void> => {
@@ -213,4 +218,145 @@ test('R3-26: the raise control and its dialog name the thread spending cap', () 
   const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as { fleet: { threads: { controls: Record<string, string> } } }
   expect(en.fleet.threads.controls.raiseCap).toBe('Raise spending cap')
   expect(en.fleet.threads.controls.raiseCapTitle).toBe('Raise the thread spending cap')
+})
+
+/**
+ * worktree-cleanup US-009: the archive dialog names the thread's unpublished worktrees and asks for an explicit
+ * "Archive anyway" confirmation when there are any. The brief's contract: the dialog lists each unpublished
+ * worktree's repository with its count of unpublished files, its confirm reads "Archive anyway" and emits
+ * `archive` with `{ force: true }`; the ordinary confirmation keeps its existing copy and emits `{ force: false }`.
+ */
+const unpublishedWorktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
+  id: 'tw1',
+  threadId: 'th1',
+  repoId: 'r1',
+  repo: 'owner/r1',
+  feature: 'f',
+  baseRef: 'main',
+  specPath: '.nax/features/f/spec.md',
+  writtenPaths: [],
+  publishedSha: null,
+  specPublished: false,
+  lastWrite: null,
+  stale: false,
+  prUrl: null,
+  prNumber: null,
+  prError: null,
+  prReviewJobId: null,
+  prReviewError: null,
+  handoff: { plan: null, run: null },
+  unpublished: true,
+  removedAt: null,
+  removedReason: null,
+  ...over,
+})
+
+/** Opens the archive dialog on a mounted control set, the way a person does: by clicking Archive. */
+async function openArchiveDialog(app: Mounted, label = ARCHIVE): Promise<void> {
+  const archive = actionButton(app, label)
+  expect(archive).toBeDefined()
+  if (archive !== undefined) click(archive)
+  await settle()
+}
+
+describe('worktree-cleanup US-009: the archive dialog names unpublished work', () => {
+  test('AC-4: the dialog lists owner/r1 with 2 files not published and labels the confirm Archive anyway', async () => {
+    const app = mountControls({
+      isCreator: true,
+      i18n: () => enI18n(),
+      worktrees: [
+        unpublishedWorktree({ writtenPaths: ['src/a.ts', 'src/b.ts'] }),
+        // A spec-only unpublished worktree is listed too, with its own (zero) file count.
+        unpublishedWorktree({ id: 'tw2', repoId: 'r2', repo: 'owner/r2' }),
+        // A published worktree is not unpublished work: it is never listed here.
+        unpublishedWorktree({ id: 'tw3', repoId: 'r3', repo: 'owner/r3', unpublished: false, writtenPaths: ['src/c.ts'] }),
+      ],
+    })
+
+    await openArchiveDialog(app, 'Archive')
+
+    const list = app.one('[data-testid="thread-archive-unpublished"]')
+    expect(list).toBeDefined()
+    if (list === undefined) {
+      app.unmount()
+      return
+    }
+    const rows = app.find('[data-testid="thread-archive-unpublished-worktree"]', list)
+    expect(rows).toHaveLength(2)
+    expect(app.textOf(rows[0])).toContain('owner/r1')
+    expect(app.textOf(rows[0])).toContain('2 files not published')
+    expect(app.textOf(rows[1])).toContain('owner/r2')
+    expect(app.textOf(rows[1])).toContain('0 files not published')
+    expect(app.text()).not.toContain('owner/r3')
+
+    const confirm = actionButton(app, 'Archive anyway')
+    expect(confirm).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-5: confirming that dialog emits archive with { force: true }', async () => {
+    const app = mountControls({
+      isCreator: true,
+      i18n: () => enI18n(),
+      worktrees: [unpublishedWorktree({ writtenPaths: ['src/a.ts', 'src/b.ts'] })],
+    })
+
+    await openArchiveDialog(app, 'Archive')
+    const confirm = actionButton(app, 'Archive anyway')
+    expect(confirm).toBeDefined()
+    if (confirm === undefined) {
+      app.unmount()
+      return
+    }
+    click(confirm)
+    await settle()
+
+    expect(app.emitted('archive')).toEqual([[{ force: true }]])
+    app.unmount()
+  })
+
+  test('AC-6: a thread with no unpublished worktree keeps the existing confirm copy and emits { force: false }', async () => {
+    const app = mountControls({
+      isCreator: true,
+      i18n: () => enI18n(),
+      worktrees: [unpublishedWorktree({ unpublished: false, writtenPaths: ['src/a.ts'] })],
+    })
+
+    await openArchiveDialog(app, 'Archive')
+
+    expect(app.one('[data-testid="thread-archive-unpublished"]')).toBeUndefined()
+    expect(app.text()).toContain('The thread is closed to new turns. You cannot undo this.')
+    expect(app.text()).not.toContain('Archive anyway')
+
+    const confirm = actionButton(app, 'Confirm')
+    expect(confirm).toBeDefined()
+    if (confirm === undefined) {
+      app.unmount()
+      return
+    }
+    click(confirm)
+    await settle()
+
+    expect(app.emitted('archive')).toEqual([[{ force: false }]])
+    app.unmount()
+  })
+
+  test('a caller that passes no worktrees at all (the workspace page) gets the ordinary confirmation', async () => {
+    const app = mountControls({ isCreator: true, i18n: () => enI18n() })
+
+    await openArchiveDialog(app, 'Archive')
+
+    expect(app.one('[data-testid="thread-archive-unpublished"]')).toBeUndefined()
+    const confirm = actionButton(app, 'Confirm')
+    expect(confirm).toBeDefined()
+    if (confirm === undefined) {
+      app.unmount()
+      return
+    }
+    click(confirm)
+    await settle()
+
+    expect(app.emitted('archive')).toEqual([[{ force: false }]])
+    app.unmount()
+  })
 })

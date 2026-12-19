@@ -4,6 +4,12 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantKeys } from '../../../src/approvals/test-helpers/approval-fixtures';
+import { ApprovalRequestQueries } from '../../../src/approvals/approval-request.queries';
+import { startFlowTool } from '../../../src/fleet/assistant/tools/start-flow-tool';
+import type { ToolContext } from '../../../src/fleet/assistant/assistant-tool.types';
+import { FleetFlowBundleService } from '../../../src/fleet/flows/fleet-flow-bundle.service';
+import { FleetReposService } from '../../../src/fleet/repos/fleet-repos.service';
+import { ThreadsService } from '../../../src/fleet/threads/threads.service';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
 import type { FleetFlowDto } from '../../../src/fleet/flows/dto/fleet-flow.dto';
 import { PermissionCache } from '../../../src/permissions/permission-cache';
@@ -136,6 +142,36 @@ describeDb('POST /projects/:slug/threads/:id/flow-bundles', () => {
     ]);
     // The one human approval is the bundle's: no `fleet.flow.start` ask is opened for a flow.
     expect(await db.approvalRequest.count()).toBe(0);
+  });
+
+  /**
+   * worktree-cleanup US-004 AC-12: `koda_start_flow` covers a thread's live worktrees only, so a removed row that
+   * still carries a published sha (history) is never pinned into a bundle.
+   */
+  it('US-004 AC-12: koda_start_flow covers only the live worktree, leaving a removed published row out', async () => {
+    const threadId = await projectThread();
+    await db.threadWorktree.update({
+      where: { threadId_repoId: { threadId, repoId: r2 } },
+      data: { removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'pr_done' },
+    });
+    const tool = startFlowTool(
+      app.get(ThreadsService, { strict: false }),
+      app.get(FleetFlowBundleService, { strict: false }),
+      app.get(ApprovalRequestQueries, { strict: false }),
+      app.get(FleetReposService, { strict: false }),
+    );
+    const ctx = {
+      projectId: world.projectId, projectSlug: SLUG,
+      actor: { id: world.ids.root, actorType: 'user', email: 'root@koda.test', role: 'ADMIN' },
+      threadId, jobId: null, now: new Date(), data: (text: string) => text, can: async () => true,
+    } as unknown as ToolContext;
+
+    const preview = await tool.preview?.(ctx, {}) as { text: string; proposal: { repos: Array<{ repoId: string }> } } | undefined;
+
+    expect(preview?.proposal.repos.map((pin) => pin.repoId)).toEqual([r1]);
+    expect(preview?.text).toContain('acme/bundle-one');
+    expect(preview?.text).not.toContain('acme/bundle-two');
+    expect(await flowRows(threadId)).toEqual([]);
   });
 
   it('AC-2: the same call by an agent answers 202 with a fleet.flow.start request and creates no flow', async () => {

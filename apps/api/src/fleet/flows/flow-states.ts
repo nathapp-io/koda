@@ -28,3 +28,9 @@ export function canTransitionFlow(from: string, to: string): boolean {
 export function isLiveFlowState(state: string): boolean {
   return states.has(state) && state !== FleetFlowState.COMPLETED && state !== FleetFlowState.STOPPED;
 }
+
+/**
+ * worktree-cleanup US-003: every state `isLiveFlowState` admits, derived from it so a query's `state: { in: ... }`
+ * never restates the rule. A worktree whose `(threadId, repoId)` holds one of these flows is not offered as done.
+ */
+export const LIVE_FLOW_STATES: readonly FleetFlowState[] = Object.values(FleetFlowState).filter(isLiveFlowState);

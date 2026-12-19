@@ -19,7 +19,8 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { FleetCommandType, FleetJobState } from '../../common/enums';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { actorTypeFor, type ActorType } from '../../action-context/action-context';
-import { DEFAULT_APPROVAL_TIMEOUT_SEC, type RunnerCapabilities } from '../common/protocol';
+import { DEFAULT_APPROVAL_TIMEOUT_SEC, type DoneWorktree, type RemovedWorktree, type RunnerCapabilities } from '../common/protocol';
+import { LIVE_FLOW_STATES } from '../flows/flow-states';
 import { threadCapabilityMisfit, threadModeMisfit, threadWorktreesMisfit, THREAD_MISFIT_ORDER, type ThreadCapabilityMisfit } from '../jobs/placement-rules';
 import { isRunnerOnline } from '../common/runner-online';
 import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
@@ -33,7 +34,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadHandoff, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadHandoffJob, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, resolveThreadWorktree, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadHandoff, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type RefreshableWorktreePr, type ThreadHandoffJob, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -49,13 +50,26 @@ import { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
-import { mapThreadWorktree, THREAD_WITH_WORKTREES, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
+import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
 
 /** branch fix M1: how many pages of `THREAD_MOVE_HANDOFF_PAGE_SIZE` one handoff read may walk (1000 messages). */
 const THREAD_MOVE_HANDOFF_MAX_PAGES = 20;
+
+/**
+ * worktree-cleanup US-003: the PR states a done worktree is in once the refresher has read them (US-002's
+ * `mapPrState` values). Anything else — `open`, `draft`, null — is still live work.
+ */
+const DONE_PR_STATES: string[] = ['merged', 'closed'];
+
+/**
+ * worktree-cleanup US-003: the most done worktrees one sync lists. The limit counts the worktrees the runner may
+ * actually clean up (the query already excludes the live-flow ones), and a runner reports back what it removed,
+ * which takes those rows out of the query — so a longer backlog drains over consecutive syncs.
+ */
+const MAX_DONE_WORKTREES = 100;
 
 /** A stored `PROJECT` or `WORKSPACE` reads as itself; anything else (missing on old rows, or unknown) is a REPO thread. */
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
@@ -373,11 +387,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * thread-grow-in-place US-002: the ACTIVE thread whose worktree already holds this repository and feature. The
    * `(repoId, feature)` index serves the lookup, and `exceptThreadId` leaves the opener's own row out so a retried
    * open is idempotent. A PROJECT thread's row counts: it is the one an open or a REPO create may collide with.
+   * worktree-cleanup US-004: a removed row (`removedAt` set) no longer holds the feature.
    */
   async findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null> {
     const row = await this.prisma.client.threadWorktree.findFirst({
       where: {
-        repoId, feature, thread: { status: 'ACTIVE' },
+        repoId, feature, removedAt: null, thread: { status: 'ACTIVE' },
         ...(exceptThreadId === null ? {} : { threadId: { not: exceptThreadId } }),
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -392,6 +407,76 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       data: input, include: THREAD_WITH_WORKTREES.worktrees.include,
     });
     return mapThreadWorktree(row);
+  }
+
+  /**
+   * worktree-cleanup US-004: deletes a removed worktree row so the repository can be opened fresh; its spec versions
+   * cascade with it. The `removedAt` guard keeps the statement from touching a live row, and a row already deleted
+   * by another path matches nothing.
+   */
+  async deleteWorktree(id: string): Promise<void> {
+    await this.prisma.client.threadWorktree.deleteMany({ where: { id, removedAt: { not: null } } });
+  }
+
+  /**
+   * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next. `prState` is `notIn` only
+   * alongside an explicit `OR prState IS NULL`, because a first read starts from a null state; the removal check keeps
+   * a checkout the runner reported gone out of every pass.
+   *
+   * Branch fix B3: least recently *attempted* first, not least recently updated. The refresher records every attempt
+   * (`setWorktreePrState` / `touchWorktreePrRefresh`), changed or not, so a prefix of stable open PRs rotates behind
+   * the rest instead of filling every batch of `limit` rows forever and starving a merged PR after them. Rows never
+   * attempted sort before rows attempted long ago; `updatedAt` then `id` keep the order deterministic.
+   */
+  async findRefreshableWorktreePrs(limit: number): Promise<RefreshableWorktreePr[]> {
+    const rows = await this.prisma.client.threadWorktree.findMany({
+      where: {
+        prNumber: { not: null },
+        removedAt: null,
+        OR: [{ prState: null }, { prState: { notIn: ['merged', 'closed'] } }],
+      },
+      select: {
+        id: true, prNumber: true, prState: true, prHeadSha: true,
+        repo: { select: {
+          id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true,
+        } },
+      },
+      orderBy: [{ prRefreshedAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }, { id: 'asc' }],
+      take: limit,
+    });
+    return rows.flatMap(({ repo, prNumber, ...rest }) => prNumber === null
+      ? []
+      : [{ ...rest, prNumber, repo: { ...repo, provider: repo.provider as 'github' | 'gitlab' } }]);
+  }
+
+  /**
+   * worktree-cleanup US-002: stores the PR state and head the refresher read, and the attempt that read made (branch
+   * fix B3), in one write. The write is derived refresh state, so it is bookkeeping (`fleet.worktree-pr-refresh`), like
+   * the VCS extractor's link refresh.
+   *
+   * Branch fix B1: the statement names the `prNumber` the read was for and requires the row to be still held
+   * (`removedAt` null), so a delayed read never overwrites the state of a PR a concurrent publish already put on the
+   * row — the publish resets `prState`/`prHeadSha` and changes `prNumber`, and this write then matches nothing.
+   * Answers whether the row was written (false means a concurrent publish or a removal got there first).
+   */
+  async setWorktreePrState(id: string, prNumber: number, prState: string, prHeadSha: string | null): Promise<boolean> {
+    const { count } = await bookkeeping('fleet.worktree-pr-refresh', () => this.prisma.client.threadWorktree.updateMany({
+      where: { id, prNumber, removedAt: null },
+      data: { prState, prHeadSha, prRefreshedAt: new Date() },
+    }));
+    return count > 0;
+  }
+
+  /**
+   * Branch fix B3: records that the refresher attempted a worktree's PR without learning its state — the forge read
+   * that threw, or a repository whose reader could not be built. Without this a row whose read always fails would sit
+   * at the head of every batch forever; it is bookkeeping of the same kind as the state write.
+   */
+  async touchWorktreePrRefresh(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await bookkeeping('fleet.worktree-pr-refresh', () => this.prisma.client.threadWorktree.updateMany({
+      where: { id: { in: [...ids] }, removedAt: null }, data: { prRefreshedAt: new Date() },
+    }));
   }
 
   async slotHolders(scope: ThreadScope, runnerIds: string[]) {
@@ -568,6 +653,86 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   async archivedThreadIds(runnerId: string): Promise<string[]> {
     const rows = await this.prisma.client.chatThread.findMany({ where: { runnerId, status: 'ARCHIVED' }, orderBy: [{ archivedAt: 'desc' }, { id: 'desc' }], take: THREAD_LIMITS.maxArchivedThreadIds, select: { id: true } });
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * worktree-cleanup US-003 (see `chat-thread.domain.ts`). The live-flow exclusion is part of the query, so the page
+   * limit counts eligible rows only: a worktree held back by a live flow can never be reported for removal, so a
+   * page of them must not fill the window and starve the eligible worktrees that sort after them on every sync.
+   *
+   * Branch fix B4: the window also rotates. A row the runner could not clean up — a dirty worktree, an active thread,
+   * a key it held at the time — stays eligible forever, so ordering by id alone let such a prefix fill all
+   * `MAX_DONE_WORKTREES` slots on every sync and hide every worktree behind it. Rows therefore sort least recently
+   * offered first, and a full page is stamped with `doneOfferedAt` so the next sync moves past it. A page that is not
+   * full listed every eligible row, so nothing needs rotating and nothing is written. The stamp is housekeeping
+   * (`runner.worktree-done-offer`); a failed stamp only delays rotation, and is answered as a warning.
+   *
+   * The runner keeps every page it is answered with until its prune pass has evaluated it (daemon review fix B4), so
+   * the pages served between two daily passes are not lost: this rotation only has to keep cycling, never to pace the
+   * runner, and a runner that sees fewer syncs a day advances a page a sync, not a page a pass.
+   * A `candidate` check uses the same eligibility query, restricted to that feature/head identity, with no rotation.
+   */
+  async doneWorktreesFor(runnerId: string, candidate?: DoneWorktree): Promise<DoneWorktree[]> {
+    const rows = await this.prisma.client.$queryRaw<Array<{ id: string; threadId: string; repoId: string; feature: string; prHeadSha: string | null }>>`
+      SELECT w."id" AS "id", w."threadId" AS "threadId", w."repoId" AS "repoId",
+             w."feature" AS "feature", w."prHeadSha" AS "prHeadSha"
+        FROM "ThreadWorktree" w
+        JOIN "ChatThread" t ON t."id" = w."threadId"
+       WHERE w."removedAt" IS NULL
+         AND w."prState" IN (${Prisma.join(DONE_PR_STATES)})
+         AND t."kind" = 'PROJECT'
+         AND t."status" = 'ACTIVE'
+         AND t."runnerId" = ${runnerId}
+         AND NOT EXISTS (
+           SELECT 1 FROM "FleetFlow" f
+            WHERE f."threadId" = w."threadId"
+              AND f."repoId" = w."repoId"
+              AND f."state" IN (${Prisma.join([...LIVE_FLOW_STATES])})
+         )
+         ${candidate ? Prisma.sql`AND w."threadId" = ${candidate.threadId} AND w."repoId" = ${candidate.repoId}
+           AND w."feature" = ${candidate.feature} AND w."prHeadSha" IS NOT DISTINCT FROM ${candidate.headSha ?? null}` : Prisma.empty}
+       ORDER BY w."doneOfferedAt" ASC NULLS FIRST, w."threadId" ASC, w."repoId" ASC
+       LIMIT ${candidate ? 1 : MAX_DONE_WORKTREES}`;
+    if (!candidate && rows.length === MAX_DONE_WORKTREES) {
+      try {
+        const offered = new Date();
+        await bookkeeping('runner.worktree-done-offer', () => this.prisma.client.threadWorktree.updateMany({
+          where: { id: { in: rows.map((row) => row.id) } }, data: { doneOfferedAt: offered },
+        }));
+      } catch (error) {
+        this.logger.warn(`done worktrees of runner ${runnerId} were not rotated: ${error instanceof Error ? error.name : 'unknown'}`);
+      }
+    }
+    return rows.map((row) => ({
+      threadId: row.threadId,
+      repoId: row.repoId,
+      feature: row.feature,
+      ...(row.prHeadSha !== null ? { headSha: row.prHeadSha } : {}),
+    }));
+  }
+
+  /**
+   * worktree-cleanup US-003 (see `chat-thread.domain.ts`). Each entry is one conditional `updateMany`: a thread pinned
+   * to another runner, an already removed row and a `pr_done` entry whose row is not merged or closed match no row
+   * and change nothing. The sync's report is bookkeeping like its heartbeat, not an audited decision.
+   */
+  async markWorktreesRemoved(runnerId: string, entries: readonly RemovedWorktree[]): Promise<void> {
+    if (entries.length === 0) return;
+    const now = new Date();
+    await bookkeeping('runner.housekeeping', async () => {
+      for (const entry of entries) {
+        await this.prisma.client.threadWorktree.updateMany({
+          where: {
+            threadId: entry.threadId,
+            repoId: entry.repoId,
+            removedAt: null,
+            thread: { runnerId },
+            ...(entry.reason === 'pr_done' ? { prState: { in: DONE_PR_STATES } } : {}),
+          },
+          data: { removedAt: now, removedReason: entry.reason, writtenPaths: [] },
+        });
+      }
+    });
   }
 
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
@@ -854,11 +1019,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     }));
   }
 
-  async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null> {
+  async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean, force = false): Promise<string | null> {
     return this.txManager.run(async () => {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       // Permissions P1 US-002: `canArchive` is the any-row `thread.archive` grant, never the project role.
+      // worktree-cleanup US-005: force bypasses the unpublished-work refusal below only, never this check.
       if (!canArchive && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.currentThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
@@ -866,6 +1032,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       if (thread.status === 'ARCHIVED') return null;
+      // worktree-cleanup US-005: an unforced archive refuses (409) while any worktree of the thread still holds
+      // unpublished work — decided under the thread row lock, before the status changes. A WORKSPACE thread has no
+      // worktrees, so the read answers nothing there.
+      if (!force) {
+        const worktrees = await this.prisma.client.threadWorktree.findMany({
+          where: { threadId }, select: { writtenPaths: true, latestSpecSha256: true, publishedSpecSha256: true, removedAt: true },
+        });
+        if (worktrees.some(worktreeHasUnpublishedWork)) throw new ConflictAppException({}, 'threads.archiveUnpublished');
+      }
       const archived = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
       await this.audit.record({ key: threadAuditKey('archive', scope.kind === 'workspace'), resourceType: 'thread', resourceId: archived.id, projectId: archived.projectId, summary: 'archived' });
       // A send that took the locks first may have created a job the pre-lock read never saw, so
@@ -1792,6 +1967,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const aggregate = await this.prisma.client.chatThread.findUniqueOrThrow({
         where: { id: thread.id },
         select: { worktrees: {
+          // worktree-cleanup US-004: a removed checkout is history; the session is told only of the live ones.
+          where: { removedAt: null },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select: { feature: true, repo: { select: { owner: true, name: true } } },
         } },

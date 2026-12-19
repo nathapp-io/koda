@@ -1,0 +1,820 @@
+{
+  "project": "koda",
+  "feature": "thread-worktree-cleanup",
+  "branchName": "feat/thread-worktree-cleanup",
+  "createdAt": "2026-12-18T16:37:18.022Z",
+  "updatedAt": "2026-12-18T19:33:03.802Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol types for worktree cleanup",
+      "description": "**Goal** — Add the shared, optional wire declarations for cleanup, done worktrees and disk reports.\n\n**Motivation** — The runners page has no idea how much disk a runner's threads use.\n\n**Approach** — Add `WorktreeRemovalReason`, `RemovedWorktree`, `RunnerDiskUsage`, `RunnerHousekeepingReport` and `DoneWorktree`; the optional `housekeeping` on `SyncRequest`, `doneWorktrees` on `SyncResponse`, and the `worktreeCleanup` capability.\n\nNew protocol types (`packages/fleet-protocol/src/index.ts`):\n```ts\nexport type WorktreeRemovalReason = 'pr_done' | 'idle';\nexport interface RemovedWorktree { threadId: string; repoId: string; reason: WorktreeRemovalReason }\nexport interface RunnerDiskUsage { threadsBytes: number; workspaceBytes: number; measuredAt: string }\nexport interface RunnerHousekeepingReport { removedWorktrees: RemovedWorktree[]; diskUsage?: RunnerDiskUsage }\nexport interface DoneWorktree { threadId: string; repoId: string; feature: string; headSha?: string }\n```\n\n**Scope** — In: additive type declarations in the protocol index. Out: API parsing/persistence (US-002–US-005), runner behavior (US-006–US-008), web (US-009); no protocol version change.\n\n**Interface** — `SyncRequest` (`packages/fleet-protocol/src/index.ts:279`). Target adds `housekeeping?: RunnerHousekeepingReport`. `SyncResponse` (`index.ts:441`). Target adds `doneWorktrees?: DoneWorktree[]`. `RunnerCapabilities` (`index.ts:68`). Target adds `worktreeCleanup?: true`. This is declarations-only; review the contract and use the package's existing type-check script rather than adding runtime tests.",
+      "acceptanceCriteria": [
+        "[review] packages/fleet-protocol/src/index.ts defines WorktreeRemovalReason as the literal union 'pr_done' | 'idle', and RemovedWorktree as { threadId: string; repoId: string; reason: WorktreeRemovalReason }.",
+        "[review] packages/fleet-protocol/src/index.ts defines RunnerDiskUsage as { threadsBytes: number; workspaceBytes: number; measuredAt: string } and RunnerHousekeepingReport as { removedWorktrees: RemovedWorktree[]; diskUsage?: RunnerDiskUsage }.",
+        "[review] packages/fleet-protocol/src/index.ts defines DoneWorktree as { threadId: string; repoId: string; feature: string; headSha?: string }.",
+        "[review] SyncRequest gains optional housekeeping: RunnerHousekeepingReport, SyncResponse gains optional doneWorktrees: DoneWorktree[], and RunnerCapabilities gains optional worktreeCleanup: true, preserving the existing field types and allowing existing request/response/capability shapes to omit the new fields.",
+        "[review] The declared WorktreeRemovalReason union excludes the value 'deleted'."
+      ],
+      "tags": [
+        "protocol",
+        "types",
+        "worktree-cleanup"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "no-test",
+        "reasoning": "One contract file, optional additive fields and no new runtime dependency.",
+        "noTestJustification": "Only additive TypeScript declarations are changed; no runtime behavior changes, and this package has a type-check script but no test suite.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/index.ts",
+        "packages/fleet-protocol/package.json"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "adds the five types, `SyncRequest.housekeeping`, `SyncResponse.doneWorktrees` and `RunnerCapabilities.worktreeCleanup`."
+        }
+      ],
+      "workdir": "packages/fleet-protocol",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "f53b27090a2886f19227f68a0c4f8dcb7533ddab"
+    },
+    {
+      "id": "US-002",
+      "title": "Worktree PR state and removal columns",
+      "description": "**Goal** — Persist cleanup state and refresh worktree PR state/head through the existing forge reader.\n\n**Motivation** — A thread PR's state is never refreshed: `prNumber`/`prUrl` are written once from the runner's `published` line (`fleet/threads/ingest/thread-write-fold.ts:67`), and the PR refresher (`fleet/tickets/fleet-pr-state.refresher.ts`) reads only ticket links, which a thread PR never is.\n\n**Approach** — Migration `20270123090000_thread_worktree_cleanup` adds `ThreadWorktree.prState String?`, `ThreadWorktree.prHeadSha String?`, `ThreadWorktree.removedAt DateTime?`, `ThreadWorktree.removedReason String?` and `Runner.diskUsage Json?`. The PR refresher gains a second phase in the same pass that, with the same per-repository reader (`readerFor`), refreshes `prState` (one of `open`, `draft`, `merged`, `closed`, exactly as the existing `mapPrState` maps a `VcsPrStatus`) and `prHeadSha` (`VcsPrStatus.headSha`, null when absent) for worktrees whose `prNumber` is set, whose `removedAt` is null and whose `prState` is not `merged` or `closed`. The worktree phase emits no events. When the runner's `published` line sets a `prNumber` that differs from the row's (`thread-write-fold.ts:65-67`, persisted at `prisma-thread-ingest.repository.ts:945`), the same write resets `prState` and `prHeadSha` to null, so a new PR on a worktree is never judged by the previous PR's state.\n\n`FleetPrStateRefresher.pass()` (`fleet-pr-state.refresher.ts:74`). Target: after the ticket-link phase, a worktree-PR phase with the same `readerFor(repo)` per repository; `RefreshSummary` counts both.\n\nThe PR reader for a repository cannot be built: The worktree phase skips that repository and counts it in `failedRepos`, as the ticket phase does.\n\n**Scope** — In: schema/migration, thread repository/domain methods, refresher injection/wiring and counters, published-line reset and persistence. Out: doneWorktrees response and housekeeping (US-003), removed-row behavior/DTOs (US-004), archive/retention (US-005), runner/web behavior; emitting knowledge or index events when a thread worktree's PR is merged; recovering an unavailable repository reader. Ticket links must continue to refresh exactly as before.\n\n**Interface** — `ChatThreadRepository` gains `findRefreshableWorktreePrs(limit)` and `setWorktreePrState(id, prState, prHeadSha)`. `VcsPrStatus` (`apps/api/src/vcs/types.ts:39`) carries `headSha?: string`. Preserve `RefreshSummary { skipped: boolean; checked: number; changed: number; failedRepos: number }` and existing `refresh()` entry behavior. Extend WriteFoldState/WriteFoldPatch and worktreePatchData so a changed PR number and null state/head are one persisted write. Regenerate Prisma; extend current refresher/ingest unit tests and PostgreSQL refresher integration tests with merged, closed, draft, absent, removed and unavailable-reader fixtures.",
+      "acceptanceCriteria": [
+        "[integration] After the migration, a new ThreadWorktree row has prState, prHeadSha, removedAt and removedReason all null, and a new Runner row has diskUsage null.",
+        "[integration] One FleetPrStateRefresher.refresh() pass with a PR reader that answers PR 7 of repository r1 as merged with headSha abc sets prState to merged and prHeadSha to abc on the worktree on r1 whose prNumber is 7.",
+        "[integration] A pass with the reader answering PR 7 as closed and not merged sets that worktree's prState to closed.",
+        "[integration] A pass with the reader answering PR 7 as an open draft sets that worktree's prState to draft, and the next pass reads PR 7 again.",
+        "[integration] A worktree whose prNumber is null is not read: the reader is never called for it.",
+        "[integration] A worktree whose prState is already merged is not read again on the next pass.",
+        "[integration] A worktree whose removedAt is set is not read.",
+        "[integration] In the same pass a ticket link on PR 9 is refreshed to merged exactly as before this change.",
+        "[integration] When the reader for repository r1 cannot be built, the pass's failedRepos counts r1 and the worktree on r1 keeps its prState.",
+        "[integration] Ingesting a published line with prNumber 9 for a worktree whose prNumber is 7 and prState merged leaves prNumber 9, prState null and prHeadSha null."
+      ],
+      "tags": [
+        "api",
+        "prisma",
+        "forge",
+        "worktree-cleanup"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Schema, fold, repositories and scheduled forge integration; reuses security-critical installation/repository credential paths and system-writer context.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts",
+        "apps/api/src/fleet/tickets/prisma-fleet-tickets.repository.ts",
+        "apps/api/test/integration/fleet/fleet-pr-refresher.integration.spec.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270123090000_thread_worktree_cleanup/migration.sql"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`ThreadWorktree` gains `prState`, `prHeadSha`, `removedAt`, `removedReason`; `Runner` gains `diskUsage`."
+        },
+        {
+          "path": "apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts",
+          "reason": "`pass` gains the worktree-PR phase; `RefreshSummary` counts it."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "adds `findRefreshableWorktreePrs(limit)` and `setWorktreePrState(id, prState, prHeadSha)`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "the `ChatThreadRepository` interface gains those two methods."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-write-fold.ts",
+          "reason": "a `published` line with a different `prNumber` resets `prState` and `prHeadSha`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "persists that reset with the new `prNumber`."
+        },
+        {
+          "path": "apps/api/src/fleet/tickets/fleet-pr-state.refresher.spec.ts",
+          "reason": "a test that pins the number of reader calls or the summary counts per pass may change, because the pass now also reads worktree PRs; the invariant is that ticket links are refreshed exactly as before."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c4faffcfe8ba85bfb70585e2d49682a08727f59e"
+    },
+    {
+      "id": "US-003",
+      "title": "Sync carries done worktrees and housekeeping",
+      "description": "**Goal** — Deliver runner-scoped done worktrees and ingest bounded removal/disk reports through authenticated sync.\n\n**Motivation** — A thread that is never archived keeps every worktree it ever opened, even after its PR merged.\n\n**Approach** — The sync response gains `doneWorktrees`: for the syncing runner, every PROJECT thread worktree on an ACTIVE thread pinned to that runner (`ChatThread.runnerId`) whose `prState` is `merged` or `closed`, whose `removedAt` is null, and on whose `(threadId, repoId)` no `FleetFlow` is in a live state (`isLiveFlowState`, `fleet/flows/flow-states.ts`). Each entry carries `headSha` when `prHeadSha` is set. It is sent only when the runner's stored capabilities include `worktreeCleanup: true`, alongside `archivedThreadIds` (`sync.service.ts:211`). The API's capability parser (`fleet/common/capabilities-core.ts`) accepts and stores the new flag with the same strict `=== true` rule as `projectThreads`.\n\n**Recording removals.** The parser accepts `housekeeping` with at most 256 `removedWorktrees` (new `SYNC_LIMITS.removedWorktrees`), each `threadId` and `repoId` a string of 1 to 64 characters and `reason` `pr_done` or `idle`, and non-negative integer byte counts; anything else is a 400 like other malformed sync fields. For each entry on a thread pinned to the syncing runner, the API sets `removedAt` (now), `removedReason` and empties `writtenPaths`; an entry naming a thread not pinned to that runner, a worktree already removed, or a `pr_done` entry whose row's `prState` is not `merged` or `closed`, is ignored. `housekeeping.diskUsage` is stored on `Runner.diskUsage`.\n\nThe API ignores unknown sync fields (`sync-request.parser.ts`), so a newer runner may send it to an older API, which drops it.\n\n**Scope** — In: strict capability/report parser, runner heartbeat disk persistence, repository done/removal operations, sync orchestration and runner-ownership validation. Out: refreshing PR state (US-002), excluding/renewing removed rows and exposing DTOs (US-004), runner report transport (US-008), report-specific rate limiting. Do not alter token grants or write-line matching for removed rows. Delayed idle reports after reopen retain the spec's accepted behavior.\n\n**Interface** — `ChatThreadRepository` gains `doneWorktreesFor(runnerId)` and `markWorktreesRemoved(runnerId, entries)`. `recordRunnerSync` input gains optional `diskUsage`. Use the US-001 types `DoneWorktree { threadId: string; repoId: string; feature: string; headSha?: string }` and `RunnerHousekeepingReport { removedWorktrees: RemovedWorktree[]; diskUsage?: RunnerDiskUsage }`, with `RunnerDiskUsage { threadsBytes: number; workspaceBytes: number; measuredAt: string }`. Add `SYNC_LIMITS.removedWorktrees = 256`. Obtain effective stored capabilities even when the current sync omits them. Byte parsing must accept multi-GiB integers, not the parser's default signed-32-bit integer limit. Extend existing capability/parser unit specs and runner-sync integration fixtures, retaining all existing response field values.",
+      "acceptanceCriteria": [
+        "[unit] The API capability parser keeps worktreeCleanup: true in the parsed capabilities, drops an absent flag, and refuses worktreeCleanup: 'yes' like other malformed flags, preserving the parsed values of every existing capability flag.",
+        "[integration] A sync from a runner whose stored capabilities include worktreeCleanup: true answers doneWorktrees containing { threadId, repoId, feature, headSha: 'abc' } for an ACTIVE PROJECT thread pinned to it whose worktree has prState merged, prHeadSha abc and removedAt null.",
+        "[integration] The same worktree with prState closed and prHeadSha null is listed without headSha.",
+        "[integration] A worktree with prState open is not listed.",
+        "[integration] A merged worktree on a thread pinned to another runner is not listed.",
+        "[integration] A merged worktree on whose (threadId, repoId) a FleetFlow is in a live state is not listed; once that flow is COMPLETED it is listed on the next sync.",
+        "[integration] A merged worktree whose removedAt is set is not listed.",
+        "[integration] A sync from a runner without worktreeCleanup in its capabilities answers no doneWorktrees field.",
+        "[integration] A sync whose body carries housekeeping.removedWorktrees [{ threadId: T, repoId: 'r1', reason: 'idle' }] for thread T pinned to the syncing runner sets that worktree's removedAt to a time, removedReason to idle and writtenPaths to an empty list.",
+        "[integration] The same entry for a thread pinned to another runner leaves that worktree unchanged and the sync answers 200.",
+        "[integration] A sync whose housekeeping.diskUsage is { threadsBytes: 100, workspaceBytes: 200, measuredAt: '2026-12-19T00:00:00.000Z' } stores that object on the runner's diskUsage.",
+        "[integration] A sync whose housekeeping.removedWorktrees entry has reason deleted is refused with 400.",
+        "[integration] A sync whose housekeeping.removedWorktrees has 257 entries is refused with 400.",
+        "[integration] A sync whose housekeeping.removedWorktrees entry has a 65-character threadId is refused with 400.",
+        "[integration] A pr_done entry for a worktree whose prState is open leaves that worktree's removedAt null."
+      ],
+      "tags": [
+        "api",
+        "sync",
+        "security",
+        "worktree-cleanup"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Untrusted bounded input, stored capability negotiation, flow-state queries and runner-ownership authorization on mutation require strict isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/src/fleet/sync/sync-request.parser.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/test/integration/fleet/runner-sync.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "destructures, strictly validates and spreads `worktreeCleanup`."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-thread.spec.ts",
+          "reason": "a test that pins the full parsed capability object may change, because `worktreeCleanup` is now kept; the invariant is that every existing flag parses as before."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync.service.ts",
+          "reason": "builds `doneWorktrees` and applies `housekeeping`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "adds `doneWorktreesFor(runnerId)` and `markWorktreesRemoved(runnerId, entries)`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "the `ChatThreadRepository` interface gains those two methods."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "`recordRunnerSync` (line 492) stores `diskUsage` when given."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+          "reason": "the `recordRunnerSync` input (line 512) gains optional `diskUsage`."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync-request.parser.ts",
+          "reason": "parses `housekeeping` and adds `SYNC_LIMITS.removedWorktrees`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/runner-sync.integration.spec.ts",
+          "reason": "an assertion that pins the exact sync response keys may change, because a capable runner now also receives `doneWorktrees`; the invariant is that every existing key keeps its value."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "a93fe9169ab4311c7105c439407942128ab5edd9"
+    },
+    {
+      "id": "US-004",
+      "title": "Removed worktrees leave execution and reopen fresh",
+      "description": "**Goal** — Retain removed rows for history while excluding them from execution and exposing cleanup DTO fields.\n\n**Motivation** — A thread that is never archived keeps every worktree it ever opened, even after its PR merged.\n\n**Approach** — **Removed rows.** `listWorktrees` and the thread detail read (`THREAD_WITH_WORKTREES`) keep returning removed rows. A removed row is left out of: a job's assignment (`findThreadAssign`, `prisma-fleet-job.repository.ts:584`), the session instructions (`jobTargetFor`, `prisma-chat-thread.repository.ts:1780`), the runner's spec-version upload lookup (`pickWorktree`, `runner-thread-spec-version.service.ts:133`, so an upload answers `no_worktree`), publish and discard resolution (`resolveThreadWorktree`, `domain/chat-thread.domain.ts:25`, so a route call answers 409 `threads.noWorktree`) the feature-holder check (`findActiveWorktreeHolder`) and the `koda_start_flow` tool's worktree cover (`fleet/assistant/tools/start-flow-tool.ts:203-218`). Opening a worktree on a repository whose row is removed deletes that row (its spec versions cascade) and inserts a fresh one, in the same transaction as today's insert: \"opening the worktree again starts fresh\".\n\n`ThreadWorktreeDto` gains `unpublished: boolean` (the helper above), `removedAt: string | null` and `removedReason: 'pr_done' | 'idle' | null`.\n\nThe admin `RunnerDto` (`fleet/runners/dto/runner.dto.ts`, answered by `GET /api/fleet/runners`) gains `diskUsage: { threadsBytes: number; workspaceBytes: number; measuredAt: string } | null`; the member-facing `RunnerSummaryDto` is unchanged.\n\nA worktree has *unpublished work* when its `removedAt` is null and `writtenPaths.length > 0` or (`latestSpecSha256` is not null and differs from `publishedSpecSha256`). `worktreeHasUnpublishedWork(row)` in `fleet/threads/domain/thread-worktree.domain.ts` is that rule. Apply removedAt:null to the entire expression. US-004 must expose this value now; US-005 owns extracting/consolidating the named helper and using it for archive, so do not create a dependency on a later story.\n\n**Scope** — In: execution-consumer filtering, transactional reopen, worktree domain/DTO mapping, admin runner domain/Prisma/DTO disk mapping, regenerated OpenAPI. Out: archive force/retention (US-005), web presentation (US-009), token grants (`hasThreadWorktree`) and write-line folding for removed rows. Removed history reads remain unfiltered. Do not extend RunnerSummaryDto.\n\n**Interface** — `ThreadWorktreeDto` additions are `unpublished: boolean`, `removedAt: string | null`, `removedReason: 'pr_done' | 'idle' | null`. The worktree domain record carries `removedAt`, `removedReason`, `prState`; map persistence Date values to ISO DTO strings. `RunnerDto.diskUsage` has the nullable object shape above. Keep open-worktree response `{ ok: true, created: true }` for both same-feature and different-feature reopen and preserve existing lease, effective-permission and job/thread/repository lock order. Modify runner-thread-worktree.service.ts, both repository/domain interfaces, runner-thread-spec-version.service.ts and start-flow-tool.ts as well as the DTOs; regenerate openapi.json via the API export flow. Extend the existing integration worktree/action/open/read suites and unit DTO/assignment/feature-holder contracts rather than dropping preexisting-field assertions.",
+      "acceptanceCriteria": [
+        "[integration] findThreadAssign for a session job of a PROJECT thread with worktrees on r1 and r2, where r2's row has removedAt set, returns worktrees naming only r1.",
+        "[integration] The session instructions built by jobTargetFor for that thread name the r1 worktree and not the r2 one.",
+        "[integration] A runner spec-version upload naming repoId: 'r2' on that thread answers { ok: false, reason: 'no_worktree' }.",
+        "[integration] POST /api/projects/:slug/threads/:id/publish with body { repoId: 'r2' } answers 409 with message key threads.noWorktree.",
+        "[integration] findActiveWorktreeHolder('r2', <removed feature>, null) returns null when the only row holding that feature is removed.",
+        "[integration] A runner open-worktree request on r2 with feature other answers { ok: true, created: true }, and afterwards the thread has one row on r2 with feature other, removedAt null and no spec versions.",
+        "[integration] A runner open-worktree request on r2 with the removed row's own feature also answers { ok: true, created: true } with a fresh row.",
+        "[integration] GET /api/projects/:slug/threads/:id answers every worktree, removed ones included, each with removedAt (an ISO string or null) and removedReason (pr_done, idle or null).",
+        "[integration] GET /api/projects/:slug/threads/:id answers unpublished: true for a worktree with removedAt null whose writtenPaths is ['docs/a.md'].",
+        "[integration] The same read answers unpublished: false for a worktree with no written paths and equal latestSpecSha256 and publishedSpecSha256.",
+        "[integration] GET /api/fleet/runners answers diskUsage as the stored object for a runner that reported one, and null for a runner that has not.",
+        "[integration] koda_start_flow on that thread, with r2's removed row holding a publishedSha, covers only r1.",
+        "[unit] mapThreadWorktree(row) retains the fixture's values for every previously mapped field, including the owner/name repository label and lastWrite, when cleanup fields are added.",
+        "[unit] RunnerDto.from(r, view) retains the fixture's values for every existing response field, including online and ISO timestamps, when diskUsage is added."
+      ],
+      "tags": [
+        "api",
+        "worktrees",
+        "dto",
+        "security"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module execution filtering, lease-fenced/permission-checked transactional reopen and admin-only DTO visibility touch security-critical boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/fleet/runners/prisma-runner.repository.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "`findThreadAssign` excludes removed worktrees."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`jobTargetFor` and `findActiveWorktreeHolder` exclude removed rows; a method replaces a removed row."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`resolveThreadWorktree` treats a removed row as absent."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/runner-thread-spec-version.service.ts",
+          "reason": "`pickWorktree` treats a removed row as absent."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/runner-thread-worktree.service.ts",
+          "reason": "the open path replaces a removed row."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/start-flow-tool.ts",
+          "reason": "the worktree cover leaves removed rows out."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread-worktree.dto.ts",
+          "reason": "adds `unpublished`, `removedAt`, `removedReason`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/thread-worktree.domain.ts",
+          "reason": "the worktree record carries `removedAt`, `removedReason`, `prState`."
+        },
+        {
+          "path": "apps/api/src/fleet/runners/dto/runner.dto.ts",
+          "reason": "adds `diskUsage`."
+        },
+        {
+          "path": "apps/api/src/fleet/runners/domain/runner.domain.ts",
+          "reason": "the runner record carries `diskUsage`."
+        },
+        {
+          "path": "apps/api/src/fleet/runners/prisma-runner.repository.ts",
+          "reason": "maps `diskUsage`."
+        },
+        {
+          "path": "apps/api/src/fleet/runners/dto/runner.dto.spec.ts",
+          "reason": "a test that pins the full mapped `RunnerDto` may change, because it gains `diskUsage`; the invariant is that every existing field maps as before."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/thread-worktree.domain.spec.ts",
+          "reason": "a test that pins the full mapped worktree may change, because it gains the new fields; the invariant is that every existing field maps as before."
+        },
+        {
+          "path": "apps/api/src/fleet/fleet-openapi.contract.spec.ts",
+          "reason": "a schema snapshot of `ThreadWorktreeDto` and `RunnerDto` may change, because both gain fields; the invariant is that every existing property keeps its type."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated with `bun run api:export-spec` for the new DTO fields."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "0513c68ed02b6b14edecff60f6d286196bf39f57"
+    },
+    {
+      "id": "US-005",
+      "title": "Archive warning enforcement and spec retention",
+      "description": "**Goal** — Refuse unforced archive of unpublished work and retain only the newest 50 spec versions plus the published one.\n\n**Motivation** — Archive (`ThreadsService.archive`, `threads.service.ts:254`) does not look at worktrees, so unpublished drafts are archived and pruned without a warning. Spec versions (`ThreadSpecVersion`) have no retention, and their list route returns every version (review finding A-L4).\n\n**Approach** — **Archive warning (rule 2).** A worktree has *unpublished work* when its `removedAt` is null and `writtenPaths.length > 0` or (`latestSpecSha256` is not null and differs from `publishedSpecSha256`). `worktreeHasUnpublishedWork(row)` in `fleet/threads/domain/thread-worktree.domain.ts` is that rule. `POST /projects/:slug/threads/:id/archive` takes an optional body `ArchiveThreadDto { force?: boolean }`. The route input carries `force` as a boolean next to `slug`, `projectId` and `id`, so a held request keeps it until it executes. The repository `archive` checks the thread's worktrees inside its existing transaction, after the permission check and before the status change: without `force: true`, any worktree with unpublished work makes the archive throw 409 `threads.archiveUnpublished` (a message only, en and zh) and the thread stays ACTIVE. The web app does not need details in the error: it already has every worktree's `unpublished` and `writtenPaths` in the thread detail.\n\n**Spec-version retention (A-L4).** After the upload service stores a new version, it deletes the worktree's versions older than the newest 50 (`SPEC_VERSION_KEEP = 50`), except the version whose `sha256` equals the worktree's `publishedSpecSha256`. The list route is unchanged and so returns at most 51 rows.\n\n**Scope** — In: the named helper `worktreeHasUnpublishedWork` (US-004 already exposes `unpublished` on the DTO; this story does not edit the DTO), optional body DTO, route-gate/command/service/repository force propagation, in-transaction refusal, both API locales, retention repository/domain method and upload call, regenerated OpenAPI. Out: web dialogs (US-009), runner deletion (US-007–US-008), changing the WORKSPACE archive route, list-route caps/paging, configurable retention or a global historical purge. Force bypasses unpublished refusal only, never permission or ownership checks; preserve archive cancellation/audit/commit behavior.\n\n**Interface** — `ArchiveThreadDto { force?: boolean }`. `worktreeHasUnpublishedWork(row)` returns a boolean and must group the expression as removedAt is null AND (written paths OR non-null differing latest hash). `ChatThreadRepository.archive(scope, threadId, userId, canArchive)` and `ThreadsService.archive(projectId, threadId, userId, canArchive)` both take a trailing `force: boolean`. Keep existing callers such as workspace-threads.service.ts behaviorally compatible by passing/defaulting false internally, without changing the WORKSPACE route. Export/use `SPEC_VERSION_KEEP = 50`; extend ThreadSpecVersionRepository and PrismaThreadSpecVersionRepository with the retention delete, executed within the upload's existing worktree-lock transaction after insert. Add strict optional boolean validation and Swagger metadata, and preserve bodyless archive calls. Tests belong with the existing domain/service/route command specs and DB integration archive/approval/spec-version suites, including localized errors, delayed approval force persistence and exact retained version lists.",
+      "acceptanceCriteria": [
+        "[unit] worktreeHasUnpublishedWork returns true for a row with writtenPaths ['docs/a.md'] and removedAt null.",
+        "[unit] It returns true for a row with no written paths whose latestSpecSha256 is a and publishedSpecSha256 is b.",
+        "[unit] It returns false for a row with no written paths and latestSpecSha256 null.",
+        "[unit] It returns false for a row with written paths whose removedAt is set.",
+        "[integration] POST /api/projects/:slug/threads/:id/archive with no body on a thread whose worktree has writtenPaths ['docs/a.md'] answers 409 with message key threads.archiveUnpublished, and the thread stays ACTIVE.",
+        "[integration] The same call with body { force: true } answers 200 and the thread is ARCHIVED.",
+        "[integration] The same call with no body on a thread whose worktrees have no unpublished work answers 200 and the thread is ARCHIVED.",
+        "[integration] When the archive route is held for approval with body { force: true }, executing the approved request on a thread with unpublished work archives it.",
+        "[integration] When the held request has no force, executing it on a thread with unpublished work fails with threads.archiveUnpublished and the thread stays ACTIVE.",
+        "[integration] The 409 threads.archiveUnpublished (archive with no body on a thread with written paths) requested with Accept-Language: zh answers a Chinese message, and with en an English one.",
+        "[integration] After the 52nd distinct spec upload on one worktree whose publishedSpecSha256 is version 1's hash, the worktree holds versions 1 and 3 through 52 (51 rows).",
+        "[integration] After the 51st distinct upload on a worktree with publishedSpecSha256 null, it holds versions 2 through 51 (50 rows).",
+        "[integration] After 51 distinct uploads on a worktree with publishedSpecSha256 null, GET /api/projects/:slug/threads/:id/worktrees/:repoId/spec-versions answers the retained versions 51 through 2 newest first.",
+        "[integration] Archive with force: true still answers 403 when the caller is neither the thread creator nor authorized by the thread.archive any-row grant, preserving the existing permission rule.",
+        "[unit] When archive succeeds and the repository returns active job J, ThreadsService.archive schedules fleetJobs.cancel(userId, projectId, J, true) through its existing after-commit path, preserving job-cancel behavior."
+      ],
+      "tags": [
+        "api",
+        "archive",
+        "approvals",
+        "retention",
+        "security"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Permission-preserving destructive archive, durable approval input and lease-fenced upload transactions require strict security-focused TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/thread-route.commands.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/runner-thread-spec-version.service.ts",
+        "apps/api/src/fleet/threads/prisma-thread-spec-version.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/dto/archive-thread.dto.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`archive` takes `force`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.ts",
+          "reason": "the archive route reads `ArchiveThreadDto` and passes `force` in the route input."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-route.commands.ts",
+          "reason": "the `thread.archive` handler reads the boolean `force` and passes it on."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`archive` checks unpublished work in its transaction."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "the repository `archive` signature gains `force`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/thread-worktree.domain.ts",
+          "reason": "adds `worktreeHasUnpublishedWork`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.spec.ts",
+          "reason": "the archive tests assert `archive` was called with exactly the old arguments; they change to the new trailing `force` argument, and the invariant is that the permission and job-cancel behaviour is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-route.commands.spec.ts",
+          "reason": "the assertion at line 278 that `threads.archive` was called with `('p1', 't1', 'a1', true)` changes to include `force`; the invariant is that the other arguments are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/runner-thread-spec-version.service.ts",
+          "reason": "prunes versions after a store."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-thread-spec-version.repository.ts",
+          "reason": "adds the retention delete."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds `archiveUnpublished`."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds `archiveUnpublished`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the archive request body."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3d8ac64f2ae25a96840c03029d56d225a2287e4b"
+    },
+    {
+      "id": "US-006",
+      "title": "Runner worktree last use and safety checks",
+      "description": "**Goal** — Preserve/stamp worktree last-use metadata and add the fail-closed Git safety predicate.\n\n**Motivation** — Today the runner prunes only archived threads, once a day (`pruneArchivedThreads`, `apps/runner/src/thread/thread-worktree.ts:392`, `pruneIntervalMs` 86_400_000).\n\n**Approach** — **Safe, the one safety rule.** A worktree is *safe to remove* when `git status --porcelain=v1 -z --untracked-files=all` in it prints nothing AND its `HEAD` commit is held elsewhere: either at least one `refs/remotes/origin/*` ref of the shared clone contains it (`git for-each-ref --contains HEAD refs/remotes/origin`), or, for a done worktree only, `HEAD` equals the PR head commit the API reports (`DoneWorktree.headSha`). The second arm exists because a squash or rebase merge leaves the worktree's commit out of `origin/<base>`, and a `fetch --prune` (`executor/workspace.ts:136`) drops `origin/feat/<feature>` once the forge deletes the merged branch. A thread publish commits in the worktree without pushing; only opening a PR pushes `feat/<feature>`. So a published but unpushed worktree is not safe and is kept, however long it is idle (design rule 4). A worktree that was opened and never written is safe: its `HEAD` is the base tip, which `origin/<base>` contains. Any git command failing counts as not safe. The check is `worktreeIsSafe(git: Git, dir: string, headSha?: string): Promise<boolean>` in `thread/thread-worktree-cleanup.ts`; `headSha` is passed only for a done worktree.\n\n`ThreadMetaWorktree` gains `lastUsedAt?: number` (epoch ms). `metaWorktree()` (`thread-worktree.ts:348`) keeps a numeric `lastUsedAt`, and every writer merges it onto the existing entry instead of rebuilding the entry without it. It is stamped when the worktree is registered (`project-worktrees.ts`, the open path) and at the end of every session turn of the thread, for every worktree of that turn's assignment (`thread-job-run.ts`).\n\n**Which worktrees are in scope.** PROJECT thread worktrees: the entries of `thread.json` `worktrees` (`threads/<id>/project/worktrees/<owner>/<repo>`). A REPO thread's single worktree (`threads/<id>/wt`) keeps today's behaviour: it is removed only when the thread is archived.\n\n**Scope** — In: ThreadMetaWorktree parser and all registration/leftover writers, turn-end timestamps and the safety helper. Out: actual deletion/idle grace stamping (US-007), daemon TTL/reporting/gc wiring (US-008), API PR lookup (US-002–US-003), changing REPO lifecycle or treating ignored files as unsafe. Removing worktrees of a thread that is active (a session job is live or its worktree owner is registered) is excluded; the downstream pass skips such threads, as the archive prune does.\n\n**Interface** — `ThreadMetaWorktree`: `{ repoId: string; repoDir: string; dir: string; lastUsedAt?: number }`. `worktreeIsSafe(git: Git, dir: string, headSha?: string): Promise<boolean>`. Reuse `updateThreadWorktrees(homeDir, threadId, mutate)`, the serialized thread.json writer. Preserve timestamps by spreading the current entry, including leftoverRegistration paths, not by merely changing the interface. Keep existing session end/cancellation fencing intact when recording use. Add apps/runner/test/unit/thread-worktree-safety.spec.ts using isolated real Git/worktree fixtures, plus deterministic metadata/turn-end tests; inject command failures to prove every safety check fails closed.",
+      "acceptanceCriteria": [
+        "[unit] worktreeIsSafe(git, dir) returns true for a worktree checked out at a commit that refs/remotes/origin/main contains, with no changes.",
+        "[unit] It returns false when the worktree has an untracked file.",
+        "[unit] It returns false when the worktree has a commit that no refs/remotes/origin/* ref contains and no other changes.",
+        "[unit] It returns true for that same worktree when called with headSha equal to the worktree's HEAD.",
+        "[unit] It returns false when git status fails in the directory.",
+        "[unit] Registering a PROJECT worktree writes its thread.json entry with lastUsedAt equal to the registration time.",
+        "[unit] A later updateThreadWorktrees call whose mutate function returns the entries it was given keeps each entry's lastUsedAt, preserving its existing repoId, repoDir and dir values.",
+        "[unit] The end of a session turn stamps lastUsedAt on the thread.json entry of every worktree in that turn's assignment.",
+        "[unit] When any Git command used by worktreeIsSafe fails, the helper returns false."
+      ],
+      "tags": [
+        "runner",
+        "git",
+        "metadata",
+        "sessions",
+        "worktree-cleanup"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A small Git predicate and timestamp additions reuse the existing metadata writer across three production files; strict isolation remains required because session turn-end lifecycle code is changed.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-worktree.ts",
+        "apps/runner/src/thread/project-worktrees.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/executor/git.ts",
+        "apps/runner/test/unit/thread-worktree.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/thread-worktree-cleanup.ts",
+        "apps/runner/test/unit/thread-worktree-safety.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-worktree.ts",
+          "reason": "`ThreadMetaWorktree` gains `lastUsedAt`; `metaWorktree` keeps it."
+        },
+        {
+          "path": "apps/runner/src/thread/project-worktrees.ts",
+          "reason": "the registration write stamps `lastUsedAt` and merges onto an existing entry."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "stamps `lastUsedAt` at turn end."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "9fe31ab077d367b11fe2cfdaebe6f5a99dfe8517"
+    },
+    {
+      "id": "US-007",
+      "title": "Runner safe done and idle worktree removal",
+      "description": "**Goal** — Implement per-worktree safe cleanup under clone locks, preserving active and unpublished work.\n\n**Motivation** — A thread that is never archived keeps every worktree it ever opened, even after its PR merged.\n\n**Approach** — It reads the `thread.json` of every thread directory under `<home>/threads` that is not archived. For each worktree entry, when the clone's key `<owner>/<name>` (the key publish uses) is locked it skips the entry for this pass; otherwise it acquires that key, skips the entry if the thread is in `currentActiveThreadIds()`, and then:\n\n1. If `(threadId, repoId)` is in `doneWorktrees` and the worktree is safe: withdraw it (`--force --force`, worktrees are locked), delete the clone's `refs/heads/feat/<feature>` only when that ref's commit equals the worktree's `HEAD` or an `origin` ref contains it (`git update-ref -d <ref> <old-sha>`), drop the entry from `thread.json`, and record a removal with reason `pr_done`. This rule does not look at `lastUsedAt`.\n2. Else if the entry has a `lastUsedAt`, `nowMs - lastUsedAt > idleTtlMs` (14 days) and the worktree is safe by the `origin` rule: withdraw it, drop the entry, and record a removal with reason `idle`. The local branch is kept.\n3. Else if the entry has no `lastUsedAt` (written by an older runner): stamp it with `nowMs` and keep it.\n4. Otherwise keep it.\n\nAn entry whose directory no longer exists, or is no longer registered with its clone (`git worktree list`), is dropped from `thread.json` and recorded as a removal with reason `idle`; nothing is withdrawn.\n\nThe key is released after each entry. A failure on one entry is logged as a warning and the pass continues.\n\n**Interface** —\n```ts\nexport interface PruneThreadWorktreesInput {\n  readonly git: Git;\n  readonly homeDir: string;\n  readonly workspaceRoot: string;\n  readonly mutex: Pick<RepoMutex, 'acquire' | 'isLocked'>;\n  readonly doneWorktrees: readonly DoneWorktree[];\n  readonly archivedThreadIds: readonly string[];\n  /** Read again under each clone's key, so a session assigned during the pass is never touched. */\n  readonly currentActiveThreadIds: () => ReadonlySet<string>;\n  readonly idleTtlMs: number;\n  readonly nowMs: number;\n  readonly log: Pick<Logger, 'warn'>;\n}\nexport interface PruneThreadWorktreesResult {\n  readonly removed: readonly RemovedWorktree[];\n  /** Clone directories a worktree was removed from in this pass. */\n  readonly clones: readonly string[];\n}\nexport function pruneThreadWorktrees(input: PruneThreadWorktreesInput): Promise<PruneThreadWorktreesResult>;\n```\n\nReuse `withdrawThreadWorktree(git: Git, repoDir: string, dir: string): Promise<boolean>`, `worktreeRegistered`, `updateThreadWorktrees(homeDir, threadId, mutate)`, `RepoMutex.acquire(key: string): Promise<() => void>`/`isLocked`, and the upstream `worktreeIsSafe(git: Git, dir: string, headSha?: string): Promise<boolean>`. Pass the API headSha only for done safety, never idle safety. A failed safety command keeps the entry and does not abort the pass. Withdrawing a worktree fails: The entry stays in `thread.json`, no removal is recorded, a warning is logged, the pass continues. Preserve path containment checks from archive pruning; use safe-segment/thread path helpers for untrusted segments, and the actual owner/name publish key, not project-code mirror locks. Guard local ref deletion with its old SHA to avoid deleting a changed ref.\n\n**Scope** — In: new prune algorithm and real-Git/failure/lock fixtures. Out: safety implementation and registration timestamps (US-006), orchestration/worktree prune/gc/reporting (US-008), API done selection (US-003), remote branch deletion, REPO worktrees, removal of unsafe work except archive/owner Discard. Active session/owner threads and archived ids are not examined. Ignored files do not make a worktree unsafe. Test the specified prune input/result and on-disk metadata/Git effects in apps/runner/test/unit/thread-worktree-prune.spec.ts, including divergent branches, PR-head exception, missing registrations, migration grace, a dynamic active set and failure continuation.",
+      "acceptanceCriteria": [
+        "[unit] pruneThreadWorktrees with doneWorktrees naming (T, r1, feat1), a safe r1 worktree of inactive thread T, and a clone whose refs/heads/feat/feat1 points at the worktree's HEAD, withdraws the worktree, deletes that branch, drops r1 from T's thread.json, and returns removed [{ threadId: T, repoId: 'r1', reason: 'pr_done' }] and clones naming the r1 clone.",
+        "[unit] The same call when refs/heads/feat/feat1 points at a commit that is not the worktree's HEAD and that no origin ref contains withdraws the worktree but keeps that branch.",
+        "[unit] The same call when the r1 worktree has an untracked file keeps the worktree, the branch and the entry, and returns no removal.",
+        "[unit] pruneThreadWorktrees removes a clean done worktree with an unpushed HEAD equal to the matching DoneWorktree.headSha from doneWorktrees, recording reason pr_done.",
+        "[unit] A safe worktree not named in doneWorktrees whose lastUsedAt is 15 days before nowMs, with idleTtlMs 14 days, is withdrawn and returned with reason idle, and its clone's refs/heads/feat/<feature> is kept.",
+        "[unit] A safe worktree whose lastUsedAt is 13 days before nowMs is kept.",
+        "[unit] An entry with no lastUsedAt that is not done is kept, and afterwards its thread.json entry has lastUsedAt equal to nowMs.",
+        "[unit] A thread that currentActiveThreadIds() names is not touched, even when named in doneWorktrees.",
+        "[unit] An entry whose clone key is locked when the pass reaches it is kept, and the pass does not wait for the key.",
+        "[unit] When withdrawing one worktree fails, the other threads' eligible worktrees are still removed and returned, and the failing entry stays in thread.json.",
+        "[unit] An entry whose directory does not exist is dropped from thread.json and returned with reason idle.",
+        "[unit] A thread whose id is in archivedThreadIds is not examined.",
+        "[unit] When withdrawal fails for an entry, pruneThreadWorktrees logs a warning and records no removal for that entry.",
+        "[unit] When a safety-check Git command fails for one entry, pruneThreadWorktrees keeps that worktree and continues checking the next entry."
+      ],
+      "tags": [
+        "runner",
+        "git",
+        "pruning",
+        "concurrency",
+        "worktree-cleanup"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "New destructive filesystem/Git algorithm combines fail-closed safety, under-lock liveness checks, atomic metadata updates, guarded refs and per-entry fault isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-worktree-cleanup.ts",
+        "apps/runner/src/thread/thread-worktree.ts",
+        "apps/runner/src/thread/thread-paths.ts",
+        "apps/runner/src/thread/project-code/mirror-prune.ts",
+        "apps/runner/src/supervisor/repo-mutex.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/thread-worktree-prune.ts",
+        "apps/runner/test/unit/thread-worktree-prune.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "35e591e94d2b3d0da340539a1ce4fb701777efa3"
+    },
+    {
+      "id": "US-008",
+      "title": "Runner housekeeping orchestration and delivery",
+      "description": "**Goal** — Wire pruning, idle clone maintenance, disk measurement and bounded retry-aware housekeeping into the daemon and sync loop.\n\n**Motivation** — Nothing runs `git worktree prune` or `git gc` on the shared clones under the workspace root (only `cleanWorkspace` and the project-code mirror prune do).\n\n**Approach** — `pruneThreads` (`thread/thread-prune.ts`) runs a new phase, `pruneThreadWorktrees` (`thread/thread-worktree-prune.ts`), after the archived-thread prune and before the skill-cache prune.\n\nAfter the removal phase, `pruneThreads` runs `git worktree prune` on every clone in `result.clones`, then `git gc --auto --quiet` on every clone directory under the workspace root (`<workspaceRoot>/<owner>/<repo>` with a `.git` inside; the design's `workspace/<owner>/<repo>.git` is this path) whose key is not locked and that no journal active job holds (`jobHoldsRepo(owner/name)`), each under its key (`thread/clone-gc.ts`).\n\n**Reporting.** `measureDiskUsage(homeDir, workspaceRoot)` (`thread/runner-disk-usage.ts`) sums the sizes of regular files under `<home>/threads` and under the workspace root with an asynchronous `lstat` walk that does not follow symbolic links, skips entries it cannot read, and yields between directories. The daemon runs it once per prune pass. It keeps one pending `housekeeping` report (removals recorded since the last delivered report, and the latest disk measurement) in `daemon/housekeeping-report.ts`. Each sync request carries at most 256 pending removals plus the latest measurement; when the sync answers 2xx the delivered removals are dropped from the pending list, and when it answers 400 or 413 the pending removals are dropped too (an API that refuses the report would refuse it again). `housekeeping` is part of the request head that `buildSyncRequest` (`sync/batch.ts:71`) subtracts from `MAX_BODY_BYTES` before it fills jobs, so the report never pushes a body over the budget. Capability probe requests (`isolateCapabilities`) never carry `housekeeping` and never settle it. The API ignores unknown sync fields (`sync-request.parser.ts`), so a newer runner may send it to an older API, which drops it.\n\nFailure behavior: `git gc --auto` fails on a clone: A warning is logged; the other clones still run. The disk walk cannot read an entry: The entry is skipped; the measurement still completes. A sync carrying `housekeeping` fails without an answer, or answers 5xx: The report stays pending and is sent again on the next sync. A sync carrying `housekeeping` answers 400: The pending removals are dropped. Also drop removals on 413. Preserve the specified 256-entry delivery semantics: with 300 removals, successful settlement of the first request leaves 44.\n\n**Interface** — `pruneThreads(input: PruneThreadsInput)` gains `mutex`, `doneWorktrees`, `currentActiveThreadIds`, `idleTtlMs`, `jobHoldsRepo: (repoKey: string) => boolean`; it returns `Promise<{ removed: readonly RemovedWorktree[] }>` and runs the archived prune, the worktree phase, worktree prune and gc, then the skill-cache prune. `Tuning` and `TUNING` gain `threadWorktreeIdleTtlMs: number` (1_209_600_000). Create `pruneAndGcClones` in thread/clone-gc.ts, `measureDiskUsage(homeDir, workspaceRoot)` in thread/runner-disk-usage.ts and `HousekeepingReport` in daemon/housekeeping-report.ts. Consume US-001 `SyncResponse.doneWorktrees` and `SyncRequest.housekeeping`; advertise `RunnerCapabilities.worktreeCleanup?: true` as true in the runner's capability object.\n\n**Scope** — In: daemon latest done list and report accumulator, active-thread callback combining journal jobs and owner registrations, job-held clone detection, phase/error isolation, GC/disk helpers, tuning, batch budget, sync send/settlement/probe isolation and capability advertisement. Out: implementing removal/safety algorithms (US-006–US-007), API parsing/persistence (US-003), web disk display (US-009), durable reporting across restart/older APIs, remote branch deletion, per-thread/per-clone disk totals and configurable thresholds. Keep daily prune cadence and existing archive/cache behavior.\n\nA response carrying doneWorktrees replaces the latest list; absence keeps the previous list. Recheck active ids and journal clone holds under each clone's publish key; skip prelocked keys rather than waiting. Measurement/report state must exist for startup pruning too. Only settle the request actually sent, preserving newly recorded data during an in-flight sync; successful delivery of an unchanged report yields nothing until new data is recorded. Explicitly delete housekeeping from capability-only/control probes which currently spread the original request, and do not let probe success settle an ordinary rejected report. Do not change journal seq ordering or replace/drop events just because report bytes consume the head budget. Extend current prune, tuning, batch, sync-loop, capability and daemon hook tests; new co-located helper specs cover regular file/symlink/unreadable walks, gc warnings, 256/44 report batches and delivery status transitions.",
+      "acceptanceCriteria": [
+        "[unit] pruneThreads with a done, safe worktree of an inactive thread returns removed naming it, and afterwards git worktree list on its clone no longer names the removed directory.",
+        "[unit] After a removal, pruneThreads runs git worktree prune on that clone: a worktree directory deleted by hand from the same clone beforehand is no longer listed by git worktree list.",
+        "[unit] pruneThreads runs git gc --auto --quiet on each clone under the workspace root whose key is unlocked and for which jobHoldsRepo is false, and not on a clone for which jobHoldsRepo is true.",
+        "[unit] A failing git gc on one clone is logged as a warning and the next clone still runs.",
+        "[unit] pruneThreads still removes an archived thread's directory and prunes the skill cache when the worktree phase throws.",
+        "[unit] TUNING.threadWorktreeIdleTtlMs is 1_209_600_000, with every pre-existing tuning field retaining its value.",
+        "[unit] measureDiskUsage over a fixture with a 100-byte file under threads and a 300-byte file under the workspace root returns threadsBytes 100 and workspaceBytes 300.",
+        "[unit] measureDiskUsage does not count the target of a symbolic link and skips an unreadable directory without failing.",
+        "[unit] HousekeepingReport after recording one removal and a disk measurement yields a request part carrying both; after settle(2xx) it yields nothing until something new is recorded.",
+        "[unit] After settle with no answer or a 5xx, the next request part carries the same removals again.",
+        "[unit] After settle(400) or settle(413), the pending removals are dropped.",
+        "[unit] With 300 pending removals, a request part carries the first 256, and after settle(2xx) the next carries the remaining 44.",
+        "[unit] buildSyncRequest given housekeeping and jobs whose events would fill MAX_BODY_BYTES returns a request whose serialized body is at most MAX_BODY_BYTES and still carries the housekeeping.",
+        "[unit] A syncOnce whose response carries doneWorktrees replaces the list the daemon passes to the next pruneThreads; a response without the field keeps the previous list.",
+        "[unit] The runner's capability object includes worktreeCleanup: true, with every other capability retaining its existing value."
+      ],
+      "tags": [
+        "runner",
+        "daemon",
+        "sync",
+        "housekeeping",
+        "disk",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Existing daemon/prune/sync seams avoid architectural redesign, but clone-lock and active-session checks plus in-flight report settlement cross modules and warrant strict isolated verification of session safety and delivery failures.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-prune.ts",
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/sync/sync-loop.ts",
+        "apps/runner/src/sync/batch.ts",
+        "apps/runner/src/capabilities/nax-probe.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/clone-gc.ts",
+        "apps/runner/src/thread/runner-disk-usage.ts",
+        "apps/runner/src/daemon/housekeeping-report.ts",
+        "apps/runner/src/thread/clone-gc.spec.ts",
+        "apps/runner/src/thread/runner-disk-usage.spec.ts",
+        "apps/runner/src/daemon/housekeeping-report.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-prune.ts",
+          "reason": "`pruneThreads` runs the worktree phase, prune and gc and returns the removals."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-prune.spec.ts",
+          "reason": "tests that call `pruneThreads` with the old input or expect `void` change to the new input and result; the invariant is that archived threads and the skill cache are pruned as before."
+        },
+        {
+          "path": "apps/runner/src/daemon/daemon.ts",
+          "reason": "passes the new inputs, keeps `doneWorktrees`, measures disk and feeds the report."
+        },
+        {
+          "path": "apps/runner/src/daemon/tuning.ts",
+          "reason": "adds `threadWorktreeIdleTtlMs`."
+        },
+        {
+          "path": "apps/runner/src/daemon/tuning.spec.ts",
+          "reason": "an assertion that pins the full tuning object may change, because it gains `threadWorktreeIdleTtlMs`; the invariant is that every existing field keeps its value."
+        },
+        {
+          "path": "apps/runner/src/sync/sync-loop.ts",
+          "reason": "adds `housekeeping` to the request and settles the pending report by the answer; probes carry none."
+        },
+        {
+          "path": "apps/runner/src/sync/batch.ts",
+          "reason": "`buildSyncRequest` takes `housekeeping` into the request head inside the body budget."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "adds `worktreeCleanup: true` to the capability object."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "the assertions at lines 385-395 and 685-700 that pin the full capabilities object change to include `worktreeCleanup: true`; the invariant is that every other capability is unchanged."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "80e0d97c164f5b18fb1a90ab094963a563688ceb"
+    },
+    {
+      "id": "US-009",
+      "title": "Web archive warning, draft and removed states, runner disk",
+      "description": "**Goal** — Surface unpublished/removed worktrees, explicit archive-anyway confirmation and runner disk totals in existing Nuxt views.\n\n**Motivation** — Archive (`ThreadsService.archive`, `threads.service.ts:254`) does not look at worktrees, so unpublished drafts are archived and pruned without a warning. The runners page has no idea how much disk a runner's threads use.\n\n**Approach** — **Draft banner (rule 4) and removed rows in the web.** `ThreadWorktreeDto` gains `unpublished: boolean` (the helper above), `removedAt: string | null` and `removedReason: 'pr_done' | 'idle' | null`. A worktree row whose `unpublished` is true and whose thread has no active job shows a \"Draft not published\" banner beside its existing Publish and Discard. A removed row shows \"Removed: feature done\" or \"Removed: idle 14 days\" and no actions. The archive dialog lists the thread's unpublished worktrees from the thread detail and labels its confirm \"Archive anyway\", which sends `{ force: true }`; on a 409 `threads.archiveUnpublished` the page reloads the thread and opens the dialog again.\n\n**Disk visibility (rule 6).** The admin `RunnerDto` (`fleet/runners/dto/runner.dto.ts`, answered by `GET /api/fleet/runners`) gains `diskUsage: { threadsBytes: number; workspaceBytes: number; measuredAt: string } | null`; the member-facing `RunnerSummaryDto` is unchanged. The runners page (`pages/admin/fleet/runners.vue`) adds a Disk column: the sum in GiB with one decimal, or a dash when null, styled as a warning when the sum is at least `RUNNER_DISK_WARN_BYTES` (20 GiB, `apps/web/lib/runner-disk.ts`).\n\n**Scope** — In: extend local thread/fleet DTO interfaces; ThreadControls dialog list and payload; thread page/controller force and conflict recovery; mechanical compatibility of the existing shared WORKSPACE caller; worktree row states/actions; runners column/helper; en and zh keys. Out: API safety enforcement/retention (US-004–US-005), runner disk measurement/reporting (US-008), per-clone/per-thread metrics or new polling, changing permission eligibility or the WORKSPACE archive route, configurable warning threshold, navigation/token/board redesign. Treat unpublished as server-derived, not a separately reimplemented business rule.\n\n**Interface** — `archive(force: boolean)` in apps/web/lib/thread-controller.ts posts `{ force: true }` to `/projects/:slug/threads/:id/archive` when `force` is true and keeps today's empty body when `force` is false. ThreadControls emits `archive` with `{ force: true }` only for the unpublished warning confirmation; ordinary confirmation emits `{ force: false }`. `ThreadWorktreeDto` adds `unpublished`, `removedAt`, `removedReason`; `FleetRunner` adds nullable `diskUsage`. Create apps/web/lib/runner-disk.ts with `RUNNER_DISK_WARN_BYTES` equal to 21474836480, `formatRunnerDisk` and `isRunnerDiskWarning`; sum threadsBytes and workspaceBytes, divide by 1073741824 and show one decimal followed by GiB.\n\nKeep the existing in-app Dialog, never native confirm; provide a way for the page to reopen it after a fresh detail reload on the localized archiveUnpublished conflict. The shared WORKSPACE page also calls controller.archive() (apps/web/pages/threads/[id].vue:157): adapt that call to pass false if needed for the new signature, keep its existing /threads/:id/archive endpoint and empty request body, and default any new ThreadControls worktree input to an empty list for callers without worktrees. The ordinary dialog retains existing confirmation wording. Display repository name plus localized file count (two paths => '2 files not published'); include spec-only unpublished worktrees too. Removed rows suppress Publish, Discard, Plan and Run including actions delegated through stale banners; draft banners disappear while an active job exists without changing normal action eligibility. Render names/reasons as interpolation and style warnings with existing theme classes. Extend existing Jest thread-controls/row/page/controller/runners tests and add tests/lib/runner-disk.spec.ts; assert both locale key sets and concrete text, force payloads, removed actions, refresh/reopen and threshold boundaries.",
+      "acceptanceCriteria": [
+        "[unit] formatRunnerDisk({ threadsBytes: 1073741824, workspaceBytes: 536870912, measuredAt }) returns '1.5 GiB', and formatRunnerDisk(null) returns a dash.",
+        "[unit] isRunnerDiskWarning returns true at a sum of RUNNER_DISK_WARN_BYTES (21474836480) and false one byte below.",
+        "[unit] The runners page renders a Disk cell with the formatted sum and a warning style for a runner whose sum is 25 GiB.",
+        "[unit] ThreadControls opened for archive on a thread whose worktree owner/r1 has unpublished: true and two written paths lists owner/r1 with '2 files not published' and labels the confirm button 'Archive anyway'.",
+        "[unit] Confirming that dialog emits archive with { force: true }.",
+        "[unit] The dialog on a thread with no unpublished worktree shows the existing confirm text and emits archive with { force: false }.",
+        "[unit] The controller's archive(true) posts body { force: true } to /projects/:slug/threads/:id/archive.",
+        "[unit] When the archive call answers 409 threads.archiveUnpublished, the page reloads the thread and opens the archive dialog again.",
+        "[unit] ThreadWorktreeRow for a worktree with unpublished: true on a thread with no active job shows the 'Draft not published' banner and its Publish and Discard actions.",
+        "[unit] The same row on a thread with an active job shows no banner.",
+        "[unit] A row whose removedReason is pr_done shows 'Removed: feature done' and no Publish, Discard, Plan or Run action.",
+        "[unit] A row whose removedReason is idle shows 'Removed: idle 14 days'.",
+        "[unit] Every new string exists in both en.json and zh.json under the same key.",
+        "[unit] When the shared controller archives a WORKSPACE thread with force false, it still posts an empty object to /threads/:id/archive, preserving that route's existing request contract."
+      ],
+      "tags": [
+        "web",
+        "nuxt",
+        "archive",
+        "i18n",
+        "disk",
+        "worktree-cleanup"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Coordinated component/controller/page state, localized conflict recovery and multiple DTO-driven displays; existing permission behavior is unchanged and enforced by the API.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadControls.vue",
+        "apps/web/components/fleet/threads/ThreadWorktreeRow.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/thread-controller.ts",
+        "apps/web/pages/admin/fleet/runners.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/runner-disk.ts",
+        "apps/web/tests/lib/runner-disk.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadControls.vue",
+          "reason": "the dialog lists unpublished worktrees."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadWorktreeRow.vue",
+          "reason": "draft banner and removed state."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "`onArchive` passes `force` and handles the 409."
+        },
+        {
+          "path": "apps/web/lib/thread-controller.ts",
+          "reason": "`archive(force: boolean)`."
+        },
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "`ThreadWorktreeDto` gains `unpublished`, `removedAt`, `removedReason`."
+        },
+        {
+          "path": "apps/web/lib/fleet-types.ts",
+          "reason": "`FleetRunner` gains `diskUsage`."
+        },
+        {
+          "path": "apps/web/pages/admin/fleet/runners.vue",
+          "reason": "the Disk column."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "new strings."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "new strings."
+        },
+        {
+          "path": "apps/web/pages/threads/[id].vue",
+          "reason": "the WORKSPACE thread page passes `force: false` to the shared `archive` call, so its request body stays empty."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "58dc37a725d0dff8be6f913362f3cd37c796443a"
+    }
+  ],
+  "analysis": "Repository investigation and architecture: This is an enhancement of an existing Bun/Turborepo client-server system, not greenfield. The API is NestJS/Fastify with Prisma 7/PostgreSQL and Vitest; the runner is Bun-only ESM with SQLite, Git and bun:test; packages/fleet-protocol is the shared wire contract. The web is Nuxt 4/Vue SSR, not Next.js as the detected context suggests (.nax/mono/apps/web/context.md:15, :24). Use hand-written Nuxt API composables and existing dialogs, not a generated web client or browser confirm. Codebase-memory MCP was unavailable in this session; discovery used direct source reads and text searches. No implementation or tests were run while drafting this PRD. Source line citations below refer to the inspected baseline; implement target behavior rather than relying on stable offsets. Read the corresponding app context before implementation; do not edit generated AGENTS.md. API implementations should consult .nax/rules/nathapp-packages.md and the Nathapp documentation tools when available, preserve transaction-manager/bookkeeping/audit patterns, and import fleet-protocol types with import type only.\n\nGoal and completion: PROJECT worktrees become bounded-lived without destroying unique work. A clean worktree is removable only if its HEAD is reachable from an origin remote-tracking ref, or, for server-declared done worktrees only, equals the PR head SHA. Done means merged/closed PR and no live flow for that thread/repository; idle means strictly more than 14 days since last use. Active sessions and registered owners are never touched. REPO archive pruning remains unchanged. Completion includes persisted PR/removal state, capability-gated sync, safe runner deletion and clone maintenance, reliable bounded housekeeping, archive confirmation, spec retention and admin-only disk visibility. Binding story/dependency structure is preserved exactly: US-001 -> US-002 -> US-003 -> US-004 -> US-005 -> US-009, with US-001 -> US-006 -> US-007 -> US-008 as the runner branch. Runner and API compatibility is achieved by optional fields and capability negotiation, not a protocol version bump.\n\nUS-001 contract findings: RunnerCapabilities already has optional literal-true thread feature flags (packages/fleet-protocol/src/index.ts:68); add worktreeCleanup alongside these, and additive optional SyncRequest.housekeeping and SyncResponse.doneWorktrees. The protocol package has only a type-check script and no tests (packages/fleet-protocol/package.json:8). Its index includes a runtime protocol constant, but this story must add declarations only. API consumers generally import through the type-only re-export facade apps/api/src/fleet/common/protocol.ts:1; extend that facade where needed in API stories without adding runtime workspace imports. Preserve every existing field and protocol constant.\n\nUS-002 persistence and PR refresh findings: ThreadWorktree currently stores prNumber/prUrl and spec mirrors but none of the cleanup columns (apps/api/prisma/schema.prisma:1731); the (threadId,repoId) unique key and (repoId,feature) index already support lifecycle queries, and ThreadSpecVersion cascades when its worktree is deleted (schema.prisma:1778, :1790). Add four nullable worktree columns and one nullable Runner JSON column with migration 20270123090000_thread_worktree_cleanup; no data backfill is needed. Regenerate the Prisma client before compiling dependent changes. FleetPrStateRefresher.pass groups ticket links by repository, is single-flight, returns aggregate checked/changed/failedRepos counters and never throws out of its pass (apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts:74). readerFor already handles GitHub App tokens and repository-host-specific GitLab credentials (:128); reuse it for the second phase rather than creating a new forge transport, and keep network calls outside transactions. Existing apply emits KNOWLEDGE_REPO_MERGED for changed ticket links (:146); the new worktree phase must not emit this or other events. Its new repository dependency requires updating provider wiring and constructor-based unit harnesses; keep wiring tests database-free. Add findRefreshableWorktreePrs/setWorktreePrState to ChatThreadRepository and its Prisma implementation. Use the shared mapPrState, retaining open/draft polling while merged/closed and removed rows are excluded. The published-line fold currently does not receive the previous PR number (apps/api/src/fleet/threads/ingest/thread-write-fold.ts:12, :57), although the persistence caller already captures it (apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:915). Pass sufficient state to compare numbers, extend WriteFoldPatch and worktreePatchData (:940) so the new PR and null state/head reset persist atomically; do not reset terminal state just because an identical PR was reported again. Extend fleet-pr-state.refresher.spec.ts, thread-write-fold/ingest specs and test/integration/fleet/fleet-pr-refresher.integration.spec.ts, preserving ticket behavior and summary semantics.\n\nUS-003 sync findings: parseSyncRequest explicitly constructs known fields, so unknown new fields are ignored by older APIs (apps/api/src/fleet/sync/sync-request.parser.ts:87). Add bounded structural validation for housekeeping rather than casting untrusted JSON. Existing isInt defaults to a signed 32-bit maximum (:11); disk counts must support totals above 20 GiB, so do not reuse that default for bytes. Validate non-negative integral counts and measuredAt as an appropriate timestamp; malformed report fields fail the whole request with the existing 400 convention. Extend capabilities-core strict true-only parsing. SyncService parses capabilities and records heartbeat inside bookkeeping before processing reports, grants and placement; archivedThreadIds are assembled at the response boundary (apps/api/src/fleet/sync/sync.service.ts:112, :123, :211). Gate doneWorktrees on stored capabilities, including syncs which omit capabilities after the initial report. recordRunnerSync currently returns only previousBootId/enabled and updates supplied capabilities (apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:492); obtain stored worktreeCleanup support through a compatible repository result/read rather than treating omitted capabilities as false. Extend its input/domain interface for optional diskUsage while retaining previous disk usage if absent. Add doneWorktreesFor/markWorktreesRemoved to the thread repository. Reuse isLiveFlowState, not an independently copied list. Pin removals to ChatThread.runnerId, ignore already-removed rows and reject stale pr_done claims by conditional row predicates; writtenPaths becomes empty only for accepted removals. Runner-authenticated sync ownership is a security boundary. Extend sync parser/capabilities unit specs and test/integration/fleet/runner-sync.integration.spec.ts; exact response-object tests must tolerate the optional new field without changing existing values. No report-specific rate limiter or runner lease requirement is introduced.\n\nUS-004 removed-row and DTO findings: listWorktrees deliberately returns all rows, and THREAD_WITH_WORKTREES loads them synchronously with repository labels and stable ordering (apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:337; domain/thread-worktree.domain.ts:99). Preserve these history reads; filter at execution consumers only. findThreadAssign reads all SESSION worktrees and a separately resolved PROJECT action worktree (apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:584, :626), consumed throughout placement.service.ts (:116, :178, :275, :357); neither path may reintroduce removed rows. jobTargetFor independently queries worktrees to render PROJECT instructions (apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1780). findActiveWorktreeHolder currently checks ACTIVE thread status only (:377); add removedAt:null. resolveThreadWorktree in domain/chat-thread.domain.ts, pickWorktree in runner-thread-spec-version.service.ts:133 and the start-flow tool's published worktree cover must exclude removals, including unnamed single-worktree resolution. Runner open-worktree is already fenced and transactional, with job -> thread -> repository locks and effective-key checks (runner-thread-worktree.service.ts:91, :116). Its existing-row idempotency branch (:122) currently refuses another feature; removed rows instead must be deleted and freshly inserted inside the same transaction, after the existing security checks, cascading old spec versions. Same-feature reopen must also report created:true. Do not filter hasThreadWorktree or ingest matching, which are explicitly excluded by the spec. Extend ThreadWorktreeRow/Record/mapping and DTO fields, plus Runner domain/Prisma/DTO mapping for diskUsage; do not extend the member-facing RunnerSummaryDto. There is a sequencing seam: US-004 must answer unpublished correctly although US-005 introduces the named shared helper; implement equivalent DTO mapping in US-004 and consolidate it into worktreeHasUnpublishedWork in US-005, without introducing a reverse dependency. Removed rows must always have unpublished:false. Regenerate root openapi.json from API DTOs; never hand-edit generated clients. The declared app workdir remains apps/api even though contract generation updates root openapi.json. Per repository policy, regenerate the CLI with bun run generate if the changed API contract affects it; use generation, not manual generated-file edits, and do not add a separate story. Existing coverage includes prisma-fleet-job.repository.find-thread-assign.spec.ts, prisma-chat-thread-instructions.repository.spec.ts, runner-thread-worktree.service.spec.ts, domain/thread-worktree.domain.spec.ts, runner DTO/OpenAPI contracts and test/integration/fleet/thread-worktree-{reads,actions}.integration.spec.ts and thread-open-worktree.integration.spec.ts.\n\nUS-005 archive and retention findings: archive currently performs an ownership/grant check, locks job before thread, marks ARCHIVED, audits, and returns the current job id from the same transaction (apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:857). ThreadsService.archive cancels that job afterward (threads.service.ts:254); preserve permission, cancellation, audit and after-commit behavior. Check the current worktrees inside the transaction after authorization and before mutation, rather than relying on the UI or a stale preflight. ThreadsController.archive currently has no body and sends only slug/projectId/id to ApprovalRouteGate (threads.controller.ts:301); thread-route.commands.ts:115 recomputes permissions before service execution. Capture force as a strict boolean in the durable route input so delayed approval executes the original choice; force bypasses only the unpublished warning, never permission checks. The shared repository archive is also called by workspace-threads.service.ts:269 and thread-scope specs; accommodate a trailing false/default internally while leaving the WORKSPACE route/body/behavior unchanged. worktreeHasUnpublishedWork must apply removedAt:null to both written-path and spec-hash arms, avoiding an operator-precedence bug. API en/zh error messages use separate thread locale files. RunnerThreadSpecVersionService.store already fences the lease/action, locks the worktree and writes insert plus setLatest within one transaction/bookkeeping boundary (runner-thread-spec-version.service.ts:82, :115). Add retention there after a newly stored version, under that lock, and extend the ThreadSpecVersionRepository domain interface as well as its Prisma implementation. lockLatest currently selects only latest version/hash (prisma-thread-spec-version.repository.ts:83); obtain the current published hash consistently when deleting. Keep newest 50 by version order plus the published version outside that window as specified; do not renumber or change list ordering. listVersions already walks keyset pages newest-first and has no external paging parameter (:117). The retention requirement remains newest 50 plus the published version, with the stated at-most-51 bound; this PRD does not prescribe an additional hash-deduplication policy. Retention takes effect after new stores, not a global historical purge migration. Update threads service/route command/controller fixtures and approval tests rather than weakening regression anchors. Regenerate OpenAPI for ArchiveThreadDto.\n\nUS-006 runner metadata and safety findings: ThreadMetaWorktree currently has only repoId/repoDir/dir (apps/runner/src/thread/thread-worktree.ts:180). metaWorktree rebuilds those fields and would silently strip any added timestamp (:348). updateThreadWorktrees already serializes by home/thread and atomically merges thread.json (:237); keep it as the only metadata write seam. prepareProjectWorktrees replaces the successful entry with a new object and separately writes leftover registrations (project-worktrees.ts:264, :273; leftoverRegistration near :144), so preserve existing fields in both paths. Stamp registration and every assignment worktree at turn end, including entries opened during the session. ThreadJobRun consumes turn_end and releases the turn in a finally block (thread-job-run.ts:1611, :1637); introduce the timestamp without breaking refusal/cancellation/lifetime fencing or asynchronous metadata serialization. Safety must inspect porcelain v1 NUL-separated output including all untracked files and HEAD reachability; ignored files intentionally do not count. Every nonzero exit/throw means false, not a destructive conclusion. Origin refs only; local branch reachability alone is insufficient. The PR head exception is exact HEAD equality and only supplied for done cleanup, addressing squash/rebase plus deleted remote branches. Existing real-Git fixtures live in apps/runner/test/unit/thread-worktree.spec.ts and thread-project-worktrees.spec.ts; add the specified safety spec with real temp worktrees and injected failing Git.\n\nUS-007 removal findings: withdrawThreadWorktree already checks registration and uses double-force for locked worktrees; failures throw and callers must retain metadata (apps/runner/src/thread/thread-worktree.ts:317, :341). worktreeRegistered distinguishes inability to list from absence (:332). Reuse these helpers and repoDirFor/thread-paths safe path construction. Existing archive pruning rejects metadata paths outside the workspace or thread worktrees root (:358); the new destructive pass must preserve equivalent containment and safe-segment checks, not trust local JSON paths blindly. Acquire the same owner/name mutex key publish uses, never project-code:<repoId>; skip prelocked keys without waiting and reread active thread ids under the lock. The active set is the union of live journal THREAD assignments and ThreadWorktreeOwners registrations; a cached start-of-pass snapshot is unsafe. Mirror-prune demonstrates the under-lock live reread and finally release pattern (apps/runner/src/thread/project-code/mirror-prune.ts:26, :62), but do not copy its aggressive gc --prune=now behavior into shared clones. Removal order is safety, successful withdraw, guarded local branch deletion for pr_done only, serialized metadata drop and report. Branch deletion must compare the branch's actual old SHA and use update-ref -d ref old-sha, preserving divergent local work. Idle leaves local branch alone. Missing/unregistered entries become idle removals without withdrawal; a failed Git list is not proof of missing registration. Clone lists must support one subsequent prune per affected clone. Extend real Git fixtures with missing registrations, locked keys, branch divergence, per-entry failure continuation and archived/active exclusions.\n\nUS-008 orchestration and reporting findings: pruneThreads currently always attempts archive prune and skill cache prune, collects errors and rethrows the first (apps/runner/src/thread/thread-prune.ts:30). Add the worktree and clone-maintenance phases without letting any failure starve existing phases. Decide error aggregation consistently so successful removals are not accidentally lost before reporting, while respecting the existing prune warning behavior. Daemon creates the shared mutex and ThreadWorktreeOwners immediately before its startup prune, unions owner/job activity, and runs project-code pruning separately (apps/runner/src/daemon/daemon.ts:340, :355). Create the in-memory housekeeping accumulator before startup prune, store the latest doneWorktrees via sync callbacks, preserve it on omitted fields and replace it on explicit empty arrays. Disk measurement runs once per pass even when some pruning fails. jobHoldsRepo must inspect current journal active jobs under the same clone key before gc; recheck locks/holds after acquisition. Scan actual <workspaceRoot>/<owner>/<repo> clones with .git, not the design document's illustrative bare .git suffix and not the distinct project-code mirrors. Run git worktree prune on removal clones, then git gc --auto --quiet once for every idle shared clone. Prune and gc errors must be warnings without skipping other clones. Disk measurement uses async lstat, regular-file sizes, no symlink traversal, read-error tolerance and directory-level yields. Tuning belongs in daemon/tuning.ts, preserving all current values and daily prune cadence.\n\nSync transport details: buildSyncRequest allocates MAX_BODY_BYTES=900000 against its serialized head before adding job events (apps/runner/src/sync/batch.ts:6, :71); include housekeeping in that head, honoring both the 256-removal cap and final serialized byte budget. Existing batching permits its first event even over the remaining estimate (:96); test the new report+full-events case against actual bytes and correct any needed boundary handling without changing journal event ordering or creating sequence holes. SyncLoop.syncOnce builds one request and routes successful apply versus ServerError classification (sync-loop.ts:171, :205, :251). Its capabilityOnlyRequest spreads the original request (:338), so explicitly strip housekeeping from every capability/control probe, make isCapabilityOnly account for report content, and never settle a report from probe responses. Settle the exact sent prefix, not newly appended removals or a newer disk measurement recorded during an in-flight sync. A successful network answer acknowledges housekeeping even if later command handling fails; no answer/5xx retain it. 400/413 drop the delivered pending removals so poison reports do not recur, preserving existing bad-batch/capability isolation behavior. Do not let long-poll wake cancellation lose a pending report. These are concurrency/failure hazards to cover with an injected client and accumulator tests. Capability advertisement is assembled in nax-probe.ts:273; add worktreeCleanup:true without changing other capabilities and ensure any capability bounding/static-path handling remains compatible. Existing coverage includes sync-loop.spec.ts, batching specs, daemon/thread-sync-hooks.spec.ts, test/unit/thread-prune.spec.ts and nax-probe.spec.ts. New reporting is explicitly non-durable: a restart or older API can lose removal records.\n\nUS-009 web findings: ThreadControls already owns an in-app archive Dialog and currently emits archive with no payload (apps/web/components/fleet/threads/ThreadControls.vue:25, :78, :130). Extend it with unpublished worktrees, file counts, force payload and a controlled/exposed reopen mechanism; do not replace it with native confirm. ThreadWorktreeRow renders labels and PR status as interpolation and delegates actions and discard to child components (ThreadWorktreeRow.vue:34, :48, :59); removed state must suppress the entire action/stale-action surfaces, not just one button. Draft banner depends on server unpublished plus no active job and preserves existing action eligibility. thread-controller.archive currently uses bodyless postAction (apps/web/lib/thread-controller.ts:646), and page onArchive wraps it in runAction (apps/web/pages/[project]/threads/[id].vue:221). Pass force end-to-end and detect the localized 409 by the established ApiError/envelope mechanisms rather than literal English text; reload fresh detail before reopening. Preserve approval-pending behavior and unrelated errors. Admin runners page already polls every 15 seconds and keeps stale rows on failed polls (apps/web/pages/admin/fleet/runners.vue:10, :30); adding Disk must not add polling or a new endpoint. Its table headings/cells start at :103; render total GiB to one decimal, dash for null, warning at >=21474836480 bytes using existing theme tokens. Extend local thread/fleet DTO interfaces, both web locales and Jest component/controller/page tests. Existing tests include tests/components/thread-controls.spec.ts and thread-worktree-strip.spec.ts; add tests/lib/runner-disk.spec.ts. This is a narrow existing-surface enhancement, not a navigation/token/board redesign.\n\nMigration/compatibility and execution risks: Ship the nullable migration before API code relying on the columns, regenerate Prisma, then roll out API consumers before capable runner auto-cleanup where possible. Optional fields let old runners continue unchanged; newer runners against an older API may clean locally but receive no recorded removals, an accepted limitation. Removed rows remain historical until transactional reopen deletes them; that deletion intentionally drops spec versions. Delayed idle reports can mark a freshly reopened row removed, also explicitly accepted. Missing lastUsedAt gets one full TTL grace period, not immediate aging from filesystem timestamps. The unpublished API rule is advisory for archive and distinct from Git's stronger removal safety; force archive intentionally preserves today's destructive archive lifecycle. Keep API permission and lease checks unchanged. Extend exact-object fixtures for additive fields rather than removing assertions. API integration tests require real host PostgreSQL through named RunCommand testScoped; never start PGlite, bypass NAX_SANDBOXED or database locking, or mistake skips for passing tests. Unit/DI tests remain database-free. Runner tests prefer real temp files/Git and SQLite, injectable clients and clocks; web uses Jest and existing Vue stubs. Contract export/CLI generation, lint and type checks are validation work within stories, not acceptance criteria or new stories. All nine stories make production code changes; US-001 alone is explicitly no-test for declarations. Safety-critical ownership/approval/session changes use strict three-session TDD; deletion concurrency and reporting require isolated fault-path verification.\n\nSecond-turn adversarial audit: Enumerated all 102 numbered spec acceptance criteria. Preservation ledger (spec criterion -> same-position PRD criterion within the same story): US-001 1,2,3,4 -> 1,2,3,4; US-002 1,2,3,4,5,6,7,8,9,10 -> 1,2,3,4,5,6,7,8,9,10; US-003 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 -> 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-004 1,2,3,4,5,6,7,8,9,10,11,12 -> 1,2,3,4,5,6,7,8,9,10,11,12; US-005 1,2,3,4,5,6,7,8,9,10,11,12,13 -> 1,2,3,4,5,6,7,8,9,10,11,12,13; US-006 1,2,3,4,5,6,7,8 -> 1,2,3,4,5,6,7,8; US-007 1,2,3,4,5,6,7,8,9,10,11,12 -> 1,2,3,4,5,6,7,8,9,10,11,12; US-008 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 -> 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-009 1,2,3,4,5,6,7,8,9,10,11,12,13 -> 1,2,3,4,5,6,7,8,9,10,11,12,13. Existing qualifiers including already merged, exactly as before this change, like other malformed flags, still prunes on phase failure, existing confirm text, and no changes/no other changes are retained. No deprecated grep/file/verbatim tags occur. Review-only type criteria remain source-observable, not build gates. Clarified US-007 criterion 4 to read the SHA from matching DoneWorktree.headSha, not ThreadMetaWorktree, which has no headSha; specified removedAt:null in US-004's unpublished-positive fixture; expanded US-005's abbreviated list URL and retained version order. Failure-path coverage per story is: rejected removal-reason type (review), unavailable forge reader, malformed sync/foreign runner, removed-row no_worktree, unforced archive refusal, unsafe Git false, failed withdrawal/locked key, failed gc/report delivery, and archive-conflict recovery. All ten Failure Handling table rows are represented, including warning and continued-pass behavior. Added or strengthened only type-negative review and spec-described backward-compatibility assertions for existing wire fields, DTO mappings, archive permission/cancellation, metadata values, tuning/capabilities and the shared WORKSPACE web caller. Re-read ThreadsService cancellation and existing tests (threads.service.ts:254; threads.service.spec.ts:997), nullable-boundary DTOs, the strict capability parser and actual list route. Found the additional shared caller at apps/web/pages/threads/[id].vue:157; keep its endpoint/empty-body behavior and compatible controls while the project archive gains force. All 15 exclusions from the pre-Stories Out of Scope section remain verbatim at top level, including the three explicitly US-labelled exclusions located in that feature-level list; no story-local out-of-scope block needs moving. All nine binding dependency arrays/workdirs are unchanged and reference existing story ids. Context files now include every critical explicitly recommended spec file within five slots, including the API integration fixtures and nax-probe; created helpers remain outputs, with only the upstream safety helper in US-007 context. Reduced US-006 complexity to medium and US-008 to complex because the implementation extends existing seams rather than redesigning architecture; strict session/ownership/approval strategies remain where required. Other stories' cross-module complexity is justified by inspected data flow. No descriptions intentionally override the numbered criteria, and added regression assertions correspond to their declared scope. This audit did not execute implementation tests or a programmatic JSON parser.",
+  "outOfScope": [
+    "A REPO thread's single worktree (`threads/<id>/wt`): it keeps today's lifecycle, removed only by the archive prune.",
+    "Deleting remote `feat/<feature>` branches: the repository's \"delete branch on merge\" setting covers it (design 6.8).",
+    "Removing a worktree that is not safe, for any reason other than archive or an owner's Discard: unpublished work, including a published but unpushed worktree, is never removed automatically (design rule 4).",
+    "Files ignored by `.gitignore` inside a worktree: they do not make it unsafe, and a removal deletes them.",
+    "Persisting the pending housekeeping report across a runner restart, or across an older API that ignores it: those removals are not recorded and the worktree rows stay listed until they are reopened.",
+    "Git token grants (`hasThreadWorktree`, `prisma-fleet-job.repository.ts:578`) and write-line folding (`prisma-thread-ingest.repository.ts:908`) for a removed row: the runner no longer has that worktree, so it neither asks for a token nor writes on it; the rows stay matchable.",
+    "An `idle` removal report that arrives after the same repository was reopened on that thread: it marks the fresh row removed, and the next open replaces it again.",
+    "Emitting knowledge or index events when a thread worktree's PR is merged: only ticket links emit them.",
+    "Making the 14-day idle TTL, the 50-version retention or the 20 GiB disk warning configurable per project or per runner.",
+    "Changing the WORKSPACE thread archive route: WORKSPACE threads have no worktrees.",
+    "A cap or paging parameter on the spec-version list route: retention bounds it at 51 rows.",
+    "Showing per-clone or per-thread disk usage: the runner reports two totals.",
+    "US-002 only: refreshing the PR state of a worktree whose repository reader cannot be built — it is counted in `failedRepos` and retried next pass, as ticket links are.",
+    "US-003 only: rate limiting of the housekeeping report — it rides the runner-key authenticated sync and is bounded by `SYNC_LIMITS.removedWorktrees`.",
+    "US-006 only: removing worktrees of a thread that is active (a session job is live or its worktree owner is registered) — the pass skips such threads, as the archive prune does."
+  ],
+  "routingProfile": "native-codex-ds"
+}

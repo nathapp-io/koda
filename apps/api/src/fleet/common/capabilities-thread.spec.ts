@@ -605,3 +605,39 @@ describe('parseCapabilitiesCore threadWrite (US-001 AC3-AC6)', () => {
     expect(err).toMatchObject({ reason: 'threadWrite' });
   });
 });
+
+describe('parseCapabilitiesCore worktreeCleanup (worktree-cleanup US-003 AC-1)', () => {
+  it('AC-1: keeps worktreeCleanup: true and every existing flag parsed as before', () => {
+    const parsed = parseCapabilitiesCore({
+      ...valid, worktreeCleanup: true, projectThreads: true, threadWrite: true, threadModes: true, botFix: true,
+    });
+    expect(parsed.worktreeCleanup).toBe(true);
+    // The rest of the report is unchanged: the new flag is additive, not a replacement for the existing ones.
+    expect(parsed.projectThreads).toBe(true);
+    expect(parsed.threadWrite).toBe(true);
+    expect(parsed.threadModes).toBe(true);
+    expect(parsed.botFix).toBe(true);
+    expect(parsed.nax).toEqual(valid.nax);
+    expect(parsed.tools).toEqual(valid.tools);
+    expect(parsed.credentials).toEqual(valid.credentials);
+  });
+
+  it('AC-1: omits the worktreeCleanup key when the report has none', () => {
+    const parsed = parseCapabilitiesCore({ ...valid, projectThreads: true });
+    expect(parsed).not.toHaveProperty('worktreeCleanup');
+    // Positive control: the same report with the flag set does carry it, so the absence above means something.
+    expect(parseCapabilitiesCore({ ...valid, worktreeCleanup: true })).toHaveProperty('worktreeCleanup', true);
+  });
+
+  it("AC-1: refuses worktreeCleanup: 'yes' with reason worktreeCleanup", () => {
+    const err = rejection({ ...valid, worktreeCleanup: 'yes' });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'worktreeCleanup' });
+  });
+
+  it('AC-1: refuses worktreeCleanup: false like the other strict flags', () => {
+    const err = rejection({ ...valid, worktreeCleanup: false });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'worktreeCleanup' });
+  });
+});

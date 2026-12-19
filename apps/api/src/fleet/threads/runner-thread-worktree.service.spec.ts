@@ -22,6 +22,7 @@ const WORKTREE = {
   stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
   prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  prState: null, removedAt: null, removedReason: null, unpublished: false,
   createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
 const REQUEST = { leaseEpoch: 1, jobId: 'J', body: { repo: 'acme/app', feature: 'f' } };
@@ -61,6 +62,7 @@ function setup(over: Setup = {}) {
     lockRepo: vi.fn(async () => undefined),
     findActiveWorktreeHolder: vi.fn(async () => over.holder ?? null),
     insertWorktree: vi.fn(async (input: { feature: string; baseRef: string; specPath: string }) => ({ ...WORKTREE, ...input })),
+    deleteWorktree: vi.fn(async () => undefined),
   };
   const fence = { holds: vi.fn((candidate: { runnerId: string; leaseEpoch: number }, runnerId: string, epoch: number) => candidate.runnerId === runnerId && candidate.leaseEpoch === epoch) };
   const permissions = { effectiveKeys: vi.fn(async () => new Set(over.keys ?? ['thread.create'])) };
@@ -198,6 +200,52 @@ describe('RunnerThreadWorktreeService.open (US-009)', () => {
 
     await expect(open(h)).resolves.toEqual({ ok: false, reason: 'worktree_exists' });
     expect(h.threads.insertWorktree).not.toHaveBeenCalled();
+  });
+
+  /** worktree-cleanup US-004: opening on a repository whose row was removed replaces the row in the same transaction. */
+  const REMOVED = {
+    ...WORKTREE, removedAt: '2026-10-17T00:00:00.000Z', removedReason: 'pr_done' as const,
+  };
+
+  it('US-004 AC-6: reopens a removed repository for another feature, deleting the removed row and inserting a fresh one', async () => {
+    const h = setup({ worktrees: [REMOVED] });
+
+    const answer = await open(h, { body: { repo: 'acme/app', feature: 'other' } });
+
+    expect(answer).toMatchObject({ ok: true, created: true, worktree: { repoId: 'R', feature: 'other' } });
+    expect(h.threads.findActiveWorktreeHolder).toHaveBeenCalledWith('R', 'other', 'T');
+    expect(h.threads.deleteWorktree).toHaveBeenCalledExactlyOnceWith('w1');
+    expect(h.threads.insertWorktree).toHaveBeenCalledExactlyOnceWith({
+      threadId: 'T', repoId: 'R', feature: 'other', baseRef: 'trunk', specPath: '.nax/features/other/spec.md',
+    });
+    expect(h.threads.deleteWorktree.mock.invocationCallOrder[0])
+      .toBeLessThan(h.threads.insertWorktree.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER);
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-004 AC-7: reopening the removed row\'s own feature also answers created true with a fresh row', async () => {
+    const h = setup({ worktrees: [REMOVED] });
+
+    const answer = await open(h);
+
+    expect(answer).toMatchObject({ ok: true, created: true, worktree: { repoId: 'R', feature: 'f', baseRef: 'trunk' } });
+    expect(h.threads.deleteWorktree).toHaveBeenCalledExactlyOnceWith('w1');
+    expect(h.threads.insertWorktree).toHaveBeenCalledWith(expect.objectContaining({ feature: 'f' }));
+  });
+
+  it('US-004: a feature_taken refusal while reopening deletes nothing', async () => {
+    const h = setup({ worktrees: [REMOVED], holder: 'other-thread' });
+
+    await expect(open(h, { body: { repo: 'acme/app', feature: 'other' } })).resolves.toEqual({ ok: false, reason: 'feature_taken' });
+    expect(h.threads.deleteWorktree).not.toHaveBeenCalled();
+    expect(h.threads.insertWorktree).not.toHaveBeenCalled();
+  });
+
+  it('US-004: a live row on the repository is still idempotent and deletes nothing', async () => {
+    const h = setup({ worktrees: [WORKTREE] });
+
+    await expect(open(h)).resolves.toMatchObject({ ok: true, created: false });
+    expect(h.threads.deleteWorktree).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n'
 import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, enI18n } from '../helpers/fleet-harness'
+import { ApiError, extractApiError } from '~/composables/useApi'
 import { createThreadController } from '~/lib/thread-controller'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -275,6 +276,13 @@ function mountPage(over: {
   confirmResult?: boolean
   /** B7: when set, decideApproval is the real controller's, posting through this mocked transport. */
   apiPost?: jest.Mock
+  /**
+   * worktree-cleanup US-009: mounts the real ThreadControls (with its archive dialog) instead of the marker, so the
+   * page's 409 recovery — reopen the dialog over a fresh detail read — is what a test observes.
+   */
+  realControls?: boolean
+  /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
+  archive?: jest.Mock
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -292,6 +300,8 @@ function mountPage(over: {
   let head: CapturedHead = {}
   const jobs = ref({ plan: null, run: over.job as never ?? null })
   const reloadThread = jest.fn(async () => undefined)
+  // worktree-cleanup US-009: the archive confirmation reaches this action; a test resolves it with a 409 refusal.
+  const archive = over.archive ?? jest.fn(async () => ({ ok: true }))
   const stopHolder = jest.fn(async () => ({ ok: true as const }))
   const refreshJob = jest.fn(async () => undefined)
   // thread-agents-modes US-012: the page binds the mode control and the approval cards to these two controller actions.
@@ -356,7 +366,12 @@ function mountPage(over: {
         : { props: ['slug', 'thread'], template: '<aside data-testid="thread-spec-panel-marker" />' },
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
-      FleetThreadsThreadControls: { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
+      FleetThreadsThreadControls: over.realControls === true
+        ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
+        : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
+      ThreadControls: over.realControls === true
+        ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
+        : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
       FleetThreadsThreadComposer: composer,
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
       LoadingState: { template: '<section data-testid="thread-loading" />' },
@@ -401,6 +416,7 @@ function mountPage(over: {
         changeMode,
         decideApproval,
         discardMessage,
+        archive,
       }),
       useThreadHandoffJobs,
       useProjectEvents,
@@ -431,7 +447,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending }
+  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -1485,6 +1501,108 @@ describe('US-014: the worktree strip on the thread page', () => {
     const row = m.app.one('[data-testid="thread-worktree-row"]')
     expect(row).toBeDefined()
     expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    m.app.unmount()
+  })
+})
+
+/**
+ * worktree-cleanup US-009: the archive dialog's unpublished-work warning and its 409 recovery.
+ *
+ * The dialog lists the thread's unpublished worktrees from the detail the page already holds, and its confirm — the
+ * "Archive anyway" confirmation — sends `force: true`. When the route refuses with 409 `threads.archiveUnpublished`
+ * (the detail the page held was older than the runner's last write), the page reloads the thread and opens the dialog
+ * again, now naming the unpublished worktrees, so the person can confirm the force explicitly.
+ */
+describe('worktree-cleanup US-009: the archive dialog on the thread page', () => {
+  const unpublished = (over: Record<string, unknown> = {}): ThreadWorktreeDto =>
+    worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, writtenPaths: ['src/a.ts', 'src/b.ts'], ...over })
+
+  const clickTestId = async (m: ReturnType<typeof mountPage>, testId: string): Promise<void> => {
+    const node = m.app.one(`[data-testid="${testId}"]`)
+    expect(node).toBeDefined()
+    if (node === undefined) return
+    ;(node.props.onClick as () => void)()
+    await m.settle()
+  }
+
+  test('the page hands the thread\'s worktrees to the controls and confirms with force false when none is unpublished', async () => {
+    const m = mountPage({ realControls: true, i18n: () => enI18n() })
+    await m.settle()
+
+    await clickTestId(m, 'thread-archive')
+    // The ordinary dialog: no unpublished list, the existing confirm label, and no force on the wire.
+    expect(m.app.one('[data-testid="thread-archive-unpublished"]')).toBeUndefined()
+    expect(m.app.text()).toContain('The thread is closed to new turns. You cannot undo this.')
+
+    await clickTestId(m, 'thread-archive-confirm')
+    expect(m.archive).toHaveBeenCalledWith(false)
+    m.app.unmount()
+  })
+
+  test('the archive dialog lists the unpublished worktree and confirms with force true', async () => {
+    const m = mountPage({
+      thread: threadDetail({ worktrees: [unpublished()] }),
+      realControls: true,
+      i18n: () => enI18n(),
+    })
+    await m.settle()
+
+    await clickTestId(m, 'thread-archive')
+    const list = m.app.one('[data-testid="thread-archive-unpublished"]')
+    expect(list).toBeDefined()
+    if (list === undefined) {
+      m.app.unmount()
+      return
+    }
+    expect(m.app.textOf(list)).toContain('owner/r1')
+    expect(m.app.textOf(list)).toContain('2 files not published')
+    expect(m.app.text()).toContain('Archive anyway')
+
+    await clickTestId(m, 'thread-archive-confirm')
+    expect(m.archive).toHaveBeenCalledWith(true)
+    m.app.unmount()
+  })
+
+  test('AC-8: a 409 archiveUnpublished refusal reloads the thread and opens the archive dialog again', async () => {
+    const conflict = new ApiError(409, 'This thread has worktrees with unpublished work; archive again with force to discard them', undefined, 409)
+    let refuse: (value: unknown) => void = () => undefined
+    const archive = jest.fn(() => new Promise<unknown>((resolve) => { refuse = resolve }))
+    const m = mountPage({ thread: threadDetail({ worktrees: [worktree()] }), realControls: true, i18n: () => enI18n(), archive })
+    await m.settle()
+
+    await clickTestId(m, 'thread-archive')
+    await clickTestId(m, 'thread-archive-confirm')
+    // The confirmation closed the dialog while the request was in flight.
+    expect(m.app.one('[data-testid="thread-archive-confirm"]')).toBeUndefined()
+
+    // The runner had reported unpublished work since this page read the thread: the route refuses.
+    m.thread.value = threadDetail({ worktrees: [unpublished()] })
+    refuse({ ok: false, error: conflict })
+    await m.settle()
+
+    expect(m.reloadThread).toHaveBeenCalledTimes(1)
+    expect(m.toasts.errors).toEqual([])
+    const reopened = m.app.one('[data-testid="thread-archive-unpublished"]')
+    expect(reopened).toBeDefined()
+    expect(reopened === undefined ? '' : m.app.textOf(reopened)).toContain('2 files not published')
+    expect(m.app.text()).toContain('Archive anyway')
+
+    // The reopened dialog's confirmation is the force one.
+    await clickTestId(m, 'thread-archive-confirm')
+    expect(m.archive).toHaveBeenLastCalledWith(true)
+    m.app.unmount()
+  })
+
+  test('an archive refusal that is not a 409 toasts the API message and reloads nothing', async () => {
+    const error = new ApiError(500, 'archive exploded')
+    const m = mountPage({ realControls: true, i18n: () => enI18n(), archive: jest.fn(async () => ({ ok: false, error })) })
+    await m.settle()
+
+    await clickTestId(m, 'thread-archive')
+    await clickTestId(m, 'thread-archive-confirm')
+
+    expect(m.reloadThread).not.toHaveBeenCalled()
+    expect(m.toasts.errors).toEqual([extractApiError(error)])
     m.app.unmount()
   })
 })

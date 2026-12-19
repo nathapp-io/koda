@@ -265,7 +265,7 @@ describe('PrismaFleetJobRepository.findThreadAssign worktree of a PROJECT action
     };
     const threadWorktree = { findUnique: vi.fn(async () => opts.worktree ?? null) };
     const repo = new PrismaFleetJobRepository({ client: { fleetThreadTurn, chatThread, threadWorktree } } as never);
-    return { repo, threadWorktree };
+    return { repo, threadWorktree, chatThread };
   };
 
   it.each(['PUBLISH', 'DISCARD'] as const)('attaches the addressed worktree row, with its own feature, for a PROJECT %s', async (action) => {
@@ -274,13 +274,32 @@ describe('PrismaFleetJobRepository.findThreadAssign worktree of a PROJECT action
     const assign = await repo.findThreadAssign('j1');
 
     expect(threadWorktree.findUnique).toHaveBeenCalledWith({
-      where: { threadId_repoId: { threadId: 't1', repoId: 'r2' } },
+      // worktree-cleanup US-004: a removed row is left out of the assignment.
+      where: { threadId_repoId: { threadId: 't1', repoId: 'r2' }, removedAt: null },
       select: expect.objectContaining({ repoId: true, feature: true, baseRef: true }),
     });
     expect(assign?.targetRepoId).toBe('r2');
     expect(assign?.worktrees).toEqual([{
       repoId: 'r2', feature: 'f2', baseRef: 'trunk', owner: 'acme', name: 'lib', defaultBranch: 'trunk', provider: 'github',
     }]);
+  });
+
+  it('US-004: a PROJECT SESSION assign reads only the thread\'s live worktrees', async () => {
+    const { repo, chatThread } = stub({ action: 'SESSION', sessionWorktrees: [worktreeRow] });
+
+    await repo.findThreadAssign('j1');
+
+    expect(chatThread.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({
+        worktrees: expect.objectContaining({ where: { removedAt: null } }),
+      }),
+    }));
+  });
+
+  it('US-004: omits worktrees when the addressed row is removed', async () => {
+    const { repo } = stub({ action: 'DISCARD', repoId: 'r2', worktree: null });
+
+    expect(await repo.findThreadAssign('j1')).not.toHaveProperty('worktrees');
   });
 
   it('attaches no worktrees key for a REPO thread\'s action and reads no worktree row', async () => {

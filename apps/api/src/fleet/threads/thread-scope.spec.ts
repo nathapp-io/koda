@@ -28,7 +28,7 @@ function mutate(repo: PrismaChatThreadRepository, method: typeof mutations[numbe
   switch (method) {
     case 'updateCap': return repo.updateCap(scope, 'T', 'U', '9');
     case 'command': return repo.command(scope, 'T', 'U', 'THREAD_CLOSE', {});
-    case 'archive': return repo.archive(scope, 'T', 'U', true);
+    case 'archive': return repo.archive(scope, 'T', 'U', true, false);
     case 'sendMessage': return repo.sendMessage({ scope, threadId: 'T', userId: 'U', text: 'hi', clientMessageId: 'c1' });
   }
 }

@@ -919,7 +919,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ? await db.fleetThreadTurn.findUnique({ where: { jobId: batch.jobId }, select: { openPr: true } })
       : null;
     const patch: WriteFoldPatch = writeLinePatch(
-      { writtenPaths: worktree.writtenPaths, openPr: turn?.openPr === true },
+      { writtenPaths: worktree.writtenPaths, openPr: turn?.openPr === true, prNumber: worktree.prNumber },
       line,
       { jobId: batch.jobId, at: new Date().toISOString() },
     );
@@ -944,6 +944,11 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (patch.prUrl !== undefined) data.prUrl = patch.prUrl;
     if (patch.prNumber !== undefined) data.prNumber = patch.prNumber;
     if (patch.prError !== undefined) data.prError = patch.prError;
+    // worktree-cleanup US-002: a new PR number clears the previous PR's refreshed state in the same write.
+    if (patch.prState !== undefined) data.prState = patch.prState;
+    if (patch.prHeadSha !== undefined) data.prHeadSha = patch.prHeadSha;
+    // Branch fix B3: the refresh attempt is cleared with them, so the new PR is read like a never-attempted row.
+    if (patch.prRefreshedAt !== undefined) data.prRefreshedAt = patch.prRefreshedAt;
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
     // US-003: a published line always carries the key, null included, so a publish with no committed spec clears it.
     if (patch.publishedSpecSha256 !== undefined) data.publishedSpecSha256 = patch.publishedSpecSha256;

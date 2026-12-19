@@ -1,6 +1,6 @@
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
-import type { RunnerCapabilities } from '../../common/protocol';
+import type { RunnerCapabilities, RunnerDiskUsage } from '../../common/protocol';
 
 export const RUNNER_REPOSITORY = Symbol('RUNNER_REPOSITORY');
 
@@ -30,6 +30,8 @@ export interface RunnerRecord {
   bootedAt: Date | null;
   enabled: boolean;
   lastSeenAt: Date;
+  /** worktree-cleanup US-003: the last disk measurement the runner reported, or null until it reports one. */
+  diskUsage: RunnerDiskUsage | null;
   createdById: string;
   createdAt: Date;
   updatedAt: Date;

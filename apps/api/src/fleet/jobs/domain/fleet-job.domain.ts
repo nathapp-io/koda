@@ -3,7 +3,7 @@ import type { ChatThreadKind } from '../../common/thread-jobs';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { FleetCommandType, FleetJobKind, FleetJobState } from '../../../common/enums';
-import type { RunnerCapabilities, BashMode, RuleOverrideAssign } from '../../common/protocol';
+import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../../common/protocol';
 import type { PlacementRunner } from '../placement-rules';
 import type { ThreadAssign } from '../../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
@@ -508,8 +508,12 @@ export interface IFleetJobRepository {
   findRunnerHeld(runnerId: string): Promise<FleetJobRecord[]>;
   /** Jobs held by a runner whose lastSeenAt is before the cutoff. */
   findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]>;
-  /** Updates lastSeenAt and the reported fields; returns the boot id and enabled snapshot from before this sync, or null if the runner is gone. */
-  recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities }): Promise<{ previousBootId: string; enabled: boolean } | null>;
+  /**
+   * Updates lastSeenAt and the reported fields (worktree-cleanup US-003 adds the housekeeping report's disk
+   * measurement); returns the boot id, the enabled snapshot and the capabilities in force after this sync — the
+   * reported ones, or those already stored when the request carries none — or null if the runner is gone.
+   */
+  recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage }): Promise<{ previousBootId: string; enabled: boolean; capabilities?: RunnerCapabilities } | null>;
   /**
    * US-005: whether the runner has an operator re-probe request waiting. Read by the idle long poll's
    * ready predicate, so a request wakes a waiting sync instead of waiting out the poll.

@@ -36,6 +36,7 @@ import {
   ThreadSpecUploader, THREAD_SPEC_UPLOAD_CLOSE_MS, type ThreadSpecTarget, type UploadThreadSpecVersionFn,
 } from './thread-spec-upload';
 import { prepareProjectWorktrees, ProjectWorktreeSet, type PreparedProjectWorktrees, type ProjectWorktreeFailure } from './project-worktrees';
+import { stampProjectWorktreeUse } from './thread-worktree';
 import { threadProjectDir, threadScratchDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
 import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
@@ -334,6 +335,7 @@ export class ThreadJobRun {
   private readonly events: JobEvents;
   private writer: ThreadEventWriter | null = null;
   private session: AgentSession | null = null;
+  private projectWorktreeUse: { readonly threadId: string; readonly repoIds: readonly string[] } | null = null;
   private livePublish: ThreadLivePublish | null = null;
   private halted = false;
   private readonly endWaiters: Array<() => void> = [];
@@ -742,6 +744,9 @@ export class ThreadJobRun {
    * one of its worktrees, named by the payload's `repoId`.
    */
   private async runProject(row: JobRow, thread: ThreadAssign): Promise<void> {
+    this.projectWorktreeUse = thread.kind === 'PROJECT' && thread.worktrees !== undefined
+      ? { threadId: thread.threadId, repoIds: thread.worktrees.map(({ repoId }) => repoId) }
+      : null;
     const skills = await this.setUpSkills(thread);
     if (this.stopped()) return;
     if (!skills.ok) {
@@ -1743,6 +1748,14 @@ export class ThreadJobRun {
   }
 
   private releaseTurn(): void {
+    const worktreeUse = this.projectWorktreeUse;
+    if (worktreeUse !== null) {
+      const lastUsedAt = this.deps.now().getTime();
+      void stampProjectWorktreeUse(this.deps.host.homeDir, worktreeUse.threadId, worktreeUse.repoIds, lastUsedAt)
+        .catch((error: unknown) => this.deps.log.warn('thread worktree last-use stamp failed', {
+          jobId: this.jobId, threadId: worktreeUse.threadId, error: errorMessage(error),
+        }));
+    }
     // US-004: a turn's ending is when the drafts it wrote reach the API. The pass is queued, never awaited here.
     if (this.accepting()) void this.specUploader?.pass();
     // STEER-ENH-1: the turn owns its still-pending steers until it ends, and its ending is their verdict.

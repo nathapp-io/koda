@@ -141,4 +141,35 @@ describe('writeLinePatch (US-002)', () => {
       lastWrite: { kind: 'publish_failed', jobId: 'J', at: '2026-01-01T00:00:00.000Z', reason: 'git_error' },
     });
   });
+
+  // worktree-cleanup US-002: a new PR number starts with no state, so the previous PR's state never judges it.
+  it('US-002 AC-10: a published line for a different PR number resets prState and prHeadSha with the new number', () => {
+    const patch = writeLinePatch(
+      { writtenPaths: [], prNumber: 7 },
+      { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true, pr: { url: 'https://github.com/o/r/pull/9', number: 9, created: true } },
+      CTX,
+    );
+    expect(patch).toMatchObject({ prNumber: 9, prState: null, prHeadSha: null });
+  });
+
+  it('US-002: a published line for the same PR number leaves the stored PR state and head alone', () => {
+    const patch = writeLinePatch(
+      { writtenPaths: [], prNumber: 7 },
+      { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true, pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: false } },
+      CTX,
+    );
+    expect(patch).toMatchObject({ prNumber: 7 });
+    expect(patch).not.toHaveProperty('prState');
+    expect(patch).not.toHaveProperty('prHeadSha');
+  });
+
+  it('US-002: a published line carrying no PR leaves the stored PR state and head alone', () => {
+    const patch = writeLinePatch(
+      { writtenPaths: [], prNumber: 7 },
+      { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true },
+      CTX,
+    );
+    expect(patch).not.toHaveProperty('prState');
+    expect(patch).not.toHaveProperty('prHeadSha');
+  });
 });

@@ -200,22 +200,32 @@ function cover(thread: ChatThreadDetail, repos: StartFlowRepoInput[] | undefined
   if (repos !== undefined) {
     return repos.map((entry) => ({ worktree: worktreeOf(thread, entry.repo), capUnits: capUnitsOf(entry.costCapUsd) }));
   }
-  const drafted = thread.worktrees.filter((worktree) => worktree.publishedSha !== null || worktree.latestSpecVersion !== null);
-  if (drafted.length === 0) throw emptyCover(thread);
+  const live = liveWorktrees(thread);
+  const drafted = live.filter((worktree) => worktree.publishedSha !== null || worktree.latestSpecVersion !== null);
+  if (drafted.length === 0) throw emptyCover(live);
   return drafted.map((worktree) => ({ worktree, capUnits: DEFAULT_CAP_UNITS }));
 }
 
 /**
- * Why nothing is covered: a thread with worktrees but no draft or published spec is `unpublished`, naming
- * every worktree (a spec drafted this turn is not uploaded until the turn ends), a thread with none is `no_worktree`.
+ * worktree-cleanup US-004: the thread's live worktrees. A removed row is history the detail still lists, never a
+ * checkout a flow can be started on.
  */
-function emptyCover(thread: ChatThreadDetail): ToolInputError {
-  if (thread.worktrees.length === 0) return new ToolInputError('no_worktree');
-  return new ToolInputError('unpublished', thread.worktrees.map((worktree) => worktree.repo ?? worktree.repoId).join(', '));
+function liveWorktrees(thread: ChatThreadDetail): ThreadWorktreeRecord[] {
+  return thread.worktrees.filter((worktree) => worktree.removedAt === null);
+}
+
+/**
+ * Why nothing is covered: a thread with live worktrees but no draft or published spec is `unpublished`, naming
+ * every one of them (a spec drafted this turn is not uploaded until the turn ends), a thread with none is
+ * `no_worktree`.
+ */
+function emptyCover(live: readonly ThreadWorktreeRecord[]): ToolInputError {
+  if (live.length === 0) return new ToolInputError('no_worktree');
+  return new ToolInputError('unpublished', live.map((worktree) => worktree.repo ?? worktree.repoId).join(', '));
 }
 
 function worktreeOf(thread: ChatThreadDetail, repo: string): ThreadWorktreeRecord {
-  const worktree = thread.worktrees.find((candidate) => candidate.repo === repo);
+  const worktree = liveWorktrees(thread).find((candidate) => candidate.repo === repo);
   if (!worktree) throw new ToolInputError('no_worktree');
   return worktree;
 }

@@ -3,6 +3,7 @@ import { KeyRound } from 'lucide-vue-next'
 import { ApiError, extractApiError } from '~/composables/useApi'
 import { FLEET_LIST_SIZE } from '~/lib/fleet-types'
 import type { FleetRunner } from '~/lib/fleet-types'
+import { formatRunnerDisk, isRunnerDiskWarning } from '~/lib/runner-disk'
 
 definePageMeta({ layout: 'default' })
 
@@ -106,6 +107,8 @@ onBeforeUnmount(polling.stop)
             <TableHead>{{ t('fleet.runners.table.status') }}</TableHead>
             <TableHead>{{ t('fleet.runners.table.labels') }}</TableHead>
             <TableHead>{{ t('fleet.runners.table.capacity') }}</TableHead>
+            <!-- worktree-cleanup US-009: the disk totals the runner last reported (threads plus workspace clones). -->
+            <TableHead>{{ t('fleet.runners.table.disk') }}</TableHead>
             <TableHead>{{ t('fleet.runners.table.capabilities') }}</TableHead>
             <TableHead>{{ t('fleet.runners.table.lastSeen') }}</TableHead>
             <TableHead>{{ t('fleet.runners.table.boot') }}</TableHead>
@@ -128,6 +131,8 @@ onBeforeUnmount(polling.stop)
               </div>
             </TableCell>
             <TableCell>{{ runner.capacity }}</TableCell>
+            <!-- worktree-cleanup US-009: one GiB figure (threads plus workspace clones), a dash before the first report. -->
+            <TableCell :class="isRunnerDiskWarning(runner.diskUsage) ? 'font-medium text-status-review' : undefined" data-testid="fleet-runner-disk">{{ formatRunnerDisk(runner.diskUsage) }}</TableCell>
             <TableCell><FleetRunnerCapabilityChips :capabilities="runner.capabilities" :now="now" /></TableCell>
             <TableCell><FleetAge :iso="runner.lastSeenAt" :now="now" mode="ago" /></TableCell>
             <TableCell>

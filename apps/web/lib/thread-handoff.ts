@@ -35,9 +35,38 @@ export function showActionBar(thread: ThreadDetailDto, isCreator: boolean): bool
   return isCreator && thread.archivedAt === null && thread.sendRefusal !== 'disabled'
 }
 
+/**
+ * worktree-cleanup US-009: one row's action bar. A worktree the runner reported removed offers no Publish, Plan or
+ * Run — there is no checkout left to publish or hand off — whatever the thread's own state says.
+ */
+export function showWorktreeActionBar(thread: ThreadDetailDto, worktree: ThreadWorktreeDto, isCreator: boolean): boolean {
+  return showActionBar(thread, isCreator) && !worktreeRemoved(worktree)
+}
+
 /** thread-grow-in-place US-014: stale is per worktree, so one row shows the banner while another does not. */
 export function showStaleBanner(worktree: ThreadWorktreeDto): boolean {
+  // worktree-cleanup US-009: a removed worktree is gone from the runner, and the banner's Discard is an action a
+  // removed row must not offer — so a row the runner has reported removed shows no stale banner at all.
+  if (worktreeRemoved(worktree)) return false
   return worktree.stale === true
+}
+
+/**
+ * worktree-cleanup US-009: the runner reported this worktree gone (after a merged PR, or the idle TTL). A removed
+ * worktree offers no Publish, Discard, Plan or Run; its row names the removal instead.
+ */
+export function worktreeRemoved(worktree: ThreadWorktreeDto): boolean {
+  return worktree.removedAt !== null && worktree.removedAt !== undefined
+}
+
+/**
+ * worktree-cleanup US-009: the "Draft not published" banner. `unpublished` is the API's own verdict (a live worktree
+ * with written paths, or whose newest draft differs from the published spec), never re-derived here. The banner hides
+ * itself while a thread job is active — a running job is still adding to the checkout — and shows nothing on a row
+ * the runner has already reported removed.
+ */
+export function showDraftBanner(thread: ThreadDetailDto, worktree: ThreadWorktreeDto): boolean {
+  return !worktreeRemoved(worktree) && worktree.unpublished === true && thread.activeJob === null
 }
 
 export function showKodaToolsNotice(thread: ThreadDetailDto): boolean {

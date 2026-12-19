@@ -112,6 +112,8 @@ export interface RunnerCapabilities {
   workspaceThreads?: true;
   /** The runner supports PROJECT thread worktrees. Absent on older runners. */
   threadWorktrees?: true;
+  /** The runner cleans up completed and idle thread worktrees. Absent on older runners. */
+  worktreeCleanup?: true;
   /** The runner uploads thread spec versions and reports their committed hashes. Absent on older runners. */
   threadSpecVersions?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
@@ -276,6 +278,12 @@ export interface TokenRequest { jobId: string; leaseEpoch: number; repoId?: stri
  */
 export interface ProviderKeyRequest { jobId: string; leaseEpoch: number; providerId: string; refusedFingerprint?: string }
 
+export type WorktreeRemovalReason = 'pr_done' | 'idle';
+export interface RemovedWorktree { threadId: string; repoId: string; reason: WorktreeRemovalReason }
+export interface RunnerDiskUsage { threadsBytes: number; workspaceBytes: number; measuredAt: string }
+export interface RunnerHousekeepingReport { removedWorktrees: RemovedWorktree[]; diskUsage?: RunnerDiskUsage }
+export interface DoneWorktree { threadId: string; repoId: string; feature: string; headSha?: string }
+
 export interface SyncRequest {
   protocolVersion: number;
   bootId: string;
@@ -290,6 +298,7 @@ export interface SyncRequest {
   tokenRequests: TokenRequest[];
   /** Optional: absent on peers that do not use the provider vault. At most 64 entries. */
   providerRequests?: ProviderKeyRequest[];
+  housekeeping?: RunnerHousekeepingReport;
 }
 
 export interface GitIdentity { name: string; email: string }
@@ -452,6 +461,8 @@ export interface SyncResponse {
   providerKeyErrors?: ProviderKeyError[];
   /** Fleet S5a: archived thread ids the runner should close; at most THREAD_LIMITS.maxArchivedThreadIds. */
   archivedThreadIds?: string[];
+  /** Completed PROJECT thread worktrees the runner may safely clean up. */
+  doneWorktrees?: DoneWorktree[];
   /** Current slot limit when a compatible queued turn needs one idle session to yield. */
   threadCapacityPressure?: number;
   /**

@@ -1,16 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { GlobalStubsModule } from '../../common/test-helpers/global-stubs.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
-import { FleetPrStateRefresher } from './fleet-pr-state.refresher';
 import { FleetTicketsModule } from './fleet-tickets.module';
 
 /**
- * The PR-state refresher's merge hook emits `KNOWLEDGE_REPO_MERGED` on the global `EventEmitter2` instead of
- * calling the knowledge queue, so `FleetTicketsModule` must not import `KnowledgeModule` (that import made
- * FleetJobs -> FleetTickets -> Knowledge a chain the knowledge module could never depend back on). A missing
- * provider is a boot-time DI failure, so it is pinned here (database-free module compilation).
+ * `FleetTicketsModule` stays below `FleetJobsModule` and free of the thread store: worktree-cleanup US-002 moved the
+ * PR-state refresher (which also reads thread worktree PRs) to `FleetPrStateModule`, so no module cycle was added.
+ * The merge hook's refresher resolves there; this module must still compile on its own and must not import
+ * `KnowledgeModule` (knowledge depends on fleet, never the reverse).
  */
-describe('FleetTicketsModule (merge hook wiring)', () => {
+describe('FleetTicketsModule (module wiring)', () => {
   let module: TestingModule;
 
   beforeAll(async () => {
@@ -21,8 +20,8 @@ describe('FleetTicketsModule (merge hook wiring)', () => {
     if (module) await module.close();
   });
 
-  it('resolves the refresher against the global event emitter', () => {
-    expect(module.get(FleetPrStateRefresher)).toBeInstanceOf(FleetPrStateRefresher);
+  it('compiles without the thread store or the knowledge module', () => {
+    expect(module.get(FleetTicketsModule)).toBeInstanceOf(FleetTicketsModule);
   });
 
   it('does not import KnowledgeModule', () => {

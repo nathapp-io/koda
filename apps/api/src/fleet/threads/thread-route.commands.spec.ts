@@ -275,9 +275,34 @@ describe('ThreadRouteCommands', () => {
     if (!command) throw new Error('Missing archive command');
     const result = await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));
     expect(permissions.can).toHaveBeenCalledWith(principal, 'thread.archive', { projectId: 'p1' });
-    expect(threads.archive).toHaveBeenCalledWith('p1', 't1', 'a1', true);
+    expect(threads.archive).toHaveBeenCalledWith('p1', 't1', 'a1', true, false);
     expect(threads.get).toHaveBeenCalledWith('p1', 't1');
     expect(threads.archive.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(threads.get.mock.invocationCallOrder[0] ?? 0);
     expect(command.toResult?.(result)).toEqual({ id: 't1', status: 'ARCHIVED' });
+  });
+
+  it('US-005: the archive command keeps force true through parse and hands it to the service on execution', async () => {
+    const { registry, threads, permissions } = build();
+    permissions.can.mockResolvedValue({ allowed: true });
+    const command = registry.get('thread.archive', THREAD_ROUTE_VARIANTS.archive);
+    if (!command) throw new Error('Missing archive command');
+    // The held request stores this parsed input, so force must survive the parse and be re-read on replay.
+    const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', force: true });
+    expect(input).toEqual({ slug: 'web', projectId: 'p1', id: 't1', force: true });
+    await command.execute(input);
+    expect(threads.archive).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', true, true);
+  });
+
+  it('US-005: an absent or non-true force parses to false, so only an explicit true can bypass the warning', async () => {
+    const { registry, threads, permissions } = build();
+    permissions.can.mockResolvedValue({ allowed: true });
+    const command = registry.get('thread.archive', THREAD_ROUTE_VARIANTS.archive);
+    if (!command) throw new Error('Missing archive command');
+    for (const force of [undefined, false, 'yes', 1, null]) {
+      const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', force });
+      expect(input.force).toBe(false);
+    }
+    await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));
+    expect(threads.archive).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', true, false);
   });
 });

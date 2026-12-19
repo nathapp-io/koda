@@ -333,3 +333,46 @@ describe('Fleet locale parity (en and zh)', () => {
     }
   })
 })
+
+/**
+ * worktree-cleanup US-009: the archive dialog's unpublished-work list, the worktree row's draft banner and removed
+ * notice, and the runners page's Disk column. Every new string is defined in both locales under the same key, the
+ * English source is the copy the acceptance criteria name, and the Chinese copy is real (never the English source
+ * copied across).
+ */
+test('US-009 archive warning, draft banner, removed rows and Disk column strings exist in both locales (AC-13)', () => {
+  const KEYS = [
+    'fleet.threads.controls.archiveAnyway',
+    'fleet.threads.controls.archiveUnpublishedHead',
+    'fleet.threads.controls.unpublishedFiles',
+    'fleet.threads.worktrees.draft.title',
+    'fleet.threads.worktrees.draft.body',
+    'fleet.threads.worktrees.draft.discardBody',
+    'fleet.threads.worktrees.removed.prDone',
+    'fleet.threads.worktrees.removed.idle',
+    'fleet.runners.table.disk',
+  ]
+  for (const locale of [en, zh]) {
+    for (const key of KEYS) {
+      const value = String(at(locale, key) ?? '')
+      expect(value.trim()).not.toBe('')
+      expect(value).not.toContain('undefined')
+    }
+  }
+  // The exact English copy the acceptance criteria quote.
+  expect(at(en, 'fleet.threads.controls.archiveAnyway')).toBe('Archive anyway')
+  expect(at(en, 'fleet.threads.controls.unpublishedFiles')).toBe('{count} files not published')
+  expect(at(en, 'fleet.threads.worktrees.draft.title')).toBe('Draft not published')
+  expect(at(en, 'fleet.threads.worktrees.removed.prDone')).toBe('Removed: feature done')
+  expect(at(en, 'fleet.threads.worktrees.removed.idle')).toBe('Removed: idle 14 days')
+  expect(at(en, 'fleet.runners.table.disk')).toBe('Disk')
+  // The removed/draft sub-objects carry exactly the keys the row renders (dynamic lookups cannot be scanned).
+  for (const locale of [en, zh]) {
+    expect(Object.keys(at(locale, 'fleet.threads.worktrees.removed') as Tree).sort()).toEqual(['idle', 'prDone'])
+    expect(Object.keys(at(locale, 'fleet.threads.worktrees.draft') as Tree).sort()).toEqual(['body', 'discardBody', 'title'])
+  }
+  // The Chinese copy is written, not the English source copied over.
+  for (const key of KEYS) {
+    expect(at(zh, key)).not.toBe(at(en, key))
+  }
+})

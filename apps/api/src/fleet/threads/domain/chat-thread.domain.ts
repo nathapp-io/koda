@@ -9,6 +9,7 @@ import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
 import type { ThreadWorktreeRecord } from './thread-worktree.domain';
+import type { DoneWorktree, RemovedWorktree } from '../../common/protocol';
 
 /** #428: the thread's current SESSION turn while no runner has started it: its job and the job's project. */
 export interface UnstartedTurn {
@@ -16,21 +17,50 @@ export interface UnstartedTurn {
   projectId: string;
 }
 
+/**
+ * worktree-cleanup US-002: one thread worktree whose PR the fleet PR-state refresher reads next — `prNumber` set, not
+ * removed (`removedAt` null) and `prState` not already `merged` or `closed` — with the repository whose forge reader
+ * resolves the PR.
+ */
+export interface RefreshableWorktreePr {
+  id: string;
+  prNumber: number;
+  prState: string | null;
+  prHeadSha: string | null;
+  repo: RefreshableWorktreeRepo;
+}
+
+/** The repository columns the PR-state refresher builds a forge reader from (`RefreshRepo` structurally). */
+export interface RefreshableWorktreeRepo {
+  id: string;
+  projectId: string;
+  provider: 'github' | 'gitlab';
+  owner: string;
+  name: string;
+  githubInstallationId: bigint | null;
+  host: string;
+}
+
 export const CHAT_THREAD_REPOSITORY = Symbol('CHAT_THREAD_REPOSITORY');
 
 /** One user's advance approval for the next flow created from this thread. */
 export interface ThreadPreApproval { userId: string; at: string; costCapUsd: string }
 
-/** Resolves an action's repository, never guessing between multiple checkouts. */
+/**
+ * Resolves an action's repository, never guessing between multiple checkouts. worktree-cleanup US-004: a removed
+ * row (`removedAt` set) is history, not a checkout the thread acts on, so it resolves to nothing — a route that
+ * addresses it answers 409 `threads.noWorktree`.
+ */
 export function resolveThreadWorktree(worktrees: ThreadWorktreeRecord[], repoId?: string): ThreadWorktreeRecord {
+  const live = worktrees.filter((row) => row.removedAt === null);
   if (repoId !== undefined) {
-    const worktree = worktrees.find((row) => row.repoId === repoId);
+    const worktree = live.find((row) => row.repoId === repoId);
     if (!worktree) throw new ConflictAppException({ repoId }, 'threads.noWorktree');
     return worktree;
   }
-  if (worktrees.length > 1) throw new ValidationAppException({ reason: 'repoId' }, 'threads.worktreeRequired');
-  if (!worktrees[0]) throw new ConflictAppException({}, 'threads.noWorktree');
-  return worktrees[0];
+  if (live.length > 1) throw new ValidationAppException({ reason: 'repoId' }, 'threads.worktreeRequired');
+  if (!live[0]) throw new ConflictAppException({}, 'threads.noWorktree');
+  return live[0];
 }
 
 /** Counter-based sequence allocation with a fallback past existing rows; caller holds the thread row lock. */
@@ -422,6 +452,23 @@ export interface ChatThreadRepository {
    */
   discardMessage(input: { scope: ThreadScope; threadId: string; messageId: string; userId: string; canOperate?: boolean }): Promise<ChatMessageRecord>;
   archivedThreadIds(runnerId: string): Promise<string[]>;
+  /**
+   * worktree-cleanup US-003: the PROJECT thread worktrees a sync lists as done for the syncing runner: on an ACTIVE
+   * thread pinned to it (`ChatThread.runnerId`), PR `merged` or `closed`, not already removed (`removedAt` null),
+   * and with no live `FleetFlow` on its `(threadId, repoId)`. `headSha` travels only when `prHeadSha` is stored.
+   *
+   * Branch fix B4: the list is a rotating window of at most 100 — least recently listed first — and a full window is
+   * stamped as listed, so worktrees the runner cannot clean up never hold every place in it.
+   * With `candidate`, revalidate that exact feature/head identity without rotating the offer window.
+   */
+  doneWorktreesFor(runnerId: string, candidate?: DoneWorktree): Promise<DoneWorktree[]>;
+  /**
+   * worktree-cleanup US-003: records the removals a runner's housekeeping report names. An entry is applied only to
+   * a worktree on a thread pinned to this runner that is not already removed — and, for `pr_done`, only when its PR
+   * is `merged` or `closed`. Every other entry is ignored. Sets `removedAt`, `removedReason` and empties
+   * `writtenPaths`.
+   */
+  markWorktreesRemoved(runnerId: string, entries: readonly RemovedWorktree[]): Promise<void>;
   changeMode(projectId: string, threadId: string, actor: { id: string; type: 'USER' | 'AGENT' }, mode: ThreadMode, canOperate: boolean): Promise<ChatThreadRecord>;
   updateCap(scope: ThreadScope, threadId: string, userId: string, maxCostUsd: string, canOperate?: boolean): Promise<ChatThreadRecord>;
   command(scope: ThreadScope, threadId: string, userId: string, type: string, payload: object, canOperate?: boolean, expectedJobId?: string): Promise<void>;
@@ -456,6 +503,7 @@ export interface ChatThreadRepository {
    * thread-grow-in-place US-002: the id of another ACTIVE thread holding a worktree of this repository and feature, or
    * null when none does. `exceptThreadId` excludes one thread (the opener's own, so a retried open is idempotent);
    * pass null to check every thread (a create has no id yet). Run inside the transaction that took `lockRepo`.
+   * worktree-cleanup US-004: a removed row (`removedAt` set) holds nothing.
    */
   findActiveWorktreeHolder(repoId: string, feature: string, exceptThreadId: string | null): Promise<string | null>;
   /**
@@ -464,5 +512,37 @@ export interface ChatThreadRepository {
    * holds; the (threadId, repoId) unique index answers a second row for the same repository.
    */
   insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord>;
-  archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null>;
+  /**
+   * worktree-cleanup US-004: deletes a removed worktree row so the repository can be opened fresh. Only a removed
+   * row is ever deleted (its spec versions cascade with it); a live row is left alone. The caller holds the job,
+   * thread and repository locks of its transaction, as the open path does.
+   */
+  deleteWorktree(id: string): Promise<void>;
+  /**
+   * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next — `prNumber` set,
+   * `removedAt` null and `prState` not already `merged` or `closed` — each with its repository, least recently
+   * attempted first (`prRefreshedAt`, branch fix B3), at most `limit` rows.
+   */
+  findRefreshableWorktreePrs(limit: number): Promise<RefreshableWorktreePr[]>;
+  /**
+   * worktree-cleanup US-002: stores the PR state (`open` | `draft` | `merged` | `closed`) and head commit the refresher
+   * read for one worktree, together with the attempt (`prRefreshedAt`). `prHeadSha` is null when the forge reported
+   * none. Branch fix B1: the write applies only while the row still names the `prNumber` the read was for and is not
+   * removed, and answers whether it did — a delayed read never overwrites a newer PR the row now holds.
+   */
+  setWorktreePrState(id: string, prNumber: number, prState: string, prHeadSha: string | null): Promise<boolean>;
+  /**
+   * Branch fix B3: records the attempt alone for worktrees whose PR the refresher could not read (a failing read, or a
+   * repository whose reader could not be built), so an unreadable row rotates behind the rest instead of holding the
+   * head of every batch. Never touches `prState` or `prHeadSha`.
+   */
+  touchWorktreePrRefresh(ids: readonly string[]): Promise<void>;
+  /**
+   * Archives the thread and answers the id of the job still active on it (to be cancelled), or null when there is
+   * none. worktree-cleanup US-005: `force` is the caller's acknowledgement of the archive warning — without it, a
+   * worktree of the thread holding unpublished work (`worktreeHasUnpublishedWork`) refuses the archive with 409
+   * `threads.archiveUnpublished` inside the same transaction, before the status changes. A WORKSPACE thread has no
+   * worktrees, so its route passes `false` and behaves as before.
+   */
+  archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean, force: boolean): Promise<string | null>;
 }

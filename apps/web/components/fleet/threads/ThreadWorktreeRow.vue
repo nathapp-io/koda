@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { handoffActionState, showDraftBanner, showStaleBanner, worktreeRemoved } from '~/lib/thread-handoff'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
@@ -10,6 +11,12 @@ import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/t
  * Every action this row emits carries its repository (`repoId`, the FleetRepo id), never the ThreadWorktree row id:
  * the API resolves the worktree from the repository it was given. The repository name, branch and PR link are
  * interpolated text (`{{ }}`), never markup.
+ *
+ * worktree-cleanup US-009: two more states live here. A live worktree the API marks `unpublished` shows a "Draft not
+ * published" banner while no thread job is active. Branch fix B5: that banner carries the row's own confirmed Discard
+ * (creator-gated, and only when the stale banner is not already offering it), so a draft nobody published can be
+ * discarded from this row whether or not the session went stale. A worktree the runner reported removed names why it
+ * went and offers no action at all.
  */
 const props = defineProps<{ thread: ThreadDetailDto; worktree: ThreadWorktreeDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string }>()
 const emit = defineEmits<{
@@ -23,6 +30,14 @@ const { t } = useI18n()
 const repoLabel = computed(() => props.worktree.repo ?? props.worktree.repoId)
 /** Runner-written publish failure detail, plain text only (B4-D1). */
 const prErrorDetail = computed(() => props.worktree.lastWrite?.kind === 'published' ? props.worktree.lastWrite.pr?.detail ?? null : null)
+/** worktree-cleanup US-009: a removed row names why it went; an absent reason reads as the idle-TTL removal. */
+const removedNotice = computed(() => t(`fleet.threads.worktrees.removed.${props.worktree.removedReason === 'pr_done' ? 'prDone' : 'idle'}`))
+/** Branch fix B5: the draft banner's Discard, offered to a creator when the stale banner is not already showing one. */
+const draftDiscardOpen = ref(false)
+const draftDiscardState = computed(() => handoffActionState(props.thread, props.worktree, props.messages, 'discard'))
+const showDraftDiscard = computed(() =>
+  props.isCreator && showDraftBanner(props.thread, props.worktree) && !showStaleBanner(props.worktree))
+function confirmDraftDiscard(): void { draftDiscardOpen.value = false; onDiscard() }
 function onPublish(payload: { openPr: boolean }): void { emit('publish', { repoId: props.worktree.repoId, openPr: payload.openPr }) }
 function onDiscard(): void { emit('discard', { repoId: props.worktree.repoId }) }
 function onPlan(body: ThreadHandoffBody): void { emit('plan', { ...body, repoId: props.worktree.repoId }) }
@@ -30,12 +45,14 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
 </script>
 
 <template>
-  <!-- Compact: one line (repository, branch, files, PR status, actions); the stale banner wraps onto its own line. -->
+  <!-- Compact: one line (repository, branch, files, PR status, actions); banners wrap onto their own full-width line. -->
   <section class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2" data-testid="thread-worktree-row" :data-repo-id="props.worktree.repoId">
     <header class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-medium" data-testid="thread-worktree-repo">{{ repoLabel }}</span>
       <code class="rounded bg-muted px-1.5 py-0.5 text-xs" data-testid="thread-worktree-branch">{{ t('fleet.threads.worktrees.branch', { feature: props.worktree.feature }) }}</code>
       <span class="text-xs text-muted-foreground" data-testid="thread-worktree-written">{{ t('fleet.threads.worktrees.writtenFiles', { count: props.worktree.writtenPaths.length }) }}</span>
+      <!-- worktree-cleanup US-009: a removed worktree says why it went and offers nothing to act on. -->
+      <span v-if="worktreeRemoved(props.worktree)" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
     </header>
     <FleetThreadsThreadPrStatus
       :slug="props.slug"
@@ -56,6 +73,24 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       @plan="onPlan"
       @run="onRun"
     />
+    <!-- worktree-cleanup US-009: unpublished work on an idle thread; the row's own Publish and Discard stay. -->
+    <section v-if="showDraftBanner(props.thread, props.worktree)" class="basis-full rounded-md border border-border bg-muted px-3 py-2" data-testid="thread-draft-banner">
+      <p class="text-sm font-medium">{{ t('fleet.threads.worktrees.draft.title') }}</p>
+      <p class="text-xs text-muted-foreground">{{ t('fleet.threads.worktrees.draft.body') }}</p>
+      <!-- Branch fix B5: the Discard a draft needs whether or not the session went stale; the stale banner below
+           carries it when it is there, so the row never offers two. -->
+      <template v-if="showDraftDiscard">
+        <Button data-testid="thread-draft-discard" :disabled="!draftDiscardState.enabled" @click="draftDiscardOpen = true">{{ t('fleet.threads.handoff.actions.discard') }}</Button>
+        <span v-if="draftDiscardState.reason" data-testid="thread-draft-discard-reason">{{ t(`fleet.threads.handoff.blocked.${draftDiscardState.reason}`) }}</span>
+      </template>
+      <Dialog :open="draftDiscardOpen" @update:open="draftDiscardOpen = $event">
+        <DialogContent v-if="draftDiscardOpen">
+          <DialogHeader><DialogTitle>{{ t('fleet.threads.handoff.discardDialog.title') }}</DialogTitle></DialogHeader>
+          <p>{{ t('fleet.threads.worktrees.draft.discardBody') }}</p>
+          <DialogFooter><Button data-testid="thread-discard-confirm" @click="confirmDraftDiscard">{{ t('fleet.threads.handoff.discardDialog.confirm') }}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
     <FleetThreadsThreadStaleBanner
       class="basis-full"
       :thread="props.thread"

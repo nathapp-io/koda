@@ -285,6 +285,9 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // US-011: a PROJECT session prepares its own worktrees on this runner, so the API may attach them (and a
         // worktree-capable PROJECT session a non-`read` mode) to an ASSIGN placed here.
         threadWorktrees: true,
+        // US-008: this runner prunes done and idle thread worktrees and reports their removals over sync, so the
+        // API may list them in `doneWorktrees` and leave `worktreeCleanup` on its runner row.
+        worktreeCleanup: true,
         // Fleet S5b §1: the runner proxies the API's koda tools into a THREAD session, so the API may attach
         // descriptors to the ASSIGN. The tools themselves are defined and executed on the server.
         kodaTools: true,

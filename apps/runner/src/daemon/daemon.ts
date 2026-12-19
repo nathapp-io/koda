@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Database } from 'bun:sqlite';
-import type { CommandAck } from '@nathapp/fleet-protocol';
+import type { CommandAck, DoneWorktree } from '@nathapp/fleet-protocol';
 import { configureCredentials as defaultConfigureCredentials, type CredentialsConfig } from '@nathapp/nax-agent/credentials';
 import { uploadWithRetry } from '../bundle/upload-bundle';
 import { ApprovalRelay } from '../approvals/approval-relay';
@@ -43,12 +43,14 @@ import { ThreadWorktreeOwners } from '../thread/thread-worktree-owners';
 import { threadNativeModels } from '../thread/thread-host';
 import type { ThreadRunSetup } from '../thread/thread-job-run';
 import { pruneThreads } from '../thread/thread-prune';
+import { measureDiskUsage } from '../thread/runner-disk-usage';
 import { pruneProjectCode } from '../thread/project-code/mirror-prune';
 import { systemNow, systemSleep, type Now, type Sleep } from '../time';
 import { installProcessRecording, OwnedProcessLedger, readHostBootId, reapPreviousBootProcesses } from './owned-processes';
 import { CapacityTracker, freeSlots } from './capacity';
 import { threadSyncDeps, wireThreadIdleWake } from './thread-sync-hooks';
 import { DAEMON_VERSION } from '../version';
+import { HousekeepingReport } from './housekeeping-report';
 import { TUNING, type Tuning } from './tuning';
 
 export interface DaemonOptions {
@@ -168,6 +170,12 @@ interface HomeOwnership {
 }
 
 const LOCK_BUSY = /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i;
+
+/**
+ * Review B4: the key a completed worktree is retained under while the daemon waits for a prune pass — one entry per
+ * thread and repository, the way `doneWorktreesFor` keys its rows.
+ */
+const doneWorktreeKey = (worktree: Pick<DoneWorktree, 'threadId' | 'repoId'>): string => `${worktree.threadId}\u0000${worktree.repoId}`;
 
 function isLockBusy(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
@@ -346,12 +354,38 @@ async function startOwnedDaemon(
   });
   let archivedThreadIds: readonly string[] = [];
   /**
+   * US-008, review B4: the completed worktrees the prune pass will evaluate, keyed by thread and repository.
+   *
+   * The API answers a sync with one page of at most `MAX_DONE_WORKTREES` rows and stamps that page with
+   * `doneOfferedAt`, so the next sync continues behind it; the prune pass itself runs once a day. A list that was
+   * only replaced kept the last page served before a pass, so every page served between two passes was rotated past
+   * without ever being evaluated — and a repeating sync/prune timing could hand the pass the same page again and
+   * again while later safe worktrees starved. Here every page offered since the last pass is retained beside the
+   * last list a sync answered with, and a pass is handed all of them.
+   *
+   * A pass takes its own snapshot; offers received while it runs remain queued for the next pass. The latest
+   * list is also kept for retry (an absent field keeps that list). These retained pages are hints, NOT deletion
+   * authorization: each done removal must confirm the offer's identity and eligibility with the API.
+   */
+  const doneWorktrees = new Map<string, DoneWorktree>();
+  let lastOffered: readonly DoneWorktree[] = [];
+  const housekeepingReport = new HousekeepingReport();
+  /**
    * Review B1: the live THREAD job ids. The mirror prune reads this again under each mirror's mutex, so a job
    * assigned while the sweep runs — it journals its row, then pins under that same mutex — is never mistaken for an
    * abandoned pin whose `gc` would drop the objects a live session reads.
    */
   const activeThreadJobIds = (): ReadonlySet<string> =>
     new Set(journal.activeJobs().filter((job) => job.command === 'THREAD').map((job) => job.jobId));
+  /** US-008: every thread id currently live on this runner: a registered worktree owner or an active THREAD job. */
+  const currentActiveThreadIds = (): ReadonlySet<string> =>
+    new Set([
+      ...worktrees.activeIds(),
+      ...journal.activeJobs()
+        .filter((job) => job.command === 'THREAD')
+        .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : [])),
+    ]);
+  const client = new ServerClient({ serverUrl: config.serverUrl, apiKey: identity.apiKey, fetchFn: options.fetchFn, syncTimeoutMs: tuning.syncTimeoutMs });
   const pruneThreadAssets = async (): Promise<void> => {
     try {
       await pruneProjectCode({
@@ -361,20 +395,39 @@ async function startOwnedDaemon(
     } catch (error) {
       log.warn('project code prune failed', { error: errorMessage(error) });
     }
+    // Review B4: every worktree the syncs offered since the last pass, plus the last list a sync answered with.
+    const offered = [...doneWorktrees.values()];
+    // Detach the in-flight snapshot before yielding: later sync pages belong to the next pass.
+    doneWorktrees.clear();
     try {
       await pruneThreads({
         git, homeDir: home.dir, workspaceRoot: config.workspaceRoot, log, archivedThreadIds, now,
-        activeThreadIds: [...worktrees.activeIds(), ...journal.activeJobs()
-          .filter((job) => job.command === 'THREAD')
-          .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : []))],
+        activeThreadIds: [...currentActiveThreadIds()],
+        mutex, doneWorktrees: offered, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
+        confirmDoneWorktree: async (worktree) => (await client.checkDoneWorktree(worktree)).eligible === true,
+        // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
+        jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
+        // Review B2: record the removals the moment the worktree phase reports them. A later phase of the pass can
+        // throw — the pass then logs a warning and skips the rest of this function — and those worktrees are already
+        // gone from disk and `thread.json`, so nothing would ever report them again.
+        onRemoved: (removed) => housekeepingReport.recordAll(removed),
       });
     } catch (error) {
       log.warn('thread prune failed', { error: errorMessage(error) });
+    } finally {
+      // Retire only the detached snapshot. Never clear arrivals made while the pass was awaiting filesystem/git.
+      for (const worktree of lastOffered) {
+        const key = doneWorktreeKey(worktree);
+        if (!doneWorktrees.has(key)) doneWorktrees.set(key, worktree);
+      }
+    }
+    try {
+      housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now));
+    } catch (error) {
+      log.warn('disk usage measurement failed', { error: errorMessage(error) });
     }
   };
   await pruneThreadAssets();
-
-  const client = new ServerClient({ serverUrl: config.serverUrl, apiKey: identity.apiKey, fetchFn: options.fetchFn, syncTimeoutMs: tuning.syncTimeoutMs });
   const capacity = new CapacityTracker(client, log);
   await capacity.refresh();
   const tokens = new TokenCache({ refreshMarginMs: tuning.tokenRefreshMarginMs, cooldownMs: tuning.tokenCooldownMs });
@@ -500,6 +553,14 @@ async function startOwnedDaemon(
     },
     ...threadSyncDeps(supervisor),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
+    // Review B4: merge each sync's page into the worktrees the prune pass will evaluate, so a page the API has
+    // already rotated past is not lost before a pass sees it. The list is remembered separately so that a response
+    // without the field keeps the previous one instead of emptying the retained worktrees.
+    onDoneWorktrees: (list) => {
+      lastOffered = [...list];
+      for (const worktree of list) doneWorktrees.set(doneWorktreeKey(worktree), worktree);
+    },
+    housekeeping: housekeepingReport,
     onReprobe: () => { void reprobe(); },
     onTokens: (requested, granted, errors) => {
       tokens.apply(requested, granted, errors, Date.now());

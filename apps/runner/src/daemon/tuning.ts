@@ -59,6 +59,8 @@ export interface Tuning {
   readonly threadSkillFetchTimeoutMs: number;
   readonly projectCodeFetchTimeoutMs: number;
   readonly projectCodeMirrorTtlMs: number;
+  /** US-008: how long a PROJECT thread worktree no session used may sit before the idle prune removes it (14 days). */
+  readonly threadWorktreeIdleTtlMs: number;
   /** B3b: how long an abandon waits for a hung `session.close()` before it gives up on it. */
   readonly threadCloseTimeoutMs: number;
   /**
@@ -113,6 +115,7 @@ export const TUNING: Tuning = Object.freeze({
   threadSkillFetchTimeoutMs: 120_000,
   projectCodeFetchTimeoutMs: 120_000,
   projectCodeMirrorTtlMs: 1_209_600_000,
+  threadWorktreeIdleTtlMs: 1_209_600_000,
   threadCloseTimeoutMs: 10_000,
   threadRunningAckPollMs: 250,
   threadRunningAckWaitMs: 30_000,

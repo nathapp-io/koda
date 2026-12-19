@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { RunnerThreadSpecVersionService } from './runner-thread-spec-version.service';
-import type { ThreadSpecVersionLatest } from './domain/thread-spec-version.domain';
+import { SPEC_VERSION_KEEP, type ThreadSpecVersionLatest } from './domain/thread-spec-version.domain';
 
 /**
  * thread-spec-panel-flow US-002: the upload route's own gates and the version numbering, over collaborators that
@@ -17,6 +17,7 @@ const WORKTREE = {
   stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
   prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  prState: null, removedAt: null, removedReason: null, unpublished: false,
   createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
 
@@ -50,6 +51,7 @@ function setup(over: Setup = {}) {
     lockLatest: vi.fn(async () => (over.latest === undefined ? { version: null, sha256: null } : over.latest)),
     insert: vi.fn(async (row: Record<string, unknown>) => ({ id: 'v1', createdAt: new Date('2027-01-22T00:00:00.000Z'), ...row })),
     setLatest: vi.fn(async () => undefined),
+    pruneVersions: vi.fn(async () => 0),
   };
   const fence = { holds: vi.fn((candidate: { runnerId: string; leaseEpoch: number }, runnerId: string, epoch: number) => candidate.runnerId === runnerId && candidate.leaseEpoch === epoch) };
   const txManager = { run: vi.fn(async (fn: () => Promise<unknown>) => await fn()), isInTransaction: () => true, getClient: () => undefined };
@@ -117,6 +119,35 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     });
   });
 
+  it('US-005: prunes the worktree to its newest 50 drafts after storing one, keeping the published spec', async () => {
+    const published = 'a'.repeat(64);
+    const h = setup({ worktrees: [{ ...WORKTREE, publishedSpecSha256: published }] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(SPEC_VERSION_KEEP).toBe(50);
+    expect(h.versions.pruneVersions).toHaveBeenCalledExactlyOnceWith('w1', SPEC_VERSION_KEEP, published);
+  });
+
+  it('US-005: retention runs after the draft is stored and mirrored, inside the upload\'s one transaction', async () => {
+    const h = setup();
+
+    await upload(h);
+
+    expect(h.txManager.run).toHaveBeenCalledOnce();
+    expect(h.versions.pruneVersions).toHaveBeenCalledOnce();
+    expect(h.versions.insert.mock.invocationCallOrder[0]).toBeLessThan(h.versions.pruneVersions.mock.invocationCallOrder[0] ?? Infinity);
+    expect(h.versions.setLatest.mock.invocationCallOrder[0]).toBeLessThan(h.versions.pruneVersions.mock.invocationCallOrder[0] ?? Infinity);
+  });
+
+  it('US-005: an unchanged digest writes nothing, so it prunes nothing either', async () => {
+    const h = setup({ latest: { version: 2, sha256: sha('abc') } });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 2, created: false });
+
+    expect(h.versions.pruneVersions).not.toHaveBeenCalled();
+  });
+
   it('addresses the named worktree of a thread that holds more than one', async () => {
     const h = setup({ worktrees: [WORKTREE, { ...WORKTREE, id: 'w2', repoId: 'R2' }] });
 
@@ -150,6 +181,36 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     await expect(upload(h)).resolves.toEqual({ ok: false, reason: 'no_worktree' });
 
     expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  /** worktree-cleanup US-004 AC-3: a removed row is left out of the upload lookup. */
+  const REMOVED = {
+    ...WORKTREE, id: 'w2', repoId: 'R2', removedAt: '2026-10-17T00:00:00.000Z', removedReason: 'pr_done' as const,
+  };
+
+  it('US-004 AC-3: an upload naming a removed worktree answers no_worktree', async () => {
+    const h = setup({ worktrees: [WORKTREE, REMOVED] });
+
+    await expect(upload(h, { body: { ...ABC, repoId: 'R2' } })).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.lockLatest).not.toHaveBeenCalled();
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('US-004: without repoId, a thread whose only worktree is removed answers no_worktree', async () => {
+    const h = setup({ worktrees: [REMOVED] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: false, reason: 'no_worktree' });
+
+    expect(h.versions.insert).not.toHaveBeenCalled();
+  });
+
+  it('US-004: without repoId, one live row beside a removed one is addressed by the live row', async () => {
+    const h = setup({ worktrees: [WORKTREE, REMOVED] });
+
+    await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
+
+    expect(h.versions.lockLatest).toHaveBeenCalledExactlyOnceWith('w1');
   });
 
   it('answers too_large for 262145 UTF-8 bytes, before it looks at the digest or a worktree', async () => {

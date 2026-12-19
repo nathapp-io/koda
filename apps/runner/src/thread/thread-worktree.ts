@@ -181,6 +181,7 @@ export interface ThreadMetaWorktree {
   readonly repoId: string;
   readonly repoDir: string;
   readonly dir: string;
+  readonly lastUsedAt?: number;
 }
 
 /**
@@ -253,6 +254,16 @@ export async function updateThreadWorktrees(
   } finally {
     release();
   }
+}
+
+/** Record a completed PROJECT turn for each repository in its assignment, without dropping unrelated registrations. */
+export async function stampProjectWorktreeUse(
+  homeDir: string, threadId: string, repoIds: readonly string[], lastUsedAt: number,
+): Promise<void> {
+  const assigned = new Set(repoIds);
+  await updateThreadWorktrees(homeDir, threadId, (entries) =>
+    entries.map((entry) => assigned.has(entry.repoId) ? { ...entry, lastUsedAt } : entry),
+  );
 }
 
 /** `ensureClone` writes `user.name` / `user.email`; a repository identity carries no commit author. */
@@ -347,9 +358,9 @@ export async function withdrawThreadWorktree(git: Git, repoDir: string, dir: str
 /** The captured fields of a PROJECT worktree entry of `thread.json`, or null when the entry is not one. */
 function metaWorktree(entry: unknown): ThreadMetaWorktree | null {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
-  const { repoId, repoDir, dir } = entry as Record<string, unknown>;
+  const { repoId, repoDir, dir, lastUsedAt } = entry as Record<string, unknown>;
   if (typeof repoId !== 'string' || typeof repoDir !== 'string' || typeof dir !== 'string') return null;
-  return { repoId, repoDir, dir };
+  return { repoId, repoDir, dir, ...(typeof lastUsedAt === 'number' ? { lastUsedAt } : {}) };
 }
 
 /** US-011: a PROJECT thread's worktrees, each withdrawn from the clone it names. */

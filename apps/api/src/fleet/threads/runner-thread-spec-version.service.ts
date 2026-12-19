@@ -12,7 +12,7 @@ import { isThreadKind } from '../common/thread-jobs';
 import { FLEET_JOB_REPOSITORY, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { FenceService } from '../sync/fence.service';
 import { CHAT_THREAD_REPOSITORY, ChatThreadRepository } from './domain/chat-thread.domain';
-import { THREAD_SPEC_VERSION_REPOSITORY, ThreadSpecVersionRepository } from './domain/thread-spec-version.domain';
+import { THREAD_SPEC_VERSION_REPOSITORY, ThreadSpecVersionRepository, SPEC_VERSION_KEEP } from './domain/thread-spec-version.domain';
 import type { ThreadWorktreeRecord } from './domain/thread-worktree.domain';
 
 /** The same bound the open-worktree and koda tool routes enforce on their `leaseEpoch` query. */
@@ -115,6 +115,9 @@ export class RunnerThreadSpecVersionService {
         worktreeId: worktree.id, version, content: request.content, sha256: request.sha256, bytes, jobId: job.id,
       });
       await this.versions.setLatest(worktree.id, { version, sha256: request.sha256 });
+      // worktree-cleanup US-005 (A-L4): retention, in the same locked transaction as the insert — the newest
+      // SPEC_VERSION_KEEP drafts plus the published spec's own draft, which is spared however old it is.
+      await this.versions.pruneVersions(worktree.id, SPEC_VERSION_KEEP, worktree.publishedSpecSha256);
     });
     return { ok: true, version, created: true };
   }
@@ -126,13 +129,15 @@ function sha256Of(content: string): string {
 }
 
 /**
- * The worktree a draft belongs to: the one on the named repository, or — without one — the thread's only worktree.
- * A repository the thread has no worktree on, and a thread with none or two-plus, are both `no_worktree` (the runner
- * names the repository when the thread holds more than one).
+ * The worktree a draft belongs to: the one on the named repository, or — without one — the thread's only live
+ * worktree. A repository the thread has no live worktree on, and a thread with none or two-plus, are both
+ * `no_worktree` (the runner names the repository when the thread holds more than one).
  */
 function pickWorktree(worktrees: ThreadWorktreeRecord[], repoId: string | undefined): ThreadWorktreeRecord | undefined {
-  if (repoId !== undefined) return worktrees.find((row) => row.repoId === repoId);
-  return worktrees.length === 1 ? worktrees[0] : undefined;
+  // worktree-cleanup US-004: a removed row is history, so an upload naming it answers `no_worktree`.
+  const live = worktrees.filter((row) => row.removedAt === null);
+  if (repoId !== undefined) return live.find((row) => row.repoId === repoId);
+  return live.length === 1 ? live[0] : undefined;
 }
 
 /**

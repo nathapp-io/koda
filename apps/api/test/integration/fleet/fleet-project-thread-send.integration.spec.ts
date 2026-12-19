@@ -345,6 +345,34 @@ describeIntegration('fleet project thread send (PG, US-004)', () => {
     expect(turn.instructions).not.toContain('[user] Which tickets are blocked?');
   });
 
+  /**
+   * worktree-cleanup US-004 AC-2: the session instructions name the thread's live worktrees only. A removed row
+   * stays on the detail read for history, but the turn's prompt is not told about a checkout the runner dropped.
+   */
+  it('US-004 AC-2: the session instructions name the live worktree and leave a removed row out', async () => {
+    const project = await seedTwoRepoProject();
+    const threadId = await createProjectThread(project.slug, 'Live worktree only');
+    const anchorRepo = await prisma.fleetRepo.findUniqueOrThrow({ where: { id: project.anchor.id } });
+    const laterRepo = await prisma.fleetRepo.findUniqueOrThrow({ where: { id: project.later.id } });
+    await prisma.threadWorktree.create({ data: {
+      threadId, repoId: anchorRepo.id, feature: 'gone-feature', baseRef: 'trunk',
+      specPath: '.nax/features/gone-feature/spec.md',
+      removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'pr_done',
+    } });
+    await prisma.threadWorktree.create({ data: {
+      threadId, repoId: laterRepo.id, feature: 'live-feature', baseRef: 'develop',
+      specPath: '.nax/features/live-feature/spec.md',
+    } });
+
+    await send(project.slug, threadId, `live-worktree-${++seq}`).expect(201);
+
+    const job = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
+    const turn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: job.id } });
+    expect(turn.instructions).toContain(`${laterRepo.owner}/${laterRepo.name} on feat/live-feature at worktrees/${laterRepo.owner}/${laterRepo.name}`);
+    expect(turn.instructions).not.toContain(`worktrees/${anchorRepo.owner}/${anchorRepo.name}`);
+    expect(turn.instructions).not.toContain('gone-feature');
+  });
+
   it('AC-14: a REPO send still creates a THREAD job on the thread repo', async () => {
     const created = data<{ id: string }>(await request(server).post('/api/projects/web/threads').set(asDev())
       .send({ repoId: world.repoId, feature: `repo-send-${++seq}`, title: 'Repo thread', backend: { kind: 'native', model: 'm1' } }).expect(201));

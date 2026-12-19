@@ -1,4 +1,4 @@
-import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobReport, type ProviderKeyRequest, type RunnerCapabilities, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
+import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobReport, type ProviderKeyRequest, type RunnerCapabilities, type RunnerHousekeepingReport, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
 import type { Journal } from '../journal/journal';
 
 export const SYNC_LIMITS = Object.freeze({ jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, payloadBytes: 16_384 } as const);
@@ -42,6 +42,11 @@ export interface BuildInput {
   readonly providerRequests?: readonly ProviderKeyRequest[];
   /** US-003: idle thread sessions on this runner; absent, the request carries no such field. */
   readonly idleThreadSessions?: number;
+  /**
+   * US-008: the daemon's pending housekeeping report (removals and disk usage). It rides in the head, so its bytes
+   * are subtracted from the event budget before any job is filled and it never pushes the body over the cap.
+   */
+  readonly housekeeping?: RunnerHousekeepingReport;
 }
 
 /** The server accepts an integer 0..64 (`parseSyncRequest`); anything else rejects the whole request. */
@@ -84,6 +89,8 @@ export function buildSyncRequest(input: BuildInput): SyncRequest {
     commandAcks,
     tokenRequests: (input.tokenRequests ?? []).slice(0, SYNC_LIMITS.tokenRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, ...(r.repoId === undefined ? {} : { repoId: r.repoId }), ...(r.fresh === true ? { fresh: true as const } : {}) })),
     providerRequests: (input.providerRequests ?? []).slice(0, SYNC_LIMITS.providerRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, providerId: r.providerId, ...(r.refusedFingerprint === undefined ? {} : { refusedFingerprint: r.refusedFingerprint }) })),
+    // US-008: the housekeeping report is counted in the head so the jobs below are filled only with what is left.
+    ...(input.housekeeping === undefined ? {} : { housekeeping: input.housekeeping }),
   };
   let budget = MAX_BODY_BYTES - byteLength({ ...head, jobs: [] });
   const jobs: JobReport[] = [];

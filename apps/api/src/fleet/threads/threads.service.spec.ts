@@ -40,7 +40,7 @@ const record: ChatThreadRecord = {
   session: null, lastActivityAt: new Date('2026-10-01T00:00:00.000Z'), createdAt: new Date('2026-10-01T00:00:00.000Z'),
   activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, preApproval: null, lastWrite: null,
   // thread-grow-in-place US-002: a thread read carries its worktrees; this fixture is a REPO thread with none seeded.
-  worktrees: [{ id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'auth', baseRef: 'main', specPath: '.nax/features/auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null, createdAt: new Date('2026-10-01T00:00:00.000Z'), updatedAt: new Date('2026-10-01T00:00:00.000Z') }],
+  worktrees: [{ id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'auth', baseRef: 'main', specPath: '.nax/features/auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null, prState: null, removedAt: null, removedReason: null, unpublished: false, createdAt: new Date('2026-10-01T00:00:00.000Z'), updatedAt: new Date('2026-10-01T00:00:00.000Z') }],
 };
 
 describe('ThreadsService.prepareSendMessage', () => {
@@ -1000,10 +1000,21 @@ describe('ThreadsService archive after commit', () => {
       await service.archive('p1', 't1', 'u1', true);
       expect(cancel).not.toHaveBeenCalled();
     });
-    expect(archive).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', true);
+    expect(archive).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', true, false);
     expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
     cancel.mockClear();
     await service.archive('p1', 't1', 'u1', true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
+  });
+
+  it('US-005 AC-15: a forced archive cancels the live job J after commit like any other and passes force to the repository', async () => {
+    const { afterCommit, archive, cancel, service } = build('j1');
+    await service.archive('p1', 't1', 'u1', true, true);
+    expect(archive).toHaveBeenCalledExactlyOnceWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', true, true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
+    cancel.mockClear();
+    await afterCommit.scope(() => service.archive('p1', 't1', 'u1', true, true));
+    expect(archive).toHaveBeenCalledTimes(2);
     expect(cancel).toHaveBeenCalledExactlyOnceWith('u1', 'p1', 'j1', true);
   });
 

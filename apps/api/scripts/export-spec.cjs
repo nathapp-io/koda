@@ -1,11 +1,12 @@
 const { NestFactory } = require('@nestjs/core');
+const { FastifyAdapter } = require('@nestjs/platform-fastify');
 const { SwaggerModule, DocumentBuilder } = require('@nestjs/swagger');
 const { writeFileSync } = require('fs');
 const { resolve } = require('path');
 
 async function exportSpec() {
   const { AppModule } = require('../dist/app.module');
-  const app = await NestFactory.create(AppModule, { logger: false });
+  const app = await NestFactory.create(AppModule, new FastifyAdapter(), { logger: false });
   app.setGlobalPrefix('api');
 
   const config = new DocumentBuilder()

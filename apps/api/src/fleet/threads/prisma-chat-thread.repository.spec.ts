@@ -1546,7 +1546,9 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
     writtenPaths: ['a.md'], publishedSha: 's1', specPublished: true, lastWrite: null, stale: false,
     prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-    prReviewJobId: null, prReviewError: null, createdAt: new Date(0), updatedAt: new Date(0),
+    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+    prState: null, removedAt: null, removedReason: null,
+    createdAt: new Date(0), updatedAt: new Date(0),
     repo: { owner: 'acme', name: 'app' }, ...over,
   });
 
@@ -1616,7 +1618,8 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     await expect(repo.findActiveWorktreeHolder('R', 'f', 'T')).resolves.toBe('other');
     expect(findFirst).toHaveBeenCalledWith({
-      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, threadId: { not: 'T' } },
+      // worktree-cleanup US-004: a removed row holds nothing, so it never answers as a holder.
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, threadId: { not: 'T' }, removedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { threadId: true },
     });
@@ -1628,8 +1631,24 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     await expect(repo.findActiveWorktreeHolder('R', 'f', null)).resolves.toBeNull();
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' } },
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, removedAt: null },
     }));
+  });
+
+  it('US-004: findActiveWorktreeHolder answers null for the only holder once its row is removed', async () => {
+    const findFirst = vi.fn(async (args: { where: { removedAt?: unknown } }) => (args.where.removedAt === null ? null : { threadId: 'T' }));
+    const repo = repositoryOf({ threadWorktree: { findFirst } });
+
+    await expect(repo.findActiveWorktreeHolder('R', 'f', null)).resolves.toBeNull();
+  });
+
+  it('US-004: deleteWorktree deletes only the removed row it names, so a live row is never deleted', async () => {
+    const deleteMany = vi.fn(async () => ({ count: 1 }));
+    const repo = repositoryOf({ threadWorktree: { deleteMany } });
+
+    await repo.deleteWorktree('tw1');
+
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'tw1', removedAt: { not: null } } });
   });
 
   it('listWorktrees reads the thread\'s rows with the shared worktree include', async () => {
@@ -1640,6 +1659,21 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     expect(findMany).toHaveBeenCalledWith({ where: { threadId: 'T' }, ...worktreesInclude.worktrees });
     expect(worktree).toMatchObject({ id: 'tw1', repo: 'acme/app', feature: 'f' });
+  });
+
+  it('US-004: listWorktrees keeps returning removed rows, mapping removedAt to an ISO string and the reason', async () => {
+    const findMany = vi.fn(async () => [worktreeRow({
+      removedAt: new Date('2026-10-17T03:04:05.000Z'), removedReason: 'idle', prState: 'merged',
+    })]);
+    const repo = repositoryOf({ threadWorktree: { findMany } });
+
+    const [worktree] = await repo.listWorktrees('T');
+
+    // No removedAt filter on the history read: a removed row stays listed.
+    expect(findMany).toHaveBeenCalledWith({ where: { threadId: 'T' }, ...worktreesInclude.worktrees });
+    expect(worktree).toMatchObject({
+      repo: 'acme/app', removedAt: '2026-10-17T03:04:05.000Z', removedReason: 'idle', prState: 'merged', unpublished: false,
+    });
   });
 
   it('threadGate answers the thread\'s kind and status for the open-worktree route', async () => {
@@ -1749,7 +1783,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     expect(queryRaw).toHaveBeenCalled();
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' } },
+      where: { repoId: 'R', feature: 'f', thread: { status: 'ACTIVE' }, removedAt: null },
     }));
     expect(thread.worktrees).toEqual([expect.objectContaining({ id: 'tw1', repo: 'acme/app', feature: 'f' })]);
   });
@@ -1768,5 +1802,116 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(queryRaw).not.toHaveBeenCalled();
     expect(findFirst).not.toHaveBeenCalled();
     expect(thread.worktrees).toEqual([]);
+  });
+
+  // ── branch fix B1/B3/B4: the worktree PR reader and the rotating done list ─────────────────────────────
+  it('B3: findRefreshableWorktreePrs orders by the last refresh attempt, never-attempted ahead of the rest', async () => {
+    const findMany = vi.fn(async () => []);
+    const repo = repositoryOf({ threadWorktree: { findMany } });
+
+    await repo.findRefreshableWorktreePrs(500);
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ prRefreshedAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }, { id: 'asc' }],
+      take: 500,
+    }));
+  });
+
+  it('B1: setWorktreePrState writes only while the row still names the PR that was read and is not removed', async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const repo = repositoryOf({ threadWorktree: { updateMany } });
+
+    await expect(repo.setWorktreePrState('w1', 7, 'merged', 'abc')).resolves.toBe(true);
+
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'w1', prNumber: 7, removedAt: null },
+      data: { prState: 'merged', prHeadSha: 'abc', prRefreshedAt: expect.any(Date) },
+    });
+  });
+
+  it('B1: setWorktreePrState answers false when a concurrent publish moved the row to another PR', async () => {
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const repo = repositoryOf({ threadWorktree: { updateMany } });
+
+    await expect(repo.setWorktreePrState('w1', 7, 'merged', 'abc')).resolves.toBe(false);
+  });
+
+  it('B3: touchWorktreePrRefresh records the attempt alone, and writes nothing for no ids', async () => {
+    const updateMany = vi.fn(async () => ({ count: 2 }));
+    const repo = repositoryOf({ threadWorktree: { updateMany } });
+
+    await repo.touchWorktreePrRefresh(['w1', 'w2']);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ['w1', 'w2'] }, removedAt: null }, data: { prRefreshedAt: expect.any(Date) },
+    });
+
+    await repo.touchWorktreePrRefresh([]);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('B4: doneWorktreesFor lists least recently offered first and stamps a full page', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      id: `w${i}`, threadId: `t${i}`, repoId: 'R', feature: `f${i}`, prHeadSha: null,
+    }));
+    const queryRaw = vi.fn(async () => rows);
+    const updateMany = vi.fn(async () => ({ count: 100 }));
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+
+    const done = await repo.doneWorktreesFor('run-1');
+
+    const strings = (queryRaw.mock.calls.at(0) ?? [])[0] as unknown as string[];
+    expect(strings.join(' ')).toContain('ORDER BY w."doneOfferedAt" ASC NULLS FIRST');
+    expect(done).toHaveLength(100);
+    expect(done[0]).toEqual({ threadId: 't0', repoId: 'R', feature: 'f0' });
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: rows.map((row) => row.id) } }, data: { doneOfferedAt: expect.any(Date) },
+    });
+  });
+
+  it('B4: doneWorktreesFor writes nothing for a page that is not full — every eligible row was listed', async () => {
+    const queryRaw = vi.fn(async () => [{ id: 'w0', threadId: 't0', repoId: 'R', feature: 'f0', prHeadSha: 'abc' }]);
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+
+    await expect(repo.doneWorktreesFor('run-1')).resolves.toEqual([
+      { threadId: 't0', repoId: 'R', feature: 'f0', headSha: 'abc' },
+    ]);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['abc', undefined])('D-2: revalidation scopes the exact identity and all eligibility rules without rotating (%s)', async (headSha) => {
+    const queryRaw = vi.fn(async () => []);
+    const updateMany = vi.fn();
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+    await expect(repo.doneWorktreesFor('ours', {
+      threadId: 'T', repoId: 'R', feature: 'f', ...(headSha ? { headSha } : {}),
+    })).resolves.toEqual([]);
+    const args = queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+    const statement = Prisma.sql(...args);
+    expect(statement.sql).toContain('w."removedAt" IS NULL');
+    expect(statement.sql).toContain('w."prState" IN');
+    expect(statement.sql).toContain('t."kind" = \'PROJECT\'');
+    expect(statement.sql).toContain('t."status" = \'ACTIVE\'');
+    expect(statement.sql).toContain('t."runnerId" = ?');
+    expect(statement.sql).toContain('NOT EXISTS');
+    expect(statement.sql).toContain('f."threadId" = w."threadId"');
+    expect(statement.sql).toContain('f."repoId" = w."repoId"');
+    expect(statement.sql).toContain('f."state" IN');
+    expect(statement.sql).toContain('w."threadId" = ? AND w."repoId" = ?');
+    expect(statement.sql).toContain('w."feature" = ? AND w."prHeadSha" IS NOT DISTINCT FROM ?');
+    expect(statement.values).toEqual(expect.arrayContaining(['ours', 'T', 'R', 'f', headSha ?? null]));
+    expect(statement.values.at(-1)).toBe(1);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('B4: a rotation stamp that fails only warns, and the page is still answered', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      id: `w${i}`, threadId: `t${i}`, repoId: 'R', feature: `f${i}`, prHeadSha: null,
+    }));
+    const queryRaw = vi.fn(async () => rows);
+    const updateMany = vi.fn(async () => { throw new Error('stamp failed'); });
+    const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
+
+    await expect(repo.doneWorktreesFor('run-1')).resolves.toHaveLength(100);
   });
 });

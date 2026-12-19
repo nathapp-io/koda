@@ -1,5 +1,5 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import { parseSyncRequest } from './sync-request.parser';
+import { parseSyncRequest, SYNC_LIMITS } from './sync-request.parser';
 
 const base = { protocolVersion: 1, bootId: 'boot-1', daemonVersion: '0.1.0', freeSlots: 1, jobs: [], commandAcks: [], tokenRequests: [] };
 const ev = (seq: number, type = 'log', payload: unknown = { stream: 'run', text: 'x' }) => ({ seq, type, payload });
@@ -96,5 +96,63 @@ describe('parseSyncRequest (spec §3.2)', () => {
     };
     const parsed = parseSyncRequest({ ...base, jobs: [{ jobId: 'j', leaseEpoch: 1, events: [ev(1, 'approval_request', payload)] }] });
     expect(parsed.jobs[0].events[0]).toEqual({ seq: 1, type: 'approval_request', payload });
+  });
+});
+
+describe('parseSyncRequest housekeeping (worktree-cleanup US-003)', () => {
+  const removed = { threadId: 't1', repoId: 'r1', reason: 'idle' };
+  const usage = { threadsBytes: 100, workspaceBytes: 200, measuredAt: '2026-12-19T00:00:00.000Z' };
+  const withHousekeeping = (housekeeping: unknown) => parseSyncRequest({ ...base, housekeeping });
+
+  it('AC-9/AC-11: retains a bounded removal list and the disk measurement', () => {
+    expect(withHousekeeping({ removedWorktrees: [removed, { ...removed, reason: 'pr_done' }], diskUsage: usage }).housekeeping)
+      .toEqual({ removedWorktrees: [removed, { ...removed, reason: 'pr_done' }], diskUsage: usage });
+  });
+
+  it('AC-11: retains a report carrying only the measurement', () => {
+    expect(withHousekeeping({ removedWorktrees: [], diskUsage: usage }).housekeeping).toEqual({ removedWorktrees: [], diskUsage: usage });
+  });
+
+  it('omits housekeeping when the request carries none', () => {
+    expect(parseSyncRequest(base)).not.toHaveProperty('housekeeping');
+  });
+
+  it('AC-13: bounds SYNC_LIMITS.removedWorktrees at 256 entries', () => {
+    expect(SYNC_LIMITS.removedWorktrees).toBe(256);
+    const entries = (count: number) => Array.from({ length: count }, () => removed);
+    expect(withHousekeeping({ removedWorktrees: entries(256) }).housekeeping?.removedWorktrees).toHaveLength(256);
+    expect(() => withHousekeeping({ removedWorktrees: entries(257) })).toThrow(ValidationAppException);
+  });
+
+  it('AC-11: accepts multi-GiB byte counts', () => {
+    const big = { threadsBytes: 5 * 1024 ** 3, workspaceBytes: 9_007_199_254_740_991, measuredAt: usage.measuredAt };
+    expect(withHousekeeping({ removedWorktrees: [], diskUsage: big }).housekeeping?.diskUsage).toEqual(big);
+  });
+
+  it.each([
+    ['a reason outside pr_done and idle', { ...removed, reason: 'deleted' }],
+    ['a 65-character threadId', { ...removed, threadId: 't'.repeat(65) }],
+    ['a 65-character repoId', { ...removed, repoId: 'r'.repeat(65) }],
+    ['an empty repoId', { ...removed, repoId: '' }],
+    ['a numeric threadId', { ...removed, threadId: 7 }],
+    ['a missing reason', { threadId: 't1', repoId: 'r1' }],
+  ])('rejects a removal naming %s', (_label, entry) => {
+    expect(() => withHousekeeping({ removedWorktrees: [entry] })).toThrow(ValidationAppException);
+  });
+
+  it.each([
+    ['a negative byte count', { ...usage, threadsBytes: -1 }],
+    ['a fractional byte count', { ...usage, workspaceBytes: 1.5 }],
+    ['a string byte count', { ...usage, threadsBytes: '100' }],
+    ['an unsafe byte count', { ...usage, workspaceBytes: Number.MAX_SAFE_INTEGER + 1 }],
+    ['a missing measuredAt', { threadsBytes: 1, workspaceBytes: 2 }],
+    ['an empty measuredAt', { ...usage, measuredAt: '' }],
+  ])('rejects diskUsage with %s', (_label, disk) => {
+    expect(() => withHousekeeping({ removedWorktrees: [], diskUsage: disk })).toThrow(ValidationAppException);
+  });
+
+  it('rejects a housekeeping that is not an object', () => {
+    expect(() => withHousekeeping('none')).toThrow(ValidationAppException);
+    expect(() => withHousekeeping([])).toThrow(ValidationAppException);
   });
 });

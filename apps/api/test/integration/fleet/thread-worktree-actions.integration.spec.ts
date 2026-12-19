@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import request from 'supertest';
@@ -8,6 +10,7 @@ import { PrismaThreadIngestRepository } from '../../../src/fleet/threads/ingest/
 import { isIgnoredLine, parseThreadLine } from '../../../src/fleet/threads/ingest/thread-line';
 import { THREAD_SPEC_PUBLISHED, type ThreadSpecPublishedEvent } from '../../../src/fleet/threads/ingest/thread-spec-published.event';
 import { FleetFlowsService } from '../../../src/fleet/flows/fleet-flows.service';
+import { PrismaFleetJobRepository } from '../../../src/fleet/jobs/prisma-fleet-job.repository';
 import { ThreadsService } from '../../../src/fleet/threads/threads.service';
 import { CommandAckProcessor } from '../../../src/fleet/sync/command-ack.processor';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
@@ -21,6 +24,19 @@ const integration = canRunDbTests() ? describe : describe.skip;
 const SHA = 'b'.repeat(40);
 const OLD = 'a'.repeat(40);
 vi.setConfig({ testTimeout: 30_000 });
+const REMOVED_AT = new Date('2026-10-17T00:00:00.000Z');
+
+/** A refusal sentence exactly as `src/i18n/en/<namespace>.json` declares it. */
+function sentence(key: string, args: Record<string, unknown> = {}): string {
+  const [namespace, ...segments] = key.split('.');
+  const catalog = JSON.parse(readFileSync(join(__dirname, '../../../src/i18n/en', `${namespace}.json`), 'utf8')) as Record<string, unknown>;
+  const value = segments.reduce<unknown>(
+    (node, segment) => (typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[segment] : undefined),
+    catalog,
+  );
+  expect(typeof value).toBe('string');
+  return (value as string).replace(/\{(\w+)\}/g, (placeholder, name: string) => (name in args ? String(args[name]) : placeholder));
+}
 
 integration('repository-addressed thread worktree actions', () => {
   let app: NathApplication;
@@ -126,6 +142,49 @@ integration('repository-addressed thread worktree actions', () => {
     await post(seed.threadId, 'publish', { repoId: world.repoId }).expect(200);
     expect((await db.fleetCommand.findFirstOrThrow({ where: { jobId: seed.jobId, type: 'THREAD_PUBLISH' } })).payload).toEqual({ repoId: world.repoId });
   });
+  it('US-004 AC-1: a PROJECT SESSION assign names only the live worktree, leaving the removed row out', async () => {
+    const seed = await fresh('PROJECT');
+    await wt(seed, world.repoId, { feature: 'live-feature' });
+    await wt(seed, r2, { feature: 'gone-feature', removedAt: REMOVED_AT, removedReason: 'pr_done' });
+
+    const assign = await app.get(PrismaFleetJobRepository, { strict: false }).findThreadAssign(seed.jobId);
+
+    expect(assign?.worktrees?.map((row) => ({ repoId: row.repoId, feature: row.feature })))
+      .toEqual([{ repoId: world.repoId, feature: 'live-feature' }]);
+  });
+
+  it('US-004 AC-4: publish naming a removed worktree answers 409 threads.noWorktree and creates no job', async () => {
+    const seed = await fresh('PROJECT');
+    await wt(seed, world.repoId);
+    await wt(seed, r2, { feature: 'gone-feature', removedAt: REMOVED_AT, removedReason: 'idle' });
+    const before = await db.fleetJob.count({ where: { threadId: seed.threadId } });
+
+    const response = await post(seed.threadId, 'publish', { repoId: r2 }).expect(409);
+
+    expect(response.body.message).toBe(sentence('threads.noWorktree.409'));
+    expect(await db.fleetJob.count({ where: { threadId: seed.threadId } })).toBe(before);
+  });
+
+  it('US-004: discard naming a removed worktree answers 409 threads.noWorktree and creates no job', async () => {
+    const seed = await fresh('PROJECT');
+    await wt(seed, world.repoId);
+    await wt(seed, r2, { feature: 'gone-feature', removedAt: REMOVED_AT, removedReason: 'pr_done' });
+    const before = await db.fleetJob.count({ where: { threadId: seed.threadId } });
+
+    const response = await post(seed.threadId, 'discard', { repoId: r2 }).expect(409);
+
+    expect(response.body.message).toBe(sentence('threads.noWorktree.409'));
+    expect(await db.fleetJob.count({ where: { threadId: seed.threadId } })).toBe(before);
+  });
+
+  it('US-004: publish still resolves the live worktree beside a removed row', async () => {
+    const seed = await fresh('PROJECT');
+    await wt(seed, world.repoId);
+    await wt(seed, r2, { feature: 'gone-feature', removedAt: REMOVED_AT, removedReason: 'pr_done' });
+
+    await post(seed.threadId, 'publish', { repoId: world.repoId }).expect(200);
+  });
+
   it('AC-10: published updates only the named worktree', async () => {
     const seed = await fresh('PROJECT', true); await wt(seed, world.repoId); const other = await wt(seed, r2);
     await fold(seed, [published(world.repoId)]);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { handoffActionState, showActionBar } from '~/lib/thread-handoff'
+import { handoffActionState, showWorktreeActionBar } from '~/lib/thread-handoff'
 import type { HandoffAction } from '~/lib/thread-handoff'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -16,7 +16,7 @@ function onPublish(payload:{openPr:boolean}){publishOpen.value=false;emit('publi
 function onSubmit(body:ThreadHandoffBody){handoffOpen.value=false;if(command.value==='PLAN')emit('plan',{...body,repoId:props.worktree.repoId});else emit('run',{...body,repoId:props.worktree.repoId})}
 </script>
 <template>
-  <div v-if="showActionBar(props.thread,props.isCreator)" class="flex flex-wrap items-center gap-2" data-testid="thread-action-bar">
+  <div v-if="showWorktreeActionBar(props.thread,props.worktree,props.isCreator)" class="flex flex-wrap items-center gap-2" data-testid="thread-action-bar">
     <template v-for="action in actions" :key="action">
       <div class="flex flex-col gap-1">
         <Button :data-testid="`thread-action-${action}`" :disabled="!handoffActionState(props.thread,props.worktree,props.messages,action).enabled" :aria-describedby="handoffActionState(props.thread,props.worktree,props.messages,action).reason ? `thread-action-${action}-reason` : undefined" :title="handoffActionState(props.thread,props.worktree,props.messages,action).reason ? t(`fleet.threads.handoff.blocked.${handoffActionState(props.thread,props.worktree,props.messages,action).reason}`) : undefined" @click="action==='publish' ? publishOpen=true : openHandoff(action==='plan'?'PLAN':'RUN')">{{ t(`fleet.threads.handoff.actions.${action}`) }}</Button>

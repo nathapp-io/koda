@@ -14,6 +14,7 @@ export type {
   ConfigJobKind,
   ConfigJobOutcome,
   ConfigJobResult,
+  DoneWorktree,
   FleetCommandOut,
   FleetCommandTypeName,
   FleetJobKindName,
@@ -36,13 +37,16 @@ export type {
   ProviderKeyGrant,
   ProviderKeyRequest,
   ReadoptPayload,
+  RemovedWorktree,
   RuleOverrideAssign,
   RunnerArch,
   RunnerCapabilities,
   RunnerCredential,
+  RunnerDiskUsage,
   RunnerEvent,
   RunnerEventType,
   RunnerExecutor,
+  RunnerHousekeepingReport,
   RunnerIdentity,
   RunnerOs,
   SnapshotEventPayload,
@@ -50,6 +54,7 @@ export type {
   SyncRequest,
   SyncResponse,
   TokenRequest,
+  WorktreeRemovalReason,
 } from '@nathapp/fleet-protocol';
 
 /**

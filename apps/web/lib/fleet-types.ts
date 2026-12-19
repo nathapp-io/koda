@@ -60,6 +60,19 @@ export interface FleetCapabilities {
   interaction?: FleetInteractionCheck
 }
 
+/**
+ * worktree-cleanup US-004/US-009: the disk totals a runner last reported in its sync housekeeping, as the admin
+ * runner read answers them. The member-facing `FleetRunnerSummary` does not carry them.
+ */
+export interface FleetRunnerDiskUsage {
+  /** Bytes the runner's thread worktrees and thread state use. */
+  threadsBytes: number
+  /** Bytes the runner's shared workspace clones use. */
+  workspaceBytes: number
+  /** ISO instant of the measurement. */
+  measuredAt: string
+}
+
 export interface FleetRunner {
   id: string
   name: string
@@ -76,6 +89,12 @@ export interface FleetRunner {
   bootId: string
   bootedAt: string | null
   online: boolean
+  /**
+   * worktree-cleanup US-009: the runner's last reported disk totals, or null before the runner has reported any.
+   * Optional here so a payload or fixture written before the field still type-checks, and an absent measurement reads
+   * as "not reported" (a dash) rather than zero.
+   */
+  diskUsage?: FleetRunnerDiskUsage | null
 }
 
 export interface FleetRunnerPatch {

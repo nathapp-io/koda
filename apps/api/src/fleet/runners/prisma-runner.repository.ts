@@ -5,13 +5,17 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ACTIVE_STATES } from '../jobs/job-state';
+import type { RunnerDiskUsage } from '../common/protocol';
 import type { EnrollmentRecord, IRunnerRepository, NewRunner, RunnerPatch, RunnerRecord } from './domain/runner.domain';
 
 const RUNNER_SELECT = {
   id: true, name: true, os: true, arch: true, labels: true, capacity: true, threadCapacity: true, capabilities: true,
   daemonVersion: true, protocolVersion: true, bootId: true, bootedAt: true, enabled: true, lastSeenAt: true,
-  createdById: true, createdAt: true, updatedAt: true,
+  diskUsage: true, createdById: true, createdAt: true, updatedAt: true,
 } as const; // never selects apiKeyHash
+
+/** One selected runner row: the domain record with the JSON column untyped until `mapRunner`. */
+type RunnerRow = Omit<RunnerRecord, 'diskUsage'> & { diskUsage: unknown };
 
 @Injectable()
 export class PrismaRunnerRepository implements IRunnerRepository {
@@ -58,10 +62,11 @@ export class PrismaRunnerRepository implements IRunnerRepository {
 
   async createRunner(data: NewRunner): Promise<RunnerRecord> {
     try {
-      return await this.db.runner.create({
+      const row = await this.db.runner.create({
         data: { ...data, capabilities: data.capabilities as unknown as Prisma.InputJsonValue },
         select: RUNNER_SELECT,
       });
+      return this.mapRunner(row);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictAppException({}, 'fleet.runners');
@@ -70,17 +75,28 @@ export class PrismaRunnerRepository implements IRunnerRepository {
     }
   }
 
-  findRunnerById(id: string): Promise<RunnerRecord | null> {
-    return this.db.runner.findUnique({ where: { id }, select: RUNNER_SELECT });
+  async findRunnerById(id: string): Promise<RunnerRecord | null> {
+    const row = await this.db.runner.findUnique({ where: { id }, select: RUNNER_SELECT });
+    return row === null ? null : this.mapRunner(row);
   }
 
   async findRunnerPage(page: IPageOption): Promise<IPageResult<RunnerRecord>> {
     const rows = await Paginate(this.db.runner, page, { orderBy: [{ name: 'asc' }, { id: 'asc' }], select: RUNNER_SELECT });
-    return rows.remap((m: RunnerRecord) => m);
+    return rows.remap((m: RunnerRow) => this.mapRunner(m));
   }
 
-  updateRunner(id: string, patch: RunnerPatch): Promise<RunnerRecord> {
-    return this.db.runner.update({ where: { id }, data: patch, select: RUNNER_SELECT });
+  async updateRunner(id: string, patch: RunnerPatch): Promise<RunnerRecord> {
+    const row = await this.db.runner.update({ where: { id }, data: patch, select: RUNNER_SELECT });
+    return this.mapRunner(row);
+  }
+
+  /**
+   * worktree-cleanup US-004: the stored `diskUsage` JSON column as the shape the runner reported, or null. The
+   * report is parsed at the sync boundary (`sync-request.parser.ts`), so the column holds `RunnerDiskUsage`.
+   */
+  private mapRunner(row: RunnerRow): RunnerRecord {
+    const { diskUsage, ...rest } = row;
+    return { ...rest, diskUsage: (diskUsage as RunnerDiskUsage | null) ?? null };
   }
 
   async deleteRunner(id: string): Promise<void> {

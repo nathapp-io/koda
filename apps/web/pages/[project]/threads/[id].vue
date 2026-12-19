@@ -5,6 +5,7 @@ import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
+import { isArchiveConflict } from '~/lib/thread-controller'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
 import { moveConfirmCopy } from '~/lib/thread-move'
@@ -48,6 +49,11 @@ const threadId = route.params.id as string
 const controller = useThread(slug, threadId)
 const specSheetOpen = ref(false)
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
+/**
+ * worktree-cleanup US-009: bumped after an archive refusal so the controls' archive dialog opens again over the
+ * freshly reloaded detail (the controls own the dialog and watch this token).
+ */
+const archiveReopen = ref(0)
 /** W-M5: Escape or the overlay closing the sheet arrives as `open = false`; the page owns the state. */
 const onSpecSheetOpenChange = (open: boolean): void => { specSheetOpen.value = open }
 /**
@@ -218,7 +224,27 @@ const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controll
 const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
   webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
-const onArchive = (): Promise<void> => runAction(() => controller.archive())
+/**
+ * worktree-cleanup US-009: the archive dialog's confirmation carries `force` — true only for "Archive anyway", which
+ * is what discards a worktree's unpublished work. When the route refuses with 409 `threads.archiveUnpublished` (the
+ * detail the page held predates the runner's last write), read the thread again and open the dialog once more: it
+ * now lists the unpublished worktrees and its confirm is the force one. A failed re-read still reopens the dialog
+ * over the detail the page already holds, so the person is never left with an unexplained refusal.
+ */
+const onArchive = async (payload: { force: boolean } = { force: false }): Promise<void> => {
+  const result = await controller.archive(payload.force)
+  if (result.ok) return
+  if (!isArchiveConflict(result.error)) {
+    toast.error(extractApiError(result.error))
+    return
+  }
+  try {
+    await controller.reloadThread()
+  } catch {
+    // The dialog reopens with the worktrees the page already knows about; the refusal was a conflict, not a failure.
+  }
+  archiveReopen.value += 1
+}
 /**
  * thread-grow-in-place US-014: each worktree row posts its own repository (`repoId`, the FleetRepo id), which the
  * controller sends in the body so the API acts on that row's checkout. The strip forwards the row's payload, so the
@@ -263,6 +289,8 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           :session-label="sessionLabel(controller.thread.value)"
           :archived="controller.thread.value.archivedAt !== null"
           :max-cost-usd="controller.thread.value.maxCostUsd"
+          :worktrees="controller.thread.value.worktrees ?? []"
+          :archive-reopen="archiveReopen"
           @end-session="onEndSession"
           @raise-cap="onRaiseCap"
           @archive="onArchive"

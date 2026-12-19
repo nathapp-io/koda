@@ -251,8 +251,13 @@ export class ThreadsService {
     return this.threads.command({ kind: 'project', projectId }, threadId, userId, FleetCommandType.THREAD_ANSWER, payload, canOperate);
   }
 
-  async archive(projectId: string, threadId: string, userId: string, canArchive: boolean): Promise<void> {
-    const jobId = await this.threads.archive({ kind: 'project', projectId }, threadId, userId, canArchive);
+  /**
+   * worktree-cleanup US-005: `force` is the caller's explicit acknowledgement of the archive warning — without it a
+   * worktree holding unpublished work makes the repository refuse (409 `threads.archiveUnpublished`). Force bypasses
+   * that refusal only: the creator/any-row permission check is decided the same way either way.
+   */
+  async archive(projectId: string, threadId: string, userId: string, canArchive: boolean, force = false): Promise<void> {
+    const jobId = await this.threads.archive({ kind: 'project', projectId }, threadId, userId, canArchive, force);
     if (!jobId) return;
     const cancel = async () => {
       try { await this.fleetJobs.cancel(userId, projectId, jobId, true); }
