@@ -1,4 +1,5 @@
 import { FleetJobsService } from './fleet-jobs.service';
+import { runWithActor } from '../../action-context/action-context';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import type { FleetJobRecord } from './domain/fleet-job.domain';
 
@@ -30,7 +31,7 @@ describe('FleetJobsService transactional audit', () => {
       { selectForReview: vi.fn().mockResolvedValue([]) }, { snapshotForFix: vi.fn().mockResolvedValue(undefined) }];
     // Include the new dependency before implementation, without hiding missing calls.
     const service = new FleetJobsService(...args as unknown as ConstructorParameters<typeof FleetJobsService>);
-    return { service, record, repo, order, at };
+    return { service, record, repo, order, at, transitions };
   }
 
   it('US-008: takes the live-project lock inside the insertion transaction, before the insert', async () => {
@@ -52,6 +53,54 @@ describe('FleetJobsService transactional audit', () => {
     const { service, record } = setup({ ...job, threadId: 't', scheduleId: 's' });
     await service.dispatch('u', 'p', { repoId: 'r', command: 'RUN', feature: 'secret', maxCostUsd: 5 }, { threadId: 't', scheduleId: 's' });
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'RUN on repo r, thread t, schedule s' }));
+  });
+
+  it('US-002 AC-2: records the user canceller in the QUEUED transition patch', async () => {
+    const { service, transitions } = setup({ ...job, state: 'QUEUED', requestedById: 'u1' });
+    await service.cancel('u1', 'p', 'j', true);
+    expect(transitions.apply).toHaveBeenCalledWith(expect.objectContaining({
+      to: 'CANCELLED', extra: { cancelRequestedById: 'u1', cancelRequestedByType: 'USER' },
+    }));
+  });
+
+  it('US-002 AC-3: records the agent canceller type in the QUEUED transition patch', async () => {
+    const { service, transitions } = setup({ ...job, state: 'QUEUED', requestedById: 'agent_12345678901234567890' });
+    await runWithActor({ type: 'AGENT', id: 'agent_12345678901234567890' }, () => service.cancel('agent_12345678901234567890', 'p', 'j', true));
+    expect(transitions.apply).toHaveBeenCalledWith(expect.objectContaining({
+      to: 'CANCELLED', extra: expect.objectContaining({ cancelRequestedByType: 'AGENT' }),
+    }));
+  });
+
+  it('US-002 AC-4: records user identity for an ASSIGN that is still unacked', async () => {
+    const { service, repo, transitions } = setup({ ...job, state: 'ASSIGNED', requestedById: 'u1' });
+    repo.findPendingCommand.mockResolvedValue({ id: 'assign' });
+    await service.cancel('u1', 'p', 'j', true);
+    expect(transitions.apply).toHaveBeenCalledWith(expect.objectContaining({
+      to: 'CANCELLED', extra: expect.objectContaining({ cancelRequestedById: 'u1' }),
+    }));
+  });
+
+  it('US-002 AC-5: writes requested cancellation timestamp and actor together', async () => {
+    const { service, repo } = setup({ ...job, state: 'RUNNING', requestedById: 'u1', runnerId: 'runner' });
+    await service.cancel('u1', 'p', 'j', true);
+    expect(repo.update).toHaveBeenCalledWith('j', expect.objectContaining({
+      cancelRequestedAt: expect.any(Date), cancelRequestedById: 'u1', cancelRequestedByType: 'USER',
+    }));
+  });
+
+  it('US-002 AC-6: cancelBeforeRunner records the canceller in its transition patch', async () => {
+    const { service, transitions } = setup({ ...job, state: 'QUEUED' });
+    await service.cancelBeforeRunner('u1', 'p', 'j', { key: 'thread.stop', resourceType: 'thread', resourceId: 't', projectId: 'p', summary: 'stop' });
+    expect(transitions.apply).toHaveBeenCalledWith(expect.objectContaining({
+      to: 'CANCELLED', extra: expect.objectContaining({ cancelRequestedById: 'u1' }),
+    }));
+  });
+
+  it('US-002 AC-13: cancelBeforeRunner refuses RUNNING jobs', async () => {
+    const { service, transitions, repo } = setup({ ...job, state: 'RUNNING' });
+    await expect(service.cancelBeforeRunner('u1', 'p', 'j', { key: 'thread.stop', resourceType: 'thread', resourceId: 't', projectId: 'p', summary: 'stop' })).resolves.toBe(false);
+    expect(transitions.apply).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
   });
 
   it.each(['QUEUED', 'ASSIGNED', 'RUNNING'])('audits cancel from %s', async (state) => {
@@ -127,6 +176,14 @@ describe('FleetJobsService transactional audit', () => {
     const { service, record } = setup({ ...job, state: 'RUNNING', runnerId: 'runner', cancelRequestedAt: new Date() });
     await service.cancel('u', 'p', 'j', true);
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it('US-002 AC-8: requeue clears cancellation requester fields', async () => {
+    const { service, transitions } = setup({ ...job, state: 'CANCELLED', cancelRequestedById: 'u1', cancelRequestedByType: 'USER' });
+    await service.requeue('u1', 'p', 'j');
+    expect(transitions.apply).toHaveBeenCalledWith(expect.objectContaining({ extra: expect.objectContaining({
+      cancelRequestedById: null, cancelRequestedByType: null,
+    }) }));
   });
 
   it.each(['FAILED', 'CRASHED', 'CANCELLED'])('audits requeue after transition from %s', async (state) => {

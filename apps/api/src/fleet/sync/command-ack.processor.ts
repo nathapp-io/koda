@@ -113,7 +113,7 @@ export class CommandAckProcessor {
     }
     if (command.type === FleetCommandType.CANCEL && detail === CANCEL_CUTOFF_DETAIL) {
       // The runner still owns the lease. Its upload and terminal reports can arrive in this same sync.
-      await this.repo.update(job.id, { cancelRequestedAt: null, cancelReason: null });
+      await this.repo.update(job.id, { cancelRequestedAt: null, cancelRequestedById: null, cancelRequestedByType: null, cancelReason: null });
       await this.audit.record({ key: 'runner.sync', resourceType: 'fleet-job', resourceId: job.id, projectId: job.projectId, summary: 'cancellation refused after the upload cutoff' });
       return { live: this.jobLive(job, now) };
     }

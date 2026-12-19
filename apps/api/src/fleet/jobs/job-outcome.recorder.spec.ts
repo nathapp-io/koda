@@ -48,6 +48,20 @@ describe('FleetJobOutcomeRecorder (S4a §2.4, D513)', () => {
       });
     });
 
+    it('US-002 AC-9: suppresses wake when requester and canceller id/type match', async () => {
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, state: 'CANCELLED', requestedById: 'u1', requestedByType: 'USER', cancelRequestedById: 'u1', cancelRequestedByType: 'USER' }));
+      expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(false);
+    });
+
+    it.each([
+      ['US-002 AC-10', { cancelRequestedById: 'u2', cancelRequestedByType: 'USER' }],
+      ['US-002 AC-11', { cancelRequestedById: 'u1', cancelRequestedByType: 'AGENT' }],
+      ['US-002 AC-12', { cancelRequestedById: null, cancelRequestedByType: null }],
+    ])('%s: keeps wake enabled when canceller differs or is absent', async (_ac, canceller) => {
+      await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, state: 'CANCELLED', requestedById: 'u1', requestedByType: 'USER', ...canceller }));
+      expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(true);
+    });
+
     it.each(['CRASHED', 'CANCELLED'] as const)('wakes for %s', async (state) => {
       await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, state }));
       expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(true);

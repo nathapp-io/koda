@@ -232,7 +232,7 @@ export class FleetJobsService {
    */
   async cancel(actorId: string, projectId: string, jobId: string, canOperate: boolean): Promise<FleetJobDto> {
     const now = new Date();
-    const actor = { type: 'USER' as const, id: actorId };
+    const actor = { type: actorTypeFor(actorId), id: actorId };
     const { job, live, wake } = await this.txManager.run(async () => {
       const current = await this.repo.lockById(jobId);
       if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
@@ -243,14 +243,14 @@ export class FleetJobsService {
       if (current.state === FleetJobState.UPLOADING) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
 
       if (current.state === FleetJobState.QUEUED) {
-        const r = await this.transitions.apply({ job: current, to: 'CANCELLED', by: 'server', now, actor, reason: 'cancelled before assignment' });
+        const r = await this.transitions.apply({ job: current, to: 'CANCELLED', by: 'server', now, actor, reason: 'cancelled before assignment', extra: { cancelRequestedById: actorId, cancelRequestedByType: actor.type } });
         await this.audit.record({ key: 'fleet.job.cancel', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `cancelled from ${current.state}` });
         return { ...r, wake: null };
       }
       if (current.state === FleetJobState.ASSIGNED) {
         const unacked = await this.repo.findPendingCommand({ jobId, type: FleetCommandType.ASSIGN, leaseEpoch: current.leaseEpoch });
         if (unacked) {
-          const r = await this.transitions.apply({ job: current, to: 'CANCELLED', by: 'server', now, actor, reason: 'cancelled before the runner took it' });
+          const r = await this.transitions.apply({ job: current, to: 'CANCELLED', by: 'server', now, actor, reason: 'cancelled before the runner took it', extra: { cancelRequestedById: actorId, cancelRequestedByType: actor.type } });
           await this.audit.record({ key: 'fleet.job.cancel', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `cancelled from ${current.state}` });
           return { ...r, wake: null };
         }
@@ -260,7 +260,7 @@ export class FleetJobsService {
       // runner assigned by casAssign. Fail fast if a future state change breaks that
       // invariant (DB FK on FleetCommand.runnerId would surface as a less obvious 500).
       if (!current.runnerId) throw new Error(`cancel path reached without runnerId for job ${jobId} (state ${current.state})`);
-      const updated = await this.repo.update(jobId, { cancelRequestedAt: now });
+      const updated = await this.repo.update(jobId, { cancelRequestedAt: now, cancelRequestedById: actorId, cancelRequestedByType: actor.type });
       await this.repo.createCommand({ runnerId: current.runnerId, jobId, type: FleetCommandType.CANCEL, leaseEpoch: current.leaseEpoch, payload: {} });
       await this.repo.appendEvent(jobId, { leaseEpoch: current.leaseEpoch, runnerSeq: null, type: 'lifecycle', payload: { level: 'info', message: 'cancel requested' } });
       await this.activity.record({
@@ -292,7 +292,7 @@ export class FleetJobsService {
         && await this.repo.findPendingCommand({ jobId, type: FleetCommandType.ASSIGN, leaseEpoch: current.leaseEpoch });
       if (current.state !== FleetJobState.QUEUED && !unacked) return null;
       const reason = current.state === FleetJobState.QUEUED ? 'cancelled before assignment' : 'cancelled before the runner took it';
-      const r = await this.transitions.apply({ job: current, to: 'CANCELLED', by: 'server', now, actor, reason });
+      const r = await this.transitions.apply({ job: current, to: 'CANCELLED', by: 'server', now, actor, reason, extra: { cancelRequestedById: actorId, cancelRequestedByType: actor.type } });
       await this.audit.record({ key: 'fleet.job.cancel', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `cancelled from ${current.state}` });
       await this.audit.record(alsoAudit);
       return { live: r.live };
@@ -489,7 +489,7 @@ export class FleetJobsService {
         const result = await this.transitions.apply({
           job: current, to: 'QUEUED', by: 'server', now, actor: { type: 'USER', id: actorId }, reason: 'requeued',
           extra: {
-            runnerId: null, runnerBootId: null, assignedAt: null, startedAt: null, finishedAt: null, cancelRequestedAt: null,
+            runnerId: null, runnerBootId: null, assignedAt: null, startedAt: null, finishedAt: null, cancelRequestedAt: null, cancelRequestedById: null, cancelRequestedByType: null,
             naxRunId: null, naxLogRunId: null, naxCostRunId: null, progress: null, currentStoryId: null, currentPhase: null,
             // S1b §2.1: requeue keeps spend; the attempt's cost moves into costCarriedUsd.
             costSpentUsd: '0', costCarriedUsd: addUsd(current.costCarriedUsd, current.costSpentUsd), cancelReason: null,
