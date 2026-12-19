@@ -191,7 +191,7 @@ test('never calls push or fetch', async () => {
   expect(calls.some(([command]) => command === 'push' || command === 'fetch')).toBe(false);
 });
 
-test('does not treat symlinks or deleted allowlisted files as publishable', async () => {
+test('does not treat symlinks as publishable; #693 commits a deleted allowlisted doc as a removal', async () => {
   await write('docs/deleted.md');
   await git(repoDir, 'add', 'docs/deleted.md');
   await git(repoDir, 'commit', '-q', '-m', 'add doc');
@@ -199,6 +199,22 @@ test('does not treat symlinks or deleted allowlisted files as publishable', asyn
   await mkdir(join(repoDir, 'docs'), { recursive: true });
   await symlink('README.md', join(repoDir, 'docs/link.md'));
   const result = await publish();
-  expect(result).toMatchObject({ ok: true, paths: [], ignored: ['docs/deleted.md', 'docs/link.md'] });
+  expect(result).toMatchObject({ ok: true, paths: ['docs/deleted.md'], ignored: ['docs/link.md'] });
+  if (!result.ok) throw new Error('publish failed');
+  expect(await git(repoDir, 'diff-tree', '--no-commit-id', '--name-status', '-r', result.sha)).toBe('D\tdocs/deleted.md');
   expect((await lstat(join(repoDir, 'docs/link.md'))).isSymbolicLink()).toBe(true);
+});
+
+test('#693: read mode commits a deleted feature spec file next to the spec that replaces it (a rename)', async () => {
+  await write('.nax/features/divide/SPEC-divide.md', '# wrong name\n');
+  await git(repoDir, 'add', '--', '.nax/features/divide/SPEC-divide.md');
+  await git(repoDir, 'commit', '-q', '-m', 'misnamed spec');
+  await rm(join(repoDir, '.nax/features/divide/SPEC-divide.md'));
+  await write('.nax/features/divide/spec.md', '# Divide\n');
+  const result = await publish({ mode: 'read' });
+  expect(result).toMatchObject({ ok: true, paths: ['.nax/features/divide/SPEC-divide.md', '.nax/features/divide/spec.md'], ignored: [], specPresent: true });
+  if (!result.ok) throw new Error('publish failed');
+  expect(await git(repoDir, 'diff-tree', '--no-commit-id', '--name-status', '-r', result.sha))
+    .toBe('D\t.nax/features/divide/SPEC-divide.md\nA\t.nax/features/divide/spec.md');
+  expect(await git(repoDir, 'status', '--porcelain')).toBe('');
 });

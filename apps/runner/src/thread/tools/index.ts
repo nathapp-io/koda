@@ -4,12 +4,13 @@ import { loadSkillTool } from './load-skill';
 import { openWorktreeTool } from './open-worktree';
 import { readSkillFileTool } from './read-skill-file';
 import { searchRepoTool } from './search-repo';
+import { deleteDocTool } from './delete-doc';
 import type { ThreadToolContext } from './types';
 import { writeDocTool } from './write-doc';
 
 /** The thread agent's tools, in the order the agent sees them, as nax-agent embedder tools. */
 export function buildThreadTools(ctx: ThreadToolContext): EmbedderTool[] {
-  return [listFilesTool(ctx), searchRepoTool(ctx), loadSkillTool(ctx), readSkillFileTool(ctx), writeDocTool(ctx)];
+  return [listFilesTool(ctx), searchRepoTool(ctx), loadSkillTool(ctx), readSkillFileTool(ctx), writeDocTool(ctx), deleteDocTool(ctx)];
 }
 
 /**
@@ -24,5 +25,6 @@ export function buildProjectThreadTools(ctx: ThreadToolContext): EmbedderTool[] 
     ...skills,
     ...(ctx.openWorktree === undefined ? [] : [openWorktreeTool(ctx.openWorktree)]),
     writeDocTool(ctx),
+    deleteDocTool(ctx),
   ];
 }

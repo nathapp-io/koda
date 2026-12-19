@@ -271,7 +271,7 @@ afterEach(async () => {
 describe('ThreadJobRun koda tool session sets (US-006 AC-11, AC-12, AC-15, AC-16)', () => {
   test('US-006 kodaTools AC-11: a REPO session appends one proxy per descriptor after the base tools', async () => {
     expect(await openerToolNames(undefined, DESCRIPTORS, hostCaller()))
-      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', ...descriptorNames()]);
+      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', 'delete_doc', ...descriptorNames()]);
   });
 
   test('US-006 kodaTools AC-12: a PROJECT session appends one proxy per descriptor after the skill tools', async () => {
@@ -281,19 +281,19 @@ describe('ThreadJobRun koda tool session sets (US-006 AC-11, AC-12, AC-15, AC-16
 
   test('US-006 kodaTools AC-15: with no descriptors the kind\'s own tools are unchanged', async () => {
     expect(await openerToolNames(undefined, undefined, hostCaller()))
-      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc']);
+      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', 'delete_doc']);
     expect(await openerToolNames('PROJECT', undefined, hostCaller())).toEqual(['load_skill', 'read_skill_file']);
   });
 
   test('US-006 kodaTools AC-15: an empty descriptor list leaves the kind\'s own tools unchanged', async () => {
     expect(await openerToolNames(undefined, [], hostCaller()))
-      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc']);
+      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', 'delete_doc']);
     expect(await openerToolNames('PROJECT', [], hostCaller())).toEqual(['load_skill', 'read_skill_file']);
   });
 
   test('US-006 kodaTools AC-16: descriptors with no host caller leave the kind\'s own tools unchanged', async () => {
     expect(await openerToolNames(undefined, DESCRIPTORS, undefined))
-      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc']);
+      .toEqual(['list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', 'delete_doc']);
     expect(await openerToolNames('PROJECT', DESCRIPTORS, undefined)).toEqual(['load_skill', 'read_skill_file']);
   });
 
