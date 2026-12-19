@@ -976,7 +976,7 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
   }
 
   const outcome = (over: Partial<StoredOutcome> & { id: string }): StoredOutcome => ({
-    threadId: 'T', content: 'Job j1 (RUN f in acme/app) ended FAILED: boom. Cost $0.',
+    threadId: 'T', content: 'Job j1 (RUN f in acme/app) ended FAILED, reason "boom". Cost $0.',
     deliveredAt: null, deliveredMessageId: null, createdAt: new Date('2026-01-01T00:00:00.000Z'), ...over,
   });
 

@@ -17,6 +17,26 @@ export const THREAD_WAKE_TEXT = 'Koda: work you started has an update. Read the 
 /** Longest `stateReason` a job note carries; the rest is cut with `…`. */
 export const JOB_NOTE_REASON_MAX = 300;
 
+/** A-L3: free text as one JSON-quoted line; each run of control or line-separator characters becomes one space. */
+export function noteData(text: string): string {
+  let oneLine = '';
+  let inControlRun = false;
+  for (const character of text) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    const isControl = codePoint <= 0x1f
+      || (codePoint >= 0x7f && codePoint <= 0x9f)
+      || codePoint === 0x2028
+      || codePoint === 0x2029;
+    if (isControl) {
+      if (!inControlRun) oneLine += ' ';
+    } else {
+      oneLine += character;
+    }
+    inControlRun = isControl;
+  }
+  return JSON.stringify(oneLine);
+}
+
 export interface ThreadOutcomeRequester {
   type: 'USER' | 'AGENT';
   id: string;
@@ -53,7 +73,9 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
  */
 export function jobThreadNote(job: ThreadOutcomeJob, repo: { owner: string; name: string } | null): string {
   const label = repo ? `${repo.owner}/${repo.name}` : job.repoId;
-  const reason = job.stateReason === null || job.stateReason.length === 0 ? '' : `: ${cutJobNoteReason(job.stateReason)}`;
+  const reason = job.stateReason === null || job.stateReason.length === 0
+    ? ''
+    : `, reason ${noteData(cutJobNoteReason(job.stateReason))}`;
   const pr = job.resultPrUrl ? ` PR: ${job.resultPrUrl}` : '';
   return `Job ${job.id} (${job.command} ${job.feature} in ${label}) ended ${job.state}${reason}. Cost $${job.costSpentUsd}.${pr}`;
 }

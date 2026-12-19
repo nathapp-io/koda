@@ -27,7 +27,7 @@ describe('ThreadOutcomeSubscriber', () => {
     eventId: 'j1:3:thread',
     threadId: 't1',
     projectId: 'p1',
-    note: 'Job j1 (RUN f in acme/app) ended FAILED: checkout: no prd.json at ref. Cost $0.',
+    note: 'Job j1 (RUN f in acme/app) ended FAILED, reason "checkout: no prd.json at ref". Cost $0.',
     wake: false,
     requester: { type: 'USER', id: 'u1' },
   };

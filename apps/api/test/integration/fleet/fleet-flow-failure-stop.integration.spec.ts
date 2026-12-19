@@ -96,7 +96,7 @@ integration('fleet flow failure stop', () => {
     expect(events[0]?.projectId).toBe(projectId);
     expect(JSON.parse(events[0]?.payload ?? '{}')).toEqual({
       eventId: `${flow.id}:stopped`, threadId, projectId,
-      note: `Flow ${flow.id} (flow) stopped: internal_error — boom`,
+      note: `Flow ${flow.id} (flow) stopped: internal_error, detail "boom"`,
       wake: true, requester: { type: 'USER', id: creatorId },
     });
   });

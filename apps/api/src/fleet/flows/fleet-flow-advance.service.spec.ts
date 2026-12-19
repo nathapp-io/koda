@@ -1369,7 +1369,7 @@ describe('FleetFlowAdvanceService thread outcomes (US-006)', () => {
     expect(events[0]?.metadata).toEqual({ projectId: 'p1', eventId: 'flow-1:stopped' });
     expect(parseThreadOutcomePayload(events[0]?.payload)).toEqual({
       eventId: 'flow-1:stopped', threadId: 't1', projectId: 'p1',
-      note: 'Flow flow-1 (f) stopped: step_failed — PLAN failed',
+      note: 'Flow flow-1 (f) stopped: step_failed, detail "PLAN failed"',
       wake: true, requester: { type: 'USER', id: 'u1' },
     });
     expect(h.outbox.record).toHaveBeenCalledWith(expect.objectContaining({ type: 'fleet_flow_stopped' }));

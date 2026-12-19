@@ -2,6 +2,7 @@ import {
   FLEET_THREAD_OUTCOME,
   THREAD_WAKE_TEXT,
   jobThreadNote,
+  noteData,
   parseThreadOutcomePayload,
   type ThreadOutcomeJob,
   type ThreadOutcomePayload,
@@ -30,11 +31,42 @@ const PAYLOAD: ThreadOutcomePayload = {
   requester: { type: 'USER', id: 'u1' },
 };
 
+describe('noteData (A-L3)', () => {
+  it('AC-1: quotes text and replaces a newline with one space', () => {
+    expect(noteData('line one\nline two')).toBe('"line one line two"');
+  });
+
+  it('AC-2: replaces a run of carriage returns and newlines with one space', () => {
+    expect(noteData('a\r\n\r\nb')).toBe('"a b"');
+  });
+
+  it('AC-3: replaces Unicode line separators and control characters', () => {
+    expect(noteData('a\u2028b\u000bc')).toBe('"a b c"');
+  });
+
+  it('AC-4: JSON-escapes quotes inside the string', () => {
+    expect(noteData('say "hi"')).toBe('"say \\\"hi\\\""');
+  });
+});
+
 describe('jobThreadNote (US-003)', () => {
-  it('AC-1: names the job, its command and feature, the repo, the state, the reason and the cost', () => {
+  it('AC-5: names the job, its command and feature, the repo, the state, the quoted reason and the cost', () => {
     expect(jobThreadNote(FAILED_JOB, REPO)).toBe(
-      'Job j1 (RUN f in acme/app) ended FAILED: checkout: no prd.json at ref. Cost $0.',
+      'Job j1 (RUN f in acme/app) ended FAILED, reason "checkout: no prd.json at ref". Cost $0.',
     );
+  });
+
+  it('AC-6: truncates before replacing the newline and quoting the reason', () => {
+    const reason = `${'x'.repeat(9)}\n${'y'.repeat(291)}`;
+
+    expect(jobThreadNote({ ...FAILED_JOB, stateReason: reason }, REPO)).toBe(
+      `Job j1 (RUN f in acme/app) ended FAILED, reason "${'x'.repeat(9)} ${'y'.repeat(290)}…". Cost $0.`,
+    );
+  });
+
+  it('AC-7: keeps the note unchanged when the reason is empty', () => {
+    expect(jobThreadNote({ ...FAILED_JOB, stateReason: '' }, REPO))
+      .toBe('Job j1 (RUN f in acme/app) ended FAILED. Cost $0.');
   });
 
   it('AC-2: a COMPLETED job without a reason ends with its cost and the pull request link', () => {
@@ -52,7 +84,7 @@ describe('jobThreadNote (US-003)', () => {
 
     const note = jobThreadNote({ ...FAILED_JOB, stateReason: reason }, REPO);
 
-    expect(note).toBe(`Job j1 (RUN f in acme/app) ended FAILED: ${'x'.repeat(300)}…. Cost $0.`);
+    expect(note).toBe(`Job j1 (RUN f in acme/app) ended FAILED, reason "${'x'.repeat(300)}…". Cost $0.`);
     expect(note).not.toContain('tail');
   });
 
@@ -60,19 +92,19 @@ describe('jobThreadNote (US-003)', () => {
     const reason = 'y'.repeat(300);
 
     expect(jobThreadNote({ ...FAILED_JOB, stateReason: reason }, REPO)).toBe(
-      `Job j1 (RUN f in acme/app) ended FAILED: ${reason}. Cost $0.`,
+      `Job j1 (RUN f in acme/app) ended FAILED, reason "${reason}". Cost $0.`,
     );
   });
 
   it('falls back to the repo id when the repository row is gone', () => {
     expect(jobThreadNote(FAILED_JOB, null)).toBe(
-      'Job j1 (RUN f in r1) ended FAILED: checkout: no prd.json at ref. Cost $0.',
+      'Job j1 (RUN f in r1) ended FAILED, reason "checkout: no prd.json at ref". Cost $0.',
     );
   });
 
   it('carries this attempt\'s cost, not a carried total', () => {
     expect(jobThreadNote({ ...FAILED_JOB, costSpentUsd: '1.2500' }, REPO)).toBe(
-      'Job j1 (RUN f in acme/app) ended FAILED: checkout: no prd.json at ref. Cost $1.2500.',
+      'Job j1 (RUN f in acme/app) ended FAILED, reason "checkout: no prd.json at ref". Cost $1.2500.',
     );
   });
 });
