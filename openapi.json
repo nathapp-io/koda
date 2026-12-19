@@ -16908,7 +16908,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{ ok: true, version, created } or { ok: false, reason } — a domain refusal is data, not an HTTP error"
+            "description": "{ ok: true, version, created } or { ok: false, reason } for a draft, and { ok: true } or { ok: false, reason: 'no_worktree' } for a refusal report — a domain refusal is data, not an HTTP error"
           },
           "400": {
             "description": "Invalid leaseEpoch or malformed body"

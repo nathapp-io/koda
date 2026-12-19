@@ -26,7 +26,7 @@ export class RunnerThreadSpecVersionController {
   @Post(':jobId/thread-spec-versions')
   @HttpCode(200)
   @ApiOperation({ summary: 'Store one numbered spec draft of a thread worktree at the held job\'s lease (thread-spec-panel-flow US-002)' })
-  @ApiResponse({ status: 200, description: '{ ok: true, version, created } or { ok: false, reason } — a domain refusal is data, not an HTTP error' })
+  @ApiResponse({ status: 200, description: '{ ok: true, version, created } or { ok: false, reason } for a draft, and { ok: true } or { ok: false, reason: \'no_worktree\' } for a refusal report — a domain refusal is data, not an HTTP error' })
   @ApiResponse({ status: 400, description: 'Invalid leaseEpoch or malformed body' })
   @ApiResponse({ status: 401, description: 'Runner authentication failed' })
   @ApiResponse({ status: 404, description: 'No such job' })

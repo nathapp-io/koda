@@ -20,14 +20,17 @@ import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { NathApplication } from '@nathapp/nestjs-app';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
+import { PrismaService } from '@nathapp/nestjs-prisma';
 import { Prisma } from '../../../src/generated/prisma/client';
+import { PrismaThreadSpecVersionRepository } from '../../../src/fleet/threads/prisma-thread-spec-version.repository';
 import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { FLEET_CAPS, FleetHttpWorld, enrollRunner, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { seedThreadJobFor, type SeedThreadOptions, type ThreadJobSeed } from '../../helpers/thread-fixtures';
 import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
-import { fixtureDb } from '../../helpers/action-context';
+import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -521,5 +524,55 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     const res = await upload(runner.apiKey, s.jobId, { body: { repoId: '', ...AC1_BODY } }).expect(400);
 
     expect(res.body.message).toBe(sentence('threads.input.400', { reason: 'repoId' }));
+  });
+
+  /** US-002: a body carrying `refused` is the runner's report that it could not upload the spec file. */
+  const report = (refused: unknown) => ({ refused });
+
+  it('US-002 AC-1: a report on a thread with one live worktree answers ok and stores the refusal on it', async () => {
+    const s = await projectJobWithWorktree();
+
+    const res = await upload(runner.apiKey, s.jobId, {
+      body: report({ reason: 'too_large', bytes: 300_000 }),
+    }).expect(200);
+
+    expect(body(res)).toEqual({ ok: true });
+    const worktree = await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } });
+    expect(worktree.specRefusalReason).toBe('too_large');
+    expect(worktree.specRefusalBytes).toBe(300_000);
+    expect(worktree.specRefusedAt).not.toBeNull();
+    expect(worktree.latestSpecVersion).toBeNull();
+    expect(await specVersionsOf(s.worktreeId)).toEqual([]);
+  });
+
+  it('US-002 AC-2: the repository records the refusal columns and its own timestamp on the worktree', async () => {
+    const s = await projectJobWithWorktree();
+    const repo = new PrismaThreadSpecVersionRepository(app.get(TRANSACTION_MANAGER), app.get(PrismaService));
+
+    await withTestActor({ type: 'RUNNER', id: runner.runnerId }, async () =>
+      await app.get<ITransactionManager>(TRANSACTION_MANAGER).run(async () =>
+        await repo.setRefusal(s.worktreeId, { reason: 'too_large', bytes: 300_000 })));
+
+    const worktree = await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } });
+    expect(worktree.specRefusalReason).toBe('too_large');
+    expect(worktree.specRefusalBytes).toBe(300_000);
+    expect(worktree.specRefusedAt).toBeInstanceOf(Date);
+  });
+
+  it('US-002 AC-15: an accepted upload clears the refusal a report stored before it', async () => {
+    const s = await projectJobWithWorktree();
+
+    await upload(runner.apiKey, s.jobId, { body: report({ reason: 'not_text', bytes: 12 }) }).expect(200);
+    const refused = await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } });
+    expect(refused.specRefusalReason).toBe('not_text');
+    expect(refused.specRefusalBytes).toBe(12);
+
+    const res = await upload(runner.apiKey, s.jobId, { body: { repoId: world.repoId, ...AC1_BODY } }).expect(200);
+
+    expect(body<UploadAnswer>(res)).toEqual({ ok: true, version: 1, created: true });
+    const worktree = await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } });
+    expect(worktree.specRefusalReason).toBeNull();
+    expect(worktree.specRefusalBytes).toBeNull();
+    expect(worktree.specRefusedAt).toBeNull();
   });
 });

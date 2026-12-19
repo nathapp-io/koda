@@ -1,3 +1,5 @@
+import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
+
 /**
  * thread-spec-panel-flow US-002: the `ThreadSpecVersion` repository contract.
  *
@@ -75,6 +77,16 @@ export interface ThreadSpecVersionRepository {
   insert(row: NewThreadSpecVersion): Promise<ThreadSpecVersionRecord>;
   /** Sets the worktree's `latestSpecVersion`/`latestSpecSha256` mirror. The caller holds `lockLatest`'s lock. */
   setLatest(worktreeId: string, latest: { version: number; sha256: string }): Promise<void>;
+  /**
+   * spec-upload-refusal US-002: the worktree's one stored spec-upload refusal, or the clearing of it (`null`). Writes
+   * `specRefusalReason`, `specRefusalBytes` and `specRefusedAt`, the timestamp taken here; all three columns are null
+   * when `refusal` is null. Only the last refusal is kept. The caller holds `lockLatest`'s lock, so the refusal and
+   * the draft it belongs to serialize on the same worktree row.
+   */
+  setRefusal(
+    worktreeId: string,
+    refusal: { reason: ThreadSpecRefusalReason; bytes: number | null } | null,
+  ): Promise<void>;
   /**
    * thread-spec-panel-flow US-003: a worktree's stored drafts, newest first (by version), each without its text. The
    * whole history: the panel's purpose is reading older drafts too, so the implementation walks it in pages and no

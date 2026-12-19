@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService, AbstractPrismaRepository, type PrismaModelDelegate } from '@nathapp/nestjs-prisma';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
+import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { PrismaClient, ThreadSpecVersion as ThreadSpecVersionRow } from '../../generated/prisma/client';
 import type {
   NewThreadSpecVersion,
@@ -102,6 +103,23 @@ export class PrismaThreadSpecVersionRepository
     await this.prisma.client.threadWorktree.update({
       where: { id: worktreeId },
       data: { latestSpecVersion: latest.version, latestSpecSha256: latest.sha256 },
+    });
+  }
+
+  /**
+   * spec-upload-refusal US-002: one refusal (or the clearing of it) on the worktree row. The timestamp is taken here,
+   * so every caller records when the refusal reached the API; null clears all three columns together, so a worktree
+   * never holds a reason without the bytes and time it was measured at.
+   */
+  async setRefusal(
+    worktreeId: string,
+    refusal: { reason: ThreadSpecRefusalReason; bytes: number | null } | null,
+  ): Promise<void> {
+    await this.prisma.client.threadWorktree.update({
+      where: { id: worktreeId },
+      data: refusal === null
+        ? { specRefusalReason: null, specRefusalBytes: null, specRefusedAt: null }
+        : { specRefusalReason: refusal.reason, specRefusalBytes: refusal.bytes, specRefusedAt: new Date() },
     });
   }
 
