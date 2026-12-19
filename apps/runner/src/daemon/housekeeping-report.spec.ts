@@ -45,6 +45,20 @@ describe('HousekeepingReport (US-008)', () => {
     }
   });
 
+  test('#702 R-L2: after settle(400) or settle(413) the refused disk measurement is not sent again', () => {
+    for (const status of [400, 413]) {
+      const report = new HousekeepingReport();
+      report.record(removal('t1'));
+      report.setDiskUsage(usage(10));
+      expect(report.next()).toEqual({ removedWorktrees: [removal('t1')], diskUsage: usage(10) });
+      report.settle(status);
+      expect(report.next()).toBeUndefined();
+
+      report.setDiskUsage(usage(20));
+      expect(report.next()).toEqual({ removedWorktrees: [], diskUsage: usage(20) });
+    }
+  });
+
   test('AC-12: with 300 pending removals one request carries the first 256 and after settle(2xx) the next carries 44', () => {
     const report = new HousekeepingReport();
     const all = Array.from({ length: 300 }, (_, index) => removal(`t${index}`));

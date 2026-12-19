@@ -372,6 +372,26 @@ describe('US-008 daemon housekeeping wiring', () => {
     }
   });
 
+  test('#702 R-M1: stop() aborts the prune pass in flight and does not wait for it to finish its walk', async () => {
+    const f = await fixture();
+    let sawSignal: AbortSignal | undefined;
+    const spy = spyOn(threadPrune, 'pruneThreads').mockImplementation(async (input) => {
+      sawSignal = input.signal;
+      // A pass that would run for ever unless its signal stops it.
+      await new Promise<void>((resolve) => { input.signal?.addEventListener('abort', () => resolve(), { once: true }); });
+      return { removed: [] };
+    });
+    let daemon: DaemonHandle | undefined;
+    try {
+      daemon = await f.daemon({ tuning: { syncMinGapMs: 5, statusPollMs: 5, pruneIntervalMs: 600_000 } });
+      await waitFor(() => sawSignal !== undefined, { timeoutMs: 10_000 });
+      await daemon.stop();
+      expect(sawSignal?.aborted).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('review R-M1: a slow startup prune does not hold back the first sync; its removals and disk measurement ride a later sync and settle after 2xx', async () => {
     const f = await fixture();
     const removal = { threadId: 't1', repoId: 'r1', reason: 'idle' as const };

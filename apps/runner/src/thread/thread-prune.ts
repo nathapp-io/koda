@@ -34,6 +34,8 @@ export interface PruneThreadsInput {
   readonly idleTtlMs: number;
   /** US-008: true when an active journal job holds the clone `owner/name`; its clone is not gc'd. */
   readonly jobHoldsRepo: (repoKey: string) => boolean;
+  /** #702 R-M1: aborted when the runner stops; the worktree and clone phases stop between items. */
+  readonly signal?: AbortSignal;
   /**
    * Branch fix B2: receives the worktree phase's removals as soon as that phase reports them — before the clone
    * `git worktree prune`/`gc` and the skill-cache prune run. Those phases' failures are re-raised below, so a caller
@@ -81,6 +83,7 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
         ...(input.confirmDoneWorktree ? { confirmDoneWorktree: input.confirmDoneWorktree } : {}),
         currentActiveThreadIds: input.currentActiveThreadIds, idleTtlMs: input.idleTtlMs,
         nowMs: now().getTime(), log: input.log,
+        ...(input.signal ? { signal: input.signal } : {}),
       });
       removed.push(...result.removed);
       clones = result.clones;
@@ -94,6 +97,7 @@ export async function pruneThreads(input: PruneThreadsInput): Promise<PruneThrea
       await pruneAndGcClones({
         git, workspaceRoot: input.workspaceRoot, mutex: input.mutex,
         clones, jobHoldsRepo: input.jobHoldsRepo, log: input.log,
+        ...(input.signal ? { signal: input.signal } : {}),
       });
     } catch (error) {
       failures.push(error);

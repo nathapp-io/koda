@@ -26,6 +26,8 @@ export interface PruneThreadWorktreesInput {
   readonly idleTtlMs: number;
   readonly nowMs: number;
   readonly log: Pick<Logger, 'warn'>;
+  /** #702 R-M1: aborted when the runner stops; the pass examines no further entry. */
+  readonly signal?: AbortSignal;
 }
 
 export interface PruneThreadWorktreesResult {
@@ -230,6 +232,7 @@ export async function pruneThreadWorktrees(input: PruneThreadWorktreesInput): Pr
     const raw = meta?.['worktrees'];
     if (!Array.isArray(raw)) continue;
     for (const candidate of raw as readonly unknown[]) {
+      if (input.signal?.aborted) return { removed, clones: [...clones] };
       const entry = metaWorktree(candidate);
       if (entry === null) {
         input.log.warn('thread prune: skipped a malformed worktree entry', { threadId });

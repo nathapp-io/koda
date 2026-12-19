@@ -57,7 +57,7 @@ export class HousekeepingReport {
 
   /**
    * Applies the answer to the request `next()` built. 2xx drops the delivered removals and marks the sent
-   * measurement delivered; 400 and 413 drop the refused removals; no answer (null/undefined) or any other status
+   * measurement delivered; 400 and 413 drop the refused removals and measurement; no answer (null/undefined) or any other status
    * keeps the whole report pending.
    */
   settle(status: number | null | undefined): void {
@@ -70,7 +70,11 @@ export class HousekeepingReport {
       if (sent.diskUsage !== undefined && this.diskUsage === sent.diskUsage) this.diskDelivered = true;
       return;
     }
-    if (status === 400 || status === 413) this.dropSent(sent.removals);
+    if (status === 400 || status === 413) {
+      this.dropSent(sent.removals);
+      // #702 R-L2: a refused measurement is dropped like the removals, or every later sync would carry it again.
+      if (sent.diskUsage !== undefined && this.diskUsage === sent.diskUsage) this.diskDelivered = true;
+    }
   }
 
   /** Drops the sent removals (a prefix of the pending list), leaving anything recorded meanwhile pending. */

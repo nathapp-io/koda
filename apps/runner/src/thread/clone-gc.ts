@@ -15,6 +15,8 @@ export interface PruneAndGcClonesInput {
   /** True when an active job holds the clone `owner/name`; the journal read is live, rechecked under the key. */
   readonly jobHoldsRepo: (repoKey: string) => boolean;
   readonly log: Pick<Logger, 'warn'>;
+  /** #702 R-M1: aborted when the runner stops; no further clone is pruned or gc'd. */
+  readonly signal?: AbortSignal;
 }
 
 interface CloneDir {
@@ -61,6 +63,18 @@ async function findClones(workspaceRoot: string): Promise<CloneDir[]> {
   return found.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
+/** The `owner/name` key of a clone under the workspace root (owner may be a group/subgroup path); null outside it. */
+function cloneKeyOf(workspaceRoot: string, clone: string): string | null {
+  const parts = relative(resolve(workspaceRoot), resolve(clone)).split(sep);
+  if (parts.length < 2) return null;
+  try {
+    parts.forEach((part) => assertSegment('clone path', part));
+  } catch {
+    return null;
+  }
+  return parts.join('/');
+}
+
 /**
  * US-008, design §6.8: after the removal phase, `git worktree prune` runs on every clone a worktree was removed
  * from, then `git gc --auto --quiet` on every shared clone under the workspace root whose key is neither held by
@@ -69,14 +83,25 @@ async function findClones(workspaceRoot: string): Promise<CloneDir[]> {
  */
 export async function pruneAndGcClones(input: PruneAndGcClonesInput): Promise<void> {
   for (const clone of input.clones) {
+    if (input.signal?.aborted) return;
+    // #702 R-L5: the prune runs under the clone's key, like gc, so a worktree `add` still waiting for its `lock`
+    // is never pruned underneath a job or a session. A key that is busy is skipped: `git worktree remove` already
+    // dropped the registration this pass made stale, so the prune is only tidying.
+    const key = cloneKeyOf(input.workspaceRoot, clone);
+    if (key === null || input.mutex.isLocked(key) || input.jobHoldsRepo(key)) continue;
+    const release = await input.mutex.acquire(key);
     try {
+      if (input.jobHoldsRepo(key)) continue;
       const result = await input.git.run(['worktree', 'prune'], { cwd: clone });
       if (result.code !== 0) input.log.warn('git worktree prune failed', { clone, exitCode: result.code });
     } catch (error) {
       input.log.warn('git worktree prune failed', { clone, error: errorMessage(error) });
+    } finally {
+      release();
     }
   }
   for (const clone of await findClones(input.workspaceRoot)) {
+    if (input.signal?.aborted) return;
     if (input.mutex.isLocked(clone.key)) continue;
     if (input.jobHoldsRepo(clone.key)) continue;
     const release = await input.mutex.acquire(clone.key);

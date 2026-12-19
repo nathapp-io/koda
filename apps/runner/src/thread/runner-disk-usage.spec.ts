@@ -47,4 +47,12 @@ describe('runner disk usage (US-008)', () => {
       await chmod(locked, 0o700);
     }
   });
+
+  test('#702 R-M1: an aborted measurement rejects instead of reporting a partial total', async () => {
+    const homeDir = await tmp.make('disk-abort-home');
+    const workspaceRoot = await tmp.make('disk-abort-ws');
+    const abort = new AbortController();
+    abort.abort();
+    await expect(measureDiskUsage(homeDir, workspaceRoot, undefined, abort.signal)).rejects.toThrow();
+  });
 });

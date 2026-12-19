@@ -12,11 +12,13 @@ const yieldToEventLoop = (): Promise<void> => new Promise<void>((resolve) => { s
  * the walk cannot read is skipped, so one unreadable thread directory never fails the measurement — the total is
  * simply the files this runner could see.
  */
-async function directoryBytes(root: string): Promise<number> {
+async function directoryBytes(root: string, signal?: AbortSignal): Promise<number> {
   let total = 0;
   const pending = [root];
   while (pending.length > 0) {
     await yieldToEventLoop();
+    // #702 R-M1: a stopping runner abandons the walk; a partial total is never reported.
+    signal?.throwIfAborted();
     const dir = pending.pop() as string;
     let entries: Dirent[];
     try {
@@ -46,8 +48,10 @@ async function directoryBytes(root: string): Promise<number> {
  * clones under `workspaceRoot`. Reported to the server with the pending removals so the web can show the disk
  * this runner holds; the walk is asynchronous and skips anything it cannot read rather than failing.
  */
-export async function measureDiskUsage(homeDir: string, workspaceRoot: string, now: Now = systemNow): Promise<RunnerDiskUsage> {
-  const threadsBytes = await directoryBytes(join(homeDir, 'threads'));
-  const workspaceBytes = await directoryBytes(workspaceRoot);
+export async function measureDiskUsage(
+  homeDir: string, workspaceRoot: string, now: Now = systemNow, signal?: AbortSignal,
+): Promise<RunnerDiskUsage> {
+  const threadsBytes = await directoryBytes(join(homeDir, 'threads'), signal);
+  const workspaceBytes = await directoryBytes(workspaceRoot, signal);
   return { threadsBytes, workspaceBytes, measuredAt: now().toISOString() };
 }

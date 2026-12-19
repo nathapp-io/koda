@@ -386,6 +386,9 @@ async function startOwnedDaemon(
         .flatMap((job) => (job.assign.thread ? [job.assign.thread.threadId] : [])),
     ]);
   const client = new ServerClient({ serverUrl: config.serverUrl, apiKey: identity.apiKey, fetchFn: options.fetchFn, syncTimeoutMs: tuning.syncTimeoutMs });
+  // #702 R-M1: aborted by stop(), so a pass in flight stops between worktrees, clones and directories instead of
+  // holding the shutdown for its whole walk.
+  const housekeepingAbort = new AbortController();
   const pruneThreadAssets = async (): Promise<void> => {
     try {
       await pruneProjectCode({
@@ -405,6 +408,7 @@ async function startOwnedDaemon(
         activeThreadIds: [...currentActiveThreadIds()],
         mutex, doneWorktrees: offered, currentActiveThreadIds, idleTtlMs: tuning.threadWorktreeIdleTtlMs,
         confirmDoneWorktree: async (worktree) => (await client.checkDoneWorktree(worktree)).eligible === true,
+        signal: housekeepingAbort.signal,
         // US-008: a clone an active job holds is left alone; the journal is read again under each clone's key.
         jobHoldsRepo: (repoKey) => journal.activeJobs().some((job) => job.repoKey === repoKey),
         // Review B2: record the removals the moment the worktree phase reports them. A later phase of the pass can
@@ -422,9 +426,9 @@ async function startOwnedDaemon(
       }
     }
     try {
-      housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now));
+      housekeepingReport.setDiskUsage(await measureDiskUsage(home.dir, config.workspaceRoot, now, housekeepingAbort.signal));
     } catch (error) {
-      log.warn('disk usage measurement failed', { error: errorMessage(error) });
+      if (!housekeepingAbort.signal.aborted) log.warn('disk usage measurement failed', { error: errorMessage(error) });
     }
   };
   // Review R-M1: the startup pass (archived prune, idle checks, `git gc --auto`, the disk walk) runs beside the sync
@@ -621,6 +625,7 @@ async function startOwnedDaemon(
   const stopTimers = (): void => { for (const timer of timers) clearInterval(timer); };
   opened.push(async () => {
     stopTimers();
+    housekeepingAbort.abort();
     await Promise.all(housekeeping.values());
   });
 
@@ -630,6 +635,7 @@ async function startOwnedDaemon(
     if (crashed) return stopping ?? Promise.resolve();
     stopping ??= (async () => {
       stopTimers();
+      housekeepingAbort.abort();   // #702 R-M1: a prune pass in flight stops at its next item rather than finishing
       loop.stop();
       stopNeedListener();
       stopThreadIdleListener();

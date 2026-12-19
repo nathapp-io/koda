@@ -598,11 +598,13 @@ export class ThreadSpecUploader {
       if (!answer.ok) return;
       this.reported.set(key, { reason, ...(reportedBytes === undefined ? {} : { bytes: reportedBytes }) });
       this.acknowledged.delete(key);
-    } catch {
+    } catch (error) {
+      // #702 R-L4: name the cause, as the upload path's warning does.
       this.options.log.warn('thread spec refusal report failed', {
         jobId: this.options.jobId,
         feature: target.feature,
         ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
+        error: errorMessage(error),
       });
     }
   }
