@@ -29942,6 +29942,30 @@
             "type": "string",
             "nullable": true
           },
+          "specRefusal": {
+            "type": "object",
+            "nullable": true,
+            "description": "The most recently refused spec upload, or null when no refusal is stored",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "too_large",
+                  "not_text",
+                  "unreadable",
+                  "hash_mismatch"
+                ]
+              },
+              "bytes": {
+                "type": "number",
+                "nullable": true
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
           "unpublished": {
             "type": "boolean",
             "description": "Whether the checkout holds work the owner has not published: a live worktree with written paths, or whose newest draft differs from the published spec (worktree-cleanup US-004)"
@@ -29990,6 +30014,7 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "specRefusal",
           "unpublished",
           "removedAt",
           "removedReason",

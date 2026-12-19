@@ -49,6 +49,7 @@ interface WorktreeBody {
   unpublished: boolean;
   removedAt: string | null;
   removedReason: 'pr_done' | 'idle' | null;
+  specRefusal: { reason: string; bytes: number | null; at: string } | null;
 }
 
 describeIntegration('thread worktrees (PG, US-002)', () => {
@@ -343,6 +344,28 @@ describeIntegration('thread worktrees (PG, US-002)', () => {
       { repoId: second.id, removedAt: '2026-10-16T10:00:00.000Z', removedReason: 'pr_done' },
       { repoId: third.id, removedAt: '2026-10-17T09:00:00.000Z', removedReason: 'idle' },
     ]);
+  });
+
+  it('AC-6: thread detail answers the stored refusal with the ISO timestamp', async () => {
+    const project = await seedProjectRepo('refusal-detail');
+    const thread = data<{ id: string }>(await createThread(project.slug, {
+      kind: 'PROJECT', title: 'Refused spec upload', backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    const storedSpecRefusedAt = new Date('2026-12-19T08:00:00.000Z');
+    await prisma.threadWorktree.create({ data: {
+      threadId: thread.id, repoId: project.repoId, feature: 'refused', baseRef: 'main',
+      specPath: '.nax/features/refused/spec.md', specRefusalReason: 'not_text',
+      specRefusalBytes: 12, specRefusedAt: storedSpecRefusedAt,
+    } });
+
+    const response = data<{ worktrees: WorktreeBody[] }>(
+      await request(server).get(`/api/projects/${project.slug}/threads/${thread.id}`).set(asDev()).expect(200),
+    );
+
+    expect(response.worktrees).toHaveLength(1);
+    expect(response.worktrees[0]?.specRefusal).toEqual({
+      reason: 'not_text', bytes: 12, at: storedSpecRefusedAt.toISOString(),
+    });
   });
 
   it('US-004 AC-9: the thread read answers unpublished true for a live worktree with written paths', async () => {
