@@ -3,7 +3,12 @@ import { access, lstat, open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { isStorableRecordText, type ThreadSpecVersionUploadResponse } from '@nathapp/fleet-protocol';
+import {
+  isStorableRecordText,
+  type ThreadSpecRefusalReportResponse,
+  type ThreadSpecRefusedReason,
+  type ThreadSpecVersionUploadResponse,
+} from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import type { Logger } from '../logger';
 import { featureDirFor } from '../paths/safe-segment';
@@ -45,10 +50,21 @@ export interface ThreadSpecUploadCall {
 /** The upload route, as the uploader calls it: production is `ServerClient.uploadThreadSpecVersion`. */
 export type UploadThreadSpecVersionFn = (call: ThreadSpecUploadCall) => Promise<ThreadSpecVersionUploadResponse>;
 
+/** The refusal-report route, without its transport AbortSignal. */
+export type ReportThreadSpecRefusalFn = (call: {
+  readonly jobId: string;
+  readonly leaseEpoch: number;
+  readonly repoId?: string;
+  readonly reason: ThreadSpecRefusedReason;
+  readonly bytes?: number;
+}) => Promise<ThreadSpecRefusalReportResponse>;
+
 export interface ThreadSpecUploaderOptions {
   readonly jobId: string;
   readonly leaseEpoch: number;
   readonly upload: UploadThreadSpecVersionFn;
+  /** Optional endpoint for reporting file refusals; absent on older host wiring. */
+  readonly report?: ReportThreadSpecRefusalFn;
   /**
    * The worktrees to read, called on every pass: a PROJECT session passes its live `ProjectWorktreeSet`, so a
    * worktree opened mid-session is covered without the run wiring it again.
@@ -412,6 +428,8 @@ async function readBounded(handle: FileHandle, expectedSize: number): Promise<Bu
 export class ThreadSpecUploader {
   /** The last SHA-256 the API acknowledged, per worktree: its `repoId`, or `''` for a REPO session's one worktree. */
   private readonly acknowledged = new Map<string, string>();
+  /** Last refusal answered successfully by the API, one slot per worktree. */
+  private readonly reported = new Map<string, { reason: ThreadSpecRefusedReason; bytes?: number }>();
   /** R-L1: the refusals already warned about, so a spec that stays too large or unstorable warns once, not every turn. */
   private readonly warned = new Set<string>();
   /** The tail of this job's pass chain: every pass is started after the one before it has settled. */
@@ -503,6 +521,10 @@ export class ThreadSpecUploader {
     }
     if (!opened.ok) {
       this.logRefusal(opened, fields, target);
+      if (opened.reason === 'too-large') await this.reportRefusal(target, 'too_large', opened.bytes);
+      else if (opened.reason === 'symlink' || opened.reason === 'not-file' || opened.reason === 'refused-path') {
+        await this.reportRefusal(target, 'unreadable');
+      }
       return;
     }
     let bytes: Buffer;
@@ -524,6 +546,7 @@ export class ThreadSpecUploader {
     const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
     if (!isStorableRecordText(content)) {
       this.warnOnce(target, `not-storable:${sha256}`, 'thread spec is not storable text', fields);
+      await this.reportRefusal(target, 'not_text', bytes.byteLength);
       return;
     }
     const key = target.repoId ?? '';
@@ -533,6 +556,7 @@ export class ThreadSpecUploader {
         jobId: this.options.jobId, leaseEpoch: this.options.leaseEpoch, sha256, content,
         ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
       });
+      this.reported.delete(key);
       if (answer.ok) {
         this.acknowledged.set(key, sha256);
         return;
@@ -540,6 +564,33 @@ export class ThreadSpecUploader {
       this.options.log.warn('thread spec upload refused', { ...fields, reason: answer.reason, sha256 });
     } catch (error) {
       this.options.log.warn('thread spec upload failed', { ...fields, error: errorMessage(error) });
+    }
+  }
+
+  /** Reports a distinct refusal until the API acknowledges it; failures never interrupt this pass chain. */
+  private async reportRefusal(target: ThreadSpecTarget, reason: ThreadSpecRefusedReason, bytes?: number): Promise<void> {
+    const report = this.options.report;
+    if (report === undefined) return;
+    const key = target.repoId ?? '';
+    const previous = this.reported.get(key);
+    if (previous?.reason === reason && previous.bytes === bytes) return;
+    try {
+      const answer = await report({
+        jobId: this.options.jobId,
+        leaseEpoch: this.options.leaseEpoch,
+        ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
+        reason,
+        ...(bytes === undefined ? {} : { bytes }),
+      });
+      if (!answer.ok) return;
+      this.reported.set(key, { reason, ...(bytes === undefined ? {} : { bytes }) });
+      this.acknowledged.delete(key);
+    } catch {
+      this.options.log.warn('thread spec refusal report failed', {
+        jobId: this.options.jobId,
+        feature: target.feature,
+        ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
+      });
     }
   }
 
