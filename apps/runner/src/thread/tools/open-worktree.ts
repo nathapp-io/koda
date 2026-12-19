@@ -69,7 +69,8 @@ async function open(ctx: OpenWorktreeToolContext, input: unknown): Promise<Threa
 
   const target = answer.worktree;
   const name = `${target.owner}/${target.name}`;
-  const opened = `Opened ${name} on feat/${target.feature} at worktrees/${target.owner}/${target.name}.`;
+  // #692: the result names the one file koda reads as this feature's spec.
+  const opened = `Opened ${name} on feat/${target.feature} at worktrees/${target.owner}/${target.name}. Its spec, if one is wanted, is .nax/features/${target.feature}/spec.md (write_doc with repo ${name}).`;
   // Already prepared in this session: nothing to prepare, and no second registration in the shared clone.
   if (ctx.worktrees.find(name) !== undefined) return { content: opened };
 
@@ -120,7 +121,7 @@ export function openWorktreeTool(ctx: OpenWorktreeToolContext): ThreadTool {
       type: 'object',
       properties: {
         repo: { type: 'string', description: 'Repository as owner/name, from list_repos.' },
-        feature: { type: 'string', description: 'Feature the checkout is for: its branch is feat/<feature> and its .nax/features/<feature>/ directory is writable.' },
+        feature: { type: 'string', description: 'Feature the checkout is for: its branch is feat/<feature> and its .nax/features/<feature>/ directory is writable. The feature spec is .nax/features/<feature>/spec.md.' },
         baseRef: { type: 'string', description: 'Branch or ref to start from; default the repository default branch.' },
       },
       required: ['repo', 'feature'],
