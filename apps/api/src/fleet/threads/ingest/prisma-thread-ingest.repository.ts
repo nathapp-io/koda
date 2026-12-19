@@ -915,7 +915,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: THREAD_WITH_WORKTREES });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
     // Review A-L1: a removed row (cleanup pass) has no checkout to have written or published anything.
-    const worktrees = (thread.worktrees ?? []).filter((row) => row.removedAt === null).map(mapThreadWorktree);
+    const worktrees = (thread.worktrees ?? []).filter((row) => !row.removedAt).map(mapThreadWorktree);
     const worktree = line.repoId !== undefined ? worktrees.find((row) => row.repoId === line.repoId) : worktrees.length === 1 ? worktrees[0] : undefined;
     if (!worktree) {
       this.logger.warn('thread ingest: write line has no worktree');
