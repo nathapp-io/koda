@@ -96,6 +96,7 @@ function chooseWorktree(repoId: string): void {
 
     <p
       v-if="refusalNotice"
+      role="status"
       class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
       data-testid="spec-upload-refused"
     >
@@ -139,6 +140,10 @@ function chooseWorktree(repoId: string): void {
     </p>
 
     <div v-else-if="tab === 'spec'" role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-spec">
+      <!-- #702 W-L5: a reload keeps the shown draft until the newer one arrives; say that it is being replaced. -->
+      <p v-if="loading && latest !== null" role="status" class="text-xs text-muted-foreground" data-testid="spec-refreshing">
+        {{ t('fleet.threads.specPanel.refreshing') }}
+      </p>
       <p v-if="latest === null" class="text-xs text-muted-foreground" data-testid="spec-pane-empty">
         {{ loading ? t('fleet.threads.specPanel.loading') : t('fleet.threads.specPanel.empty') }}
       </p>

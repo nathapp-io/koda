@@ -383,6 +383,8 @@ describe('US-006 worktree refusal notice', () => {
     const notice = m.app.one('[data-testid="thread-worktree-spec-refused"]')
     expect(notice).toBeDefined()
     expect(m.app.textOf(notice as FakeNode)).toBe('The spec file is too large to show (293 KiB, limit 256 KiB).')
+    // #702 W-L4: the notice is a status line.
+    expect(notice?.props.role).toBe('status')
     m.app.unmount()
   })
 
@@ -494,6 +496,8 @@ describe('worktree-cleanup US-009: the worktree row states', () => {
     const row = m.row(0)
 
     expect(m.app.textOf(row)).toContain('Removed: idle 14 days')
+    // #702 W-L4: the removed notice is a status line.
+    expect(m.app.one('[data-testid="thread-worktree-removed"]', row)?.props.role).toBe('status')
     expect(m.app.textOf(row)).not.toContain('Removed: feature done')
     m.app.unmount()
   })

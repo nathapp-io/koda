@@ -13,3 +13,6 @@ Pre-0.5.15 review fixes:
 - An unchanged spec upload writes nothing when no refusal is stored.
 - The archive dialog reopened after an unpublished-work refusal always offers "Archive anyway".
 - A refusal notice never shows "NaN KiB".
+- Runner housekeeping: stopping aborts a cleanup pass in flight, a refused disk measurement is not resent, `git worktree prune` runs under the clone lock, and a failed refusal report logs its cause.
+- API: spec retention spares the draft published just before an upload, and `diskUsage.measuredAt` must be an ISO date-time.
+- Web: refusal and removed notices are status lines, the spec panel says "Updating…" while a newer draft loads, the Disk warning has text and not only colour, an agent's live session gets its own reason, and an archived thread's cap and role inputs are disabled.

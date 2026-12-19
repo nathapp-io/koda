@@ -54,8 +54,8 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       <code class="rounded bg-muted px-1.5 py-0.5 text-xs" data-testid="thread-worktree-branch">{{ t('fleet.threads.worktrees.branch', { feature: props.worktree.feature }) }}</code>
       <span class="text-xs text-muted-foreground" data-testid="thread-worktree-written">{{ t('fleet.threads.worktrees.writtenFiles', { count: props.worktree.writtenPaths.length }) }}</span>
       <!-- worktree-cleanup US-009: a removed worktree says why it went and offers nothing to act on. -->
-      <span v-if="worktreeRemoved(props.worktree)" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
-      <span v-if="refusalNotice" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-spec-refused">{{ t(refusalNotice.key, refusalNotice.params ?? {}) }}</span>
+      <span v-if="worktreeRemoved(props.worktree)" role="status" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
+      <span v-if="refusalNotice" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-spec-refused">{{ t(refusalNotice.key, refusalNotice.params ?? {}) }}</span>
     </header>
     <FleetThreadsThreadPrStatus
       :slug="props.slug"

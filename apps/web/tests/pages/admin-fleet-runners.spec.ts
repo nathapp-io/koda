@@ -7,7 +7,7 @@ import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 import { useFleetRunners } from '../../composables/useFleetRunners'
 import type { FleetPage, FleetRunner } from '../../lib/fleet-types'
-import type { Mounted } from '../helpers/mount-sfc'
+import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 
 const NOW = '2026-10-01T12:00:00.000Z'
 
@@ -344,9 +344,26 @@ describe('worktree-cleanup US-009: the runner Disk column', () => {
 
     const cells = app.find('[data-testid="fleet-runner-disk"]')
     expect(cells).toHaveLength(2)
-    expect(app.textOf(cells[0])).toBe('25.0 GiB')
-    expect(app.textOf(cells[1])).toBe('25.0 GiB')
+    // #702 W-L6: the warning cell also carries screen-reader text, so the value is read from its own span.
+    const value = (cell: FakeNode): string => app.textOf(app.one('[data-testid="fleet-runner-disk-value"]', cell) as FakeNode)
+    expect(value(cells[0])).toBe('25.0 GiB')
+    expect(value(cells[1])).toBe('25.0 GiB')
     expect(String(cells[0].props.class)).toContain('text-status-review')
+    unmount()
+  })
+
+  test('#702 W-L6: the warning is not shown by colour alone', async () => {
+    const { app, settle, unmount } = mountRunners({
+      get: jest.fn(async () => pageOf([runner('alpha', { diskUsage: disk(25 * GIB, 0) }), runner('beta', { diskUsage: disk(GIB, 0) })])),
+    })
+    await settle()
+
+    const [high, low] = app.find('[data-testid="fleet-runner-disk"]')
+    expect(high.props.title).toBe('High disk use')
+    const marker = app.one('[data-testid="fleet-runner-disk-high"]', high)
+    expect(marker && app.textOf(marker)).toBe('High disk use')
+    expect(low.props.title).toBeUndefined()
+    expect(app.one('[data-testid="fleet-runner-disk-high"]', low)).toBeUndefined()
     unmount()
   })
 

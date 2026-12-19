@@ -132,7 +132,8 @@ onBeforeUnmount(polling.stop)
             </TableCell>
             <TableCell>{{ runner.capacity }}</TableCell>
             <!-- worktree-cleanup US-009: one GiB figure (threads plus workspace clones), a dash before the first report. -->
-            <TableCell :class="isRunnerDiskWarning(runner.diskUsage) ? 'whitespace-nowrap font-medium text-status-review' : 'whitespace-nowrap'" data-testid="fleet-runner-disk">{{ formatRunnerDisk(runner.diskUsage) }}</TableCell>
+            <!-- #702 W-L6: the warning carries text (title + screen-reader text), not only its colour. -->
+            <TableCell :class="isRunnerDiskWarning(runner.diskUsage) ? 'whitespace-nowrap font-medium text-status-review' : 'whitespace-nowrap'" :title="isRunnerDiskWarning(runner.diskUsage) ? t('fleet.runners.table.diskHigh') : undefined" data-testid="fleet-runner-disk"><span data-testid="fleet-runner-disk-value">{{ formatRunnerDisk(runner.diskUsage) }}</span><span v-if="isRunnerDiskWarning(runner.diskUsage)" class="sr-only" data-testid="fleet-runner-disk-high">{{ t('fleet.runners.table.diskHigh') }}</span></TableCell>
             <TableCell><FleetRunnerCapabilityChips :capabilities="runner.capabilities" :now="now" /></TableCell>
             <TableCell><FleetAge :iso="runner.lastSeenAt" :now="now" mode="ago" /></TableCell>
             <TableCell>
