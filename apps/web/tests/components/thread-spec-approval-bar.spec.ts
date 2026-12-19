@@ -134,6 +134,32 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     app.unmount()
   })
 
+  test('#700: an archived thread disables Publish with the archived reason', async () => {
+    const rows = [wt('r1', { writtenPaths: ['spec.md'] })]
+    const publish = jest.fn(async (_repoId: string) => ({ ok: true }))
+    const { app } = await mount({ rows, publish, thread: thread(rows, { status: 'ARCHIVED', archivedAt: '2026-12-19T10:00:00.000Z' }) })
+    const button = app.one('[data-testid="bundle-action"]')
+    expect(app.textOf(button as FakeNode)).toContain('Publish specs')
+    expect(button?.props.disabled).toBe(true)
+    expect(app.textOf(app.one('[data-testid="bundle-action-reason"]') as FakeNode)).toBe('This thread is archived, so its specs cannot be published or started.')
+    expect(button?.props['aria-describedby']).toBe('bundle-action-reason')
+    expect(button?.props.title).toBe('This thread is archived, so its specs cannot be published or started.')
+    await click(button)
+    expect(publish).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('#700: an archived thread disables Start with the archived reason, ahead of other reasons', async () => {
+    const { app, post } = await mount({ keys: [], flowRecords: Vue.ref([{ id: 'f', repoId: 'r1', state: 'RUNNING' }]), thread: thread([wt('r1')], { status: 'ARCHIVED', archivedAt: '2026-12-19T10:00:00.000Z' }) })
+    const button = app.one('[data-testid="bundle-action"]')
+    expect(app.textOf(button as FakeNode)).toContain('Approve & start flow')
+    expect(button?.props.disabled).toBe(true)
+    expect(app.textOf(app.one('[data-testid="bundle-action-reason"]') as FakeNode)).toBe('This thread is archived, so its specs cannot be published or started.')
+    await click(button)
+    expect(post).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
   test('AC-14: an enabled action has no blocked reason or aria-describedby', async () => {
     const { app } = await mount()
     expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)

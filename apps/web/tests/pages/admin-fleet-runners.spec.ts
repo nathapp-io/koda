@@ -350,6 +350,18 @@ describe('worktree-cleanup US-009: the runner Disk column', () => {
     unmount()
   })
 
+  test('the disk value never wraps, with or without the warning tone', async () => {
+    const { app, settle, unmount } = mountRunners({
+      get: jest.fn(async () => pageOf([runner('alpha', { diskUsage: disk(25 * GIB, 0) }), runner('beta', { diskUsage: disk(GIB, 0) })])),
+    })
+    await settle()
+
+    const cells = app.find('[data-testid="fleet-runner-disk"]')
+    expect(cells).toHaveLength(2)
+    for (const cell of cells) expect(String(cell.props.class)).toContain('whitespace-nowrap')
+    unmount()
+  })
+
   test('the header names the column and a runner below the threshold shows its sum with no warning tone', async () => {
     const { app, settle, unmount } = mountRunners({
       get: jest.fn(async () => pageOf([runner('alpha', { diskUsage: disk(GIB, 536_870_912) })])),
