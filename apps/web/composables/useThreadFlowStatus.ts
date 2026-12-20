@@ -17,6 +17,16 @@ const POLLING_KINDS: readonly string[] = ['running', 'needs', 'waiting_merge']
 
 /** Per thread, so two consumers of one thread join one flow list and overview read. */
 const inflight = new Map<string, Promise<void>>()
+/** Per thread, bumped when a read must no longer commit (its permission was revoked). */
+const generations = new Map<string, number>()
+
+const generationOf = (key: string): number => generations.get(key) ?? 0
+
+/** Drops any in-flight read's result: a read started before this call cannot write status. */
+function invalidate(key: string): void {
+  generations.set(key, generationOf(key) + 1)
+  inflight.delete(key)
+}
 
 /**
  * US-003: the thread page's shared flow status. State lives in Nuxt's shared `useState`, and
@@ -29,16 +39,18 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
   const fleetFlows = useFleetFlows(slug)
   const { permissions } = useProjectPermissions(slug)
 
-  async function read(): Promise<void> {
+  async function read(generation: number): Promise<void> {
+    const stale = (): boolean => generationOf(key) !== generation
     if (!permissions.value.has(FLOW_READ)) {
       status.value = null
       return
     }
     await threadFlows.load()
+    if (stale()) return
     const flows = threadFlows.records.value
     const base = threadFlowStatus(flows, [])
     if (base === null) {
-      status.value = null
+      if (!stale() && permissions.value.has(FLOW_READ)) status.value = null
       return
     }
     let jobs: FleetFlowJobDto[] = []
@@ -48,13 +60,15 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
       // An unreadable overview leaves the list-derived status with no current job or step start.
       jobs = []
     }
+    if (stale() || !permissions.value.has(FLOW_READ)) return
     status.value = threadFlowStatus(flows, jobs)
   }
 
   function refresh(): Promise<void> {
     const pending = inflight.get(key)
     if (pending) return pending
-    const request: Promise<void> = read().finally(() => {
+    const generation = generationOf(key)
+    const request: Promise<void> = read(generation).finally(() => {
       if (inflight.get(key) === request) inflight.delete(key)
     })
     inflight.set(key, request)
@@ -136,7 +150,10 @@ export function useThreadFlowStatusDriver(
 
   watch(canRead, (held, before) => {
     if (held && !before) schedule()
-    else if (!held && before) status.value = null
+    else if (!held && before) {
+      invalidate(`${slug}:${threadId}`)
+      status.value = null
+    }
   })
 
   function notifyFleetJob(): void {

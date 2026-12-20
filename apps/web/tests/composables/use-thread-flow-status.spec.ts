@@ -105,6 +105,7 @@ const listCalls = (get: jest.Mock): number =>
 
 const settle = async (): Promise<void> => {
   await jest.advanceTimersByTimeAsync(0)
+  for (let i = 0; i < 6; i++) await Promise.resolve()
   await Vue.nextTick()
 }
 
@@ -478,6 +479,62 @@ describe('useThreadFlowStatusDriver', () => {
     expect(status.value?.kind).toBe('running')
 
     h.canRead.value = false
+    await Vue.nextTick()
+
+    expect(status.value).toBeNull()
+    unmount()
+  })
+
+  // F1 (review round 1): a read that was already in flight when the permission was revoked must
+  // not write status back afterwards.
+  test('F1: revoking fleet.flow.read while the list read is pending keeps status null', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-f1-list'
+    let releaseList!: (value: unknown) => void
+    const get = jest.fn((path: string): Promise<unknown> => path.endsWith('/overview')
+      ? Promise.resolve(overview())
+      : new Promise((resolve) => { releaseList = resolve }))
+    const h = install({ get, held: true })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(listCalls(get)).toBe(1)
+
+    h.canRead.value = false
+    await Vue.nextTick()
+    expect(status.value).toBeNull()
+
+    releaseList(page([flow()]))
+    await settle()
+    await Vue.nextTick()
+
+    expect(status.value).toBeNull()
+    unmount()
+  })
+
+  test('F1: revoking fleet.flow.read while the overview read is pending keeps status null', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-f1-overview'
+    let releaseOverview!: (value: unknown) => void
+    const get = jest.fn((path: string): Promise<unknown> => path.endsWith('/overview')
+      ? new Promise((resolve) => { releaseOverview = resolve })
+      : Promise.resolve(page([flow()])))
+    const h = install({ get, held: true })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value).toBeNull()
+
+    h.canRead.value = false
+    await Vue.nextTick()
+    expect(status.value).toBeNull()
+
+    releaseOverview(overview())
+    await settle()
     await Vue.nextTick()
 
     expect(status.value).toBeNull()
