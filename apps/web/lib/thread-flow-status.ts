@@ -1,5 +1,5 @@
 import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
-import { isLiveFlow } from '~/lib/fleet-flows'
+import { isLiveFlow, openQuestions } from '~/lib/fleet-flows'
 
 export type FlowStatusKind = 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done'
 export type FlowStage = 'SPEC_REVIEW' | 'PLAN' | 'RUN' | 'REVIEW'
@@ -24,6 +24,32 @@ export interface ThreadFlowStatus {
   liveCount: number
 }
 
+const FINISHED_FEATURE_STATES = new Set(['READY', 'MERGED', 'COMPLETED'])
+
+export function flowStageOf(step: string | null): FlowStage | null {
+  switch (step) {
+    case 'SPEC_REVIEW': return 'SPEC_REVIEW'
+    case 'PLAN':
+    case 'PRD_REVIEW': return 'PLAN'
+    case 'RUN': return 'RUN'
+    case 'REVIEW':
+    case 'RULE':
+    case 'FIX': return 'REVIEW'
+    default: return null
+  }
+}
+
+function queuedAtMillis(job: FleetFlowJobDto): number {
+  const parsed = Date.parse(job.queuedAt)
+  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed
+}
+
+function newestJob(jobs: readonly FleetFlowJobDto[]): FleetFlowJobDto | undefined {
+  return jobs.reduce<FleetFlowJobDto | undefined>((newest, candidate) =>
+    newest === undefined || queuedAtMillis(candidate) > queuedAtMillis(newest) ? candidate : newest,
+  undefined)
+}
+
 function createdAtMillis(flow: FleetFlowDto): number {
   const parsed = Date.parse(flow.createdAt)
   return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed
@@ -39,7 +65,7 @@ function kindOf(state: string): FlowStatusKind {
   }
 }
 
-export function threadFlowStatus(flows: readonly FleetFlowDto[], _jobs: readonly FleetFlowJobDto[]): ThreadFlowStatus | null {
+export function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly FleetFlowJobDto[]): ThreadFlowStatus | null {
   if (flows.length === 0) return null
 
   const liveFlows = flows.filter(({ state }) => isLiveFlow(state))
@@ -48,22 +74,43 @@ export function threadFlowStatus(flows: readonly FleetFlowDto[], _jobs: readonly
     createdAtMillis(candidate) > createdAtMillis(newest) ? candidate : newest,
   )
 
+  const kind = kindOf(selected.state)
+  const activeFeature = selected.features.find(({ state }) => !FINISHED_FEATURE_STATES.has(state))
+    ?? selected.features[selected.features.length - 1]
+  const currentStep = activeFeature?.currentStep ?? null
+  const currentStage = flowStageOf(currentStep)
+  const currentStageIndex = currentStage === null ? -1 : FLOW_STAGES.indexOf(currentStage)
+  const stageState = (stageIndex: number): FlowStageView['state'] => {
+    if (kind === 'done') return 'done'
+    if (kind === 'waiting_merge') return stageIndex === FLOW_STAGES.indexOf('REVIEW') ? 'waiting' : 'done'
+    if (currentStageIndex < 0 || stageIndex > currentStageIndex) return 'pending'
+    if (stageIndex < currentStageIndex) return 'done'
+    if (kind === 'needs') return 'waiting'
+    if (kind === 'stopped') return 'failed'
+    return 'current'
+  }
+  const matchingJobs = activeFeature === undefined ? [] : jobs.filter(({ feature, step }) =>
+    feature === activeFeature.feature && step === currentStep,
+  )
+  const currentJob = newestJob(matchingJobs.filter(({ finishedAt }) => finishedAt === null)) ?? newestJob(matchingJobs)
+  const nextStage = kind === 'done' || currentStageIndex < 0 ? null : FLOW_STAGES[currentStageIndex + 1] ?? null
+
   return {
     flowId: selected.id,
     repoId: selected.repoId,
-    feature: null,
-    kind: kindOf(selected.state),
-    stages: FLOW_STAGES.map((stage) => ({ stage, state: 'pending' })),
-    nextStage: null,
-    currentStep: null,
-    currentJobId: null,
-    stepStartedAt: null,
+    feature: activeFeature?.feature ?? null,
+    kind,
+    stages: FLOW_STAGES.map((stage, index) => ({ stage, state: stageState(index) })),
+    nextStage,
+    currentStep,
+    currentJobId: currentJob?.id ?? null,
+    stepStartedAt: currentJob?.queuedAt ?? null,
     spentUsd: selected.spentUsd,
     costCapUsd: selected.costCapUsd,
     stopReason: selected.stopReason,
     stopDetail: selected.stopDetail,
-    prNumber: null,
-    questionCount: 0,
+    prNumber: activeFeature?.prNumber ?? null,
+    questionCount: activeFeature === undefined ? 0 : openQuestions(activeFeature).length,
     liveCount: liveFlows.length,
   }
 }

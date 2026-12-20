@@ -1,4 +1,5 @@
-import { elapsedSeconds, threadFlowStatus } from '~/lib/thread-flow-status'
+import { elapsedSeconds, flowStageOf, threadFlowStatus } from '~/lib/thread-flow-status'
+import type { FleetFlowFeatureDto, FleetFlowJobDto } from '~/lib/fleet-flows'
 import type { FleetFlowDto } from '~/lib/fleet-flows'
 
 const flow = (id: string, state: string, createdAt: string, overrides: Partial<FleetFlowDto> = {}): FleetFlowDto => ({
@@ -67,6 +68,100 @@ describe('threadFlowStatus', () => {
   it("AC-13: preserves spentUsd as its original string", () => {
     const result = threadFlowStatus([flow('flow-1', 'RUNNING', created(20), { spentUsd: '0.04' })], [])
     expect(result?.spentUsd).toBe('0.04')
+  })
+})
+
+const feature = (name: string, state: string, currentStep: string | null = null, overrides: Partial<FleetFlowFeatureDto> = {}): FleetFlowFeatureDto => ({
+  feature: name,
+  specPath: `${name}/spec.md`,
+  branch: null,
+  dependsOn: [],
+  state,
+  currentStep,
+  prNumber: null,
+  questionsJobId: null,
+  questions: null,
+  answers: null,
+  answeredAt: null,
+  ...overrides,
+})
+
+const job = (id: string, featureName: string, step: string, queuedAt: string, finishedAt: string | null = null): FleetFlowJobDto => ({
+  id, feature: featureName, step, command: 'run', state: 'RUNNING', costUsd: '0', queuedAt, finishedAt,
+})
+
+describe('US-002 flow derivation', () => {
+  it("AC-1: maps PRD_REVIEW to PLAN", () => expect(flowStageOf('PRD_REVIEW')).toBe('PLAN'))
+  it("AC-2: maps FIX to REVIEW", () => expect(flowStageOf('FIX')).toBe('REVIEW'))
+  it("AC-3: returns null for an unknown step", () => expect(flowStageOf('UNKNOWN')).toBeNull())
+
+  it('AC-4: derives stage states from the active feature current step', () => {
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('A', 'RUNNING', 'PLAN')] })], [])
+    expect(result?.stages).toEqual([
+      { stage: 'SPEC_REVIEW', state: 'done' }, { stage: 'PLAN', state: 'current' },
+      { stage: 'RUN', state: 'pending' }, { stage: 'REVIEW', state: 'pending' },
+    ])
+  })
+  it('AC-5: reports the next stage after PLAN', () => {
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('A', 'RUNNING', 'PLAN')] })], [])
+    expect(result?.nextStage).toBe('RUN')
+  })
+  it('AC-6: marks a stopped feature current stage as failed', () => {
+    const result = threadFlowStatus([flow('f', 'STOPPED', created(20), { features: [feature('A', 'STOPPED', 'SPEC_REVIEW')] })], [])
+    expect(result?.stages).toEqual([
+      { stage: 'SPEC_REVIEW', state: 'failed' }, { stage: 'PLAN', state: 'pending' },
+      { stage: 'RUN', state: 'pending' }, { stage: 'REVIEW', state: 'pending' },
+    ])
+  })
+  it('AC-7: marks every stage done for a completed flow', () => {
+    const result = threadFlowStatus([flow('f', 'COMPLETED', created(20), { features: [feature('A', 'COMPLETED')] })], [])
+    expect(result?.stages.every(({ state }) => state === 'done')).toBe(true)
+  })
+  it('AC-8: marks only REVIEW waiting for merge', () => {
+    const result = threadFlowStatus([flow('f', 'WAITING_MERGE', created(20), { features: [feature('A', 'RUNNING')] })], [])
+    expect(result?.stages).toEqual([
+      { stage: 'SPEC_REVIEW', state: 'done' }, { stage: 'PLAN', state: 'done' },
+      { stage: 'RUN', state: 'done' }, { stage: 'REVIEW', state: 'waiting' },
+    ])
+  })
+  it('AC-9: selects the first unfinished feature in list order', () => {
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('merged', 'MERGED'), feature('running', 'RUNNING'), feature('pending', 'PENDING')] })], [])
+    expect(result?.feature).toBe('running')
+  })
+  it('AC-10: selects the last feature when all are finished', () => {
+    const result = threadFlowStatus([flow('f', 'COMPLETED', created(20), { features: [feature('ready', 'READY'), feature('completed', 'COMPLETED')] })], [])
+    expect(result?.feature).toBe('completed')
+  })
+  it('AC-11: matches jobs by active feature and step, preferring unfinished jobs', () => {
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('active', 'RUNNING', 'PLAN'), feature('other', 'RUNNING')] })], [
+      job('active-job', 'active', 'PLAN', created(19), null), job('other-job', 'other', 'PLAN', created(21), null),
+    ])
+    expect(result?.currentJobId).toBe('active-job')
+  })
+  it('AC-12: uses the matching job queuedAt as stepStartedAt', () => {
+    const queuedAt = created(19)
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('active', 'RUNNING', 'PLAN')] })], [job('job', 'active', 'PLAN', queuedAt)])
+    expect(result?.stepStartedAt).toBe(queuedAt)
+  })
+  it('AC-13: returns null job id when no job matches the current step', () => {
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('active', 'RUNNING', 'PLAN')] })], [job('job', 'active', 'RUN', created(19))])
+    expect(result?.currentJobId).toBeNull()
+  })
+  it('AC-14: counts unanswered questions on the active feature', () => {
+    const result = threadFlowStatus([flow('f', 'WAITING_ANSWER', created(20), { features: [feature('active', 'WAITING_ANSWER', 'PLAN', { questions: [{ id: 'q1', question: 'one' }, { id: 'q2', question: 'two' }] })] })], [])
+    expect(result?.questionCount).toBe(2)
+  })
+  it('AC-15: takes the PR number from the last feature of a completed flow', () => {
+    const result = threadFlowStatus([flow('f', 'COMPLETED', created(20), { features: [feature('last', 'COMPLETED', null, { prNumber: 8 })] })], [])
+    expect(result?.prNumber).toBe(8)
+  })
+  it('AC-16: leaves every stage pending for an unknown active step', () => {
+    const result = threadFlowStatus([flow('f', 'RUNNING', created(20), { features: [feature('active', 'RUNNING', 'UNKNOWN')] })], [])
+    expect(result?.stages.every(({ state }) => state === 'pending')).toBe(true)
+  })
+  it('AC-17: preserves newest live flow selection over newer completed flow', () => {
+    const result = threadFlowStatus([flow('completed', 'COMPLETED', created(20)), flow('running', 'RUNNING', created(19))], [])
+    expect(result?.flowId).toBe('running')
   })
 })
 
