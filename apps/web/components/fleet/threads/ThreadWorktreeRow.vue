@@ -4,6 +4,7 @@ import { handoffActionState, showDraftBanner, showStaleBanner, worktreeRemoved }
 import { specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
+import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
 
 /**
  * thread-grow-in-place US-014: one worktree's row — its repository, its `feat/<feature>` branch, how many files
@@ -19,7 +20,8 @@ import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/t
  * discarded from this row whether or not the session went stale. A worktree the runner reported removed names why it
  * went and offers no action at all.
  */
-const props = defineProps<{ thread: ThreadDetailDto; worktree: ThreadWorktreeDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string }>()
+const props = defineProps<{ thread: ThreadDetailDto; worktree: ThreadWorktreeDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string; flowStatus?: ThreadFlowStatus | null }>()
+const flowStep = computed(() => props.flowStatus && ['running', 'needs', 'waiting_merge'].includes(props.flowStatus.kind) && props.flowStatus.repoId === props.worktree.repoId ? props.flowStatus.currentStep : null)
 const emit = defineEmits<{
   (event: 'publish', payload: { repoId: string; openPr: boolean }): void
   (event: 'discard', payload: { repoId: string }): void
@@ -72,6 +74,7 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       :worktree="props.worktree"
       :messages="props.messages"
       :is-creator="props.isCreator"
+      :flow-step="flowStep"
       @publish="onPublish"
       @plan="onPlan"
       @run="onRun"

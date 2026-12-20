@@ -2268,6 +2268,7 @@
           "discard": "Discard",
           "submit": "Submit"
         },
+        "flowRunning": "Flow running: {step}",
         "blocked": {
           "nothingToPublish": "Nothing to publish",
           "turnRunning": "A turn is running",

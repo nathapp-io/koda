@@ -354,6 +354,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :messages="controller.messages.value"
         :is-creator="isCreator"
         :slug="slug"
+        :flow-status="flowStatus"
         @publish="onPublish"
         @discard="onDiscard"
         @plan="onPlan"

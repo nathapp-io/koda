@@ -744,6 +744,14 @@ describe('US-004 flow strip page integration', () => {
   const running = { flowId: 'f1', repoId: 'r1', feature: 'x', kind: 'running', stages: [], nextStage: null, currentStep: 'PLAN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
   const pageEvents = (m: ReturnType<typeof mountPage>) => m.useProjectEvents.mock.calls[0]?.[1] as { onFleetJob: (event: { jobId: string }) => void; onResync: () => void }
 
+  test('AC-9: project page forwards flow status to the worktree strip', async () => {
+    const m = mountPage({ thread: threadDetail({ worktrees: [worktree({ repoId: 'r1', specPublished: true })] }), flowStatus: running })
+    await m.settle()
+    expect(m.app.one('[data-testid="thread-action-flow"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-action-plan"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
   test('AC-12: strip is between Todo and composer when no spec worktree exists', () => {
     const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [], todos: { source: 'tool', updatedAt: '', items: [{ text: 'x', status: 'pending' }] } }), flowStatus: running })
     const ids: string[] = []

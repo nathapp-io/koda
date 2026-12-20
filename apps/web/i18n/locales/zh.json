@@ -2268,6 +2268,7 @@
           "discard": "丢弃",
           "submit": "提交"
         },
+        "flowRunning": "流程运行中：{step}",
         "blocked": {
           "nothingToPublish": "没有可发布的内容",
           "turnRunning": "有一轮正在运行",

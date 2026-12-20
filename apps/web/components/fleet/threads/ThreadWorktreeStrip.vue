@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
+import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
 
 /**
  * thread-grow-in-place US-014: one row per worktree of the thread.
@@ -11,7 +12,7 @@ import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
  * Plan or Run. Each row owns its checkout's state and posts its own repository; the strip only forwards what the row
  * emitted, so the page's handlers stay the single place that calls the controller.
  */
-const props = defineProps<{ thread: ThreadDetailDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string }>()
+const props = defineProps<{ thread: ThreadDetailDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string; flowStatus?: ThreadFlowStatus | null }>()
 const emit = defineEmits<{
   (event: 'publish', payload: { repoId: string; openPr: boolean }): void
   (event: 'discard', payload: { repoId: string }): void
@@ -39,6 +40,7 @@ const capped = computed(() => worktrees.value.length >= 2)
       :messages="props.messages"
       :is-creator="props.isCreator"
       :slug="props.slug"
+      :flow-status="props.flowStatus"
       @publish="emit('publish', $event)"
       @discard="emit('discard', $event)"
       @plan="emit('plan', $event)"
