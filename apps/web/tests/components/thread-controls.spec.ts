@@ -41,7 +41,33 @@ interface ControlsProps {
   i18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
 }
 
-const mountControls = (over: ControlsProps = {}): Mounted =>
+const menuContextKey = Symbol('thread-controls-menu')
+const menuAwareDropdownStubs: Record<string, unknown> = {
+  DropdownMenu: Vue.defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.ref(false)
+      Vue.provide(menuContextKey, open)
+      return () => Vue.h('x-menu-root', slots.default?.())
+    },
+  }),
+  DropdownMenuTrigger: Vue.defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.inject<{ value: boolean }>(menuContextKey)
+      return () => {
+        const trigger = slots.default?.()[0]
+        return trigger ? Vue.cloneVNode(trigger, { onClick: () => { if (open) open.value = true } }) : null
+      }
+    },
+  }),
+  DropdownMenuContent: Vue.defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.inject<{ value: boolean }>(menuContextKey)
+      return () => open?.value ? Vue.h('x-menu-content', slots.default?.()) : null
+    },
+  }),
+}
+
+const mountControls = (over: ControlsProps = {}, menuAware = false): Mounted =>
   mountSfc(controlsFile, {
     props: {
       isCreator: over.isCreator ?? false,
@@ -54,7 +80,7 @@ const mountControls = (over: ControlsProps = {}): Mounted =>
       ...(over.variant === undefined ? {} : { variant: over.variant }),
       ...(over.canMove === undefined ? {} : { canMove: over.canMove }),
     },
-    components: uiStubs,
+    components: menuAware ? { ...uiStubs, ...menuAwareDropdownStubs } : uiStubs,
     globals: { useI18n: over.i18n ?? (() => i18nStub()) },
   })
 
@@ -228,11 +254,15 @@ describe('US-009: ThreadControls menu variant', () => {
     app.unmount()
   })
 
-  test('AC-2 and AC-3: opening the menu exposes cap and archive items', () => {
-    const app = mountControls({ variant: 'menu', isCreator: true, archived: false })
+  test('AC-2 and AC-3: opening thread-more reveals the cap and archive items', async () => {
+    const app = mountControls({ variant: 'menu', isCreator: true, archived: false }, true)
     const trigger = app.one('[data-testid="thread-more"]')
     expect(trigger).toBeDefined()
-    expect(actionButton(app, 'fleet.threads.controls.raiseCap')).toBeDefined()
+    expect(app.one('[data-testid="thread-raise-cap"]')).toBeUndefined()
+    expect(app.one('[data-testid="thread-archive"]')).toBeUndefined()
+    if (trigger) click(trigger)
+    await settle()
+    expect(app.one('[data-testid="thread-raise-cap"]')).toBeDefined()
     expect(app.one('[data-testid="thread-archive"]')).toBeDefined()
     app.unmount()
   })
