@@ -219,7 +219,7 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
     if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
     return result
   } finally {
-    timelineHandle.value?.follow()
+    timelineHandle.value?.follow?.()
   }
 }
 const { startNow, freeingSlot } = useStartNow(controller, holder =>

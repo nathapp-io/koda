@@ -585,12 +585,13 @@ function mountNewThreadPage(project: readonly string[]): Mounted {
 /** Records the `canManage` prop the thread page hands its controls. */
 const ThreadControlsRecorder = defineComponent({
   name: 'StubThreadControls',
-  props: { canManage: { type: Boolean, default: false }, isCreator: { type: Boolean, default: false } },
+  props: { actions: { type: Object, default: undefined } },
   setup(props) {
+    const actions = computed(() => props.actions as { canManage?: boolean; isCreator?: boolean } | undefined)
     return () => h('x-stub-stub', {
       'data-testid': 'thread-controls',
-      'data-can-manage': props.canManage === true ? 'true' : 'false',
-      'data-is-creator': props.isCreator === true ? 'true' : 'false',
+      'data-can-manage': actions.value?.canManage === true ? 'true' : 'false',
+      'data-is-creator': actions.value?.isCreator === true ? 'true' : 'false',
     })
   },
 })
@@ -612,8 +613,8 @@ function mountThreadDetail(project: readonly string[]): Mounted {
   return mountSfc(webFile('pages', '[project]', 'threads', '[id].vue'), {
     components: {
       ...uiStubs,
-      FleetThreadsThreadControls: ThreadControlsRecorder,
-      FleetThreadsThreadHeader: inertThread,
+      FleetThreadsThreadControls: inertThread,
+      FleetThreadsThreadHeader: ThreadControlsRecorder,
       FleetThreadsThreadStaleBanner: inertThread,
       FleetThreadsThreadKodaToolsNotice: inertThread,
       FleetThreadsThreadProjectCodeNotice: inertThread,
