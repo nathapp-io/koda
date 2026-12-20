@@ -1832,6 +1832,51 @@
       }
     },
     "threads": {
+      "needsYou": {
+        "title": "Needs you",
+        "position": "{index} of {count}",
+        "previous": "Previous",
+        "next": "Next",
+        "flowQuestions": "Answer {count} flow question(s)"
+      },
+      "systemNote": {
+        "flow": "flow",
+        "job": "job",
+        "flowStarted": "Started {flow} for {feature}.",
+        "flowStep": "{flow} started {step} for {feature} in {job}.",
+        "flowStopped": "{flow} stopped for {feature}: {reason}{detail}",
+        "flowCompleted": "{flow} completed for {feature}{pr}.",
+        "flowFeatureReady": "{feature} is ready in {flow}{pr}.",
+        "flowWaitingMerge": "{flow} is waiting for its pull requests to be merged.",
+        "flowQuestions": "{flow} needs answers to {count} question(s) for {feature} at {step}.",
+        "requestDone": "{tool} was approved and done: {result}"
+      },
+      "flowStrip": {
+        "running": "{step} running — nothing needed from you",
+        "starting": "Starting — nothing needed from you",
+        "next": "next: {stage}",
+        "needs": "Needs you: answer {count} question(s)",
+        "waitingMerge": "Waiting for the pull request to be merged",
+        "stoppedAt": "Stopped at {stage}",
+        "stopped": "Stopped",
+        "donePr": "Done — PR #{number} ready",
+        "done": "Done",
+        "details": "Details",
+        "startAgain": "Start again",
+        "more": "+{count} more",
+        "short": {
+          "running": "Flow running",
+          "needs": "Flow needs you",
+          "waiting_merge": "Flow waiting for merge",
+          "stopped": "Flow stopped",
+          "done": "Flow done"
+        },
+        "viewJob": "View job",
+        "goToIt": "Go to it",
+        "openFlow": "Open flow",
+        "cost": "Flow ${spent} / ${cap}",
+        "stages": "Flow stages"
+      },
       "history": {
         "personal": "Personal · Only me",
         "approval": "Needs approval",
@@ -2113,6 +2158,14 @@
         "spent": "{amount} spent so far",
         "spendingCapHint": "This thread's own runs stop once they have spent this much. The thread's creator can raise it."
       },
+      "header": {
+        "more": "Thread actions",
+        "move": "Move to another runner",
+        "flowCost": "Flow ${spent} / ${cap}",
+        "threadCost": "Thread cost: {amount}",
+        "flowSpent": "Flow spent: ${amount}",
+        "spendingCap": "Thread spending cap: ${amount}"
+      },
       "controls": {
         "endSession": "End session",
         "raiseCap": "Raise spending cap",
@@ -2243,6 +2296,7 @@
           "discard": "Discard",
           "submit": "Submit"
         },
+        "flowRunning": "Flow running: {step}",
         "blocked": {
           "nothingToPublish": "Nothing to publish",
           "turnRunning": "A turn is running",
@@ -2322,6 +2376,14 @@
         "notText": "The spec file is not plain text, so it cannot be shown.",
         "unreadable": "The spec file cannot be read (a symlink or not a regular file).",
         "hashMismatch": "The last spec upload was damaged in transit; it is retried at the next turn."
+      },
+      "panel": {
+        "toggle": "Toggle spec panel",
+        "collapse": "Collapse",
+        "expand": "Expand",
+        "needsYou": "Needs you",
+        "todo": "Todo progress",
+        "flow": "Flow status"
       },
       "specPanel": {
         "title": "Spec",

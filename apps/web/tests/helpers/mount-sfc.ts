@@ -25,6 +25,7 @@ const nodeRequire = createRequire(join(webRoot, 'package.json'))
 export interface FakeNode {
   tag: string
   props: Record<string, unknown>
+  style: Record<string, string>
   children: FakeNode[]
   text: string
   parent: FakeNode | null
@@ -38,6 +39,7 @@ export interface FakeNode {
 
 export interface MountOptions {
   props?: Record<string, unknown>
+  slots?: Record<string, () => unknown>
   /** Nuxt auto-imports the SFC uses without importing (ref, useI18n, useAppToast, …). */
   globals?: Record<string, unknown>
   /** Component-name stubs, e.g. { Badge: { template: '<i><slot/>' } }. */
@@ -82,6 +84,7 @@ export interface Mounted {
 const node = (tag: string, text = ''): FakeNode => ({
   tag,
   props: {},
+  style: {},
   children: [],
   text,
   parent: null,
@@ -150,7 +153,7 @@ const NUXT_AUTO_IMPORTS = [
   'useI18n', 'useAppToast', 'useState', 'useHead', 'navigateTo', 'clearError', 'useApi', 'useColorMode', 'useRuntimeConfig', 'definePageMeta', 'useRegistrationStatus',
   'defineNuxtRouteMiddleware', 'abortNavigation', 'createError',
   'useAsyncData', 'useVisiblePolling', 'useFleetRunners', 'useFleetRepos', 'useRoute', 'useRouter',
-  'useFleetDispatchOptions', 'useFleetJobs', 'useProjectMembers',
+  'useFleetDispatchOptions', 'useFleetJobs', 'useProjectMembers', 'useThreadFlowStatus', 'useThreadFlowStatusDriver', 'useThreadPanelState',
   // The ticket page reads the live comment list through useNuxtData (US-007 mounts it for real).
   'useNuxtData',
   'useAdminUsers', 'useProjectEvents', 'useAuth', 'useProjectMemberNames', 'useTimelineEvents', 'useFleetJobLogs',
@@ -180,6 +183,9 @@ const AUTO_IMPORT_DEFAULTS: Record<string, unknown> = {
   // Thread pages auto-import useThread/useThreads (US-004): tests override them through globals.
   useThread: undefined,
   useThreads: undefined,
+  useThreadFlowStatus: () => ({ status: Vue.ref(null), refresh: async () => undefined }),
+  useThreadFlowStatusDriver: () => ({ notifyFleetJob: () => undefined, notifyResync: () => undefined }),
+  useThreadPanelState: () => ({ collapsed: Vue.ref(false) }),
   // Pages may mount without exercising roster lookups; these tests should make no API request.
   useProjectAgentNames: () => ({ agents: [], load: async () => undefined, nameOf: () => null }),
   onBeforeRouteLeave: () => undefined,
@@ -283,10 +289,13 @@ function withEmitRecorder(inner: Component, record: (name: string, args: unknown
     // concatenates the recorded listener with the raw one (onDecide -> [record, raw]), so every
     // emit reached the root prop handler twice. The render below forwards attrs explicitly.
     inheritAttrs: false,
-    setup(_props: unknown, { attrs, expose }: { attrs: Record<string, unknown>; expose: (value: Record<string, unknown>) => void }) {
+    setup(_props: unknown, { attrs, slots, expose }: { attrs: Record<string, unknown>; slots: Record<string, unknown>; expose: (value: Record<string, unknown>) => void }) {
       const child = Vue.ref<{ $?: { exposed?: Record<string, unknown> } } | null>(null)
       expose({
         get insertQuote() { return child.value?.$?.exposed?.insertQuote },
+        get follow() { return child.value?.$?.exposed?.follow },
+        // US-013: the spec approval bar's start-control focus, driven by the page's start-again handler.
+        get focusStart() { return child.value?.$?.exposed?.focusStart },
       })
       const listeners: Record<string, unknown> = {}
       for (const name of names) {
@@ -297,7 +306,7 @@ function withEmitRecorder(inner: Component, record: (name: string, args: unknown
           forward?.(...args)
         }
       }
-      return () => Vue.h(inner as never, { ...attrs, ...listeners, ref: child } as never)
+      return () => Vue.h(inner as never, { ...attrs, ...listeners, ref: child } as never, Object.keys(slots).length > 0 ? slots : undefined)
     },
   }
 }
@@ -382,7 +391,11 @@ export function mountSfc(file: string, options: MountOptions = {}): Mounted {
   const records: [string, unknown[]][] = []
   const inner = instantiate(file, globals, alias).default as Component
   const root = node('#root')
-  const app = renderer.createApp(withEmitRecorder(inner, (name, args) => records.push([name, args])), options.props ?? {})
+  const recordedInner = withEmitRecorder(inner, (name, args) => records.push([name, args]))
+  const mountedComponent = options.slots === undefined ? recordedInner : Vue.defineComponent({
+    setup: () => () => Vue.h(recordedInner, options.props ?? {}, options.slots),
+  })
+  const app = renderer.createApp(mountedComponent, options.slots === undefined ? options.props ?? {} : {})
   for (const [name, stub] of Object.entries(options.components ?? {})) app.component(name, stub as Component)
   // The real fleet components get the same globals the page gives them, so their own auto-imports
   // (useI18n) resolve without each test repeating that setup.

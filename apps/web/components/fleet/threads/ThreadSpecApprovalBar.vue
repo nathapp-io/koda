@@ -19,6 +19,8 @@ import {
 import { draftWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
+import { flowStatusShortKey } from '~/lib/thread-flow-status'
+import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const props = defineProps<{
@@ -27,7 +29,10 @@ const props = defineProps<{
   publish: (repoId: string, openPr?: boolean) => Promise<unknown>
   /** How long one publish may wait for its confirmed outcome; defaults to PUBLISH_CONFIRM_TIMEOUT_MS (branch fix B4). */
   publishTimeoutMs?: number
+  /** US-013: the page-owned flow status; its short line replaces the start control while a started flow is live. */
+  flowStatus?: ThreadFlowStatus | null
 }>()
+const emit = defineEmits<{ (event: 'started', flowIds: string[]): void }>()
 const { t } = useI18n()
 const { $api } = useApi()
 const { permissions } = useProjectPermissions(props.slug)
@@ -77,7 +82,7 @@ const liveFlow = computed(() => worktrees.value.some(worktree => flowRecords.val
 const invalidCapRepos = computed(() => new Set(worktrees.value.filter(worktree => !isValidBundleCap(caps[worktree.repoId] ?? 10)).map(worktree => worktree.repoId)))
 const startBlocked = computed(() => step.value === 'start' && (liveFlow.value || invalidCapRepos.value.size > 0))
 const blockedReason = computed<null | 'archived' | 'sessionOther' | 'sessionAgent' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
-  if (busy.value || worktrees.value.length === 0 || (started.value && liveFlow.value)) return null
+  if (busy.value || worktrees.value.length === 0 || showStarted.value) return null
   if (archived.value) return 'archived'
   // #702 W-L7: a null requester is an agent's own session (the API maps a non-USER requester away), not a person's.
   if (step.value === 'publish' && !ownsLiveSession.value) return liveSessionRequester.value === null ? 'sessionAgent' : 'sessionOther'
@@ -133,13 +138,65 @@ function effectiveRoles(): { reviewer: string; supervisor: string } | null {
 /**
  * W-M4: a bundle the API started answers its flows; put them in the shared list so the Flow tab and Start flow see them
  * at once (the list is otherwise only read on load), and fall back to a read when the answer carries none.
+ *
+ * US-013 (fix round 1): the bundle route answering is the start boundary. Refreshing the shared list is a convenience
+ * for the other readers, so a failed read must not swallow `started` — the page and the Flow tab re-read the same list
+ * through `useThreadFlowStatus().refresh()` once they hear about the start, and the bar's state must not report the
+ * successful start as a failure.
  */
 async function recordStarted(result: unknown): Promise<void> {
   const flows = Array.isArray(result) ? result.filter((flow): flow is FleetFlowDto => typeof (flow as { id?: unknown } | null)?.id === 'string') : []
-  if (flows.length === 0) await loadFlows()
+  if (flows.length === 0) {
+    try {
+      await loadFlows()
+    } catch {
+      // The flows exist; only the shared list read failed, and the page's refresh after `started` reads it again.
+    }
+  }
   else for (const flow of flows) recordCreated(flow)
   started.value = true
+  emit('started', flows.map(flow => flow.id))
 }
+
+/**
+ * US-013: once this bar has started its flows and one of them is still live, it names the flow's state (the short
+ * status line the strip shares) instead of offering a disabled start control. Without a page status it keeps its
+ * own started note. Branch fix B8: the started line belongs to the start step only — new unpublished work switches
+ * the bar back to Publish, which must stay available while the started flow is live.
+ */
+const showStarted = computed(() => started.value && liveFlow.value && step.value === 'start')
+const startedLine = computed(() => {
+  const status = props.flowStatus ?? null
+  return t(status === null ? 'fleet.threads.specPanel.bar.started' : flowStatusShortKey(status.kind))
+})
+
+/** The action control, as a template ref: a component ref gives its public instance, so the element is its `$el`. */
+const actionButton = ref<unknown>(null)
+// US-013: the one predicate the start control's `disabled` and focusStart() read, so "enabled" cannot drift.
+const startDisabled = computed(() => busy.value || worktrees.value.length === 0 || !canAct.value || startBlocked.value)
+
+/** The start control's element, or null when this render has none. */
+function startElement(): { focus: () => void } | null {
+  const target = actionButton.value as { $el?: unknown } | null
+  if (target === null || target === undefined) return null
+  const element = (target.$el ?? target) as { focus?: unknown }
+  return typeof element.focus === 'function' ? element as { focus: () => void } : null
+}
+
+/**
+ * US-013: focuses the start control when it is rendered and enabled, and returns whether it did. A bar on the
+ * publish step, one already started, or a disabled control answers false: the page then leaves the panel expanded
+ * on the Flow tab, with the bar's own reason in view.
+ */
+function focusStart(): boolean {
+  if (step.value !== 'start' || startDisabled.value) return false
+  const element = startElement()
+  if (element === null) return false
+  element.focus()
+  return true
+}
+
+defineExpose({ focusStart })
 
 /** Cancels any waiter still parked on a thread update when the bar disappears. */
 const publishWaiters = new Set<() => void>()
@@ -283,9 +340,9 @@ async function submit(): Promise<void> {
     <p class="text-xs text-muted-foreground" data-testid="bundle-total">{{ t('fleet.threads.specPanel.bar.total', { total }) }}</p>
     <p v-if="error" role="alert" data-testid="bundle-error">{{ error }}</p>
     <p v-if="waiting" role="status" data-testid="bundle-waiting">{{ t('fleet.threads.specPanel.bar.waiting') }}</p>
-    <p v-if="started && liveFlow" role="status" data-testid="bundle-started">{{ t('fleet.threads.specPanel.bar.started') }}</p>
+    <p v-if="showStarted" role="status" data-testid="bundle-started">{{ startedLine }}</p>
     <p v-if="blockedReason" id="bundle-action-reason" class="text-xs text-muted-foreground" data-testid="bundle-action-reason">{{ t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) }}</p>
-    <Button type="button" :disabled="busy || worktrees.length === 0 || !canAct || startBlocked" :aria-describedby="blockedReason ? 'bundle-action-reason' : undefined" :title="blockedReason ? t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) : undefined" data-testid="bundle-action" @click="submit">
+    <Button v-if="!showStarted" ref="actionButton" type="button" :disabled="startDisabled" :aria-describedby="blockedReason ? 'bundle-action-reason' : undefined" :title="blockedReason ? t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) : undefined" data-testid="bundle-action" @click="submit">
       {{ step === 'publish' ? t('fleet.threads.specPanel.bar.publish') : t('fleet.threads.specPanel.bar.start') }}
     </Button>
   </section>

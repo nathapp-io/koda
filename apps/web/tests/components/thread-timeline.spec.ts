@@ -313,6 +313,7 @@ function mountTimeline(
      */
     discardAuthority?: { userId: string | null; anyRow: boolean; ownRow: boolean }
     english?: boolean
+    questionElsewhere?: boolean
   } = {},
 ): Mounted {
   // The timeline's children resolve under either the contract names (explicit imports) or the
@@ -334,6 +335,7 @@ function mountTimeline(
     props: {
       thread, messages, isCreator: extra.isCreator ?? true, canAnswer: true,
       jobs: extra.jobs ?? { plan: null, run: null }, slug: extra.slug ?? 'web',
+      questionElsewhere: extra.questionElsewhere ?? false,
       discardAuthority: extra.discardAuthority ?? { userId: 'u1', anyRow: true, ownRow: true },
     },
     components: {
@@ -436,6 +438,22 @@ describe('US-006 AC1-AC13: components/fleet/threads transcript components', () =
     )
 
     expect(app.text()).toContain('fleet.threads.detail.contextReset')
+  })
+
+  test('AC-11: questionElsewhere true with a pending question renders no ThreadQuestionCard', () => {
+    const app = mountTimeline(
+      threadDetail({ pendingQuestion: { requestId: 'q1', text: 'Which DB?', expiresAt: '' } }), [],
+      { questionElsewhere: true },
+    )
+    expect(app.find('[data-testid="thread-question"]')).toHaveLength(0)
+  })
+
+  test('AC-12: questionElsewhere false with a pending question renders one ThreadQuestionCard', () => {
+    const app = mountTimeline(
+      threadDetail({ pendingQuestion: { requestId: 'q1', text: 'Which DB?', expiresAt: '' } }), [],
+      { questionElsewhere: false },
+    )
+    expect(app.find('[data-testid="thread-question"]')).toHaveLength(1)
   })
 
   test('AC9: ThreadTimeline with a pending question shows the question text Which DB?', () => {
@@ -903,6 +921,30 @@ describe('US-003 the transcript fills the page and scrolls alone', () => {
     expect(viewport.props.tabindex).toBe('0')
     expect(viewport.props['aria-label']).toBe(localeValue('fleet.threads.timeline.transcriptLabel'))
     app.unmount()
+  })
+
+  test('US-011 AC-5, AC-6, AC-7: follow moves to the bottom, hides Latest, and leaves focus alone', async () => {
+    const active = { id: 'unchanged' }
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    const app = mountTimeline(threadDetail(), [message({ content: 'hello' })])
+    try {
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: { activeElement: active } })
+      const viewport = scrollable(found(app.one('[data-testid="thread-timeline"]'), 'viewport'))
+      ;(viewport.props.onScroll as () => void)()
+      await Vue.nextTick()
+      expect(app.one('[data-testid="thread-latest"]')).toBeDefined()
+      const follow = app.exposed?.follow
+      expect(typeof follow).toBe('function')
+      ;(follow as () => void)()
+      await Vue.nextTick()
+      expect(viewport.scrollTop).toBe(viewport.scrollHeight)
+      expect(app.one('[data-testid="thread-latest"]')).toBeUndefined()
+      expect(document.activeElement).toBe(active)
+    } finally {
+      app.unmount()
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'document')
+      else Object.defineProperty(globalThis, 'document', descriptor)
+    }
   })
 
   test('AC-6: a scrolled-away viewport offers Latest, and Latest jumps to the bottom', async () => {

@@ -446,7 +446,9 @@ function stop(): void {
         >{{ t('approvals.inbox.title') }}</NuxtLink>
       </p>
     </template>
-    <div v-if="props.showStop || showInput" class="flex justify-end gap-2">
+    <div v-if="$slots.leading || props.showStop || showInput" class="flex items-center gap-2">
+      <slot name="leading" />
+      <div class="flex-1" />
       <Button
         v-if="props.showStop"
         type="button"

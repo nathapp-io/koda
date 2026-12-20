@@ -85,6 +85,16 @@ const inertThreadStub = defineComponent({
   name: 'InertThreadStub',
   setup: () => () => h('div', ''),
 })
+const threadHeaderStub = defineComponent({
+  name: 'ThreadHeaderStub',
+  emits: ['endSession', 'raiseCap', 'archive', 'move'],
+  setup(_props, { emit }) {
+    return () => h('div', { 'data-testid': 'thread-header' }, [
+      h('button', { 'data-testid': 'header-end-session', onClick: () => emit('endSession') }),
+      h('button', { 'data-testid': 'header-move', onClick: () => emit('move') }),
+    ])
+  },
+})
 
 /**
  * A ThreadComposer double implementing the §4.62 contract: a textarea where Enter emits
@@ -158,8 +168,8 @@ function mountPage(over: {
   const app = mountSfc(pageFile, {
     components: {
       ...uiStubs,
-      ThreadHeader: inertThreadStub,
-      FleetThreadsThreadHeader: inertThreadStub,
+      ThreadHeader: threadHeaderStub,
+      FleetThreadsThreadHeader: threadHeaderStub,
       FleetThreadsThreadPrStatus: defineComponent({
         name: 'ThreadPrStatusStub',
         props: ['slug', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError'],
@@ -235,6 +245,9 @@ function mountPage(over: {
       }),
       // Permissions P1 US-007: ThreadControls' canManage prop follows the project `thread.archive` key.
       useProjectPermissions: () => projectPermissionsStub(['thread.archive', 'thread.message.send.own']),
+      useThreadFlowStatus: () => ({ status: ref(null) }),
+      useThreadPanelState: () => ({ collapsed: ref(false) }),
+      useThreadFlowStatusDriver: () => ({ notifyFleetJob: jest.fn(), notifyResync: jest.fn() }),
     },
   })
   const settle = async (): Promise<void> => {
@@ -265,7 +278,7 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     const m = mountPage()
     await m.settle()
 
-    const end = m.app.one('[data-testid="controls-end-session"]')
+    const end = m.app.one('[data-testid="header-end-session"]')
     expect(end).toBeDefined()
     if (end === undefined) {
       m.app.unmount()

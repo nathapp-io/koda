@@ -35,11 +35,39 @@ interface ControlsProps {
   worktrees?: ThreadWorktreeDto[]
   /** worktree-cleanup US-009: the page's reopen token after a 409 `threads.archiveUnpublished`. */
   archiveReopen?: number
+  variant?: 'row' | 'menu'
+  canMove?: boolean
   /** The translator a test asserts rendered copy with (`enI18n()` — the real English strings). */
   i18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
 }
 
-const mountControls = (over: ControlsProps = {}): Mounted =>
+const menuContextKey = Symbol('thread-controls-menu')
+const menuAwareDropdownStubs: Record<string, unknown> = {
+  DropdownMenu: Vue.defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.ref(false)
+      Vue.provide(menuContextKey, open)
+      return () => Vue.h('x-menu-root', slots.default?.())
+    },
+  }),
+  DropdownMenuTrigger: Vue.defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.inject<{ value: boolean }>(menuContextKey)
+      return () => {
+        const trigger = slots.default?.()[0]
+        return trigger ? Vue.cloneVNode(trigger, { onClick: () => { if (open) open.value = true } }) : null
+      }
+    },
+  }),
+  DropdownMenuContent: Vue.defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.inject<{ value: boolean }>(menuContextKey)
+      return () => open?.value ? Vue.h('x-menu-content', slots.default?.()) : null
+    },
+  }),
+}
+
+const mountControls = (over: ControlsProps = {}, menuAware = false): Mounted =>
   mountSfc(controlsFile, {
     props: {
       isCreator: over.isCreator ?? false,
@@ -49,8 +77,10 @@ const mountControls = (over: ControlsProps = {}): Mounted =>
       maxCostUsd: over.maxCostUsd ?? '5',
       ...(over.worktrees === undefined ? {} : { worktrees: over.worktrees }),
       ...(over.archiveReopen === undefined ? {} : { archiveReopen: over.archiveReopen }),
+      ...(over.variant === undefined ? {} : { variant: over.variant }),
+      ...(over.canMove === undefined ? {} : { canMove: over.canMove }),
     },
-    components: uiStubs,
+    components: menuAware ? { ...uiStubs, ...menuAwareDropdownStubs } : uiStubs,
     globals: { useI18n: over.i18n ?? (() => i18nStub()) },
   })
 
@@ -214,6 +244,104 @@ describe('US-007 AC8-AC11: ThreadControls', () => {
 
     expect(app.emitted('raiseCap')).toEqual([[8]])
     app.unmount()
+  })
+})
+
+describe('US-009: ThreadControls menu variant', () => {
+  test('AC-1: creator of an active thread sees the thread-more trigger', () => {
+    const app = mountControls({ variant: 'menu', isCreator: true, archived: false })
+    expect(app.one('[data-testid="thread-more"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-2 and AC-3: opening thread-more reveals the cap and archive items', async () => {
+    const app = mountControls({ variant: 'menu', isCreator: true, archived: false }, true)
+    const trigger = app.one('[data-testid="thread-more"]')
+    expect(trigger).toBeDefined()
+    expect(app.one('[data-testid="thread-raise-cap"]')).toBeUndefined()
+    expect(app.one('[data-testid="thread-archive"]')).toBeUndefined()
+    if (trigger) click(trigger)
+    await settle()
+    expect(app.one('[data-testid="thread-raise-cap"]')).toBeDefined()
+    expect(app.one('[data-testid="thread-archive"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('the menu Archive item opens the existing archive confirmation', async () => {
+    const app = mountControls({ variant: 'menu', isCreator: true })
+    const archive = app.one('[data-testid="thread-archive"]')
+    expect(archive).toBeDefined()
+    if (archive) click(archive)
+    await settle()
+    expect(app.text()).toContain('fleet.threads.controls.archiveTitle')
+    app.unmount()
+  })
+
+  test('AC-4 and AC-5: canMove adds a menu item that emits move', () => {
+    const app = mountControls({ variant: 'menu', isCreator: true, canMove: true })
+    const move = app.one('[data-testid="thread-move"]')
+    expect(move).toBeDefined()
+    if (move) click(move)
+    expect(app.emitted('move')).toEqual([[]])
+    app.unmount()
+  })
+
+  test('AC-6: the menu variant never renders End session', () => {
+    const app = mountControls({ variant: 'menu', isCreator: true, sessionLabel: 'live' })
+    expect(app.one('[data-testid="thread-end-session"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-7: a viewer has no trigger while a manager with Archive permission does', () => {
+    const manager = mountControls({ variant: 'menu', isCreator: false, canManage: true, canMove: false })
+    expect(manager.one('[data-testid="thread-more"]')).toBeDefined()
+    manager.unmount()
+
+    const viewer = mountControls({ variant: 'menu', isCreator: false, canManage: false, canMove: false })
+    expect(viewer.one('[data-testid="thread-more"]')).toBeUndefined()
+    viewer.unmount()
+  })
+
+  test('AC-8: choosing Raise cap opens the dialog prefilled from maxCostUsd', async () => {
+    const app = mountControls({ variant: 'menu', isCreator: true, maxCostUsd: '2.75' })
+    const raise = app.one('[data-testid="thread-raise-cap"]')
+    const menuContent = app.one('[data-stub="dropdown-menu-content"]')
+    expect(raise).toBeDefined()
+    expect(menuContent).toBeDefined()
+    if (raise) click(raise)
+    await settle()
+    expect(textField(app)?.props['model-value']).toBe('2.75')
+    app.unmount()
+  })
+
+  test('AC-9: exposed openCap opens the cap dialog', async () => {
+    const app = mountControls({ variant: 'menu', isCreator: true })
+    const openCap = app.instance()?.expose?.openCap
+    expect(typeof openCap).toBe('function')
+    if (typeof openCap === 'function') openCap()
+    await settle()
+    expect(textField(app)).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-10: omitted variant preserves the three row controls', () => {
+    const app = mountControls({ isCreator: true, sessionLabel: 'live' })
+    expect(app.one('[data-testid="thread-end-session"]')).toBeDefined()
+    expect(app.one('[data-testid="thread-raise-cap"]')).toBeDefined()
+    expect(app.one('[data-testid="thread-archive"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-11 and US-010 AC-14: every thread header key is non-empty in both locales', () => {
+    const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as { fleet: { threads: { header: Record<string, string> } } }
+    const zh = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/zh.json'), 'utf8')) as { fleet: { threads: { header: Record<string, string> } } }
+    const enHeader = en.fleet.threads.header
+    const zhHeader = zh.fleet.threads.header
+    expect(Object.keys(zhHeader).sort()).toEqual(Object.keys(enHeader).sort())
+    for (const key of Object.keys(enHeader)) {
+      expect(enHeader[key].trim().length).toBeGreaterThan(0)
+      expect(zhHeader[key].trim().length).toBeGreaterThan(0)
+    }
   })
 })
 

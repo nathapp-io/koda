@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
   thread: ThreadDetailDto
   messages: ChatMessageDto[]
   separateReview?: boolean
+  questionElsewhere?: boolean
   isCreator: boolean
   canAnswer: boolean
   /** The loaded PLAN and RUN job details; a detail for another job is ignored by the builder. */
@@ -75,10 +76,14 @@ function latest() {
  * reader is anywhere else (the composer, say) is followed by `latest` alone — a background arrival
  * must never pull the keyboard off what the reader is typing into.
  */
+function follow(): void {
+  latest()
+}
 function onLatest() {
   latest()
   viewport.value?.focus()
 }
+defineExpose({ follow })
 function trackPosition() {
   const node = viewport.value
   if (node) following.value = node.scrollHeight - node.clientHeight - node.scrollTop <= 48
@@ -101,7 +106,7 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
     <div ref="viewport" class="h-full overflow-y-auto p-1 [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent] dark:[color-scheme:dark]" tabindex="0" :aria-label="t('fleet.threads.timeline.transcriptLabel')" data-testid="thread-timeline" @scroll="trackPosition">
       <div ref="transcript" class="space-y-3">
         <FleetThreadsThreadQuestionCard
-          v-if="!separateReview && props.thread.pendingQuestion"
+          v-if="!separateReview && !props.questionElsewhere && props.thread.pendingQuestion"
           :question="props.thread.pendingQuestion"
           :can-answer="props.canAnswer"
           @answer="onAnswer"
@@ -149,7 +154,7 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
     </Button>
   </div>
   <FleetThreadsThreadQuestionCard
-    v-if="separateReview && props.thread.pendingQuestion"
+    v-if="separateReview && !props.questionElsewhere && props.thread.pendingQuestion"
     :question="props.thread.pendingQuestion"
     :can-answer="props.canAnswer"
     @answer="onAnswer"

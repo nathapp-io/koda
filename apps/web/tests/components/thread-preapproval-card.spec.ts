@@ -53,28 +53,45 @@ describe('ThreadPreApprovalCard', () => {
     mounted.unmount()
   })
 
-  test('AC-3 (R3-26): without the permission there are no auto-approve controls, only the spending cap', async () => {
-    const mounted = await mountCard(thread(), false)
-    expect(mounted.one('[data-testid="preapproval-cap-input"]')).toBeUndefined()
-    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
-    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeDefined()
+  test('US-013 AC-1: renders no thread-costs element', async () => {
+    const mounted = await mountCard(thread({ maxCostUsd: '5', costUsd: '1.25' }))
+    expect(mounted.one('[data-testid="thread-costs"]')).toBeUndefined()
     mounted.unmount()
   })
 
-  test('R3-26: one Costs panel names both caps, each with a one-line explanation', async () => {
+  test('US-013 AC-2: renders no thread-costs-spending-cap element', async () => {
+    const mounted = await mountCard(thread({ maxCostUsd: '5', costUsd: '1.25' }))
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap-hint"]')).toBeUndefined()
+    mounted.unmount()
+  })
+
+  test('US-013 AC-3: for an authorized viewer the auto-approve section renders as thread-preapproval', async () => {
+    const mounted = await mountCard(thread())
+    expect(mounted.one('[data-testid="thread-preapproval"]')).toBeDefined()
+    mounted.unmount()
+  })
+
+  test('AC-3 (R3-26): without the permission there are no auto-approve controls and nothing left of Costs', async () => {
+    const mounted = await mountCard(thread(), false)
+    expect(mounted.one('[data-testid="preapproval-cap-input"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-preapproval"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeUndefined()
+    mounted.unmount()
+  })
+
+  test('US-013: the Costs panel is gone — only the auto-approve section and its hint render', async () => {
     const mounted = await mountCard(thread({ maxCostUsd: '5', costUsd: '1.25' }))
     const text = mounted.text()
-    expect(text).toContain('Costs')
-    expect(text).toContain('Thread spending cap')
-    expect(text).toContain('$5')
-    expect(text).toContain('$1.25')
+    expect(text).not.toContain('Costs')
+    expect(text).not.toContain('Thread spending cap')
+    expect(text).not.toContain('$5')
+    expect(text).not.toContain('$1.25')
     expect(text).toContain('Auto-approve flows under')
     expect(text).not.toContain('Thread pre-approval')
-    expect(mounted.one('[data-testid="thread-costs-spending-cap-hint"]')).toBeDefined()
-    expect(mounted.one('[data-testid="thread-costs-auto-approve-hint"]')).toBeDefined()
-    // Review: the hint must not send a viewer to a raise button only the creator has.
-    expect(text).not.toContain('Raise it from the thread controls')
-    expect(text).toContain("thread's creator can raise it")
+    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-preapproval-hint"]')).toBeDefined()
     mounted.unmount()
   })
 
@@ -84,18 +101,18 @@ describe('ThreadPreApprovalCard', () => {
     mounted.unmount()
   })
 
-  // R3-26: every thread has a spending cap, so the Costs panel always shows it; auto-approve stays REPO-only and live.
-  test('AC-4 (R3-26): an archived thread shows its spending cap but no auto-approve controls', async () => {
+  // US-013: auto-approve stays REPO-only and live; the thread's own spending cap is no longer on this card.
+  test('AC-4 (R3-26): an archived thread shows no auto-approve controls', async () => {
     const mounted = await mountCard(thread({ archivedAt: '2026-11-09T06:36:35.837Z' }))
-    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
-    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeDefined()
+    expect(mounted.one('[data-testid="thread-preapproval"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeUndefined()
     mounted.unmount()
   })
 
-  test('AC-5 (R3-26): a PROJECT thread shows its spending cap but no auto-approve controls', async () => {
+  test('AC-5 (R3-26): a PROJECT thread shows no auto-approve controls', async () => {
     const mounted = await mountCard(thread({ kind: 'PROJECT' }))
-    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
-    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeDefined()
+    expect(mounted.one('[data-testid="thread-preapproval"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeUndefined()
     mounted.unmount()
   })
 

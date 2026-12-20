@@ -1,4 +1,4 @@
-import { describe, test, expect, jest } from '@jest/globals'
+import { beforeAll, describe, test, expect, jest } from '@jest/globals'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as Vue from 'vue'
@@ -241,6 +241,67 @@ function composerMarker(): unknown {
 }
 
 /**
+ * US-013: the spec panel stub. It renders the `flow` slot (where the page places the auto-approve card) and the
+ * `bar` slot (the approval bar), and reports the tab the page selected so a test can read it.
+ */
+function specPanelStub(options: { ask?: boolean } = {}): unknown {
+  return Vue.defineComponent({
+    name: 'SpecPanelStub',
+    props: ['slug', 'thread', 'collapsible', 'collapsed', 'tab', 'repoId', 'rail', 'flowAllRepos'],
+    emits: ['ask', 'update:collapsed', 'update:tab', 'update:repoId'],
+    setup(props, { slots, emit }) {
+      return () => Vue.h('aside', {
+        'data-testid': 'thread-spec-panel-marker',
+        'data-collapsible': String(props.collapsible),
+        'data-collapsed': String(props.collapsed),
+        'data-tab': String(props.tab ?? ''),
+        'data-flow-all-repos': String(props.flowAllRepos ?? false),
+        'data-rail-needs-you': String((props.rail as { needsYou?: number } | undefined)?.needsYou ?? ''),
+        'data-rail-todo-done': String((props.rail as { todo?: { done: number } | null } | undefined)?.todo?.done ?? ''),
+        'data-rail-todo-total': String((props.rail as { todo?: { total: number } | null } | undefined)?.todo?.total ?? ''),
+      }, [
+        ...(options.ask === true
+          ? [Vue.h('button', { 'data-testid': 'spec-ask', onClick: () => emit('ask', '> AC-3') }, 'Ask')]
+          : []),
+        Vue.h('div', { 'data-testid': 'spec-pinned-slot' }, slots.pinned?.()),
+        Vue.h('div', { 'data-testid': 'spec-flow-slot' }, slots.flow?.()),
+        Vue.h('div', { 'data-testid': 'spec-bar-slot' }, slots.bar?.()),
+      ])
+    },
+  })
+}
+
+/**
+ * US-013: the spec approval bar stub. Its `started` event is what the page answers with the Flow tab and a follow,
+ * and its exposed `focusStart()` is what the page's start-again handler calls once the Flow tab is selected.
+ */
+function approvalBarStub(state: {
+  focusStartResult: boolean
+  focusStartCalls: Array<{ tab: unknown }>
+  app: () => ReturnType<typeof mountSfc> | undefined
+}): unknown {
+  return Vue.defineComponent({
+    name: 'SpecApprovalBarStub',
+    props: ['slug', 'thread', 'publish', 'flowStatus'],
+    emits: ['started'],
+    setup(props, { expose, emit }) {
+      expose({
+        focusStart: (): boolean => {
+          state.focusStartCalls.push({ tab: state.app()?.one('[data-testid="thread-spec-panel-marker"]')?.props['data-tab'] })
+          return state.focusStartResult
+        },
+      })
+      return () => Vue.h('button', {
+        'data-testid': 'spec-approval-bar',
+        'data-slug': String(props.slug ?? ''),
+        'data-flow-kind': String((props.flowStatus as { kind?: string } | null)?.kind ?? ''),
+        onClick: () => emit('started', ['f1']),
+      }, 'Approve & start flow')
+    },
+  })
+}
+
+/**
  * Mounts the page with a stubbed useThread (US-003 covers the controller) and the real thread
  * components registered under the names the page binds. useHead is captured the same way
  * fleet-approval-badge.spec.ts does, so the running-turn title is observable.
@@ -268,7 +329,12 @@ function mountPage(over: {
    */
   composerMarker?: boolean
   specPanelMarker?: boolean
+  panelCollapsed?: boolean
   timelineMarker?: boolean
+  followProbe?: boolean
+  reviewProbe?: boolean
+  answerResult?: ThreadActionResult
+  policyStatus?: () => Promise<{ status: string }>
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
   /** web-ux-p1-fixes US-003: the send action the composer's submit reaches (a pending answer names the request). */
@@ -283,9 +349,13 @@ function mountPage(over: {
   realControls?: boolean
   /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
   archive?: jest.Mock
+  flowStatus?: Record<string, unknown> | null
+  /** US-013: what the spec approval bar's `focusStart()` answers (the page leaves the panel on the Flow tab either way). */
+  focusStartResult?: boolean
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
+  const panelCollapsedState = ref(over.panelCollapsed ?? false)
   const permissionPending = ref(over.permissionPending ?? false)
   const permissionSetStub = {
     permissions: Vue.computed(() => permissionPending.value ? permissionSet([]) : permissionSet(permissionKeys.value)),
@@ -306,7 +376,12 @@ function mountPage(over: {
   const refreshJob = jest.fn(async () => undefined)
   // thread-agents-modes US-012: the page binds the mode control and the approval cards to these two controller actions.
   const changeMode = jest.fn(async () => ({ ok: true }))
-  const stubDecide = jest.fn(async () => ({ ok: true }))
+  const decisionResult = over.answerResult ?? { ok: true }
+  const stubDecide = jest.fn(async () => decisionResult)
+  const answer = jest.fn(async () => over.answerResult ?? { ok: true })
+  const follow = jest.fn()
+  const answerResults: Array<Promise<unknown>> = []
+  let decisionReturn: ThreadActionResult | undefined
   const decideApproval = over.apiPost === undefined ? stubDecide : jest.fn(createThreadController({
     api: { get: jest.fn(async () => ({})), post: over.apiPost, patch: jest.fn() },
     slug: 'web', threadId: 'th1',
@@ -318,14 +393,40 @@ function mountPage(over: {
   const send = over.send ?? jest.fn(async (): Promise<ThreadActionResult> => ({ ok: true }))
   // The page surfaces every answer through the toast: a refusal as an error, a held discard as the request it names.
   const toasts = toastRecorder()
-  const useThreadHandoffJobs = jest.fn(() => ({ jobs, sync: jest.fn(async () => undefined), refreshJob, isHandoffJob: (id: string) => id === 'r1' }))
+  const useThreadHandoffJobs = jest.fn(() => ({ jobs, sync: jest.fn(async () => undefined), refreshJob, isHandoffJob: (id: string) => id === 'r1' || id === 'j-handoff' }))
   const useProjectEvents = jest.fn()
+  const notifyFleetJob = jest.fn()
+  const notifyResync = jest.fn()
+  const flowDriver = jest.fn(() => ({ notifyFleetJob, notifyResync }))
+  // US-013: the page refreshes the shared flow status after the approval bar reports a start.
+  const refreshFlowStatus = jest.fn(async () => undefined)
+  // US-013: the approval bar's focusStart(); the page answers start-again with it once the Flow tab is selected.
+  const focusStartCalls: Array<{ tab: unknown }> = []
+  const mountedRef: { app?: ReturnType<typeof mountSfc> } = {}
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
-  const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
-  const timeline = over.timelineMarker
-    ? { props: ['imageBasePath'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath" />' }
-    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
+  const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
+  const timeline = over.followProbe
+    ? Vue.defineComponent({
+      inheritAttrs: false,
+      setup(_props, { attrs, expose }) {
+        expose({ follow })
+        return () => Vue.h('div', { 'data-testid': 'timeline-follow-probe' }, [
+          Vue.h('button', {
+            'data-testid': 'timeline-answer-probe',
+            onClick: () => {
+              const handler = attrs.onAnswer as ((requestId: string, text: string) => unknown) | undefined
+              const result = handler?.('q1', 'answer')
+              answerResults.push(Promise.resolve(result))
+              return result
+            },
+          }),
+        ])
+      },
+    })
+    : over.timelineMarker
+      ? { props: ['imageBasePath', 'questionElsewhere'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath"><span data-testid="page-timeline-question-elsewhere" :data-question-elsewhere="String(questionElsewhere)" /></div>' }
+      : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
   const threadMessage = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadMessage.vue'), { useI18n: () => i18nStub() })
   const toolChip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadToolChip.vue'), { useI18n: () => i18nStub() })
   const questionCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQuestionCard.vue'), { useI18n: () => i18nStub() })
@@ -336,9 +437,20 @@ function mountPage(over: {
   // US-012: the mode control and the approval cards are the page's own children, mounted for real.
   const modeControl = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadModeControl.vue'), { useI18n: () => enI18n() })
   const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() }, {
-    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(), approvalRequestsVersion: ref(0) }) },
+    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: over.policyStatus ?? jest.fn(async () => ({ status: 'pending' })), approvalRequestsVersion: ref(0) }) },
   })
-  const reviewPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
+  const reviewPanel = over.reviewProbe
+    ? Vue.defineComponent({
+      props: { decide: { type: Function, required: true } },
+      setup(props) {
+        return () => Vue.h('button', {
+          'data-testid': 'review-decision-probe',
+          onClick: async () => { decisionReturn = await (props.decide as (id: string, decision: 'allow') => Promise<ThreadActionResult>)('r1', 'allow') },
+        })
+      },
+    })
+    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
+  const needsYouPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadNeedsYou.vue'), { useI18n: () => enI18n() })
   const composer = over.composerMarker === true ? composerMarker() : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), { useI18n: () => i18nStub() })
   // thread-grow-in-place US-014: the page renders one row per worktree inside the strip, through the real row and the
@@ -361,18 +473,24 @@ function mountPage(over: {
       FleetThreadsThreadHeader: header,
       FleetThreadsThreadPrStatus: { props: ['prErrorDetail'], template: '<div data-testid="page-pr-error-detail" :data-detail="prErrorDetail" />' },
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
-      FleetThreadsThreadSpecPanel: over.specPanelMarker
-        ? { props: ['slug', 'thread'], emits: ['ask'], template: '<aside data-testid="thread-spec-panel-marker"><button data-testid="spec-ask" @click="$emit(\'ask\', \'> AC-3\')">Ask</button></aside>' }
-        : { props: ['slug', 'thread'], template: '<aside data-testid="thread-spec-panel-marker" />' },
+      FleetThreadsThreadSpecPanel: specPanelStub({ ask: over.specPanelMarker === true }),
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
+      FleetThreadsThreadSpecApprovalBar: approvalBarStub({
+        focusStartResult: over.focusStartResult ?? true,
+        focusStartCalls,
+        app: () => mountedRef.app,
+      }),
       FleetThreadsThreadControls: over.realControls === true
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
-        : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
+        : { props: ['maxCostUsd', 'variant'], template: '<div data-testid="thread-controls" :data-variant="variant"><span data-testid="page-controls" :data-max-cost="maxCostUsd" /></div>' },
       ThreadControls: over.realControls === true
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
         : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
       FleetThreadsThreadComposer: composer,
+      FleetThreadsThreadNeedsYou: needsYouPanel,
+      FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
+      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /><button data-testid="strip-needs-you" @click="$emit(\'needs-you\')" /></div>' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
       LoadingState: { template: '<section data-testid="thread-loading" />' },
       ThreadTimeline: timeline,
@@ -413,6 +531,7 @@ function mountPage(over: {
         reloadThread,
         stopHolder,
         send,
+        answer,
         changeMode,
         decideApproval,
         discardMessage,
@@ -420,6 +539,9 @@ function mountPage(over: {
       }),
       useThreadHandoffJobs,
       useProjectEvents,
+      useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null), refresh: refreshFlowStatus }),
+      useThreadPanelState: () => ({ collapsed: panelCollapsedState }),
+      useThreadFlowStatusDriver: flowDriver,
       useHead: (value: unknown) => {
         Vue.watchEffect(() => {
           head = (typeof value === 'function' ? value() : value) as CapturedHead
@@ -441,19 +563,156 @@ function mountPage(over: {
       useProjectPermissions: () => permissionSetStub,
     },
   })
+  mountedRef.app = app
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 6; i += 1) {
       await new Promise((resolve) => { setImmediate(resolve) })
       await Vue.nextTick()
     }
   }
-  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
+  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, answer, follow, answerResults, lastAnswer: (): Promise<unknown> | undefined => answerResults.at(-1), decisionReturn: (): ThreadActionResult | undefined => decisionReturn, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive, refreshFlowStatus, focusStartCalls, panelCollapsed: panelCollapsedState }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
 function headTitle(head: CapturedHead): unknown {
   return typeof head.title === 'function' ? (head.title as () => unknown)() : head.title
 }
+
+/**
+ * Branch fix B9: the first mount compiles the real page and every child SFC it renders. Pay that one-time cost in
+ * a warm-up with its own budget instead of racing the default five-second test timeout under the repo gate's load.
+ */
+beforeAll(async () => {
+  const warm = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [] }) })
+  try {
+    await warm.settle()
+  } finally {
+    warm.app.unmount()
+  }
+}, 60_000)
+
+describe('US-011 composer placement and own-action following', () => {
+  const isDescendant = (node: FakeNode | undefined, ancestor: FakeNode): boolean => {
+    let current = node?.parent ?? null
+    while (current !== null) {
+      if (current === ancestor) return true
+      current = current.parent
+    }
+    return false
+  }
+
+  test('AC-3: REPO thread-mode is inside the composer', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'REPO' }) })
+    await m.settle()
+    const composer = m.app.one('[data-testid="thread-composer"]')
+    const mode = m.app.one('[data-testid="thread-mode"]')
+    expect(composer).toBeDefined()
+    expect(mode).toBeDefined()
+    expect(isDescendant(mode, composer as FakeNode)).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-4: WORKSPACE thread has no thread-mode in the composer', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'WORKSPACE', repoId: null }) })
+    await m.settle()
+    expect(m.app.one('[data-testid="thread-composer"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-mode"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-8: a refused send follows the timeline after the send resolves', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, error: new Error('refused') }))
+    const m = mountPage({ followProbe: true, permissions: ['thread.message.send'], send })
+    await m.settle()
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-9: after onDecideApproval resolves, the timeline is followed', async () => {
+    const m = mountPage({ followProbe: true, reviewProbe: true, answerResult: { ok: true }, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    const button = m.app.one('[data-testid="review-decision-probe"]')
+    expect(button).toBeDefined()
+    await (button?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-10: after onAnswer resolves, the timeline is followed', async () => {
+    const m = mountPage({ followProbe: true, answerResult: { ok: true } })
+    await m.settle()
+    const button = m.app.one('[data-testid="timeline-answer-probe"]')
+    expect(button).toBeDefined()
+    const result = await (button?.props.onClick as () => unknown | undefined)?.()
+    expect(result).toBeUndefined()
+    await m.settle()
+    expect(m.answer).toHaveBeenCalledWith('q1', 'answer')
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-11: approval refusal still follows after decision settles', async () => {
+    const error = new Error('decision refused')
+    const m = mountPage({ followProbe: true, reviewProbe: true, answerResult: { ok: false, error }, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    await (m.app.one('[data-testid="review-decision-probe"]')?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-12: answer refusal still follows while onAnswer resolves void', async () => {
+    const m = mountPage({ followProbe: true, answerResult: { ok: false, error: new Error('answer refused') } })
+    await m.settle()
+    const result = await (m.app.one('[data-testid="timeline-answer-probe"]')?.props.onClick as (() => unknown) | undefined)?.()
+    expect(result).toBeUndefined()
+    await m.lastAnswer()
+    await m.settle()
+    expect(m.answer).toHaveBeenCalledTimes(1)
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-13: send refusal without approval keeps its page error toast', async () => {
+    const error = new Error('send refused')
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, error }))
+    const m = mountPage({ permissions: ['thread.message.send'], send })
+    await m.settle()
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(m.toasts.errors).toEqual([extractApiError(error)])
+    m.app.unmount()
+  })
+
+  test('AC-14: answer refusal without approval keeps its page error toast', async () => {
+    const error = new Error('answer refused')
+    const m = mountPage({ followProbe: true, answerResult: { ok: false, error } })
+    await m.settle()
+    await (m.app.one('[data-testid="timeline-answer-probe"]')?.props.onClick as (() => unknown) | undefined)?.()
+    await m.lastAnswer()
+    await m.settle()
+    expect(m.toasts.errors).toEqual([extractApiError(error)])
+    m.app.unmount()
+  })
+
+  test('AC-15: approval decision forwards the controller result unchanged', async () => {
+    const result: ThreadActionResult = { ok: false, error: new Error('approval refused') }
+    const m = mountPage({ reviewProbe: true, answerResult: result, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    await (m.app.one('[data-testid="review-decision-probe"]')?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.decisionReturn()).toBe(result)
+    m.app.unmount()
+  })
+
+  test('AC-16: approval decision refusal does not add a page error toast', async () => {
+    const m = mountPage({ reviewProbe: true, answerResult: { ok: false, error: new Error('approval refused') }, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    await (m.app.one('[data-testid="review-decision-probe"]')?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
+  })
+})
 
 describe('US-010 spec panel placement and Ask interactions', () => {
   const withSpec = () => threadDetail({ worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
@@ -521,6 +780,8 @@ describe('US-010 spec panel placement and Ask interactions', () => {
       expect(root?.props.class).toContain('lg:flex-row')
       expect(panel?.props.class).toContain('lg:flex')
       expect(panel?.props.class).toContain('lg:w-[32rem]')
+      expect(panel?.props['data-collapsible']).toBe('')
+      expect(panel?.props['data-collapsed']).toBe('false')
       expect(withPanel.app.one('[data-testid="thread-flows-panel"]')).toBeUndefined()
       expect(withPanel.app.one('[data-testid="thread-start-flow"]')).toBeDefined()
 
@@ -530,6 +791,16 @@ describe('US-010 spec panel placement and Ask interactions', () => {
         expect(noSpec.app.one('[data-testid="thread-spec-open"]')).toBeUndefined()
       } finally { noSpec.app.unmount() }
     } finally { withPanel.app.unmount() }
+  })
+
+  test('AC-8: a collapsed wide panel uses the 44px rail width at the wide breakpoint', async () => {
+    const page = mountPage({ thread: withSpec(), specPanelMarker: true, panelCollapsed: true })
+    await Vue.nextTick()
+    try {
+      const panel = page.app.one('[data-testid="thread-spec-panel-marker"]')
+      expect(panel?.props.class).toContain('lg:w-11')
+      expect(panel?.props.class).not.toContain('lg:w-[32rem]')
+    } finally { page.app.unmount() }
   })
 
   test('#697: a refusal-only worktree makes the panel and opener available', async () => {
@@ -732,6 +1003,55 @@ describe('US-008 project Start now permission and interaction', () => {
   })
 })
 
+describe('US-004 flow strip page integration', () => {
+  const running = { flowId: 'f1', repoId: 'r1', feature: 'x', kind: 'running', stages: [], nextStage: null, currentStep: 'PLAN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
+  const pageEvents = (m: ReturnType<typeof mountPage>) => m.useProjectEvents.mock.calls[0]?.[1] as { onFleetJob: (event: { jobId: string }) => void; onResync: () => void }
+
+  test('AC-9: project page forwards flow status to the worktree strip', async () => {
+    const m = mountPage({ thread: threadDetail({ worktrees: [worktree({ repoId: 'r1', specPublished: true })] }), flowStatus: running })
+    await m.settle()
+    expect(m.app.one('[data-testid="thread-action-flow"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-action-plan"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-12: strip is between Todo and composer when no spec worktree exists', () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [], todos: { source: 'tool', updatedAt: '', items: [{ text: 'x', status: 'pending' }] } }), flowStatus: running })
+    const ids: string[] = []
+    const walk = (node: FakeNode): void => { const id = node.props['data-testid']; if (typeof id === 'string') ids.push(id); node.children.forEach(walk) }
+    walk(m.app.root)
+    expect(ids.indexOf('thread-todo-panel')).toBeLessThan(ids.indexOf('thread-flow-strip'))
+    expect(ids.indexOf('thread-flow-strip')).toBeLessThan(ids.indexOf('thread-composer'))
+    m.app.unmount()
+  })
+  test('AC-13: non-handoff fleet job events notify the flow driver', () => {
+    const m = mountPage()
+    pageEvents(m).onFleetJob({ jobId: 'ordinary-job' })
+    expect(m.notifyFleetJob).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+  test('AC-14: resync notifies the flow driver', () => {
+    const m = mountPage()
+    pageEvents(m).onResync()
+    expect(m.notifyResync).toHaveBeenCalledTimes(1)
+    expect(m.reloadThread).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+  test('AC-15: driver receives slug, thread id and controller messages', () => {
+    const m = mountPage()
+    expect(m.flowDriver).toHaveBeenCalledWith('web', 'th1', m.messages)
+    m.app.unmount()
+  })
+  test('AC-17: handoff job still reloads thread after notifying the driver', () => {
+    const m = mountPage()
+    pageEvents(m).onFleetJob({ jobId: 'j-handoff' })
+    expect(m.notifyFleetJob).toHaveBeenCalledTimes(1)
+    expect(m.reloadThread).toHaveBeenCalledTimes(1)
+    expect(m.refreshJob).toHaveBeenCalledWith('j-handoff')
+    m.app.unmount()
+  })
+})
+
 describe('US-004 queued-turn notice and refresh', () => {
   test('AC-6: project thread page renders queued-turn notice', async () => {
     const m = mountPage({ thread: threadDetail({ queuedTurn: { jobId: 'j', queuedAt: '', verdict: 'no_fit', reasons: [] } }) })
@@ -779,6 +1099,17 @@ describe('US-002: project thread conversation ordering and cap wiring', () => {
   test('AC-7: passes the project thread maxCostUsd to controls', async () => {
     const m = mountPage({ thread: threadDetail({ maxCostUsd: '0.5' }) })
     expect(m.app.one('[data-testid="page-controls"]')?.props['data-max-cost']).toBe('0.5')
+    m.app.unmount()
+  })
+
+  test('US-010 AC-11: exactly one ThreadControls instance is rendered inside the header', async () => {
+    const m = mountPage()
+    const controls = m.app.find('[data-testid="thread-controls"]')
+    const header = m.app.one('[data-testid="thread-header"]')
+    expect(controls).toHaveLength(1)
+    expect(header).toBeDefined()
+    const containsControls = (node: FakeNode): boolean => node.props['data-testid'] === 'thread-controls' || node.children.some(containsControls)
+    expect(header ? containsControls(header) : false).toBe(true)
     m.app.unmount()
   })
 })
@@ -1578,6 +1909,10 @@ describe('worktree-cleanup US-009: the archive dialog on the thread page', () =>
     worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, writtenPaths: ['src/a.ts', 'src/b.ts'], ...over })
 
   const clickTestId = async (m: ReturnType<typeof mountPage>, testId: string): Promise<void> => {
+    if (testId === 'thread-archive') {
+      const more = m.app.one('[data-testid="thread-more"]')
+      if (more?.props.onClick) (more.props.onClick as () => void)()
+    }
     const node = m.app.one(`[data-testid="${testId}"]`)
     expect(node).toBeDefined()
     if (node === undefined) return
@@ -1664,5 +1999,758 @@ describe('worktree-cleanup US-009: the archive dialog on the thread page', () =>
     expect(m.reloadThread).not.toHaveBeenCalled()
     expect(m.toasts.errors).toEqual([extractApiError(error)])
     m.app.unmount()
+  })
+})
+
+/**
+ * US-013: the auto-approve card lives in the spec panel's Flow pane when the thread has a spec, and the page
+ * answers the approval bar's `started` and the strip's `start-again` / `open-flow-tab` events.
+ */
+describe('US-013: project thread page — the Flow tab, start and start again', () => {
+  const withSpec = () => threadDetail({ worktrees: [worktree({ repoId: 'r1', latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
+  const stoppedStatus = { flowId: 'f1', repoId: 'r1', feature: 'add-auth', kind: 'stopped', stages: [], nextStage: null, currentStep: 'RUN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
+
+  const inside = (node: FakeNode | undefined, ancestor: FakeNode | undefined): boolean => {
+    if (node === undefined || ancestor === undefined) return false
+    let current = node.parent
+    while (current !== null) {
+      if (current === ancestor) return true
+      current = current.parent
+    }
+    return false
+  }
+
+  const clickTestId = async (m: ReturnType<typeof mountPage>, testId: string): Promise<void> => {
+    const node = m.app.one(`[data-testid="${testId}"]`)
+    expect(node).toBeDefined()
+    if (node === undefined) return
+    ;(node.props.onClick as () => void)()
+    await m.settle()
+  }
+
+  const panelOf = (m: ReturnType<typeof mountPage>) => m.app.one('[data-testid="thread-spec-panel-marker"]')
+  const pageFocusTarget = (expectedId: string) => {
+    const scrollIntoView = jest.fn()
+    const focus = jest.fn()
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    const getElementById = jest.fn((id: string) => (id === expectedId ? ({ scrollIntoView, focus } as unknown as HTMLElement) : null))
+    ;(globalThis as { document?: Document }).document = { getElementById } as unknown as Document
+    return {
+      scrollIntoView,
+      focus,
+      getElementById,
+      restore: () => {
+        if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'document')
+        else Object.defineProperty(globalThis, 'document', descriptor)
+      },
+    }
+  }
+
+  /** Replaces `window` with a narrow one (below the `lg` breakpoint), as the #702 responsive tests do. */
+  const withNarrowWindow = async (body: () => Promise<void>): Promise<void> => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    }
+    try {
+      await body()
+    } finally {
+      host.window = original
+    }
+  }
+
+  test('AC-4: with a spec panel the auto-approve card renders inside the panel\'s flow slot', async () => {
+    const m = mountPage({ thread: withSpec() })
+    await m.settle()
+    const card = m.app.one('[data-testid="thread-preapproval-card"]')
+    const slot = m.app.one('[data-testid="spec-flow-slot"]')
+    expect(panelOf(m)).toBeDefined()
+    expect(card).toBeDefined()
+    expect(inside(card, slot)).toBe(true)
+    // The card is mounted once: it is not also left in the page column.
+    expect(m.app.find('[data-testid="thread-preapproval-card"]')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-5: without worktrees the auto-approve card renders in the page column', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [] }) })
+    await m.settle()
+    const card = m.app.one('[data-testid="thread-preapproval-card"]')
+    expect(card).toBeDefined()
+    expect(panelOf(m)).toBeUndefined()
+    expect(inside(card, panelOf(m))).toBe(false)
+    expect(m.app.one('[data-testid="spec-flow-slot"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-10: when the approval bar reports a start the page selects the Flow tab', async () => {
+    const m = mountPage({ thread: withSpec() })
+    await m.settle()
+    expect(panelOf(m)?.props['data-tab']).toBe('spec')
+
+    await clickTestId(m, 'spec-approval-bar')
+
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    m.app.unmount()
+  })
+
+  test('AC-11: when the approval bar reports a start the timeline is followed once', async () => {
+    const m = mountPage({ thread: withSpec(), followProbe: true })
+    await m.settle()
+    expect(m.follow).not.toHaveBeenCalled()
+
+    await clickTestId(m, 'spec-approval-bar')
+
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('US-013: a start also refreshes the page\'s shared flow status', async () => {
+    const m = mountPage({ thread: withSpec() })
+    await m.settle()
+    await clickTestId(m, 'spec-approval-bar')
+    expect(m.refreshFlowStatus).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('US-013: the page hands its flow status to the approval bars', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: { kind: 'running' } })
+    await m.settle()
+    expect(m.app.one('[data-testid="spec-approval-bar"]')?.props['data-flow-kind']).toBe('running')
+    m.app.unmount()
+  })
+
+  test('AC-12: on a wide screen with the panel collapsed, start-again expands the panel', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus, panelCollapsed: true })
+    await m.settle()
+    expect(panelOf(m)?.props['data-collapsed']).toBe('true')
+
+    await clickTestId(m, 'strip-start-again')
+
+    expect(panelOf(m)?.props['data-collapsed']).toBe('false')
+    m.app.unmount()
+  })
+
+  test('AC-13: on a wide screen, start-again calls focusStart after the Flow tab is selected', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus })
+    await m.settle()
+    expect(panelOf(m)?.props['data-tab']).toBe('spec')
+
+    await clickTestId(m, 'strip-start-again')
+
+    expect(m.focusStartCalls).toEqual([{ tab: 'flow' }])
+    m.app.unmount()
+  })
+
+  test('AC-14: on a narrow screen, start-again opens the spec sheet on the Flow tab', async () => {
+    await withNarrowWindow(async () => {
+      const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus })
+      await m.settle()
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+
+      await clickTestId(m, 'strip-start-again')
+
+      const sheet = m.app.one('[data-testid="thread-spec-sheet"]')
+      expect(sheet).toBeDefined()
+      expect(m.app.find('[data-testid="thread-spec-panel-marker"]', sheet)).toHaveLength(1)
+      expect(panelOf(m)?.props['data-tab']).toBe('flow')
+      m.app.unmount()
+    })
+  })
+
+  test('AC-17: when focusStart finds no start control the panel stays expanded on the Flow tab', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus, panelCollapsed: true, focusStartResult: false })
+    await m.settle()
+
+    await clickTestId(m, 'strip-start-again')
+
+    expect(m.focusStartCalls).toHaveLength(1)
+    expect(panelOf(m)?.props['data-collapsed']).toBe('false')
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    m.app.unmount()
+  })
+
+  test('B4: without a spec panel, start-again focuses the page-column start control, not a hidden tab', async () => {
+    const target = pageFocusTarget('thread-start-flow')
+    const m = mountPage({ thread: threadDetail(), flowStatus: stoppedStatus })
+    try {
+      await m.settle()
+      expect(panelOf(m)).toBeUndefined()
+      await clickTestId(m, 'strip-start-again')
+      expect(target.getElementById.mock.calls).toEqual([['thread-start-flow']])
+      expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+      expect(m.focusStartCalls).toEqual([])
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('B4: without a spec panel and start control, start-again falls back to the page-column flow list', async () => {
+    const target = pageFocusTarget('thread-flows-panel')
+    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [] }), flowStatus: stoppedStatus })
+    try {
+      await m.settle()
+      await clickTestId(m, 'strip-start-again')
+      expect(target.getElementById.mock.calls).toEqual([['thread-start-flow'], ['thread-flows-panel']])
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('B4: without a spec panel, open-flow-tab focuses the page-column flow list', async () => {
+    const target = pageFocusTarget('thread-flows-panel')
+    const m = mountPage({
+      thread: threadDetail(), flowStatus: { ...stoppedStatus, kind: 'running', liveCount: 2 },
+    })
+    try {
+      await m.settle()
+      await clickTestId(m, 'strip-open-flow-tab')
+      expect(target.getElementById.mock.calls).toEqual([['thread-flows-panel']])
+      expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(panelOf(m)).toBeUndefined()
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('B4: on a narrow screen no-spec actions never open a non-existent sheet', async () => {
+    await withNarrowWindow(async () => {
+      const startTarget = pageFocusTarget('thread-start-flow')
+      const stopped = mountPage({ thread: threadDetail(), flowStatus: stoppedStatus })
+      try {
+        await stopped.settle()
+        await clickTestId(stopped, 'strip-start-again')
+        expect(startTarget.focus).toHaveBeenCalledWith({ preventScroll: true })
+        expect(stopped.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+      } finally { stopped.app.unmount(); startTarget.restore() }
+
+      const flowTarget = pageFocusTarget('thread-flows-panel')
+      const live = mountPage({ thread: threadDetail(), flowStatus: { ...stoppedStatus, kind: 'running', liveCount: 2 } })
+      try {
+        await live.settle()
+        await clickTestId(live, 'strip-open-flow-tab')
+        expect(flowTarget.focus).toHaveBeenCalledWith({ preventScroll: true })
+        expect(live.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+      } finally { live.app.unmount(); flowTarget.restore() }
+    })
+  })
+
+  test('B5: open-flow-tab asks the spec panel for the thread-wide flow list, and start-again restores worktree scope', async () => {
+    const m = mountPage({
+      thread: withSpec(), flowStatus: { ...stoppedStatus, kind: 'running', liveCount: 2 },
+    })
+    await m.settle()
+    expect(panelOf(m)?.props['data-flow-all-repos']).toBe('false')
+
+    await clickTestId(m, 'strip-open-flow-tab')
+    expect(panelOf(m)?.props['data-flow-all-repos']).toBe('true')
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+
+    await clickTestId(m, 'strip-start-again')
+    expect(panelOf(m)?.props['data-flow-all-repos']).toBe('false')
+    m.app.unmount()
+  })
+
+  test('US-015 AC-11/12: todo panel is pinned inside an open wide spec panel, not above the composer', async () => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    }
+    const thread = threadDetail({
+      todos: { source: 'tool', updatedAt: '', items: [{ text: 'todo', status: 'pending' }] },
+      worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })],
+    })
+    const m = mountPage({ thread, specPanelMarker: true })
+    try {
+      await m.settle()
+      const pinned = m.app.one('[data-testid="spec-pinned-slot"]')
+      expect(pinned).toBeDefined()
+      expect(m.app.one('[data-testid="thread-todo-panel"]', pinned)).toBeDefined()
+      expect(m.app.find('[data-testid="thread-todo-panel"]')).toHaveLength(1)
+      expect(m.app.one('[data-testid="thread-needs-you"]')).toBeUndefined()
+    } finally {
+      m.app.unmount()
+      host.window = original
+    }
+  })
+
+  test('US-015 AC-15: on a wide screen with the panel collapsed, open-flow-tab expands it on the Flow tab', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus, panelCollapsed: true })
+    await m.settle()
+
+    await clickTestId(m, 'strip-open-flow-tab')
+
+    expect(panelOf(m)?.props['data-collapsed']).toBe('false')
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    expect(m.focusStartCalls).toEqual([])
+    m.app.unmount()
+  })
+
+  test('US-013: on a narrow screen, open-flow-tab opens the spec sheet on the Flow tab', async () => {
+    await withNarrowWindow(async () => {
+      const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus })
+      await m.settle()
+      await clickTestId(m, 'strip-open-flow-tab')
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeDefined()
+      expect(panelOf(m)?.props['data-tab']).toBe('flow')
+      expect(m.focusStartCalls).toEqual([])
+      m.app.unmount()
+    })
+  })
+
+  const attentionThread = (over: Record<string, unknown> = {}): ThreadDetailDto => threadDetail({
+    worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })],
+    pendingQuestion: { requestId: 'q-1', text: 'Need an answer?', expiresAt: '2030-01-01T00:00:00.000Z' },
+    activeJob: { id: 'j1', state: 'RUNNING', requesterUserId: 'u1' },
+    ...over,
+  })
+  const withViewport = async (matches: boolean, run: () => Promise<void>): Promise<void> => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    }
+    try { await run() } finally { host.window = original }
+  }
+  const insideNode = (node: FakeNode | undefined, ancestor: FakeNode | undefined): boolean => {
+    let parent = node?.parent ?? null
+    while (parent !== null) {
+      if (parent === ancestor) return true
+      parent = parent.parent
+    }
+    return false
+  }
+  const beforeNode = (first: FakeNode | undefined, second: FakeNode | undefined): boolean =>
+    first?.parent !== undefined && first.parent === second?.parent
+      && first.parent.children.indexOf(first) < first.parent.children.indexOf(second as FakeNode)
+  const focusTarget = (expectedId = 'needs-you-first') => {
+    const scrollIntoView = jest.fn()
+    const focus = jest.fn()
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    const getElementById = jest.fn((id: string) => (id === expectedId ? ({ scrollIntoView, focus } as unknown as HTMLElement) : null))
+    ;(globalThis as { document?: Document }).document = { getElementById } as unknown as Document
+    return {
+      scrollIntoView,
+      focus,
+      getElementById,
+      restore: () => {
+        if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'document')
+        else Object.defineProperty(globalThis, 'document', descriptor)
+      },
+    }
+  }
+
+  test('US-015 AC-1/2: open wide panel owns the only Needs you placement', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({ thread: attentionThread({ todos: { source: 'tool', updatedAt: '', items: [] } }) })
+      try {
+        await m.settle()
+        const needs = m.app.one('[data-testid="thread-needs-you"]')
+        const pinned = m.app.one('[data-testid="spec-pinned-slot"]')
+        expect(needs).toBeDefined()
+        expect(insideNode(needs, pinned)).toBe(true)
+        expect(m.app.find('[data-testid="thread-needs-you"]')).toHaveLength(1)
+        expect(beforeNode(needs, m.app.one('[data-testid="thread-composer"]'))).toBe(false)
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-3: collapsed panel uses one Needs you item above the composer', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({ thread: attentionThread(), panelCollapsed: true })
+      try {
+        await m.settle()
+        const needs = m.app.one('[data-testid="thread-needs-you"]')
+        expect(needs).toBeDefined()
+        expect(insideNode(needs, m.app.one('[data-testid="spec-pinned-slot"]'))).toBe(false)
+        expect(beforeNode(needs, m.app.one('[data-testid="thread-composer"]'))).toBe(true)
+        expect(m.app.textOf(needs as FakeNode)).toContain('1 of 1')
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-4: a thread without worktrees keeps one-mode Needs you above the composer', async () => {
+    const m = mountPage({ thread: attentionThread({ kind: 'PROJECT', worktrees: [] }) })
+    try {
+      await m.settle()
+      const needs = m.app.one('[data-testid="thread-needs-you"]')
+      expect(needs).toBeDefined()
+      expect(m.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+      expect(m.app.textOf(needs as FakeNode)).toContain('1 of 1')
+      expect(beforeNode(needs, m.app.one('[data-testid="thread-composer"]'))).toBe(true)
+    } finally { m.app.unmount() }
+  })
+
+  test('B3: a typed answer survives collapsing the spec panel', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({ thread: attentionThread(), permissions: ['thread.answer'] })
+      try {
+        await m.settle()
+        const panelInput = m.app.one('[data-testid="thread-answer-input"]')
+        expect(panelInput).toBeDefined()
+        ;(panelInput?.props['onUpdate:modelValue'] as ((value: string) => void) | undefined)?.('keep this answer')
+        await m.settle()
+
+        m.panelCollapsed.value = true
+        await m.settle()
+
+        const pageInput = m.app.one('[data-testid="thread-answer-input"]')
+        expect(pageInput).toBeDefined()
+        expect(pageInput?.props['model-value']).toBe('keep this answer')
+        const needs = m.app.one('[data-testid="thread-needs-you"]')
+        expect(m.app.textOf(needs as FakeNode)).toContain('1 of 1')
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B3: a typed answer survives resizing the panel open and closed', async () => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    const listeners: Array<(event: { matches: boolean }) => void> = []
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({
+        matches: true,
+        addEventListener: (_: string, fn: (event: { matches: boolean }) => void) => { listeners.push(fn) },
+        removeEventListener: () => undefined,
+      }),
+    }
+    const m = mountPage({ thread: attentionThread(), permissions: ['thread.answer'] })
+    try {
+      await m.settle()
+      const panelInput = m.app.one('[data-testid="thread-answer-input"]')
+      ;(panelInput?.props['onUpdate:modelValue'] as ((value: string) => void) | undefined)?.('resize draft')
+      await m.settle()
+
+      listeners.forEach((fn) => fn({ matches: false }))
+      await m.settle()
+      expect(m.app.one('[data-testid="thread-answer-input"]')?.props['model-value']).toBe('resize draft')
+
+      listeners.forEach((fn) => fn({ matches: true }))
+      await m.settle()
+      expect(m.app.one('[data-testid="thread-answer-input"]')?.props['model-value']).toBe('resize draft')
+    } finally {
+      m.app.unmount()
+      host.window = original
+    }
+  })
+
+  test('B3: collapsing the panel during Approve all lets the batch finish', async () => {
+    await withViewport(true, async () => {
+      let releaseFirst: (value: unknown) => void = () => undefined
+      const apiPost = jest.fn((path: string) => {
+        if (path.endsWith('/approvals/a1')) return new Promise((resolve) => { releaseFirst = resolve })
+        return Promise.resolve({})
+      })
+      const m = mountPage({
+        apiPost,
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2' })] }),
+        permissions: MODE_KEYS,
+      })
+      try {
+        await m.settle()
+        const all = m.app.one('[data-testid="review-all"]')
+        expect(all).toBeDefined()
+        ;(all?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        const confirm = m.app.one('[data-testid="review-confirm"]')
+        expect(confirm).toBeDefined()
+        const batch = (confirm?.props.onClick as (() => Promise<void>) | undefined)?.()
+        await new Promise((resolve) => { setImmediate(resolve) })
+        expect(apiPost).toHaveBeenCalledTimes(1)
+
+        m.panelCollapsed.value = true
+        await m.settle()
+        releaseFirst({})
+        await batch
+        await m.settle()
+
+        expect(apiPost.mock.calls.map(([path]) => String(path))).toEqual([
+          '/projects/web/threads/th1/approvals/a1',
+          '/projects/web/threads/th1/approvals/a2',
+        ])
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B3: a queued approval survives collapsing the panel and paging back to it', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' })] }),
+        permissions: MODE_KEYS,
+      })
+      try {
+        await m.settle()
+        const approve = m.app.one('[data-testid="thread-approval-approve"]')
+        expect(approve).toBeDefined()
+        ;(approve?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeDefined()
+
+        // Collapsing moves Needs you from the panel section into the one-item page pager, where the question is
+        // first and the review unmounts; paging next mounts a fresh review over the same page-owned state.
+        m.panelCollapsed.value = true
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeUndefined()
+        const next = m.app.one('[data-testid="needs-you-next"]')
+        expect(next).toBeDefined()
+        ;(next?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+
+        const queued = m.app.one('[data-testid="thread-approval-queued"]')
+        expect(queued).toBeDefined()
+        expect(m.app.textOf(queued as FakeNode)).toBe('Decision sent. Waiting for the session to apply it.')
+        expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="review-all"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B3: a held policy request survives collapsing the panel and paging back to it', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' })] }),
+        permissions: MODE_KEYS,
+        answerResult: { ok: false, pendingApproval: 'held-1' },
+      })
+      try {
+        await m.settle()
+        const approve = m.app.one('[data-testid="thread-approval-approve"]')
+        expect(approve).toBeDefined()
+        ;(approve?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeDefined()
+
+        m.panelCollapsed.value = true
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeUndefined()
+        const next = m.app.one('[data-testid="needs-you-next"]')
+        expect(next).toBeDefined()
+        ;(next?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+
+        const pending = m.app.one('[data-testid="thread-approval-policy-pending"]')
+        expect(pending).toBeDefined()
+        expect(m.app.textOf(pending as FakeNode)).toContain('held-1')
+        expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="review-all"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test.each(['new', 'unchanged'])('B3: a held retry executes while paged away (runner rejection: %s)', async (outcome) => {
+    await withViewport(true, async () => {
+      const delivery = { decision: 'allow', result: 'rejected', detail: 'session_closed', at: '2026-10-14T10:00:00Z' }
+      const policyStatus = jest.fn(async () => ({ status: 'pending' }))
+      const m = mountPage({
+        thread: attentionThread({ pendingApprovals: [approval({ delivery })] }),
+        permissions: MODE_KEYS,
+        answerResult: { ok: false, pendingApproval: 'held-1' },
+        policyStatus,
+      })
+      try {
+        await m.settle()
+        await clickTestId(m, 'thread-approval-approve')
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeDefined()
+        m.panelCollapsed.value = true
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval"]')).toBeUndefined()
+
+        policyStatus.mockResolvedValue({ status: 'executed' })
+        const at = outcome === 'new' ? '2026-10-14T10:01:00Z' : delivery.at
+        m.thread.value = attentionThread({ pendingApprovals: [approval({ delivery: { ...delivery, at } })] })
+        await m.settle()
+        await clickTestId(m, 'needs-you-next')
+
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeUndefined()
+        if (outcome === 'new') {
+          expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeUndefined()
+          expect(m.app.one('[data-testid="thread-approval-rejected"]')).toBeDefined()
+          expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(false)
+          expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(false)
+          // The page already saw the acknowledgement; remounting needs no second policy lookup.
+          expect(policyStatus).toHaveBeenCalledTimes(1)
+        } else {
+          expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeDefined()
+          expect(m.app.one('[data-testid="thread-approval-rejected"]')).toBeUndefined()
+        }
+        expect(m.decideApproval).toHaveBeenCalledTimes(1)
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B13: a request replaced while the first approval is in flight stops the batch', async () => {
+    await withViewport(true, async () => {
+      let releaseFirst: (value: unknown) => void = () => undefined
+      const apiPost = jest.fn((path: string) => {
+        if (path.endsWith('/approvals/a1')) return new Promise((resolve) => { releaseFirst = resolve })
+        return Promise.resolve({})
+      })
+      const m = mountPage({
+        apiPost,
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2' })] }),
+        permissions: MODE_KEYS,
+      })
+      try {
+        await m.settle()
+        ;(m.app.one('[data-testid="review-all"]')?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        const confirm = m.app.one('[data-testid="review-confirm"]')
+        expect(confirm).toBeDefined()
+        const batch = (confirm?.props.onClick as (() => Promise<void>) | undefined)?.()
+        await new Promise((resolve) => { setImmediate(resolve) })
+        expect(apiPost).toHaveBeenCalledTimes(1)
+
+        // The pinned review unmounts on collapse, and the next request is replaced while the first is in flight.
+        m.panelCollapsed.value = true
+        await m.settle()
+        const current = m.thread.value
+        if (current !== null) {
+          m.thread.value = {
+            ...current,
+            pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2', summary: 'Changed request' })],
+          }
+        }
+        await m.settle()
+
+        releaseFirst({})
+        await batch
+        await m.settle()
+
+        expect(apiPost.mock.calls.map(([path]) => String(path))).toEqual([
+          '/projects/web/threads/th1/approvals/a1',
+        ])
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B13: leaving the page during the first approval cancels the rest of the batch', async () => {
+    let releaseFirst: (value: unknown) => void = () => undefined
+    const apiPost = jest.fn((path: string) => {
+      if (path.endsWith('/approvals/a1')) return new Promise((resolve) => { releaseFirst = resolve })
+      return Promise.resolve({})
+    })
+    const m = mountPage({
+      apiPost,
+      thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2' })] }),
+      permissions: MODE_KEYS,
+    })
+    await m.settle()
+    ;(m.app.one('[data-testid="review-all"]')?.props.onClick as (() => void) | undefined)?.()
+    await m.settle()
+    const confirm = m.app.one('[data-testid="review-confirm"]')
+    expect(confirm).toBeDefined()
+    const batch = (confirm?.props.onClick as (() => Promise<void>) | undefined)?.()
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(apiPost).toHaveBeenCalledTimes(1)
+
+    // Navigating away disposes the page-owned coordinator: the in-flight request settles, the next one never sends.
+    m.app.unmount()
+    releaseFirst({})
+    await batch
+    await new Promise((resolve) => { setImmediate(resolve) })
+
+    expect(apiPost.mock.calls.map(([path]) => String(path))).toEqual([
+      '/projects/web/threads/th1/approvals/a1',
+    ])
+  })
+
+  test('US-015 AC-5: timeline gets questionElsewhere=true', async () => {
+    const m = mountPage({ thread: attentionThread(), timelineMarker: true })
+    try {
+      await m.settle()
+      expect(m.app.one('[data-testid="page-timeline-question-elsewhere"]')?.props['data-question-elsewhere']).toBe('true')
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-6: answering the Needs you question forwards its request id and exact text', async () => {
+    const m = mountPage({ thread: attentionThread(), permissions: ['thread.answer'] })
+    try {
+      await m.settle()
+      const input = m.app.one('[data-testid="thread-answer-input"]')
+      expect(input).toBeDefined()
+      ;(input?.props['onUpdate:modelValue'] as ((value: string) => void) | undefined)?.('Answer from Needs you')
+      const send = m.app.one('[data-testid="thread-answer-send"]')
+      expect(send).toBeDefined()
+      ;(send?.props.onClick as (() => void) | undefined)?.()
+      await m.settle()
+      expect(m.answer).toHaveBeenCalledWith('q-1', 'Answer from Needs you')
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-7: header jump counts a pending question and one action as two items', async () => {
+    const m = mountPage({ thread: attentionThread({ pendingActions: [{ id: 'a1', approvalId: null, tool: 'edit', preview: '', projectSlug: 'web', expiresAt: '', createdAt: '' }] }), i18n: () => enI18n() })
+    try {
+      await m.settle()
+      expect(m.app.textOf(m.app.one('[data-testid="thread-review-jump"]') as FakeNode)).toContain('Review requests (2)')
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-8: header jump focuses needs-you-first', async () => {
+    const target = focusTarget()
+    const m = mountPage({ thread: attentionThread() })
+    try {
+      await m.settle()
+      ;(m.app.one('[data-testid="thread-review-jump"]')?.props.onClick as (() => void) | undefined)?.()
+      expect(target.getElementById.mock.calls).toEqual([['needs-you-first']])
+      expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('US-015 AC-9: strip needs-you event focuses needs-you-first', async () => {
+    const target = focusTarget()
+    const m = mountPage({ thread: attentionThread(), flowStatus: { kind: 'needs', flowId: 'f1', questionCount: 1 } })
+    try {
+      await m.settle()
+      ;(m.app.one('[data-testid="strip-needs-you"]')?.props.onClick as (() => void) | undefined)?.()
+      expect(target.getElementById.mock.calls).toEqual([['needs-you-first']])
+      expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('US-015 AC-10/13: collapsed rail reflects three Needs you items and 2/3 todos', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({
+        thread: attentionThread({ pendingActions: [{ id: 'a1', approvalId: null, tool: 'edit', preview: '', projectSlug: 'web', expiresAt: '', createdAt: '' }], todos: { source: 'tool', updatedAt: '', items: [{ text: 'one', status: 'completed' }, { text: 'two', status: 'completed' }, { text: 'three', status: 'pending' }] } }),
+        flowStatus: { kind: 'needs', flowId: 'f1', questionCount: 2 }, panelCollapsed: true,
+      })
+      try {
+        await m.settle()
+        const panel = m.app.one('[data-testid="thread-spec-panel-marker"]')
+        expect(panel?.props['data-rail-needs-you']).toBe('3')
+        expect(panel?.props['data-rail-todo-done']).toBe('2')
+        expect(panel?.props['data-rail-todo-total']).toBe('3')
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-14: narrow viewport keeps Todo above composer and out of pinned slot', async () => {
+    await withViewport(false, async () => {
+      const m = mountPage({ thread: attentionThread({ todos: { source: 'tool', updatedAt: '', items: [{ text: 'todo', status: 'pending' }] } }) })
+      try {
+        await m.settle()
+        const todo = m.app.one('[data-testid="thread-todo-panel"]')
+        expect(todo).toBeDefined()
+        expect(beforeNode(todo, m.app.one('[data-testid="thread-composer"]'))).toBe(true)
+        expect(m.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-15: no pending work and null flow status hides the header jump', async () => {
+    const m = mountPage({ thread: threadDetail(), flowStatus: null })
+    try {
+      await m.settle()
+      expect(m.app.one('[data-testid="thread-review-jump"]')).toBeUndefined()
+    } finally { m.app.unmount() }
   })
 })

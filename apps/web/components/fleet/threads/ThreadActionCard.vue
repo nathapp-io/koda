@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import { extractApiError } from '~/composables/useApi'
+import { createThreadReviewRequestState, sendActionDecision } from '~/composables/useThreadReviewState'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import { useApprovalRequests } from '~/composables/useApprovalRequests'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
 import type { ApprovalRequestDetail } from '~/lib/approval-requests'
+import type { ThreadReviewRequestState } from '~/lib/thread-review'
 import type { PendingActionDto } from '~/lib/thread-types'
 
 /**
@@ -35,6 +37,8 @@ const props = withDefaults(defineProps<{
    * own active request by default.
    */
   active?: boolean
+  /** Whole-branch review B3: shared per-request state; the card creates its own when absent. */
+  requestState?: ThreadReviewRequestState
 }>(), { active: true })
 
 const emit = defineEmits<{ decided: [] }>()
@@ -42,10 +46,12 @@ const { t } = useI18n()
 const toast = useAppToast()
 const approvals = useApprovalRequests()
 const inbox = useApprovalInbox()
+const localState = reactive(createThreadReviewRequestState())
+const state = props.requestState ?? localState
 
 /** A decided card leaves the transcript at once; the thread's live `thread` frame then reloads `pendingActions`. */
-const decided = ref(false)
-const deciding = ref(false)
+const decided = computed(() => state.completed)
+const deciding = computed(() => state.busy)
 
 /** Only a decision this viewer may take AND an action `propose` has linked to an approval is offered (2a-R2). */
 const canDecideNow = computed(() => props.canDecide && props.action.approvalId !== null)
@@ -57,20 +63,17 @@ const expiresIn = computed(() => {
 
 /** Approves or rejects the action; a failure toasts the API's own message and leaves the card decidable (2aw-D11). */
 async function decide(decision: 'approve' | 'reject'): Promise<boolean> {
-  if (!canDecideNow.value || deciding.value || decided.value || expired.value
-    || !(Date.parse(props.action.expiresAt) > Date.now())) return false
-  deciding.value = true
-  try {
-    await approvals.decide(props.action.id, decision)
-    decided.value = true
-    emit('decided')
-    return true
-  } catch (err: unknown) {
-    toast.error(extractApiError(err))
-    return false
-  } finally {
-    deciding.value = false
-  }
+  const ok = await sendActionDecision({
+    state,
+    action: props.action,
+    decision,
+    allowed: canDecideNow.value && !expired.value,
+    now: props.now.getTime(),
+    decide: (id, value) => approvals.decide(id, value),
+    onError: (error) => { toast.error(extractApiError(error)) },
+  })
+  if (ok) emit('decided')
+  return ok
 }
 defineExpose({
   available: computed(() => canDecideNow.value && !expired.value && !deciding.value && !decided.value),

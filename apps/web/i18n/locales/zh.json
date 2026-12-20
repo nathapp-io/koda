@@ -1832,6 +1832,51 @@
       }
     },
     "threads": {
+      "needsYou": {
+        "title": "需要你处理",
+        "position": "第 {index} 项，共 {count} 项",
+        "previous": "上一个",
+        "next": "下一个",
+        "flowQuestions": "回答流程中的 {count} 个问题"
+      },
+      "systemNote": {
+        "flow": "流程",
+        "job": "任务",
+        "flowStarted": "已为 {feature} 启动{flow}。",
+        "flowStep": "{flow} 已为 {feature} 启动步骤 {step}，任务为 {job}。",
+        "flowStopped": "{flow} 已为 {feature} 停止：{reason}{detail}",
+        "flowCompleted": "{flow} 已为 {feature} 完成{pr}。",
+        "flowFeatureReady": "{flow} 中的功能 {feature} 已就绪{pr}。",
+        "flowWaitingMerge": "{flow} 正在等待其拉取请求合并。",
+        "flowQuestions": "{flow} 的 {feature} 在 {step} 有 {count} 个问题需要回答。",
+        "requestDone": "{tool} 已获批准并完成：{result}"
+      },
+      "flowStrip": {
+        "running": "{step} 正在运行 — 无需你操作",
+        "starting": "正在启动 — 无需你操作",
+        "next": "下一步：{stage}",
+        "needs": "需要你：回答 {count} 个问题",
+        "waitingMerge": "等待拉取请求合并",
+        "stoppedAt": "停止于{stage}",
+        "stopped": "已停止",
+        "donePr": "已完成 — PR #{number} 已就绪",
+        "done": "已完成",
+        "details": "详情",
+        "startAgain": "重新开始",
+        "more": "另有 {count} 个",
+        "short": {
+          "running": "流程运行中",
+          "needs": "流程需要你处理",
+          "waiting_merge": "流程等待合并",
+          "stopped": "流程已停止",
+          "done": "流程已完成"
+        },
+        "viewJob": "查看任务",
+        "goToIt": "前往处理",
+        "openFlow": "打开流程",
+        "cost": "流程费用 ${spent} / ${cap}",
+        "stages": "流程阶段"
+      },
       "history": {
         "personal": "个人 · 仅自己可见",
         "approval": "需要审批",
@@ -2113,6 +2158,14 @@
         "spent": "已花费 {amount}",
         "spendingCapHint": "此线程自身的运行在花费达到此金额后停止。线程创建者可以提高此上限。"
       },
+      "header": {
+        "more": "线程操作",
+        "move": "移动到其他运行器",
+        "flowCost": "流程 ${spent} / ${cap}",
+        "threadCost": "线程费用：{amount}",
+        "flowSpent": "流程已用：${amount}",
+        "spendingCap": "线程消费上限：${amount}"
+      },
       "controls": {
         "endSession": "结束会话",
         "raiseCap": "提高支出上限",
@@ -2243,6 +2296,7 @@
           "discard": "丢弃",
           "submit": "提交"
         },
+        "flowRunning": "流程运行中：{step}",
         "blocked": {
           "nothingToPublish": "没有可发布的内容",
           "turnRunning": "有一轮正在运行",
@@ -2322,6 +2376,14 @@
         "notText": "规格文件不是纯文本，无法显示。",
         "unreadable": "无法读取规格文件（符号链接或非普通文件）。",
         "hashMismatch": "上次规格上传在传输中损坏，将在下一轮重试。"
+      },
+      "panel": {
+        "toggle": "切换规格面板",
+        "collapse": "收起",
+        "expand": "展开",
+        "needsYou": "需要你处理",
+        "todo": "待办进度",
+        "flow": "流程状态"
       },
       "specPanel": {
         "title": "规格",

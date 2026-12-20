@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
 import type { ChatMessageDto, ChatMessageImage } from '~/lib/thread-types'
 import { renderThreadMarkdown } from '~/lib/thread-markdown'
+import { parseSystemNote } from '~/lib/thread-system-note'
 import { formatTurnSeconds, turnTiming } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
@@ -104,15 +105,46 @@ const timingParams = computed(() => ({
   first: timing.value?.firstTextSeconds === null || timing.value?.firstTextSeconds === undefined ? undefined : formatTurnSeconds(timing.value.firstTextSeconds),
   total: timing.value?.totalSeconds === null || timing.value?.totalSeconds === undefined ? undefined : formatTurnSeconds(timing.value.totalSeconds),
 }))
+const systemNote = computed(() => props.message.role === 'system' ? parseSystemNote(props.message.content) : null)
+const systemNoteFlowHref = computed(() => systemNote.value && 'flowId' in systemNote.value && props.slug
+  ? `/${props.slug}/flows/${encodeURIComponent(systemNote.value.flowId)}`
+  : '')
+const systemNoteJobHref = computed(() => systemNote.value?.kind === 'flow_step' && props.slug
+  ? `/${props.slug}/fleet/jobs/${encodeURIComponent(systemNote.value.jobId)}`
+  : '')
+const systemNoteReasonKey = computed(() => systemNote.value?.kind === 'flow_stopped'
+  ? `fleet.flows.stopReason.${systemNote.value.reason}`
+  : '')
+const systemNoteDetail = computed(() => systemNote.value?.kind === 'flow_stopped' && systemNote.value.detail
+  ? ` — ${systemNote.value.detail}`
+  : '')
+const systemNotePr = computed(() => systemNote.value && 'prNumber' in systemNote.value && systemNote.value.prNumber !== null
+  ? ` (PR #${systemNote.value.prNumber})`
+  : '')
 const calls = computed(() => props.message.toolSummary ?? [])
 const problems = computed(() => calls.value.filter(call => call.decision === 'deny' || call.isError
   || (call.isError === null && props.message.status !== 'streaming')).length)
 </script>
 
 <template>
-  <div v-if="props.message.role === 'system'" class="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground" data-testid="thread-system-note">
+  <div
+    v-if="props.message.role === 'system'"
+    class="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground"
+    data-testid="thread-system-note"
+    :title="systemNote ? props.message.content : undefined"
+  >
     <div class="font-medium">{{ t('fleet.threads.message.system') }}</div>
-    <div class="mt-1 whitespace-pre-wrap break-words">{{ props.message.content }}</div>
+    <div class="mt-1 whitespace-pre-wrap break-words">
+      <template v-if="systemNote?.kind === 'flow_started'"><i18n-t keypath="fleet.threads.systemNote.flowStarted" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template><template #feature>{{ systemNote.feature }}</template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'flow_step'"><i18n-t keypath="fleet.threads.systemNote.flowStep" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template><template #feature>{{ systemNote.feature }}</template><template #step>{{ systemNote.step }}</template><template #job><NuxtLink v-if="systemNoteJobHref" :to="systemNoteJobHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.job') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.job') }}</span></template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'flow_stopped'"><i18n-t keypath="fleet.threads.systemNote.flowStopped" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template><template #feature>{{ systemNote.feature }}</template><template #reason>{{ t(systemNoteReasonKey) }}</template><template #detail>{{ systemNoteDetail }}</template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'flow_completed'"><i18n-t keypath="fleet.threads.systemNote.flowCompleted" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template><template #feature>{{ systemNote.feature }}</template><template #pr>{{ systemNotePr }}</template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'flow_feature_ready'"><i18n-t keypath="fleet.threads.systemNote.flowFeatureReady" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template><template #feature>{{ systemNote.feature }}</template><template #pr>{{ systemNotePr }}</template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'flow_waiting_merge'"><i18n-t keypath="fleet.threads.systemNote.flowWaitingMerge" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'flow_questions'"><i18n-t keypath="fleet.threads.systemNote.flowQuestions" tag="span"><template #flow><NuxtLink v-if="systemNoteFlowHref" :to="systemNoteFlowHref" class="text-link hover:underline">{{ t('fleet.threads.systemNote.flow') }}</NuxtLink><span v-else>{{ t('fleet.threads.systemNote.flow') }}</span></template><template #feature>{{ systemNote.feature }}</template><template #step>{{ systemNote.step }}</template><template #count>{{ systemNote.count }}</template></i18n-t></template>
+      <template v-else-if="systemNote?.kind === 'request_done'"><i18n-t keypath="fleet.threads.systemNote.requestDone" tag="span"><template #tool>{{ systemNote.tool }}</template><template #result>{{ systemNote.result }}</template></i18n-t></template>
+      <template v-else>{{ props.message.content }}</template>
+    </div>
   </div>
   <div v-else class="min-w-0 max-w-full rounded-md border p-3 text-sm" :class="bubbleClass" data-testid="thread-message">
     <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

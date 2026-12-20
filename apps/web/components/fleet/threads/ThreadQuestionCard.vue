@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import { useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
@@ -11,18 +12,29 @@ import type { ThreadPendingQuestion } from '~/lib/thread-types'
  * US-007: the answer validates with vee-validate + a zod schema (`buildThreadMessageSchema`:
  * trimmed, non-empty, at most 32768 UTF-8 bytes — the API's limit), the same rule the
  * composer applies.
+ *
+ * Branch fix B3: an optional `draft` prop + `update:draft` emit let the Needs you host keep a typed answer while the
+ * card is replaced by paging or the responsive placement switch.
  */
-const props = defineProps<{ question: ThreadPendingQuestion; canAnswer: boolean }>()
+const props = defineProps<{ question: ThreadPendingQuestion; canAnswer: boolean; draft?: string }>()
 const emit = defineEmits<{
   (event: 'answer', requestId: string, text: string): void
+  (event: 'update:draft', text: string): void
 }>()
 const { t } = useI18n()
 
 const { value: answer, errorMessage, validate } = useField(
   'answer',
   toTypedSchema(buildThreadMessageSchema(t)),
-  { initialValue: '' },
+  { initialValue: props.draft ?? '' },
 )
+watch(() => props.draft, (draft) => {
+  if (draft !== undefined && draft !== String(answer.value ?? '')) answer.value = draft
+})
+watch(answer, (value) => {
+  const text = String(value ?? '')
+  if (text !== props.draft) emit('update:draft', text)
+})
 
 /** Sends the trimmed answer when it passes the schema (non-empty, ≤32768 UTF-8 bytes). */
 async function sendAnswer(): Promise<void> {

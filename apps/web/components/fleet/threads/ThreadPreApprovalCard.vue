@@ -61,36 +61,23 @@ const visible = computed(() =>
 </script>
 
 <template>
-  <!-- R3-26: one Costs panel names both caps, each with a one-line explanation (ruling 2026-11-30). -->
-  <details class="space-y-3 rounded-xl border border-border p-3" data-testid="thread-costs">
-    <summary class="cursor-pointer text-sm font-medium">
-      {{ t('fleet.threads.costs.title') }}
-      <span v-if="visible && thread.preApproval" class="ml-2 text-muted-foreground">{{ autoApproveHeading }}</span>
-    </summary>
-    <div class="space-y-1" data-testid="thread-costs-spending-cap">
-      <p class="text-sm">
-        <span class="font-medium">{{ t('fleet.threads.costs.spendingCap') }}:</span> {{ usd(thread.maxCostUsd) }}
-        <span class="text-muted-foreground">· {{ t('fleet.threads.costs.spent', { amount: usd(thread.costUsd) }) }}</span>
-      </p>
-      <p class="text-sm text-muted-foreground" data-testid="thread-costs-spending-cap-hint">{{ t('fleet.threads.costs.spendingCapHint') }}</p>
-    </div>
-    <div v-if="visible" class="space-y-2 border-t border-border pt-4" data-testid="thread-costs-auto-approve">
-      <p class="text-sm font-medium">{{ autoApproveHeading }}</p>
-      <p class="text-sm text-muted-foreground" data-testid="thread-costs-auto-approve-hint">{{ t('fleet.flows.preapproval.hint') }}</p>
-      <template v-if="thread.preApproval">
-        <p>{{ t('fleet.flows.preapproval.setAt') }}: {{ dates.dateTime(thread.preApproval.at) }}</p>
-        <Button type="button" variant="outline" data-testid="preapproval-clear" :disabled="writing" @click="onClear">
-          {{ t('fleet.flows.preapproval.clear') }}
-        </Button>
-      </template>
-      <template v-else>
-        <Label for="thread-preapproval-cap">{{ t('fleet.flows.preapproval.cap') }}</Label>
-        <Input id="thread-preapproval-cap" v-model="cap" type="number" :min="FLOW_COST_CAP_MIN_USD" :max="FLOW_COST_CAP_MAX_USD" :step="FLOW_COST_CAP_STEP_USD" data-testid="preapproval-cap-input" />
-        <p v-if="validationError" role="alert">{{ validationError }}</p>
-        <Button type="button" data-testid="preapproval-set" :disabled="writing" @click="onSet">
-          {{ t('fleet.flows.preapproval.set') }}
-        </Button>
-      </template>
-    </div>
-  </details>
+  <!-- US-013: the thread's own spending cap moved to the header's cost menu, so only auto-approve remains here. -->
+  <section v-if="visible" class="space-y-2 rounded-xl border border-border p-3" data-testid="thread-preapproval">
+    <p class="text-sm font-medium">{{ autoApproveHeading }}</p>
+    <p class="text-sm text-muted-foreground" data-testid="thread-preapproval-hint">{{ t('fleet.flows.preapproval.hint') }}</p>
+    <template v-if="thread.preApproval">
+      <p>{{ t('fleet.flows.preapproval.setAt') }}: {{ dates.dateTime(thread.preApproval.at) }}</p>
+      <Button type="button" variant="outline" data-testid="preapproval-clear" :disabled="writing" @click="onClear">
+        {{ t('fleet.flows.preapproval.clear') }}
+      </Button>
+    </template>
+    <template v-else>
+      <Label for="thread-preapproval-cap">{{ t('fleet.flows.preapproval.cap') }}</Label>
+      <Input id="thread-preapproval-cap" v-model="cap" type="number" :min="FLOW_COST_CAP_MIN_USD" :max="FLOW_COST_CAP_MAX_USD" :step="FLOW_COST_CAP_STEP_USD" data-testid="preapproval-cap-input" />
+      <p v-if="validationError" role="alert">{{ validationError }}</p>
+      <Button type="button" data-testid="preapproval-set" :disabled="writing" @click="onSet">
+        {{ t('fleet.flows.preapproval.set') }}
+      </Button>
+    </template>
+  </section>
 </template>

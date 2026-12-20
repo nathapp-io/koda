@@ -82,4 +82,22 @@ describe('useThreadFlows', () => {
     await Promise.all([useThreadFlows('web', 't1').load(), useThreadFlows('web', 't2').load()])
     expect(get).toHaveBeenCalledTimes(2)
   })
+
+  test('B7: load collects every page of the thread flows', async () => {
+    const second = { id: 'f2', threadId: 't1', state: 'RUNNING' } as FleetFlowDto
+    const get = jest.fn(async (path: string): Promise<FleetFlowPage> => path.includes('current=2')
+      ? { records: [second], total: 2, current: 2, size: 20, hasNext: false, hasPrev: true }
+      : { records: [flow], total: 2, current: 1, size: 20, hasNext: true, hasPrev: false })
+    installNuxtGlobals(get)
+    const { useThreadFlows } = await import(composablePath)
+    const flows = useThreadFlows('web', 't-page')
+
+    await flows.load()
+
+    expect(get.mock.calls.map(([path]) => path)).toEqual([
+      '/projects/web/flows?current=1&size=20&threadId=t-page',
+      '/projects/web/flows?current=2&size=20&threadId=t-page',
+    ])
+    expect(flows.records.value).toEqual([flow, second])
+  })
 })

@@ -1,7 +1,10 @@
 import { describe, expect, test } from '@jest/globals'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { defineComponent, h } from 'vue'
+import * as Vue from 'vue'
+import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
-import { i18nStub, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, i18nStub, uiStubs } from '../helpers/fleet-harness'
+import { costText } from '~/lib/thread-view'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 
@@ -62,12 +65,133 @@ const runner = (over: Record<string, unknown> = {}): FleetRunnerSummary => ({
   ...over,
 })
 
-const mountHeader = (thread: ThreadDetailDto, runners: FleetRunnerSummary[] = [], projectSlug?: string): Mounted =>
+const dropdownOpen = Symbol('thread-header-dropdown-open')
+const dropdownStubs: Record<string, unknown> = {
+  DropdownMenu: defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.ref(false)
+      Vue.provide(dropdownOpen, open)
+      return () => Vue.h('x-dropdown-root', slots.default?.())
+    },
+  }),
+  DropdownMenuTrigger: defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.inject<{ value: boolean }>(dropdownOpen)
+      return () => {
+        const trigger = slots.default?.()[0]
+        return trigger ? Vue.cloneVNode(trigger, { onClick: () => { if (open) open.value = true } }) : null
+      }
+    },
+  }),
+  DropdownMenuContent: defineComponent({
+    setup(_props, { slots }) {
+      const open = Vue.inject<{ value: boolean }>(dropdownOpen)
+      return () => open?.value ? Vue.h('x-dropdown-content', slots.default?.()) : null
+    },
+  }),
+}
+
+const mountHeader = (thread: ThreadDetailDto, runners: FleetRunnerSummary[] = [], projectSlug?: string, actions?: Record<string, unknown>, realControls = false): Mounted =>
   mountSfc(headerFile, {
-    props: { thread, runners, ...(projectSlug ? { projectSlug } : {}) },
-    components: uiStubs,
-    globals: { useI18n: () => i18nStub() },
+    props: { thread, runners, ...(projectSlug ? { projectSlug } : {}), ...(actions ? { actions } : {}) },
+    components: {
+      ...uiStubs,
+      ...dropdownStubs,
+      FleetThreadsThreadControls: realControls
+        ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: () => enI18n() })
+        : defineComponent({
+            props: ['variant', 'isCreator'],
+            emits: ['endSession', 'raiseCap', 'archive', 'move'],
+            setup(props, { emit }) {
+              return () => h('div', { 'data-testid': 'thread-controls', variant: props.variant }, [
+                ...(props.isCreator ? [h('button', { 'data-testid': 'thread-end-session', onClick: () => emit('endSession') })] : []),
+              ])
+            },
+          }),
+    },
+    globals: { useI18n: () => realControls ? enI18n() : i18nStub() },
   })
+
+describe('US-010: ThreadHeader actions', () => {
+  test('AC-1, AC-2, AC-3: actions render menu controls and creator live end-session forwarding', async () => {
+    const app = mountHeader(threadDetail({ createdById: 'u1', activeJob: { state: 'RUNNING' } }), [], undefined, {
+      isCreator: true, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0, flowStatus: null,
+    })
+    expect(app.one('[data-testid="thread-controls"]')).toBeDefined()
+    expect(app.one('[data-testid="thread-controls"]')?.props.variant).toBe('menu')
+    expect(app.one('[data-testid="thread-end-session"]')).toBeDefined()
+    const endSession = app.one('[data-testid="thread-end-session"]')
+    if (endSession?.props.onClick) (endSession.props.onClick as () => void)()
+    expect(app.emitted('endSession')).toEqual([[]])
+    app.unmount()
+  })
+
+  test('AC-4, AC-10: no actions keeps the workspace header without controls or cost menu', () => {
+    const app = mountHeader(threadDetail())
+    expect(app.one('[data-testid="thread-end-session"]')).toBeUndefined()
+    expect(app.one('[data-testid="thread-cost"]')).toBeUndefined()
+    expect(app.one('[data-testid="thread-controls"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-5: flow status is appended to the thread cost trigger', () => {
+    const app = mountHeader(threadDetail({ costUsd: '1.25' }), [], undefined, {
+      isCreator: true, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0,
+      flowStatus: { spentUsd: '0.04', costCapUsd: '10' },
+    }, true)
+    const trigger = app.one('[data-testid="thread-cost"]')
+    expect(trigger).toBeDefined()
+    expect(trigger ? app.textOf(trigger) : '').toContain('Flow $0.04 / $10')
+    app.unmount()
+  })
+
+  test('AC-6: actions with null flow status show exactly the metered costText', () => {
+    const thread = threadDetail({ costUsd: '1.25', maxCostUsd: '5' })
+    const app = mountHeader(thread, [], undefined, {
+      isCreator: false, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0, flowStatus: null,
+    })
+    const trigger = app.one('[data-testid="thread-cost"]')
+    expect(trigger ? app.textOf(trigger) : '').toBe(costText(thread))
+    app.unmount()
+  })
+
+  test('AC-7: an actions-enabled unmetered thread starts the trigger with translated estimated text', () => {
+    const app = mountHeader(threadDetail({ backend: { kind: 'acp', agent: 'codex' }, estimatedCostUsd: '0.0424', tokens: { input: 800, output: 76, cacheRead: 0, cacheWrite: 0 } }), [], undefined, {
+      isCreator: false, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0, flowStatus: null,
+    }, true)
+    const trigger = app.one('[data-testid="thread-cost"]')
+    expect(trigger ? app.textOf(trigger) : '').toMatch(/^~\$0\.04 estimated/)
+    app.unmount()
+  })
+
+  test('AC-8: opening thread-cost shows the thread spending cap text row', async () => {
+    const app = mountHeader(threadDetail({ maxCostUsd: '5' }), [], undefined, {
+      isCreator: false, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0, flowStatus: null,
+    }, true)
+    const trigger = app.one('[data-testid="thread-cost"]')
+    expect(trigger).toBeDefined()
+    if (trigger?.props.onClick) (trigger.props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(app.text()).toContain('Thread spending cap: $5')
+    app.unmount()
+  })
+
+  test('AC-9: choosing Raise spending cap from cost menu opens the cap dialog', async () => {
+    const app = mountHeader(threadDetail({ maxCostUsd: '5' }), [], undefined, {
+      isCreator: true, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0, flowStatus: null,
+    }, true)
+    const trigger = app.one('[data-testid="thread-cost"]')
+    expect(trigger).toBeDefined()
+    if (trigger?.props.onClick) (trigger.props.onClick as () => void)()
+    await Vue.nextTick()
+    const raise = app.one('[data-testid="thread-cost-raise-cap"]')
+    expect(raise).toBeDefined()
+    if (raise?.props.onSelect) (raise.props.onSelect as () => void)()
+    await Vue.nextTick()
+    expect(app.one('[data-testid="thread-cap-input"]')).toBeDefined()
+    app.unmount()
+  })
+})
 
 describe('US-008: ThreadHeader ticket link', () => {
   test('AC-7 and AC-8: a project header links the ticket ref to its project ticket route', () => {
