@@ -1,0 +1,935 @@
+{
+  "project": "koda",
+  "feature": "thread-flow-ux",
+  "branchName": "feat/thread-flow-ux",
+  "createdAt": "2026-12-20T10:43:48.123Z",
+  "updatedAt": "2026-12-20T10:43:48.123Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Derive selected flow status and elapsed time",
+      "description": "**Goal** — Introduce the pure thread-flow status contract, newest-live selection, display kind and elapsed-time calculation.\n\n**Motivation** — There is no current step, elapsed time, next step or \"nothing needed from you\", so the person cannot tell whether to wait or act (#708).\n\n**Approach** — All work is in `apps/web`. Nothing reads or writes a new API field: the strip derives its state from the flow list the page already loads (`useThreadFlows` -> `useFleetFlows(slug).list(1, threadId)`, `FleetFlowDto`) and the flow overview route the flow page already uses (`useFleetFlows(slug).overview(flowId)` -> `FleetFlowOverviewDto.jobs`).\n\nSelection: the newest flow by `createdAt` among those `isLiveFlow` reports live; when none is live, the newest flow; `null` for an empty list. `liveCount` counts the flows `isLiveFlow` reports live.\n\nKind from `FleetFlowDto.state`: `WAITING_ANSWER` -> `needs`; `WAITING_MERGE` -> `waiting_merge`; `STOPPED` -> `stopped`; `COMPLETED` -> `done`; every other value (`PENDING`, `APPROVED`, `RUNNING`, or a state string this module does not know) -> `running`.\n\n**Scope** — In: create the module and unit specs; preserve selected flow identifiers, repo, money and stop metadata, implement selection/kind/liveCount and `elapsedSeconds`. Out: active-feature/stage/current-job derivation is US-002; shared reads/driver are US-003; `flowStatusShortKey` implementation is US-005. The interface below is the final shared contract; later stories extend its implementation in place.\n\n**Interface** — A pure module `apps/web/lib/thread-flow-status.ts` exports:\n\n```ts\nexport type FlowStatusKind = 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done'\nexport type FlowStage = 'SPEC_REVIEW' | 'PLAN' | 'RUN' | 'REVIEW'\nexport const FLOW_STAGES: readonly FlowStage[] = ['SPEC_REVIEW', 'PLAN', 'RUN', 'REVIEW']\nexport interface FlowStageView { stage: FlowStage; state: 'done' | 'current' | 'pending' | 'failed' | 'waiting' }\nexport interface ThreadFlowStatus {\n  flowId: string\n  repoId: string\n  feature: string | null          // the active feature's name\n  kind: FlowStatusKind\n  stages: FlowStageView[]\n  nextStage: FlowStage | null     // the first stage after the current one; null at REVIEW, when done, or with no current stage\n  currentStep: string | null      // the active feature's raw step, e.g. 'PRD_REVIEW', 'FIX'\n  currentJobId: string | null\n  stepStartedAt: string | null\n  spentUsd: string\n  costCapUsd: string\n  stopReason: string | null\n  stopDetail: string | null\n  prNumber: number | null\n  questionCount: number\n  liveCount: number               // live flows of the thread, this one included\n}\nexport function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly FleetFlowJobDto[]): ThreadFlowStatus | null\nexport function flowStageOf(step: string | null): FlowStage | null\nexport function elapsedSeconds(startedAt: string | null, now: number): number | null\nexport function flowStatusShortKey(kind: FlowStatusKind): string   // US-005\n```",
+      "acceptanceCriteria": [
+        "[unit] threadFlowStatus([], []) returns null.",
+        "[unit] Given a COMPLETED flow created later and a RUNNING flow created earlier, threadFlowStatus(...).flowId is the RUNNING flow's id.",
+        "[unit] Given two RUNNING flows, threadFlowStatus(...).liveCount is 2.",
+        "[unit] Given only a STOPPED flow and a newer COMPLETED flow, threadFlowStatus(...).flowId is the COMPLETED flow's id.",
+        "[unit] A flow in state RUNNING yields kind running.",
+        "[unit] A flow in state APPROVED yields kind running.",
+        "[unit] A flow in state WAITING_ANSWER yields kind needs.",
+        "[unit] A flow in state WAITING_MERGE yields kind waiting_merge.",
+        "[unit] A flow in state STOPPED yields kind stopped.",
+        "[unit] A flow in state COMPLETED yields kind done.",
+        "[unit] A flow in state SOMETHING_NEW yields kind running.",
+        "[unit] A STOPPED flow with stopReason step_failed yields stopReason step_failed.",
+        "[unit] A flow with spentUsd '0.04' yields spentUsd '0.04' as a string.",
+        "[unit] elapsedSeconds('2026-12-20T10:00:00Z', Date.parse('2026-12-20T10:01:12Z')) returns 72.",
+        "[unit] elapsedSeconds(null, Date.now()) returns null."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "flow-status",
+        "pure-logic"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "New pure typed view model and selection logic over existing DTOs; no I/O, permissions or workflow mutation."
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-flows.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/thread-flow-status.ts",
+        "apps/web/tests/lib/thread-flow-status.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Derive stages, active feature and current job",
+      "description": "**Goal** — Extend the status model with active feature, four-stage progress, next stage, current job timing, questions and PR.\n\n**Motivation** — There is no current step, elapsed time, next step or \"nothing needed from you\", so the person cannot tell whether to wait or act (#708).\n\n**Approach** — Active feature: feature states are `PENDING`, `RUNNING`, `WAITING_ANSWER`, `READY`, `MERGED`, `COMPLETED`, `STOPPED` (the values listed in the non-exported `FEATURE_STATE_KEYS`, `lib/fleet-flows.ts`; write them as literals, do not import that constant). The finished set is `READY`, `MERGED`, `COMPLETED`. The active feature is the first feature in list order whose state is not finished (a stopped flow's features are all `STOPPED`, so this is its first feature); when every feature is finished, it is the last feature.\n\nStages: `flowStageOf` maps `SPEC_REVIEW` -> `SPEC_REVIEW`; `PLAN` and `PRD_REVIEW` -> `PLAN`; `RUN` -> `RUN`; `REVIEW`, `RULE` and `FIX` -> `REVIEW`; anything else (including `null`) -> `null`. The current stage is `flowStageOf(activeFeature.currentStep)`. For kind `done` every stage is `done`. For kind `waiting_merge` every stage is `done` except `REVIEW`, which is `waiting` (the pull request is open). Otherwise, with a non-null current stage: stages before it are `done`; it is `current` for `running`, `waiting` for `needs`, `failed` for `stopped`; later stages are `pending`. With a null current stage and a kind other than `done` / `waiting_merge`, every stage is `pending`.\n\nCurrent job: among `jobs`, those whose `feature` equals the active feature's name and whose `step` equals `currentStep`; the newest by `queuedAt` with `finishedAt === null` when one exists, else the newest of them. Its `id` is `currentJobId` and its `queuedAt` is `stepStartedAt`; both are `null` when no job matches. `questionCount` is `openQuestions(activeFeature).length`; `prNumber` is the active feature's `prNumber`.\n\n**Scope** — In: extend US-001's pure module and tests with this derivation. Out: network reads/refresh scheduling are US-003; rendering stages and elapsed labels is US-004/US-005.\n\n**Interface** — Extend the existing `ThreadFlowStatus` fields; the relevant signatures and field rule are:\n```ts\nexport function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly FleetFlowJobDto[]): ThreadFlowStatus | null\nexport function flowStageOf(step: string | null): FlowStage | null\nnextStage: FlowStage | null     // the first stage after the current one; null at REVIEW, when done, or with no current stage\n```",
+      "acceptanceCriteria": [
+        "[unit] flowStageOf('PRD_REVIEW') returns PLAN.",
+        "[unit] flowStageOf('FIX') returns REVIEW.",
+        "[unit] flowStageOf('UNKNOWN') returns null.",
+        "[unit] A RUNNING flow whose active feature has currentStep PLAN yields stages equal to [SPEC_REVIEW done, PLAN current, RUN pending, REVIEW pending].",
+        "[unit] The same flow yields nextStage RUN.",
+        "[unit] A STOPPED flow whose active feature has currentStep SPEC_REVIEW yields stages equal to [SPEC_REVIEW failed, PLAN pending, RUN pending, REVIEW pending].",
+        "[unit] A COMPLETED flow yields every stage done.",
+        "[unit] A WAITING_MERGE flow whose features have currentStep null yields stages equal to [SPEC_REVIEW done, PLAN done, RUN done, REVIEW waiting].",
+        "[unit] Given features in states MERGED, RUNNING, PENDING, feature is the second feature's name.",
+        "[unit] Given features in states READY, COMPLETED, feature is the last feature's name.",
+        "[unit] Given an unfinished overview job for the active feature's currentStep and a newer one for another feature's same step, currentJobId is the active feature's job id.",
+        "[unit] In that fixture, stepStartedAt equals the active feature's job queuedAt.",
+        "[unit] Given no overview job for the current step, currentJobId is null.",
+        "[unit] A WAITING_ANSWER flow whose active feature has two open questions yields questionCount 2.",
+        "[unit] A COMPLETED flow whose last feature has prNumber 8 yields prNumber 8.",
+        "[unit] Given a running flow with an unknown currentStep, threadFlowStatus returns every stage pending.",
+        "[unit] Given a newer COMPLETED flow and an older RUNNING flow, threadFlowStatus(flows, []).flowId remains the RUNNING flow's id, preserving newest-live selection."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "flow-status",
+        "pure-logic"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Deterministic feature/stage/job selection extends one pure module without new integration boundaries."
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-flows.ts",
+        "apps/web/lib/thread-flow-status.ts",
+        "apps/web/tests/lib/thread-flow-status.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "Given matching jobs with an older unfinished job and a newer finished job, threadFlowStatus returns the unfinished job's id as currentJobId.",
+        "Given only finished matching jobs, threadFlowStatus returns the newest matching job's id.",
+        "Given currentStep REVIEW, threadFlowStatus returns nextStage null.",
+        "Given a flow with no features, threadFlowStatus returns feature null and currentJobId null."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Share flow status and drive permission-aware refreshes",
+      "description": "**Goal** — Add a shared status composable and lifecycle refresh driver over existing list/overview reads.\n\n**Motivation** — There is no current step, elapsed time, next step or \"nothing needed from you\", so the person cannot tell whether to wait or act (#708).\n\n**Approach** — **Shared status and refresh driver (US-003).** `apps/web/composables/useThreadFlowStatus.ts` exports:\n\n- `useThreadFlowStatus(slug, threadId)` -> `{ status: Ref<ThreadFlowStatus | null>, refresh(): Promise<void> }`. State lives in `useState` keyed `thread-flow-status:<slug>:<threadId>`; concurrent `refresh` calls for one key join one in-flight promise (the `useThreadFlows` pattern), so every consumer shares one status and one read. `refresh` reloads the flow list through `useThreadFlows(slug, threadId).load()`, then calls `useFleetFlows(slug).overview` for the selected flow, then sets `status`. A viewer without `fleet.flow.read` (`useProjectPermissions(slug)`) gets `status` `null` and no read. A rejected overview read yields the status from the flow list with `currentJobId` and `stepStartedAt` `null`; a rejected list read yields `null`.\n- `useThreadFlowStatusDriver(slug, threadId, messages: Ref<ChatMessageDto[]>)` -> `{ notifyFleetJob(): void, notifyResync(): void }`. It calls `refresh` on mount, whenever the count of messages with role `system` grows, and when `fleet.flow.read` becomes granted after mount (permissions hydrate late); when that permission is revoked it sets `status` to `null`. `notifyFleetJob` and `notifyResync` call `refresh` while the status kind is not `done` or `stopped` (`notifyResync` always). Refreshes are coalesced: at most one starts per 2 seconds, and a request arriving inside the window runs once when it ends (leading and trailing). While the status kind is `running`, `needs` or `waiting_merge` it calls `refresh` every 20 seconds. It clears its timers on unmount. It does not call `useProjectEvents` itself: the page's existing single `useProjectEvents(slug, { onFleetJob, onResync })` call forwards to them. In `onFleetJob`, `notifyFleetJob()` runs first for every event, before the existing `isHandoffJob` early return; `onResync` calls `notifyResync()` in addition to its reload.\n\nThe new composables (`useThreadFlowStatus`, `useThreadFlowStatusDriver`, `useThreadPanelState`) live under `apps/web/composables/` and are used through Nuxt auto-import (no explicit import), like `useThreadHandoffJobs` on the page, so page-test harnesses stub them as globals. Only the project page calls `useThreadFlowStatus`; it passes the status down as a prop (`flowStatus`) to `ThreadWorktreeStrip` -> `ThreadWorktreeRow`, to `ThreadSpecApprovalBar` and to the header's `actions`, so no child component calls the composable.\n\n**Scope** — In: both exports in this one new file, shared per-key list/overview refresh, permission gate, coalescing and lifecycle/timer behavior, composable tests. Out: page subscription forwarding and strip mounting are US-004; child presentation is US-004/US-006/US-010/US-013. No new event subscription or permission key. Existing useThreadFlows.load catches list errors and empties records, which must still produce null status without a toast.\n\n**Interface** — `useThreadFlowStatus(slug, threadId)` -> `{ status: Ref<ThreadFlowStatus | null>, refresh(): Promise<void> }`; `useThreadFlowStatusDriver(slug, threadId, messages: Ref<ChatMessageDto[]>)` -> `{ notifyFleetJob(): void, notifyResync(): void }`.",
+      "acceptanceCriteria": [
+        "[unit] Two consumers of useThreadFlowStatus('acme', 't1') calling refresh at the same time cause one flow list read.",
+        "[unit] After refresh, status.value.flowId is the id threadFlowStatus selects from the loaded flows.",
+        "[unit] refresh calls overview with the selected flow's id.",
+        "[unit] When overview rejects for the selected flow f1, status.value.currentJobId is null and status.value.flowId remains 'f1'.",
+        "[unit] When the flow list read rejects, status.value is null.",
+        "[unit] For a viewer without fleet.flow.read, refresh issues no flow list read.",
+        "[integration] With fake timers, appending a message with role system to the driver's messages causes a refresh.",
+        "[integration] With fake timers and status kind running, three notifyFleetJob calls within 2 seconds cause one refresh within that window.",
+        "[integration] With fake timers and status kind stopped, notifyFleetJob causes no refresh.",
+        "[integration] With fake timers and status kind stopped, notifyResync causes a refresh.",
+        "[integration] With fake timers and status kind running, advancing 20 seconds causes a refresh.",
+        "[integration] With fake timers and status kind done, advancing 60 seconds causes no refresh.",
+        "[integration] After the driver's component unmounts, advancing fake timers 60 seconds causes no refresh.",
+        "[integration] When fleet.flow.read changes from not held to held after mount, the driver causes a refresh.",
+        "[integration] When fleet.flow.read changes from held to not held, status.value becomes null.",
+        "[unit] When overview rejects, status.value.stepStartedAt is null.",
+        "[unit] When the flow list read rejects, no toast is emitted.",
+        "[unit] For a viewer without fleet.flow.read, status.value is null.",
+        "[unit] For a viewer without fleet.flow.read, refresh issues no overview read."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "composable",
+        "permissions",
+        "live-events"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Shared inflight state, lifecycle coalescing and polling are cross-module; read permission and revocation/cache disclosure gates require strict security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/composables/useThreadFlows.ts",
+        "apps/web/composables/useFleetFlows.ts",
+        "apps/web/lib/thread-flow-status.ts",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/tests/components/thread-flows-denied-cache.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useThreadFlowStatus.ts",
+        "apps/web/tests/composables/use-thread-flow-status.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a request arrives during the 2-second coalescing window, one trailing refresh starts when that window ends.",
+        "When fleet.flow.read is revoked while overview is in flight, resolving the old overview leaves status.value null.",
+        "When status is needs or waiting_merge, advancing 20 seconds causes a refresh.",
+        "When the loaded list is empty, refresh issues no overview read.",
+        "When consumers refresh different slug/thread keys, their returned status values remain independent."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Show live flow progress and forward page refresh events",
+      "description": "**Goal** — Render live flow stages, timing, cost and plain waiting/action status above the project thread composer.\n\n**Motivation** — There is no current step, elapsed time, next step or \"nothing needed from you\", so the person cannot tell whether to wait or act (#708).\n\n**Approach** — `apps/web/components/fleet/threads/ThreadFlowStrip.vue` takes `{ slug: string; status: ThreadFlowStatus | null }`, renders nothing for `null`, and otherwise renders `data-testid=\"thread-flow-strip\"`. The project page calls `useThreadFlowStatusDriver` and renders the strip after `ThreadTodoPanel` and before `ThreadComposer`, passing `useThreadFlowStatus(...).status`. The strip re-renders elapsed time every 10 seconds (format `<m>m <s>s`, or `<s>s` under a minute). Lines per kind, keys under `fleet.threads.flowStrip` (en + zh):\n\n| kind | line | actions |\n|:---|:---|:---|\n| running | \"<Step> running — nothing needed from you\", elapsed when `stepStartedAt` is set, \"next: <Stage>\" when `nextStage` is set | \"View job\" link to `/<slug>/fleet/jobs/<currentJobId>` when `currentJobId` is set |\n| needs | \"Needs you: answer <n> question(s)\" | \"Go to it\" button (emits `needs-you`) |\n| waiting_merge | \"Waiting for the pull request to be merged\" | \"Open flow\" link to `/<slug>/flows/<flowId>` |\n\n`<Step>` is the translation of `flowStepKey(currentStep)`; `<Stage>` uses `fleet.flows.step.<STAGE>`.\n\nIt does not call `useProjectEvents` itself: the page's existing single `useProjectEvents(slug, { onFleetJob, onResync })` call forwards to them. In `onFleetJob`, `notifyFleetJob()` runs first for every event, before the existing `isHandoffJob` early return; `onResync` calls `notifyResync()` in addition to its reload.\n\n**Scope** — In: live strip component, four-stage progress/cost presentation from status, en/zh copy, elapsed timer, page status/driver calls and event forwarding; update affected page harness globals and a strip stub without changing handoff reload assertions. Out: ended/null-step/multiple-flow rendering and short keys are US-005; flow-aware action bars are US-006; actual Needs you focus placement is US-015; restart handling is US-013. No second event stream. The strip shows one flow; other live flows are counted (\"+N more\") and listed in the Flow tab. Preserve US-004's todo-before-strip-before-composer ordering for the page-column Todo fallback; US-015 moves Todo into the open wide panel. The ordering acceptance fixture explicitly uses specAvailable=false so it remains meaningful after that relocation.\n\n**Interface** — `{ slug: string; status: ThreadFlowStatus | null }`; `needs-you` emit; the page calls `useThreadFlowStatusDriver(slug, threadId, controller.messages)` through Nuxt auto-import and forwards `notifyFleetJob()` and `notifyResync()`.\n\nUpdate tests/pages/{threads-detail-page,thread-todo-pages,threads-detail-actions-page,thread-move-actions,project-permission-gates}.spec.ts with globals for useThreadFlowStatus (status null) and useThreadFlowStatusDriver (no-op notifications). The todo-before-composer assertion and existing handoff-job reload assertions keep their outcomes.",
+      "acceptanceCriteria": [
+        "[unit] ThreadFlowStrip with a null status renders no thread-flow-strip element.",
+        "[unit] A running status with currentStep PLAN renders the translated fleet.flows.step.PLAN label.",
+        "[unit] The same status renders the nothing-needed text from fleet.threads.flowStrip.",
+        "[unit] A running status with nextStage RUN renders the translated fleet.flows.step.RUN in the next-stage text.",
+        "[unit] A running status with currentJobId j1 and slug acme renders a link to /acme/fleet/jobs/j1.",
+        "[unit] A running status with currentJobId null renders no job link.",
+        "[unit] With fake timers and stepStartedAt 70 seconds before now, the elapsed text reads 1m 10s.",
+        "[unit] Advancing fake timers 10 seconds changes that elapsed text to 1m 20s.",
+        "[unit] A needs status with questionCount 2 renders the needs-you text for 2 questions.",
+        "[unit] Clicking Go to it on a needs status emits needs-you.",
+        "[unit] A waiting_merge status renders a link to /acme/flows/<flowId>.",
+        "[integration] The project thread page with a stubbed running status renders thread-flow-strip after the todo panel and before the composer, using a specAvailable=false fixture where Todo remains in the page column.",
+        "[integration] On the project thread page, the onFleetJob handler passed to useProjectEvents, given a job id that is not a handoff job, calls the driver's notifyFleetJob.",
+        "[integration] On the project thread page, the onResync handler passed to useProjectEvents calls the driver's notifyResync.",
+        "[integration] On the project thread page, useThreadFlowStatusDriver is called with the slug, the thread id and the controller's messages.",
+        "[unit] When stepStartedAt is null after overview failure, ThreadFlowStrip renders no elapsed text.",
+        "[integration] Given handoffJobs.isHandoffJob('j-handoff') is true, invoking the page's onFleetJob with jobId 'j-handoff' still calls controller.reloadThread() once, preserving the existing handoff-job reload."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "flow-strip",
+        "page-integration",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "One strip and one page use standard Vue timers, props and existing event callbacks; harness updates do not introduce a new integration or permission policy."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/fleet-flows.ts",
+        "apps/web/composables/useThreadFlowStatus.ts",
+        "apps/web/tests/pages/threads-detail-page.spec.ts",
+        "apps/web/tests/pages/thread-todo-pages.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/threads/ThreadFlowStrip.vue",
+        "apps/web/tests/components/thread-flow-strip.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the page now calls `useThreadFlowStatus` and `useThreadFlowStatusDriver` and renders `ThreadFlowStrip`; the harness's globals gain stubs for both composables (status `null`, driver no-op) and a strip stub; the `useProjectEvents` handler tests (`onFleetJob`, `onResync`) keep their assertions on the handoff-job reloads."
+        },
+        {
+          "path": "apps/web/tests/pages/thread-todo-pages.spec.ts",
+          "reason": "the page harness's globals gain the same two composable stubs; its todo-before-composer assertion is unchanged by this story."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-actions-page.spec.ts",
+          "reason": "the page harness's globals gain the same two composable stubs."
+        },
+        {
+          "path": "apps/web/tests/pages/thread-move-actions.spec.ts",
+          "reason": "the page harness's globals gain the same two composable stubs."
+        },
+        {
+          "path": "apps/web/tests/pages/project-permission-gates.spec.ts",
+          "reason": "the thread page harness's globals gain the same two composable stubs."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Explain ended flows, fallback steps and additional live flows",
+      "description": "**Goal** — Complete the strip with stopped/done states, robust missing-step labels and shared compact status labels.\n\n**Motivation** — When the flow stopped, the failure arrived as an ordinary assistant message; nothing on the page showed a stopped flow or offered to start it again (#708).\n\n**Approach** — Lines per kind, keys under `fleet.threads.flowStrip` (en + zh):\n\n| kind | line | actions |\n|:---|:---|:---|\n| stopped | \"Stopped at <Stage>\", the translated `fleet.flows.stopReason.<reason>`, `stopDetail` cut to 160 characters plus `…` when longer | \"Details\" link to `/<slug>/flows/<flowId>`, \"Start again\" button (emits `start-again` with `{ flowId, repoId }`) |\n| done | \"Done — PR #<n> ready\", or \"Done\" when `prNumber` is `null` | \"Open flow\" link to `/<slug>/flows/<flowId>` |\n\n`<Step>` is the translation of `flowStepKey(currentStep)`; `<Stage>` uses `fleet.flows.step.<STAGE>`. When `flowStepKey(currentStep)` is `null` (no step yet, or an unknown one), the running line is \"Starting — nothing needed from you\" with no next-stage text; when the stopped status has no current stage, the stopped line is \"Stopped\". `liveCount > 1` adds a \"+<liveCount - 1> more\" button that emits `open-flow-tab`. `lib/thread-flow-status.ts` also exports `flowStatusShortKey(kind): string` (US-005) returning `fleet.threads.flowStrip.short.<kind>` (\"Flow running\", \"Flow needs you\", \"Flow waiting for merge\", \"Flow stopped\", \"Flow done\"), used by the panel bar (US-013) and the rail (US-012).\n\n**Start again.** No API resumes a stopped flow (`apps/api/src/fleet/flows/flow-states.ts`: `STOPPED` has no transition), so \"Start again\" calls no route. The page answers `start-again` per Design § Flow tab: it reveals the approval bar's \"Approve & start flow\", which sends the same one-approval bundle request (`rest:fleet-thread-flow.bundle`) as the first start.\n\n**Scope** — In: strip's ended/fallback/multiple-live presentation and emits, short-key helper and locale parity. Out: revealing/focusing the start bar and selecting the Flow tab in response to strip events belongs to US-013; panel rail rendering is US-012. The strip shows one flow; other live flows are counted (\"+N more\") and listed in the Flow tab. Resuming or retrying a stopped flow step in place. \"Start again\" re-uses the existing bundle start and its approval; a step-retry route is a separate feature.\n\n**Interface** — `export function flowStatusShortKey(kind: FlowStatusKind): string`; `start-again` emits `{ flowId, repoId }`; `open-flow-tab` emits no payload. Extend the existing US-004 strip and specs and US-001 status module/specs, not new replacements.",
+      "acceptanceCriteria": [
+        "[unit] A stopped status with stopReason step_failed renders the translated fleet.flows.stopReason.step_failed.",
+        "[unit] A stopped status whose current stage is SPEC_REVIEW renders the stopped-at text naming the translated fleet.flows.step.SPEC_REVIEW.",
+        "[unit] A stopped status with a 300-character stopDetail renders its first 160 characters followed by '…'.",
+        "[unit] A stopped status with flow id f1 renders a Details link to /acme/flows/f1.",
+        "[unit] Clicking Start again emits start-again with { flowId: 'f1', repoId: 'r1' }.",
+        "[unit] A done status with prNumber 8 renders the done text naming PR #8.",
+        "[unit] A done status with prNumber null renders the done text without a PR number.",
+        "[unit] A status with liveCount 3 renders a button reading +2 more.",
+        "[unit] Clicking that button emits open-flow-tab.",
+        "[unit] flowStatusShortKey('stopped') returns fleet.threads.flowStrip.short.stopped.",
+        "[unit] Every key under fleet.threads.flowStrip in en.json has a non-empty value in zh.json.",
+        "[unit] A running status with currentStep null renders the starting text from fleet.threads.flowStrip and no next-stage text.",
+        "[unit] A stopped status with currentStep null renders the plain stopped text from fleet.threads.flowStrip.",
+        "[unit] Given a running status with currentStep PLAN, ThreadFlowStrip still renders the translated fleet.flows.step.PLAN label, preserving the live-flow rendering added in US-004.",
+        "A `running` status whose current stage is `PLAN` renders four stage labels with `aria-current=\"step\"` on `PLAN`.",
+        "A status with `spentUsd` `0.04` and `costCapUsd` `10` renders the text `Flow $0.04 / $10`."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "flow-strip",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Localized presentation branches and a pure translation-key helper extend existing upstream outputs; restart is an emit, not a workflow mutation."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadFlowStrip.vue",
+        "apps/web/lib/thread-flow-status.ts",
+        "apps/web/tests/components/thread-flow-strip.spec.ts",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Make worktree actions reflect flow ownership",
+      "description": "**Goal** — Replace misleading Plan/Run controls with the active flow step for its repository and quiet Publish when nothing is unpublished.\n\n**Motivation** — The worktree action bar shows Plan / Run disabled with \"A thread job is active\" / \"Plan the spec first\" while a flow owns the feature, and Publish stays a primary button with nothing to publish (#708).\n\n**Approach** — **Action bar (US-006).** `ThreadActionBar` gains an optional prop `flowStep: string | null`. `ThreadWorktreeStrip` and `ThreadWorktreeRow` gain an optional `flowStatus: ThreadFlowStatus | null` prop (the page passes its status to the strip, the strip to each row). The row passes `flowStep` = `flowStatus.currentStep` when `flowStatus` has kind `running`, `needs` or `waiting_merge` and `flowStatus.repoId === worktree.repoId`, else `null`. With a non-null `flowStep` the bar renders no Plan and no Run button and no Plan / Run reason, and renders one line `data-testid=\"thread-action-flow\"` reading \"Flow running: <Step>\" (`fleet.threads.handoff.flowRunning`). The Publish button uses the default (primary) variant when `worktree.unpublished === true` and the outline variant otherwise; its enabled rule (`handoffActionState`) is unchanged.\n\n**Scope** — In: prop chain page -> strip -> row -> bar, conditional control/reason rendering and Publish variant, en/zh handoff copy, update existing action/row/page tests. Out: shared status reads are US-003; header changes are US-010; approval-bar lifecycle is US-013. No change to approval policy, permission keys, cost caps or auto-approve behaviour; only placement and labels move. Keep current showWorktreeActionBar creator/archive/removed-worktree rules.\n\n**Interface** — `ThreadActionBar`: optional `flowStep: string | null`; `ThreadWorktreeStrip` and `ThreadWorktreeRow`: optional `flowStatus: ThreadFlowStatus | null`. No child calls the status composable. Existing no-prop fixtures retain Plan/Run outcomes; fixtures requiring primary Publish explicitly set `unpublished: true`.",
+      "acceptanceCriteria": [
+        "[unit] ThreadActionBar with worktree.unpublished true renders thread-action-publish with the default variant.",
+        "[unit] ThreadActionBar with worktree.unpublished false renders thread-action-publish with the outline variant.",
+        "[unit] ThreadActionBar with flowStep SPEC_REVIEW renders no thread-action-plan button.",
+        "[unit] ThreadActionBar with flowStep SPEC_REVIEW renders no thread-action-run button.",
+        "[unit] ThreadActionBar with flowStep SPEC_REVIEW renders thread-action-flow naming the translated fleet.flows.step.SPEC_REVIEW.",
+        "[unit] ThreadWorktreeRow whose repoId equals a running status's repoId passes that status's currentStep as the bar's flowStep.",
+        "[unit] ThreadWorktreeRow whose repoId differs from the status's repoId passes flowStep null.",
+        "[unit] ThreadWorktreeRow with a stopped status for its repoId passes flowStep null.",
+        "[integration] On the project thread page, ThreadWorktreeStrip receives the page's flow status as flowStatus.",
+        "[unit] fleet.threads.handoff.flowRunning has a non-empty value in both en.json and zh.json.",
+        "[unit] Given showWorktreeActionBar(thread, worktree, true) is true, thread.activeJob is null, worktree.specPublished is true and neither handoff is busy, omitting flowStep leaves thread-action-plan enabled as before.",
+        "[unit] Given showWorktreeActionBar(thread, worktree, true) is true, thread.activeJob is null, worktree.handoff.plan.state is COMPLETED and neither handoff is busy, omitting flowStep leaves thread-action-run enabled as before.",
+        "[unit] Given showWorktreeActionBar(thread, worktree, true) is true, thread.mode is ask, sessionLabel(thread) is closed, messages is empty, worktree.unpublished is false, writtenPaths is empty and neither handoff is busy, thread-action-publish remains enabled, preserving handoffActionState independently of its outline variant."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "worktrees",
+        "actions",
+        "permissions"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The page-to-strip-to-row-to-bar prop chain and variants use existing helpers and standard Vue patterns; creator/session-sensitive action gates retain the mandatory security TDD strategy."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadActionBar.vue",
+        "apps/web/components/fleet/threads/ThreadWorktreeRow.vue",
+        "apps/web/components/fleet/threads/ThreadWorktreeStrip.vue",
+        "apps/web/lib/thread-handoff.ts",
+        "apps/web/pages/[project]/threads/[id].vue"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/thread-action-bar.spec.ts",
+          "reason": "Publish no longer always uses the default variant: it is default when `worktree.unpublished === true` and outline otherwise; fixtures that assert the default variant set `unpublished: true`. Plan / Run assertions are unchanged when `flowStep` is absent."
+        },
+        {
+          "path": "apps/web/tests/components/thread-worktree-strip.spec.ts",
+          "reason": "the strip and row take an optional `flowStatus` prop; existing fixtures pass none and their assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the page passes `flow-status` to `ThreadWorktreeStrip`; the real strip and row loaded through `stripGlobals` receive it as a prop and need no new global; existing worktree assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Parse existing flow and executed-action system notes",
+      "description": "**Goal** — Add a pure parser for existing English system-note templates without changing producer text.\n\n**Motivation** — There is no current step, elapsed time, next step or \"nothing needed from you\", so the person cannot tell whether to wait or act (#708).\n\n**Approach** — The flow notes stay English and agent-facing on the API (the agent reads them). A pure parser `apps/web/lib/thread-system-note.ts` exports `parseSystemNote(content: string): SystemNoteView | null` for the templates in `apps/api/src/fleet/flows/flow-thread-notes.ts` and the `executed` outcome of `apps/api/src/fleet/assistant/requests/request-outcome-note.ts` (`Action <id> (<tool>) was approved and done: <text>`, `<text>` may be empty and may end with `…`). The stopped note's detail is the JSON string `noteData` writes (`, detail \"<...>\"`), decoded with `JSON.parse`; a detail that does not decode makes the whole note unparsed.\n\n**Scope** — In: pure discriminated-union parser and unit fixtures matching all flow builders and executed request outcomes, including optional PRs, empty results and JSON escaping. Out: translated sentences and links belong to US-008. No API, protocol, Prisma or runner change. The flow note text written by `flow-thread-notes.ts` stays as it is. Readable rendering of request outcomes other than `executed` (`failed`, `rejected`, `expired`, `cancelled`): they render raw.\n\n**Interface** —\n```ts\nexport type SystemNoteView =\n  | { kind: 'flow_started'; flowId: string; feature: string }\n  | { kind: 'flow_step'; flowId: string; feature: string; step: string; jobId: string }\n  | { kind: 'flow_stopped'; flowId: string; feature: string; reason: string; detail: string | null }\n  | { kind: 'flow_completed'; flowId: string; feature: string; prNumber: number | null }\n  | { kind: 'flow_feature_ready'; flowId: string; feature: string; prNumber: number | null }\n  | { kind: 'flow_waiting_merge'; flowId: string }\n  | { kind: 'flow_questions'; flowId: string; feature: string; step: string; count: number }\n  | { kind: 'request_done'; requestId: string; tool: string; result: string }\nexport function parseSystemNote(content: string): SystemNoteView | null\n```",
+      "acceptanceCriteria": [
+        "[unit] parseSystemNote('Flow f1 (feat-a) started.') returns { kind: 'flow_started', flowId: 'f1', feature: 'feat-a' }.",
+        "[unit] parseSystemNote('Flow f1 (feat-a): step SPEC_REVIEW started, job j1.') returns { kind: 'flow_step', flowId: 'f1', feature: 'feat-a', step: 'SPEC_REVIEW', jobId: 'j1' }.",
+        "[unit] Given the note Flow f1 (feat-a) stopped: step_failed, detail \"agent \\\"Explore\\\" not found\", parseSystemNote returns kind flow_stopped with detail agent \"Explore\" not found.",
+        "[unit] parseSystemNote('Flow f1 (feat-a) stopped: human_stop') returns { kind: 'flow_stopped', flowId: 'f1', feature: 'feat-a', reason: 'human_stop', detail: null }.",
+        "[unit] parseSystemNote('Flow f1 (feat-a) stopped: step_failed, detail \"unterminated') returns null.",
+        "[unit] parseSystemNote('Flow f1 (feat-a) completed. PR #8.') returns { kind: 'flow_completed', flowId: 'f1', feature: 'feat-a', prNumber: 8 }.",
+        "[unit] parseSystemNote('Flow f1 (feat-a) completed.') returns prNumber null.",
+        "[unit] parseSystemNote('Flow f1: feature feat-a is ready (PR #8).') returns { kind: 'flow_feature_ready', flowId: 'f1', feature: 'feat-a', prNumber: 8 }.",
+        "[unit] parseSystemNote('Flow f1 is waiting for its pull requests to be merged.') returns { kind: 'flow_waiting_merge', flowId: 'f1' }.",
+        "[unit] parseSystemNote('Flow f1 (feat-a) is waiting for an answer at REVIEW: 2 question(s). Answer them on the flow page.') returns { kind: 'flow_questions', flowId: 'f1', feature: 'feat-a', step: 'REVIEW', count: 2 }.",
+        "[unit] parseSystemNote('Action r1 (koda_start_flow) was approved and done: started 1 flows: nathapp-io/pulse') returns { kind: 'request_done', requestId: 'r1', tool: 'koda_start_flow', result: 'started 1 flows: nathapp-io/pulse' }.",
+        "[unit] parseSystemNote('Action r1 (koda_start_flow) was approved and done: ') returns result ''.",
+        "[unit] parseSystemNote('Action r1 (koda_start_flow) was rejected.') returns null.",
+        "[unit] parseSystemNote('anything else') returns null."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "system-notes",
+        "parser"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A pure text-to-union parser with existing templates and explicit JSON parse failure behavior; API files are read-only context."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/flows/flow-thread-notes.ts",
+        "apps/api/src/fleet/common/thread-outcome-events.ts",
+        "apps/api/src/fleet/assistant/requests/request-outcome-note.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/thread-system-note.ts",
+        "apps/web/tests/lib/thread-system-note.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Render readable linked system-note sentences",
+      "description": "**Goal** — Replace recognized raw flow/action notes with localized text and word-labelled links while preserving raw fallback.\n\n**Motivation** — When the flow stopped, the failure arrived as an ordinary assistant message; nothing on the page showed a stopped flow or offered to start it again (#708).\n\n**Approach** — `ThreadMessage` renders a parsed note as one translated sentence (keys under `fleet.threads.systemNote`) with links (flow -> `/<slug>/flows/<flowId>`, job -> `/<slug>/fleet/jobs/<jobId>`) whose visible text is a word (\"flow\", \"job\"), not the id, and sets the raw content as the `thread-system-note` element's `title`. Unparsed notes, including the request outcomes `failed`, `rejected`, `expired` and `cancelled`, render exactly as today. Parsed fields render through text interpolation, never as HTML.\n\n**Scope** — In: parsed path in ThreadMessage, en/zh sentences, translated stop reasons, flow/job NuxtLinks, raw title and raw fallback, component tests. Out: parser implementation is US-007; flow status strip is US-004/US-005; changing assistant markdown or producer text is excluded. Readable rendering of request outcomes other than `executed` (`failed`, `rejected`, `expired`, `cancelled`): they render raw.\n\n**Interface** — Consume `parseSystemNote(content: string): SystemNoteView | null` from US-007 and the message's existing `slug` prop; retain `data-testid=\"thread-system-note\"`. Existing tests/components/thread-system-note.spec.ts assertions remain unchanged because its content matches no template; add a NuxtLink stub to its harness as needed. Extend existing message/system-note component tests rather than adding a duplicate parser test file.",
+      "acceptanceCriteria": [
+        "[unit] ThreadMessage with system content Flow f1 (feat-a): step SPEC_REVIEW started, job j1. and slug acme renders a link to /acme/flows/f1.",
+        "[unit] The same note renders a link to /acme/fleet/jobs/j1.",
+        "[unit] The same note's thread-system-note element has the raw content as its title.",
+        "[unit] The same note's visible text does not include j1.",
+        "[unit] A parsed started note whose feature is <b>x</b> renders no b element.",
+        "[unit] A system note Flow f1 (feat-a) stopped: step_failed renders the translated fleet.flows.stopReason.step_failed.",
+        "[unit] A system note My system message renders My system message as its text.",
+        "[unit] Every key under fleet.threads.systemNote in en.json has a non-empty value in zh.json.",
+        "[unit] When a stopped note's quoted detail does not decode, ThreadMessage renders the original raw content exactly as today."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "system-notes",
+        "i18n",
+        "safe-rendering"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Localized component rendering using an upstream pure parser; fields stay interpolation-only and existing unparsed behavior is pinned."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadMessage.vue",
+        "apps/web/lib/thread-system-note.ts",
+        "apps/web/tests/components/thread-system-note.spec.ts",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/thread-system-note.spec.ts",
+          "reason": "None of its assertions change (its fixture content matches no template); listed because the system-note branch of `ThreadMessage` it mounts gains the parsed path, and the harness may need the `NuxtLink` stub the parsed path uses."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Add compact overflow-menu thread controls",
+      "description": "**Goal** — Add an opt-in menu variant of thread controls while preserving the existing row variant and dialogs.\n\n**Motivation** — On a 1446 px tall viewport the scrollable transcript is about 460 px. The rest is a row of End session / Raise spending cap / Archive buttons with the mode control, the worktree bar, the todo card, the composer and a bottom Costs panel that repeats the header cap and hides the auto-approve control (#709).\n\n**Approach** — **Header menu (US-009).** `ThreadControls` gains `variant?: 'row' | 'menu'` (default `row`: today's render, unchanged), `canMove?: boolean` (default false), emit `move`, and `defineExpose({ openCap })`. With `variant=\"menu\"` it renders a trigger button `data-testid=\"thread-more\"` (aria-label from `fleet.threads.header.more`) opening a `DropdownMenu` (`components/ui/dropdown-menu`) whose items are Raise spending cap (`thread-raise-cap`), Move to another runner (`thread-move`, only when `canMove`) and Archive (`thread-archive`), each under today's visibility rule; it renders no End session item; it renders no trigger when no item is visible. Choosing Raise spending cap or Archive opens the same dialogs as today; choosing Move emits `move`. The cap and archive dialogs, their props (`maxCostUsd`, `worktrees`, `archiveReopen`) and emits are unchanged.\n\n**Scope** — In: ThreadControls variant, gated menu items, move emit, exposed openCap and translations, extend existing controls specs. Out: mounting controls in ThreadHeader and relocating End session are US-010; page move controller/confirmation behavior stays unchanged. The WORKSPACE thread page `apps/web/pages/threads/[id].vue` keeps its current layout; `ThreadHeader` without `actions` and `ThreadControls` with the default `row` variant render as today there.\n\n**Interface** — `variant?: 'row' | 'menu'`; `canMove?: boolean`; emit `move`; `defineExpose({ openCap })`. Retain existing `endSession`, `raiseCap(value)` and `archive({ force })` and the current dialog validation/force-reopen behavior. Use existing DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel and DropdownMenuSeparator primitives rather than inventing a menu system.",
+      "acceptanceCriteria": [
+        "[unit] ThreadControls with variant=menu for a creator of an active thread renders thread-more.",
+        "[unit] Opening thread-more for that creator shows thread-raise-cap.",
+        "[unit] Opening thread-more for that creator shows thread-archive.",
+        "[unit] With variant=menu and canMove true, the menu shows thread-move.",
+        "[unit] Choosing thread-move emits move.",
+        "[unit] With variant=menu for the creator of a live session, no thread-end-session renders.",
+        "[unit] With variant=menu for a viewer who is not creator, not manager and canMove false, no thread-more renders.",
+        "[unit] Choosing thread-raise-cap in the menu opens the cap dialog prefilled with maxCostUsd.",
+        "[unit] Calling the exposed openCap() opens the cap dialog.",
+        "[unit] ThreadControls without variant renders thread-end-session, thread-raise-cap and thread-archive as row buttons for a creator of a live session.",
+        "[unit] fleet.threads.header.more has a non-empty value in both en.json and zh.json."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "header",
+        "permissions",
+        "backward-compatibility"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard menu extension, but creator/manager/archive/session visibility and cap/archive actions are security-sensitive and must retain their gates."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadControls.vue",
+        "apps/web/components/ui/dropdown-menu/index.ts",
+        "apps/web/tests/components/thread-controls.spec.ts",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Compact the header into two rows with a cost menu",
+      "description": "**Goal** — Move project thread controls into the header, put End session beside session status and expose the thread/flow cost breakdown.\n\n**Motivation** — On a 1446 px tall viewport the scrollable transcript is about 460 px. The rest is a row of End session / Raise spending cap / Archive buttons with the mode control, the worktree bar, the todo card, the composer and a bottom Costs panel that repeats the header cap and hides the auto-approve control (#709).\n\n**Approach** — **Header (US-010).** `ThreadHeader` gains an optional prop `actions: ThreadHeaderActions` (`isCreator`, `canManage`, `canMove`, `archived`, `maxCostUsd`, `worktrees`, `archiveReopen`, `flowStatus: ThreadFlowStatus | null`) and emits `endSession`, `raiseCap(value)`, `archive({ force })`, `move`. Without `actions` (the WORKSPACE thread page) it renders exactly as today. With `actions`:\n\n- Row 1 adds `ThreadControls` with `variant=\"menu\"` after the existing chips and buttons, forwarding its props and emits.\n- Row 2 renders, after the session label, an End session text button `thread-end-session` when `actions.isCreator` and the session label is `live`.\n- The cost text in row 2 becomes a `DropdownMenu` trigger `data-testid=\"thread-cost\"`. Its text is today's cost text (metered `costText`, or the estimated or unmetered variant exactly as today) followed, when `actions.flowStatus` is set, by \" · Flow $<spentUsd> / $<costCapUsd>\". Its menu lists the thread cost, the flow spent (when set) and the thread spending cap as text rows, and a Raise spending cap item (only when `actions.isCreator` and not archived) that calls the menu `ThreadControls`' exposed `openCap()`.\n\nThe project page passes `actions` and removes its controls row: the page-level `ThreadControls`, the move button and the mode control. The existing `thread-review-jump` button stays (US-015 retargets it). Header keys go under `fleet.threads.header`.\n\n**Scope** — In: optional actions contract, header menus, controller-event forwarding and page-row removal; preserve metered/estimated/unmetered wording and both menu dialogs. Out: mode control's new composer placement is US-011; Needs you item count and focus target are US-015. The WORKSPACE thread page `apps/web/pages/threads/[id].vue` keeps its current layout; `ThreadHeader` without `actions` and `ThreadControls` with the default `row` variant render as today there.\n\n**Interface** — Optional `actions: ThreadHeaderActions` contains `isCreator`, `canManage`, `canMove`, `archived`, `maxCostUsd`, `worktrees`, `archiveReopen`, `flowStatus: ThreadFlowStatus | null`; emits `endSession`, `raiseCap(value)`, `archive({ force })`, `move`. A header ref to its menu ThreadControls invokes exposed `openCap()`.\n\nAdapt existing page harnesses so header-rendered controls still satisfy controls-before-timeline, data-max-cost, can-manage and controller forwarding assertions. Archive/move tests open thread-more before selecting their menu item. End session is reached via header thread-end-session; existing confirm, held-move, refusal, archive dialog and force assertions stay unchanged. Extend existing component header/workspace/cost-estimate specs rather than changing the WORKSPACE route.",
+      "acceptanceCriteria": [
+        "[unit] ThreadHeader with actions renders ThreadControls with variant=menu.",
+        "[unit] ThreadHeader with actions for the creator of a live session renders thread-end-session.",
+        "[unit] Clicking thread-end-session emits endSession.",
+        "[unit] ThreadHeader with actions for a non-creator renders no thread-end-session.",
+        "[unit] With actions.flowStatus spent 0.04 and cap 10, the thread-cost text includes Flow $0.04 / $10.",
+        "[unit] With actions.flowStatus null on a metered thread, the thread-cost text equals costText(thread).",
+        "[unit] For an unmetered thread with an estimate, the thread-cost text starts with the translated estimated text as today.",
+        "[unit] Opening thread-cost shows the thread spending cap text.",
+        "[unit] Choosing Raise spending cap in the thread-cost menu opens the cap dialog.",
+        "[unit] ThreadHeader without actions renders no thread-cost trigger and no ThreadControls.",
+        "[integration] The project thread page renders no ThreadControls outside the header.",
+        "[integration] On the project thread page, the header's endSession event calls controller.endSession once.",
+        "[integration] On the project thread page, the header's move event opens the existing move confirmation.",
+        "[unit] Every key under fleet.threads.header in en.json has a non-empty value in zh.json."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "header",
+        "permissions",
+        "costs"
+      ],
+      "dependencies": [
+        "US-004",
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The header and page reuse existing menus, dialogs, cost helpers and controller callbacks without a new abstraction; creator/archived/live-session visibility keeps the security strategy."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadHeader.vue",
+        "apps/web/components/fleet/threads/ThreadControls.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/thread-view.ts",
+        "apps/web/tests/pages/threads-detail-page.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the page no longer renders `ThreadControls` or the move button itself; the header renders `ThreadControls` with `variant=\"menu\"`. AC-6 (\"controls precede the timeline\") and AC-7 (`data-max-cost` on `page-controls`) keep their outcomes through the header-rendered controls stub, which now also receives `variant`. The archive tests using `realControls` (around lines 1585-1662) open `thread-more` before choosing `thread-archive`; their dialog and force assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-actions-page.spec.ts",
+          "reason": "the stubbed `thread-controls` element is now rendered by the header with `variant=\"menu\"`; the emitted `endSession`, `raiseCap` and `archive` reach the same controller calls. End session is reached through the header's `thread-end-session`."
+        },
+        {
+          "path": "apps/web/tests/pages/thread-move-actions.spec.ts",
+          "reason": "`thread-move` is a menu item of the header's `ThreadControls` (opened through `thread-more`) instead of a page button; the confirm, held-move and refusal assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/project-permission-gates.spec.ts",
+          "reason": "the `thread-controls` stub assertions on `data-can-manage` (around lines 579-681) find the stub inside the header; the gating outcomes are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Move mode controls into the composer and follow own actions",
+      "description": "**Goal** — Recover vertical space with a leading composer slot and make send/approve/answer actions resume transcript following without focus changes.\n\n**Motivation** — `ThreadTimeline` follows new content only while the reader is within 48 px of the bottom (`trackPosition`), and nothing outside it can move it there, so a person who scrolled up to read a failure and then sends a message or approves an action sees nothing of what follows (#709).\n\n**Approach** — **Composer row (US-011).** `ThreadComposer` gains a `#leading` slot. Its bottom row becomes `flex items-center gap-2`, renders the slot content first, then a flexible spacer, then Stop and Send as today, and renders whenever the slot has content or `showStop || showInput`. The project page passes the existing `ThreadModeControl` (unchanged component) into `#leading` under the existing `showModeControl` rule. `ThreadTimeline` exposes `follow()` via `defineExpose`: it sets `following` to true and scrolls to the bottom (the existing `latest()`), without moving focus. The page holds a ref to the timeline and calls `follow()` after `onSend`, `onDecideApproval` and `onAnswer` resolve, whatever the result, and after the approval bar's `started` event (US-013).\n\n**Scope** — In: leading slot/layout, unchanged segmented mode component and visibility/allowed-mode rules, exposed follow and page callback wrappers that preserve result and argument forwarding, including existing failure toasts and held outcomes. Out: started-event wiring is US-013; questionElsewhere is US-014; Needs you relocation is US-015. The mode control keeps its segmented buttons; a dropdown mode selector is not part of this feature. Moving the image attach control into the composer's bottom row is excluded.\n\n**Interface** — `ThreadComposer` gains `#leading`; `ThreadTimeline` exposes `follow()` via `defineExpose`; retain the composer's existing `insertQuote` exposure and current send callback return contract. The page's mode-control tests should find Read/Ask/Full inside the composer's leading slot, with existing REPO/PROJECT/WORKSPACE visibility, disabled states and click outcomes unchanged. Composer test stubs must render the leading slot. Stop/Send outcomes remain unchanged despite replacing justify-end with a spacer row. `showInput` is a computed value from `composerState.reason`, not a new prop; exercise its false case through readOnly or archived state. Preserve `onAnswer(...): Promise<void>`: its failure result comes from `controller.answer`, not from the handler's return value. Send and answer retain their existing page error toasts; `onDecideApproval` returns `ThreadActionResult` unchanged and adds no page toast because `ThreadApprovalCard` already presents its refusal inline.",
+      "acceptanceCriteria": [
+        "[unit] ThreadComposer renders #leading slot content before thread-send in its bottom row.",
+        "[unit] ThreadComposer with #leading content, showInput computed false from composerState.reason='readOnly', and showStop false still renders the slot content.",
+        "[integration] On a REPO thread page, thread-mode renders inside the composer.",
+        "[integration] On a WORKSPACE-kind thread, no thread-mode renders.",
+        "[unit] Calling follow() on a ThreadTimeline scrolled away from the bottom sets the viewport's scrollTop to its scrollHeight.",
+        "[unit] After follow(), thread-latest is not rendered.",
+        "[unit] follow() leaves document.activeElement unchanged.",
+        "[integration] On the project thread page, after onSend resolves with { ok: false }, the timeline's follow() has been called once.",
+        "[integration] After onDecideApproval resolves, the timeline's follow() has been called once.",
+        "[integration] After onAnswer resolves, the timeline's follow() has been called once.",
+        "[integration] When controller.decideApproval resolves with { ok: false, error }, onDecideApproval still calls the timeline's follow() once after the decision settles.",
+        "[integration] When controller.answer resolves with { ok: false, error }, onAnswer still calls the timeline's follow() once after the answer settles, although onAnswer itself returns Promise<void>.",
+        "[integration] When controller.send resolves with { ok: false, error } and no pendingApproval, onSend calls toast.error(extractApiError(error)) once, preserving the existing send-failure toast.",
+        "[integration] When controller.answer resolves with { ok: false, error } and no pendingApproval, onAnswer calls toast.error(extractApiError(error)) once, preserving the existing answer-failure toast.",
+        "[integration] When controller.decideApproval resolves with { ok: false, error }, onDecideApproval returns that result unchanged to ThreadReview's decide callback, preserving ThreadApprovalCard's existing inline error path.",
+        "[integration] When controller.decideApproval resolves with { ok: false, error }, onDecideApproval emits no page error toast, preserving the existing card-local failure presentation.",
+        "[unit] With no #leading slot and showStop true, clicking thread-stop still emits stop once, preserving the existing Stop control."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "composer",
+        "timeline",
+        "permissions",
+        "accessibility"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Three source files add a slot, exposed scroll method and callback wrappers using existing Vue/controller patterns; unchanged mode-access and session-approval paths retain security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/tests/components/thread-composer.spec.ts",
+        "apps/web/tests/components/thread-timeline.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the mode control tests (around lines 965-1073 and 1238: `thread-mode-read`, `thread-mode-ask`, `thread-mode-full`, their disabled states and clicks) find the unchanged control inside the composer's `#leading` slot; the harness's composer stub renders its `leading` slot. Visibility outcomes for REPO / PROJECT / WORKSPACE are unchanged."
+        },
+        {
+          "path": "apps/web/tests/components/thread-composer.spec.ts",
+          "reason": "the bottom row's class changes from `justify-end` to a row with a spacer; Stop and Send assertions keep their outcomes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Persist panel collapse and pin its shell controls",
+      "description": "**Goal** — Add per-thread wide-panel collapse with an informative rail, sticky tabs and a persistent action bar.\n\n**Motivation** — The right spec panel cannot collapse, its tabs scroll away, \"Approve & start flow\" sits under the whole spec and stays greyed after the start, and open questions or approvals render in the transcript, often outside the small viewport (#710).\n\n**Approach** — **Panel state and shell (US-012).** `apps/web/composables/useThreadPanelState.ts` exports `useThreadPanelState(threadId)` -> `{ collapsed: Ref<boolean> }`, initialised from `localStorage` key `koda.thread.panel.<threadId>` (`collapsed` -> true, anything else or a throwing storage -> false) and written back on change (a throwing write is ignored). The page owns it. `ThreadSpecPanel` gains props `collapsible?: boolean` (default false), `collapsed?: boolean` with `update:collapsed`, and `rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null }`, and a `#pinned` slot. The page passes `collapsible` and `v-model:collapsed` only to the wide side panel; the narrow sheet's panel is not collapsible. Layout: a header row with the toggle `thread-panel-toggle` (only when collapsible, `aria-expanded` = not collapsed); the `#pinned` slot; a scroll area whose tab list has the `sticky top-0` classes; and the `bar` slot after the scroll area. The heading above the tabs is removed. The panel watches its `tab` prop and follows later changes (today `tab` is only the initial value), so the page can switch a mounted panel to the Flow tab. Collapsed, the panel shows only a 44 px rail; the header row, pinned area, scroll area and bar stay mounted and are hidden with `v-show`, so a publish or start in progress in the bar is not cancelled. The rail is (`data-testid=\"thread-panel-rail\"`) showing badges: needs-you count when > 0, todo `<done>/<total>` when set, and `flowStatusShortKey(flowKind)` when set; activating a badge emits `update:collapsed` with false. Panel keys go under `fleet.threads.panel`. The page wiring (US-012): it calls `useThreadPanelState(threadId)` and binds `v-model:collapsed` and `collapsible` on the wide side panel only.\n\n**Scope** — In: storage composable, collapsible panel shell/rail, live tab-prop synchronization, en/zh panel labels and page wide-only bindings. Out: #flow auto-approve content and restart focus wiring are US-013; Needs you/Todo pinned content and rail counts are US-015. Preserve mounted bar operations, existing spec/source/changes/Ask behavior and narrow modal behavior. No server persistence.\n\n**Interface** — `useThreadPanelState(threadId)` -> `{ collapsed: Ref<boolean> }`; `collapsible?: boolean`; `collapsed?: boolean`; `update:collapsed`; `rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null }`; `#pinned` and existing `#bar`. New page composable is a Nuxt auto-import. Add a global stub returning `{ collapsed: ref(false) }` to the same five page harnesses updated in US-004. Tests assert sticky tablist, before/after scroll-area ordering and still-mounted bar during collapse, not just rail presence.",
+      "acceptanceCriteria": [
+        "[unit] useThreadPanelState('t1') with koda.thread.panel.t1 set to collapsed yields collapsed true.",
+        "[integration] On the project thread page on a wide screen, the side panel receives collapsible and the collapsed value of useThreadPanelState.",
+        "[unit] When localStorage.getItem throws, useThreadPanelState('t1') yields collapsed false.",
+        "[unit] Setting collapsed to true writes collapsed to koda.thread.panel.t1.",
+        "[unit] ThreadSpecPanel with collapsible renders thread-panel-toggle with aria-expanded=true when not collapsed.",
+        "[unit] Clicking thread-panel-toggle emits update:collapsed with true.",
+        "[unit] ThreadSpecPanel without collapsible renders no thread-panel-toggle.",
+        "[unit] With collapsible and collapsed true, the panel renders thread-panel-rail.",
+        "[unit] With collapsible and collapsed true, the bar slot content stays mounted.",
+        "[unit] With rail.needsYou 3, the rail renders a needs-you badge reading 3.",
+        "[unit] Clicking a rail badge emits update:collapsed with false.",
+        "[unit] The tab list carries the sticky class.",
+        "[unit] The bar slot content renders after the scroll area element.",
+        "[unit] The #pinned slot content renders before the scroll area element.",
+        "[unit] Every key under fleet.threads.panel in en.json has a non-empty value in zh.json.",
+        "[unit] When localStorage.setItem throws during persistence of a collapsed change, awaiting the Vue nextTick() watcher flush resolves without throwing."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "panel",
+        "responsive",
+        "accessibility"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A storage watcher, one panel's CSS/slots and page-only binding are standard Vue patterns in three source files; collapse preserves rather than changes approval execution or authorization."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadSpecPanel.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/thread-flow-status.ts",
+        "apps/web/tests/components/thread-spec-panel.spec.ts",
+        "apps/web/tests/pages/threads-detail-page.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useThreadPanelState.ts",
+        "apps/web/tests/composables/use-thread-panel-state.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the page calls `useThreadPanelState`; the harness's globals gain a stub returning `{ collapsed: ref(false) }`."
+        },
+        {
+          "path": "apps/web/tests/pages/thread-todo-pages.spec.ts",
+          "reason": "the page harness's globals gain the `useThreadPanelState` stub."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-actions-page.spec.ts",
+          "reason": "the page harness's globals gain the `useThreadPanelState` stub."
+        },
+        {
+          "path": "apps/web/tests/pages/thread-move-actions.spec.ts",
+          "reason": "the page harness's globals gain the `useThreadPanelState` stub."
+        },
+        {
+          "path": "apps/web/tests/pages/project-permission-gates.spec.ts",
+          "reason": "the page harness's globals gain the `useThreadPanelState` stub."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Move auto-approve to Flow and reveal a fresh flow start",
+      "description": "**Goal** — Remove duplicate Costs chrome, place auto-approve in Flow, and make successful starts and Start again navigate to a usable approval bar.\n\n**Motivation** — The right spec panel cannot collapse, its tabs scroll away, \"Approve & start flow\" sits under the whole spec and stays greyed after the start, and open questions or approvals render in the transcript, often outside the small viewport (#710).\n\n**Approach** — **Flow tab and start (US-013).** `ThreadPreApprovalCard` loses its \"Costs\" `<details>` wrapper and its spending-cap rows (`thread-costs-spending-cap` and its hint); its auto-approve section renders under `data-testid=\"thread-preapproval\"` with unchanged behaviour and permission rule. Placement: when `specAvailable` it renders inside the spec panel's Flow pane above `ThreadFlowsPanel` (passed by the page through a new `#flow` slot of `ThreadSpecPanel`, on both the wide panel and the narrow sheet's panel, with `@changed` forwarded to `controller.reloadThread()`; hidden while the wide panel is collapsed); otherwise the page keeps rendering it in the page column where it is today. `ThreadSpecApprovalBar` emits `started(flowIds: string[])` after a successful start, takes an optional `flowStatus` prop (passed by the page), renders the line `flowStatusShortKey(flowStatus.kind)` instead of the disabled start button while its started flow is live, and exposes `focusStart()`, which focuses the start control when it is rendered and enabled and returns whether it did. The page answers `started` by setting `specTab` to `flow`, calling `useThreadFlowStatus(...).refresh()` and calling the timeline's `follow()`. The page answers the strip's `start-again`: on a wide screen it sets the panel's `collapsed` to false and `specTab` to `flow`, waits `nextTick()`, then calls `focusStart()` on its approval bar ref; on a narrow screen it sets `specTab` to `flow` and opens the spec sheet.\n\n**Start again.** No API resumes a stopped flow (`apps/api/src/fleet/flows/flow-states.ts`: `STOPPED` has no transition), so \"Start again\" calls no route. The page answers `start-again` per Design § Flow tab: it reveals the approval bar's \"Approve & start flow\", which sends the same one-approval bundle request (`rest:fleet-thread-flow.bundle`) as the first start.\n\n**Scope** — In: auto-approve-only component, both #flow slot mounts, successful-start IDs/status/focus contract, page tab/refresh/follow/restart handling and Flow-tab navigation for the strip's open-flow-tab event. Out: Needs you/Todo placement is US-015; shared status internals are US-003. Resuming or retrying a stopped flow step in place. \"Start again\" re-uses the existing bundle start and its approval; a step-retry route is a separate feature. No change to approval policy, permission keys, cost caps or auto-approve behaviour; only placement and labels move. No new per-step approvals: flow steps keep the bundle's approval. Keep publish-confirmation waits, bundle route, ACP-role validation, creator/session/archived gates and held-approval behavior intact.\n\n**Interface** — `ThreadSpecPanel`: new `#flow` slot above ThreadFlowsPanel; `ThreadSpecApprovalBar`: optional `flowStatus`, emits `started(flowIds: string[])`, exposes `focusStart()` returning whether an enabled start control was focused. Pass page-owned status as props, never call useThreadFlowStatus in children. Mounted tab-prop changes must select the new pane. If focusStart finds no enabled start control it returns false and the panel stays expanded on the Flow tab.\n\nUpdate obsolete Costs/spending-cap assertions in tests/components/thread-preapproval-card.spec.ts (R3-26, AC-3/4/5) to absence plus thread-preapproval auto-approve assertions; retain AC-1/2/8/9 behavior. Panel tests retain tab/Ask/pane outcomes without the removed heading. Approval-bar tests assert started IDs and short status rather than a disabled button. Page tests preserve no-worktree page-column auto-approve and render #flow in the panel stub when a spec is available.",
+      "acceptanceCriteria": [
+        "[unit] ThreadPreApprovalCard renders no thread-costs element.",
+        "[unit] ThreadPreApprovalCard renders no thread-costs-spending-cap element.",
+        "[unit] For an authorized viewer, ThreadPreApprovalCard renders thread-preapproval.",
+        "[integration] On the project thread page with a spec panel, ThreadPreApprovalCard renders inside the panel's #flow slot.",
+        "[integration] On the project thread page without worktrees, ThreadPreApprovalCard renders in the page column.",
+        "[unit] After a successful start, ThreadSpecApprovalBar emits started with the created flow ids.",
+        "[unit] After a successful start with a running status, the bar renders the text of fleet.threads.flowStrip.short.running.",
+        "[unit] focusStart() on a bar with an enabled start control makes it document.activeElement and returns true.",
+        "[unit] focusStart() on a bar with a disabled start control returns false.",
+        "[integration] When the approval bar emits started, the page sets the spec panel's tab to flow.",
+        "[integration] When the approval bar emits started, the timeline's follow() is called once.",
+        "[integration] On a wide screen with the panel collapsed, start-again from the strip sets the panel's collapsed to false.",
+        "[integration] On a wide screen, start-again calls the approval bar's focusStart() after the Flow tab is selected.",
+        "[integration] On a narrow screen, start-again opens the spec sheet with the tab flow.",
+        "[unit] Changing a mounted ThreadSpecPanel's tab prop from spec to flow renders spec-pane-flow.",
+        "[unit] focusStart() returns false when no start control is rendered.",
+        "[integration] When focusStart() returns false after start-again, the panel remains expanded on the Flow tab."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "flow-start",
+        "approvals",
+        "permissions",
+        "panel"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-011",
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Start/publish lifecycle, held approvals, cap editing and permission-preserving responsive slot relocation span several components; strict security isolation applies."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadPreApprovalCard.vue",
+        "apps/web/components/fleet/threads/ThreadSpecApprovalBar.vue",
+        "apps/web/components/fleet/threads/ThreadSpecPanel.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/components/fleet/threads/ThreadFlowStrip.vue"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/thread-preapproval-card.spec.ts",
+          "reason": "R3-26 (\"one Costs panel names both caps\"), AC-3, AC-4 and AC-5 assert `thread-costs`, `thread-costs-spending-cap` or `thread-costs-auto-approve`; they become: no `thread-costs` and no spending-cap row render, and the auto-approve assertions locate `thread-preapproval`. AC-1, AC-2, AC-8 and AC-9 keep their outcomes."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the preapproval card assertions around lines 773 and 826 hold for a thread without worktrees (`specAvailable` false, card in the page column); a thread with a spec panel renders the card in the panel's `#flow` slot, and the harness's `ThreadSpecPanel` stub renders its `flow` slot for that case."
+        },
+        {
+          "path": "apps/web/tests/components/thread-spec-panel.spec.ts",
+          "reason": "the heading above the tabs is gone and the `bar` slot renders after the scroll area; tab, Ask and pane assertions keep their outcomes."
+        },
+        {
+          "path": "apps/web/tests/components/thread-spec-approval-bar.spec.ts",
+          "reason": "after a successful start the bar emits `started` and renders the short status line (from its new `flowStatus` prop) instead of a disabled start button."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-014",
+      "title": "Build ordered Needs you items and responsive presentation",
+      "description": "**Goal** — Model pending human work as ordered question/review/flow-question items and render it as a section or one-item navigator.\n\n**Motivation** — The right spec panel cannot collapse, its tabs scroll away, \"Approve & start flow\" sits under the whole spec and stays greyed after the start, and open questions or approvals render in the transcript, often outside the small viewport (#710).\n\n**Approach** — `apps/web/lib/thread-needs-you.ts` exports `needsYouItems(thread: ThreadDetailDto, flowStatus: ThreadFlowStatus | null): NeedsYouItem[]`, in order: the thread's `pendingQuestion` (kind `question`), one `review` item when `pendingActions` or `pendingApprovals` is non-empty (count = their combined length), and one `flow_questions` item (count, flow id) when `flowStatus.kind === 'needs'`. `ThreadNeedsYou.vue` renders the items: `question` with the existing `ThreadQuestionCard`, `review` with the existing `ThreadReview` (it stays one batch panel with its own Approve all), `flow_questions` as a row linking to `/<slug>/flows/<flowId>`. The first rendered item's wrapper has `id=\"needs-you-first\"` and `tabindex=\"-1\"`. Props: `slug`, `thread`, `items: NeedsYouItem[]`, `mode`, `canAnswer`, `isCreator`, `decide` (the function `ThreadReview` takes today); emits `answer(requestId, text)`. Prop `mode: 'section' | 'one'`: `section` renders all items under a \"Needs you\" title and nothing when empty; `one` renders one item with \"<i> of <n>\" and previous/next buttons. `ThreadTimeline` gains `questionElsewhere?: boolean`; when true it renders neither of its two pending question card sites. Keys go under `fleet.threads.needsYou`.\n\n**Scope** — In: NeedsYouItem model/helper, component reusing existing question and review children, one-mode navigation, i18n keys and timeline suppression prop with default-compatible behavior. Out: page responsive placement, questionElsewhere=true wiring, header/strip focus jumps and rail counts are US-015. Answering flow review questions inside the thread page. The `flow_questions` item links to the flow page, where answers are given today. `ThreadReview` keeps its batch layout; Needs you does not split it into one card per action.\n\n**Interface** — `export function needsYouItems(thread: ThreadDetailDto, flowStatus: ThreadFlowStatus | null): NeedsYouItem[]`; props `slug`, `thread`, `items: NeedsYouItem[]`, `mode: 'section' | 'one'`, `canAnswer`, `isCreator`, `decide`; emits `answer(requestId, text)`; `ThreadTimeline` adds `questionElsewhere?: boolean`. Forward decide and authorization props unchanged to ThreadReview and answer events unchanged from ThreadQuestionCard. Existing pending-question tests continue to render one card when questionElsewhere is false or absent.",
+      "acceptanceCriteria": [
+        "[unit] needsYouItems for a thread with a pendingQuestion and one pending action returns kinds question then review.",
+        "[unit] needsYouItems for a thread with one pending action and one pending approval returns one review item with count 2.",
+        "[unit] needsYouItems with a needs flow status of 2 questions returns a last item of kind flow_questions with count 2.",
+        "[unit] needsYouItems with a running flow status and nothing pending returns an empty list.",
+        "[unit] ThreadNeedsYou with mode=section and no items renders nothing.",
+        "[unit] ThreadNeedsYou with mode=one and three items renders the text 1 of 3.",
+        "[unit] With mode=one and three items, only the first item renders.",
+        "[unit] With mode=one, clicking next renders the text 2 of 3.",
+        "[unit] A flow_questions item renders a link to /acme/flows/<flowId>.",
+        "[unit] The first rendered item's wrapper has id=needs-you-first and tabindex=-1.",
+        "[unit] ThreadTimeline with questionElsewhere true and a pending question renders no ThreadQuestionCard.",
+        "[unit] ThreadTimeline with questionElsewhere false and a pending question renders one ThreadQuestionCard.",
+        "[unit] Every key under fleet.threads.needsYou in en.json has a non-empty value in zh.json.",
+        "[unit] Given flowStatus null because fleet.flow.read is not granted, needsYouItems(thread, null) returns no flow_questions item."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "needs-you",
+        "approvals",
+        "permissions",
+        "accessibility"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A small pure item reducer and Vue wrapper reuse existing question/review cards and add one timeline prop; forwarding creator/canAnswer and approval decisions invokes the security strategy."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadReview.vue",
+        "apps/web/components/fleet/threads/ThreadQuestionCard.vue",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/lib/thread-flow-status.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/thread-needs-you.ts",
+        "apps/web/components/fleet/threads/ThreadNeedsYou.vue",
+        "apps/web/tests/lib/thread-needs-you.spec.ts",
+        "apps/web/tests/components/thread-needs-you.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When one-mode items shrink after a question is answered, ThreadNeedsYou displays an existing remaining item rather than an empty out-of-range position.",
+        "When ThreadQuestionCard emits answer(requestId, text), ThreadNeedsYou emits the same requestId and text.",
+        "When no items remain in one mode, ThreadNeedsYou renders no item navigator."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-015",
+      "title": "Place Needs you and Todo where the person can act",
+      "description": "**Goal** — Route pending work and todos into the open wide panel or a compact composer-adjacent fallback and connect all attention jumps/counts.\n\n**Motivation** — The right spec panel cannot collapse, its tabs scroll away, \"Approve & start flow\" sits under the whole spec and stays greyed after the start, and open questions or approvals render in the transcript, often outside the small viewport (#710).\n\n**Approach** — Placement (US-015): on a wide screen with the panel open and `specAvailable`, `ThreadNeedsYou mode=\"section\"` renders in the panel's `#pinned` slot and the page renders no `ThreadReview` of its own; otherwise `mode=\"one\"` renders just above the composer in place of the page's current `ThreadReview`. The page passes `questionElsewhere` true. With `actions`, the header's `thread-review-jump` count is `needsYouItems(...).length` and it scrolls to and focuses `#needs-you-first`; without `actions` it keeps today's count and `#thread-review` target. The strip's `needs-you` event does the same focus. The rail's needs-you badge uses the same count. Keys go under `fleet.threads.needsYou`.\n\n**Todo placement (US-015).** On a wide screen with the panel open and `specAvailable`, `ThreadTodoPanel` renders in the panel's `#pinned` slot below Needs you and the page renders none above the composer; otherwise the page renders it above the composer as today. The rail's todo badge uses `todoProgress(thread.todos.items)` when the thread has todos.\n\n**Scope** — In: page placement by existing specAvailable, responsive width and panel collapsed state, question/decision forwarding through existing handlers, header/strip attention focus, item count and todo rail progress; update real page harnesses. Out: item model/component are US-014; panel shell/persistence are US-012; start-again navigation is US-013. `ThreadReview` keeps its batch layout; Needs you does not split it into one card per action. The todo card's existing collapse-when-done behaviour is unchanged. Answering flow review questions inside the thread page. The `flow_questions` item links to the flow page, where answers are given today.\n\n**Interface** — Use `needsYouItems(thread: ThreadDetailDto, flowStatus: ThreadFlowStatus | null): NeedsYouItem[]`, page-owned status/collapsed refs, panel `#pinned` and `rail`, and `todoProgress(thread.todos.items)`. Header actions carry flowStatus for the derived item count; without actions preserve old WORKSPACE counting/target. ThreadTimeline receives `questionElsewhere` true. Reuse existing `onAnswer` and `onDecideApproval` wrappers, including US-011's transcript follow behavior.\n\nKeep a single rendered #needs-you-first and a single active Needs you/Todo placement rather than duplicate hidden pinned cards. Retain the panel's mounted shell and bar when collapsed. Existing page review/question assertions locate their real cards inside ThreadNeedsYou; the panel stub renders pinned for wide cases. tests/pages/thread-todo-pages.spec.ts retains todo-before-composer for fallback cases and asserts #pinned placement for an open wide panel. Respect US-004's strip-before-composer relationship even when Todo moves to the panel.",
+      "acceptanceCriteria": [
+        "[integration] On a wide screen with the panel open and a spec, ThreadNeedsYou with mode=section renders inside the panel's #pinned slot.",
+        "[integration] In that case, no ThreadNeedsYou renders above the composer.",
+        "[integration] With the panel collapsed, ThreadNeedsYou with mode=one renders above the composer.",
+        "[integration] On a thread without worktrees, ThreadNeedsYou with mode=one renders above the composer.",
+        "[integration] The page passes questionElsewhere true to ThreadTimeline.",
+        "[integration] Answering the question card in Needs you calls controller.answer with the request id and the text.",
+        "[integration] With a pending question and one pending action, the header's thread-review-jump shows count 2.",
+        "[integration] Clicking thread-review-jump focuses #needs-you-first.",
+        "[integration] The strip's needs-you event focuses #needs-you-first.",
+        "[integration] With the panel collapsed and three Needs you items, the panel's rail.needsYou is 3.",
+        "[integration] On a wide screen with the panel open and a spec, ThreadTodoPanel renders inside the panel's #pinned slot.",
+        "[integration] In that case, no ThreadTodoPanel renders above the composer.",
+        "[integration] With the panel collapsed and 2 of 3 todos completed, the panel's rail.todo is { done: 2, total: 3 }.",
+        "[integration] On a narrow screen, ThreadTodoPanel renders above the composer.",
+        "[integration] Given status null after a failed flow-list read and no pending thread question, actions or approvals, the project page renders no thread-review-jump.",
+        "On a wide screen with the panel collapsed, `open-flow-tab` from the strip sets the panel's `collapsed` to false and its tab to `flow`."
+      ],
+      "tags": [
+        "web",
+        "thread-flow-ux",
+        "needs-you",
+        "responsive",
+        "permissions",
+        "page-integration"
+      ],
+      "dependencies": [
+        "US-010",
+        "US-012",
+        "US-014"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The page and header compose upstream slots, item counts and focus targets through standard conditional rendering; preserving answer/review authorization and controller forwarding keeps the security strategy."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadHeader.vue",
+        "apps/web/components/fleet/threads/ThreadTodoPanel.vue",
+        "apps/web/lib/thread-todo.ts",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/components/fleet/threads/ThreadNeedsYou.vue"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the page-level `ThreadReview` and `ThreadQuestionCard` assertions (around lines 331-385, 647 and 1196) find the cards inside `ThreadNeedsYou`; the decide and answer outcomes are unchanged. The `ThreadSpecPanel` stub renders its `pinned` slot for wide-screen cases."
+        },
+        {
+          "path": "apps/web/tests/pages/thread-todo-pages.spec.ts",
+          "reason": "\"todo panel renders before the composer\" holds when the panel is not open on a wide screen; with it open the todo panel renders in the panel's `#pinned` slot."
+        },
+        {
+          "path": "apps/web/tests/components/thread-timeline.spec.ts",
+          "reason": "the pending question card assertions hold with `questionElsewhere` false (the default)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Goal and completion contract: close #708, #709 and #710 by making the project thread page explain flow progress and required human intervention, reclaim transcript space, and provide a collapsible, usable right panel. The approved owner-workspace mock is illustrative, not a source dependency; the committed spec at .nax/features/thread-flow-ux/spec.md:5-22 is authoritative, including keeping segmented Read / Ask / Full controls. Deliver exactly the 15 declared web stories in their binding dependency graph. No API, protocol, database, runner, generated client or OpenAPI change is needed. The feature is an enhancement of a substantial existing implementation, not greenfield.\n\nDiscovery and repository guidance: codebase-memory MCP tools are unavailable in this session, so discovery used direct reads, targeted Grep and Glob. The supplied detected Next.js stack is incorrect: apps/web/package.json:6-19 runs Nuxt build/typecheck and Jest/Playwright, and apps/web/package.json:36-43 declares Nuxt 4.6.4 and Vue 3.5.44. Follow .nax/mono/apps/web/context.md:18-40 and its root-level pages/components/composables layout, not React/Next patterns. Read docs/ux/redesign/MASTER-PLAN.md:12-43 for the established compact, semantic-token, accessible design direction; its Status table already records prior thread layout slices at docs/ux/redesign/MASTER-PLAN.md:67-87. Any required plan/status/decision bookkeeping belongs alongside implementation, not in an extra documentation story. Web strings belong in both apps/web/i18n/locales/en.json and zh.json, not API translations. Keep untrusted strings interpolated, no new v-html route (.nax/mono/apps/web/context.md:62-79). Existing confirmation flows must retain useConfirm(), never native confirm.\n\nCurrent page architecture and dependencies: apps/web/pages/[project]/threads/[id].vue:43-84 owns the useThread controller, spec sheet state, persisted-in-page worktree/tab selection, specAvailable via panelWorktrees(), handoff job reads and the sole useProjectEvents call. Its onFleetJob currently returns early for non-handoff jobs at :82-87 and onResync only reloads the thread at :88. Forward notifyFleetJob FIRST for every job event, and forward notifyResync in addition to the existing reload; do not add a second event subscription. The new composables are page auto-imports with test-global doubles, not explicit page imports. One page-owned status ref feeds the strip, worktree strip/rows, header actions and both approval-bar mounts. Children must receive props instead of making independent status reads. The page currently renders header, controls/move/mode row, notices, worktree strip, queued state, timeline, review, todo and composer at :307-401; flows fallback, modal panel, StartFlow and Costs card follow at :402-424. The wide panel is a separate mount at :427. Changes must update both sheet and side-panel slots and avoid duplicate actionable cards or duplicate DOM focus targets. Existing modal focus-return, Ask closing the sheet before quoting, repository targeting and force-archive recovery must survive.\n\nResponsive ownership: specSideWide starts false and is resolved after mount from matchMedia('(min-width: 1024px)') at apps/web/pages/[project]/threads/[id].vue:50-57,182-193; absent matchMedia in tests counts as wide. This prevents a CSS-hidden phone panel from reading spec history. Preserve that mounted-width behavior. specAvailable means panelWorktrees(thread) has at least one live worktree with either a stored draft OR a recorded upload refusal, not merely any worktree: apps/web/lib/thread-spec-panel.ts:80-97 defines that predicate and the page applies panelWorktrees at :79. A refusal-only worktree must still open the panel for its notice, while draftWorktrees at :100-105 excludes it from the approval bundle. Use the existing computed predicates, including the no-worktree fallback; do not replace panelWorktrees with draftWorktrees. Panel-collapse state is a per-thread browser preference, not a server field; guard localStorage for SSR and throwing storage. Only the wide panel is collapsible. Collapse must use v-show for mounted panel content and the approval bar, not conditional unmounting. Existing fixed lg:w-[32rem] styling at page :427 must not override the collapsed 44 px rail. Parent height/min-h-0/overflow decisions must permit an actual panel-local scrolling area with sticky tabs and an action bar outside it, rather than just adding sticky classes inside an unconstrained full-height document.\n\nFlow data sources and algorithms: apps/web/lib/fleet-flows.ts:32-70 defines feature and flow DTOs, preserving string money and raw state/step strings. FleetFlowJobDto and FleetFlowOverviewDto are at :88-105; the exact job fields are id, feature, step, state, queuedAt and finishedAt. isLiveFlow takes a STATE STRING, not a flow object (:107-113), and deliberately only considers its fixed live-state list. Thus an unknown flow state has display kind running but does not automatically count as live. FEATURE_STATE_KEYS is private (:145-153): use the specified literal feature-state sets, not an import or newly exported constant. flowStepKey is at :156-172 and openQuestions at :195-197 (answeredAt null gates unanswered questions). The pure status module must select the newest live flow before the newest ended flow, select the active feature in list order with READY/MERGED/COMPLETED treated as finished, derive four stage states and nextStage, and select the newest unfinished matching overview job before falling back to the newest finished match. Do not filter the current job using thread activeJob or the newest job for another feature. All money stays as received strings.\n\nShared reads and error handling: apps/web/composables/useThreadFlows.ts:8-29 already uses Nuxt useState plus a per-key inflight Map, catches list failures into records=[], and joins concurrent list reads. recordCreated and clear invalidate older list reads at :32-42. Mirror that join/invalidation discipline in the status layer, including one overview per shared status refresh. useFleetFlows.list reads page 1 with size=20 and threadId filtering (:16-20), and overview is the existing /projects/:slug/flows/:id/overview call (:24); do not add pagination or new endpoints to this contract. Because load() currently swallows rejection, a failed list is observable as an empty records list; status should consequently become null without a toast, not retain stale status. An overview failure instead retains flow-list-derived status with null currentJobId and stepStartedAt. No selected flow means no overview read.\n\nPermissions and races: the real useProjectPermissions implementation lives in apps/web/composables/usePermissions.ts:111-113, not a useProjectPermissions.ts file. Its computed permission sets fail closed during pending/error at :90-99; keys can hydrate late. Status reads require permissions.value.has('fleet.flow.read'), late grant starts a refresh, revocation clears shared status. Existing ThreadFlowsPanel clears cached records when read is lost (apps/web/components/fleet/threads/ThreadFlowsPanel.vue:6-21), and tests/components/thread-flows-denied-cache.spec.ts:7-65 pins cross-viewer cache non-disclosure. Account for revocation during an in-flight refresh so a stale response cannot re-expose status; test it as a suggested hardening case without inventing a permission key or changing policy. Driver lifecycle requires initial load, growing system-message count, leading/trailing 2-second coalescing, 20-second polling only for running/needs/waiting_merge, and timer cleanup. The existing 30-second queued THREAD-job poll at page :160-168 is independent and should not be removed. The driver integration criterion about three events within 2 seconds observes one leading refresh before the window closes; the specified trailing refresh can run at the window boundary, so do not turn the coalescer into a trailing-dropping throttle.\n\nFlow-aware action chain: ThreadWorktreeStrip.vue:14-45 forwards each row's own repoId and currently has no flow prop. ThreadWorktreeRow.vue:22-29 and :65-77 mount ThreadActionBar; pass flowStep only for matching repo and running/needs/waiting_merge. ThreadActionBar.vue:7-25 currently renders all Publish/Plan/Run buttons and reasons from a single loop. Hide Plan/Run AND their reasons when flowStep is non-null, render the translated flow-running line instead, and use default Publish variant only for server-owned worktree.unpublished === true. Do not rederive unpublished from paths or alter handoffActionState: apps/web/lib/thread-handoff.ts:31-43 still owns creator/archived/removed-worktree visibility and :99-135 owns enabled reasons. Existing action/worktree specs should retain all no-flow behavior, with fixtures explicitly opting into unpublished=true for primary Publish assertions.\n\nSystem-note rendering: read-only API builders are the actual grammar, not new contracts. apps/api/src/fleet/flows/flow-thread-notes.ts:12-49 builds all seven flow-note forms, including optional PR numbers and stopped notes without a terminal period. apps/api/src/fleet/common/thread-outcome-events.ts:20-38 noteData converts control runs to spaces then JSON.stringify; decode stopped detail with JSON.parse, reject the whole parse on malformed quoted detail. apps/api/src/fleet/assistant/requests/request-outcome-note.ts:13-28 builds executed request notes with an empty or capped/ellipsis result, and failed/rejected/expired/cancelled forms that must stay raw. Do not import backend code into the web runtime or edit those builders. ThreadMessage.vue:122-126 currently displays a system label and raw content; insert parsed sentence rendering only in that branch, with word-labelled NuxtLinks to the local flow/job paths and raw title for inspection. Everything parsed, including feature, tool and detail, remains text interpolation. Existing assistant markdown/image behavior at :127-190 is unrelated and must not change.\n\nHeader compatibility and controller forwarding: ThreadControls.vue:20-48 declares the existing props/emits; :56-58 defines the creator/manager/archived visibility rules, :64-72 handles force-archive reopen, and :78-81 already has the reusable openCap function. Add a default-row/menu variant and expose openCap without changing dialog validation, archive payloads or reopen behavior (:105-120). ThreadHeader.vue:13-22 currently has no actions prop, counts individual actions plus approvals and jumps to #thread-review; :43-79 renders identity then session/cost/tokens/skills. With actions, move menu controls into row one and End session onto row two, preserving existing costText/estimatedCostText/isUnmeteredThread variants from apps/web/lib/thread-view.ts:213-247. Cost menu must display thread spend, selected flow spend and thread cap separately; do not add costs or conflate thread and flow caps. Preserve the existing thread-cost-estimate label/hint semantics tested in tests/components/thread-cost-estimate.spec.ts:36-84. The project page's existing onEndSession/onMove/onArchive/onRaiseCap remain controller entrypoints (page :228-272), including policy-held actions and force-conflict reload. apps/web/pages/threads/[id].vue:182-225 also uses Header, Controls and Timeline: omitted actions, default row controls and default questionElsewhere=false must preserve that WORKSPACE route exactly. A WORKSPACE-kind thread rendered on the project page still never shows mode.\n\nComposer and following: ThreadComposer.vue:449-465 has the current conditional bottom button row; add a leading slot, spacer and slot-aware row visibility without moving image attach or changing send/stop/hold behavior. Its existing insertQuote exposure at :365 remains. ThreadTimeline.vue:63-96 separates following intent from scroll height, uses a 48px threshold and ResizeObserver, and only onLatest moves focus. Expose follow() to set following=true even when no viewport is ready and use the existing bottom-scroll behavior without focus movement. The two question-card sites are :104-110 and :151-157; gate both behind questionElsewhere. In the project page, onSend (:219-224), onAnswer (:244) and onDecideApproval (:246-247) must retain return values, argument forwarding, held-result semantics and existing error paths, but call timeline.follow after settlement even on failed actions. Follow after started as well. Do not globally follow every incoming message or take focus away from a person typing.\n\nSpec panel and start lifecycle: ThreadSpecPanel.vue:29-34 currently takes slug/thread/repoId/tab, :61-63 treats tab as initial-only, :94-145 renders a heading, notices, questions and tabs, and :208-214 places the flow list and bar within the same unconstrained aside. Add live tab synchronization, pinned/flow slots and a separate scroll body; remove the heading above tabs while retaining existing spec/source/changes/Ask behavior and sanitized draft rendering. ThreadSpecApprovalBar.vue:14-28 accepts publish callbacks, :37-89 owns local started/busy state and creator/session/permission/live-flow/cap gates, :138-146 records created flows into shared state, and :231-264 starts through the existing flow-bundles route. Publish waits for confirmed per-repository outcomes, not merely POST completion (:175-229), and cancellation on unmount lives at :149-153; v-show collapse is essential to preserve those waits. On successful start only, emit created flow IDs, then page selects flow tab, refreshes shared status and follows transcript. While the bar's started flow is live render short status instead of a disabled start control; when stopped, reveal the existing start path again. Start again is navigation/focus, never a stopped-flow resume request. focusStart returns false if there is no enabled start button. Existing permission gates, ACP roles, per-repo caps, held approval behavior and the rest:fleet-thread-flow.bundle semantics remain untouched. ThreadPreApprovalCard.vue:24-60 has its unchanged cap validation/permission behavior, while :65-96 wraps it in duplicate Costs/spending-cap chrome. Remove only wrapper/duplicate thread cap rows, expose thread-preapproval for the existing auto-approve section, slot it above ThreadFlowsPanel on BOTH panel mounts when specAvailable, otherwise retain its page-column placement.\n\nNeeds you and Todo: ThreadDetailDto inherits pendingQuestion/todos/pendingApprovals (apps/web/lib/thread-types.ts:350-357) and has optional pendingActions at :413. needsYouItems returns one question, one combined review batch item, then optional flow_questions; the header and rail count ITEMS, not individual approval requests or flow-question totals. ThreadReview.vue:8-16 already takes actions, approvals, creator/answer gates and the async decide callback. It preserves per-card delivery/retry state and its own Approve all batching (:32-39, :97-127, :132-160); reuse it as one item, never flatten it or bypass its permissions. Pass decisions and answer(requestId,text) through the page's existing controller callbacks. The first rendered wrapper must be the one focus target #needs-you-first, with tabindex=-1. Wide + specAvailable + expanded panel places section mode and Todo in #pinned; all other cases place one mode and Todo above composer, with no duplicate active instance in hidden pinned content. Panel shell/approval state remains mounted even when pinned placement changes. ThreadTodoPanel.vue:14-29 already collapses/expands on all-done transitions; do not change that logic. todoProgress in apps/web/lib/thread-todo.ts:4-5 supplies {done,total} rail data.\n\nTest impact and migration path: build pure derivation/parser units first, then shared state/driver, then components/page integration in binding dependency order. No schema/data migration, client regeneration or production flag is required. Incremental default-compatible props and slots let shared components migrate without changing the WORKSPACE page. Existing Jest files live under apps/web/tests, despite the root generic unit-test convention; follow app precedent. tests/helpers/mount-sfc.ts:1-12 compiles real Vue SFCs into a Node fake renderer, does NOT compile Nuxt auto-imports, and offers exposed handles/prop updates at :61-84. Use globals for new page composables and component registrations/aliases for real children; DOM scroll/focus tests need faithful document/scroll doubles (or browser checks), and fake timers must be cleaned up. New files are exactly the outputs listed on their creating stories; extend those files downstream rather than recreate them. Existing regression suites to adapt are tests/pages/{threads-detail-page,thread-todo-pages,threads-detail-actions-page,thread-move-actions,project-permission-gates}.spec.ts; add both new flow composable globals in US-004, panel-state global in US-012. In US-010, header stubs must forward/render controls and events so existing controls-before-timeline, maxCostUsd, manager gate, move confirmation, held/refused moves and archive-force assertions keep their outcomes. Menu tests must open thread-more before selecting an item. US-011 composer stubs render #leading. US-013 panel stubs render #flow and approval-bar started handles. US-015 panel stubs render #pinned and review/question assertions locate reused cards inside ThreadNeedsYou. Real header/timeline/message and worktree components are loaded in tests/pages/threads-detail-page.spec.ts:323-397, so prop forwarding must be exercised rather than masked by broad inert stubs. tests/components/{thread-action-bar,thread-worktree-strip,thread-system-note,thread-controls,thread-header-workspace,thread-cost-estimate,thread-composer,thread-timeline,thread-spec-panel,thread-spec-approval-bar,thread-preapproval-card,thread-preapproval-card-actions,thread-review,thread-todo-panel}.spec.ts provide affected component anchors. Explicitly update obsolete Costs assertions in thread-preapproval-card.spec.ts:56-100; keep its AC-1/2/8/9 behavior. Keep unparsed system-note tests unchanged. Workspace-thread-detail-page and thread-header-workspace are regression anchors. Locale parity assertions belong with story behavior using parsed en/zh JSON. Use Jest fake timers for driver/elapsed behavior and mounted integration tests for event order, slot placement, responsive collapse and focus. Optional Playwright visual/accessibility checks can extend existing thread-layout.e2e.spec.ts, but no test-only story is added.\n\nFailure-table coverage is carried into matching story ACs: list rejection/null/no toast and overview degradation/read-permission denial in US-003/US-004; unknown state in US-001; unknown step/pending stages in US-002; unparseable and malformed-detail raw fallback in US-007/US-008; throwing storage in US-012; disabled/absent focusStart retaining the expanded Flow tab in US-013; failure-independent following and unchanged error paths in US-011. Specific storage design says failed reads default open and failed writes are ignored; do not invent an error dialog or server persistence. Routing uses strict three-session-tdd for permission/read gates and relocated creator/session/approval/mode-sensitive paths, and lighter strategies for pure derivation and presentation. All stories produce runtime code; tests are implementation work, never standalone validation stories.\n\nAdversarial refine audit (manual spec/code comparison): all 197 numbered spec acceptance criteria are retained in their original stories and original order. In this registry, each listed number denotes both the spec AC number and the same-number acceptanceCriteria entry in that story; additional failure/regression assertions follow the originals. US-001: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15. US-002: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15. US-003: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15. US-004: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15. US-005: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13. US-006: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10. US-007: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14. US-008: 1, 2, 3, 4, 5, 6, 7, 8. US-009: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11. US-010: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14. US-011: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10. US-012: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15. US-013: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15. US-014: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13. US-015: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14. This includes every fixture qualifier, the different-feature/same-step match in US-002 AC-11, the non-handoff event condition in US-004 AC-13, the default row/creator/live-session case in US-009 AC-10, the 'as today' estimate regression in US-010 AC-7, and the 'existing move confirmation' in US-010 AC-13. There are no deprecated grep/file/verbatim AC tags to rewrite.\n\nAudit corrections: the draft incorrectly characterized specAvailable as draft-only. apps/web/lib/thread-spec-panel.ts:86-105 explicitly separates panelWorktrees (draft OR upload refusal) from draftWorktrees (draft only); keep this distinction, especially for a refusal-only panel with no enabled start. The draft also treated onAnswer as if it returned a failed ThreadActionResult; apps/web/pages/[project]/threads/[id].vue:244 actually returns Promise<void>, so failure fixtures must control controller.answer instead. showInput is computed from composerState.reason, not a prop (ThreadComposer.vue:50-52,242). US-011 now makes its unchanged error reporting observable: send/answer call toast.error(extractApiError(error)) on ordinary failures, whereas onDecideApproval returns its result and adds no page toast, preserving ThreadApprovalCard.vue:155-172's inline error presentation. No new global approval toast is allowed. Money preservation explicitly asserts strings. US-004 AC-12 uses specAvailable=false for its existing Todo -> strip -> composer assertion so it remains true after US-015 legitimately moves Todo into an expanded wide panel. US-010 AC-6 uses the metered fixture; the estimate case remains AC-7, not a license to overwrite existing estimated/unmetered text with costText. Fake-timer driver tests measure refreshes relative to the settled initial mount refresh and distinguish the leading 2-second window from its required trailing read.\n\nNegative-path registry: US-001 AC-1/11/15 (empty/unknown/null time); US-002 AC-3/13/16 (unknown step/no job); US-003 AC-4/5/6/9/12/13/15 (read errors, denial, terminal states, teardown/revocation); US-004 AC-1/6/16 (missing status/job/timing); US-005 AC-1/7/12/13 (stopped, missing PR or step); US-006 AC-7/8 (repo mismatch or stopped flow); US-007 AC-5/13/14 (malformed/unrecognized notes); US-008 AC-5/7/9 (untrusted/unparsed detail); US-009 AC-6/7 (hidden unauthorized menu/session item); US-010 AC-4/10 (non-creator/no actions); US-011 AC-8/11/12 (failed own actions still follow); US-012 AC-3/16 (throwing storage); US-013 AC-9/16/17 (disabled/absent start); US-014 AC-4/5/14 (empty work or no readable flow); US-015 AC-15 (failed flow read with no actionable thread items). Each criterion is testable through a return value, props/DOM, event, focus/scroll state, recorded API/toast call, or storage watcher settlement.\n\nRegression audit: append explicit newest-live selection preservation to US-002, existing handoff reload to US-004, live PLAN rendering to US-005, omitted-flowStep Plan/Run behavior and unchanged Publish enablement to US-006, and no-slot Stop emission plus existing failure paths to US-011. Existing spec criteria already protect raw system-note fallback (US-008), default row controls (US-009), optional header actions and cost estimation (US-010), non-collapsible/still-mounted panel behavior (US-012), removal of obsolete Costs chrome (US-013), default question-card behavior (US-014), and controller.answer forwarding/page-column fallback (US-015). New assertions address this audit and the spec failure table, not new feature areas. All 12 feature-level Out of Scope bullets remain verbatim at top level, and no story-local deferral is hoisted there. All spec-recommended context files fit and are included in their stories' maximum-five lists; created files occur only in their creator's expectedFiles and become context only downstream. All 15 workdirs and binding dependencies remain unchanged, with no dangling story IDs. Complexity is reduced to medium for ordinary Vue prop/slot/presentation wiring; only shared concurrent refresh/permission lifecycle (US-003) and the asynchronous bundle-start integration (US-013) retain complex routing. Security-isolated strategies remain where creator/session/approval or read-permission paths are involved.",
+  "outOfScope": [
+    "No API, protocol, Prisma or runner change. The flow note text written by `flow-thread-notes.ts` stays as it is.",
+    "Resuming or retrying a stopped flow step in place. \"Start again\" re-uses the existing bundle start and its approval; a step-retry route is a separate feature.",
+    "Answering flow review questions inside the thread page. The `flow_questions` item links to the flow page, where answers are given today.",
+    "The WORKSPACE thread page `apps/web/pages/threads/[id].vue` keeps its current layout; `ThreadHeader` without `actions` and `ThreadControls` with the default `row` variant render as today there.",
+    "No change to approval policy, permission keys, cost caps or auto-approve behaviour; only placement and labels move.",
+    "No new per-step approvals: flow steps keep the bundle's approval.",
+    "The strip shows one flow; other live flows are counted (\"+N more\") and listed in the Flow tab.",
+    "Readable rendering of request outcomes other than `executed` (`failed`, `rejected`, `expired`, `cancelled`): they render raw.",
+    "The mode control keeps its segmented buttons; a dropdown mode selector is not part of this feature.",
+    "`ThreadReview` keeps its batch layout; Needs you does not split it into one card per action.",
+    "The todo card's existing collapse-when-done behaviour is unchanged.",
+    "Moving the image attach control into the composer's bottom row."
+  ],
+  "routingProfile": "native-codex-ds"
+}
