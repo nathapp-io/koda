@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T10:52:08.704Z",
+  "updatedAt": "2026-12-20T10:56:47.594Z",
   "userStories": [
     {
       "id": "US-001",
@@ -91,14 +91,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Deterministic feature/stage/job selection extends one pure module without new integration boundaries."
+        "reasoning": "Deterministic feature/stage/job selection extends one pure module without new integration boundaries.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/fleet-flows.ts",
@@ -115,7 +118,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3c278b4b9140622a7293c1212696880b3cb290fa"
     },
     {
       "id": "US-003",
