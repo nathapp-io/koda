@@ -138,10 +138,21 @@ function effectiveRoles(): { reviewer: string; supervisor: string } | null {
 /**
  * W-M4: a bundle the API started answers its flows; put them in the shared list so the Flow tab and Start flow see them
  * at once (the list is otherwise only read on load), and fall back to a read when the answer carries none.
+ *
+ * US-013 (fix round 1): the bundle route answering is the start boundary. Refreshing the shared list is a convenience
+ * for the other readers, so a failed read must not swallow `started` — the page and the Flow tab re-read the same list
+ * through `useThreadFlowStatus().refresh()` once they hear about the start, and the bar's state must not report the
+ * successful start as a failure.
  */
 async function recordStarted(result: unknown): Promise<void> {
   const flows = Array.isArray(result) ? result.filter((flow): flow is FleetFlowDto => typeof (flow as { id?: unknown } | null)?.id === 'string') : []
-  if (flows.length === 0) await loadFlows()
+  if (flows.length === 0) {
+    try {
+      await loadFlows()
+    } catch {
+      // The flows exist; only the shared list read failed, and the page's refresh after `started` reads it again.
+    }
+  }
   else for (const flow of flows) recordCreated(flow)
   started.value = true
   emit('started', flows.map(flow => flow.id))

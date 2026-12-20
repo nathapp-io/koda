@@ -627,6 +627,19 @@ describe('US-013 ThreadSpecApprovalBar start contract', () => {
     app.unmount()
   })
 
+  test('AC-6: a successful start whose shared flow list refresh fails still emits started', async () => {
+    const loadFlows = jest.fn(async () => { throw new Error('flows read failed') })
+    const { app } = await mount({ response: {}, loadFlows })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(loadFlows).toHaveBeenCalledTimes(1)
+    const started = app.emitted('started')
+    expect(started).toHaveLength(1)
+    expect(started[0]?.[0]).toEqual([])
+    // The start succeeded: the failed list refresh is not reported as a failed start.
+    expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
+    app.unmount()
+  })
+
   test('AC-7: with a running flow status the started line reads the short running text, not a disabled button', async () => {
     const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
     const recordCreated = jest.fn((created: { id: string; repoId?: string; state: string }) => { flowRecords.value = [created] })
