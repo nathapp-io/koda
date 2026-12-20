@@ -247,7 +247,7 @@ function composerMarker(): unknown {
 function specPanelStub(options: { ask?: boolean } = {}): unknown {
   return Vue.defineComponent({
     name: 'SpecPanelStub',
-    props: ['slug', 'thread', 'collapsible', 'collapsed', 'tab', 'repoId'],
+    props: ['slug', 'thread', 'collapsible', 'collapsed', 'tab', 'repoId', 'rail'],
     emits: ['ask', 'update:collapsed', 'update:tab', 'update:repoId'],
     setup(props, { slots, emit }) {
       return () => Vue.h('aside', {
@@ -255,6 +255,9 @@ function specPanelStub(options: { ask?: boolean } = {}): unknown {
         'data-collapsible': String(props.collapsible),
         'data-collapsed': String(props.collapsed),
         'data-tab': String(props.tab ?? ''),
+        'data-rail-needs-you': String((props.rail as { needsYou?: number } | undefined)?.needsYou ?? ''),
+        'data-rail-todo-done': String((props.rail as { todo?: { done: number } | null } | undefined)?.todo?.done ?? ''),
+        'data-rail-todo-total': String((props.rail as { todo?: { total: number } | null } | undefined)?.todo?.total ?? ''),
       }, [
         ...(options.ask === true
           ? [Vue.h('button', { 'data-testid': 'spec-ask', onClick: () => emit('ask', '> AC-3') }, 'Ask')]
@@ -398,7 +401,7 @@ function mountPage(over: {
   const mountedRef: { app?: ReturnType<typeof mountSfc> } = {}
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
-  const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
+  const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
   const timeline = over.followProbe
     ? Vue.defineComponent({
       emits: ['answer', 'discard'],
@@ -410,7 +413,7 @@ function mountPage(over: {
       },
     })
     : over.timelineMarker
-      ? { props: ['imageBasePath'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath" />' }
+      ? { props: ['imageBasePath', 'questionElsewhere'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath"><span data-testid="page-timeline-question-elsewhere" :data-question-elsewhere="String(questionElsewhere)" /></div>' }
       : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
   const threadMessage = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadMessage.vue'), { useI18n: () => i18nStub() })
   const toolChip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadToolChip.vue'), { useI18n: () => i18nStub() })
@@ -475,7 +478,7 @@ function mountPage(over: {
       FleetThreadsThreadComposer: composer,
       FleetThreadsThreadNeedsYou: needsYouPanel,
       FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
-      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /></div>' },
+      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /><button data-testid="strip-needs-you" @click="$emit(\'needs-you\')" /></div>' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
       LoadingState: { template: '<section data-testid="thread-loading" />' },
       ThreadTimeline: timeline,
@@ -2169,5 +2172,170 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
       expect(m.focusStartCalls).toEqual([])
       m.app.unmount()
     })
+  })
+
+  const attentionThread = (over: Record<string, unknown> = {}): ThreadDetailDto => threadDetail({
+    worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })],
+    pendingQuestion: { requestId: 'q-1', text: 'Need an answer?', expiresAt: '2030-01-01T00:00:00.000Z' },
+    activeJob: { id: 'j1', state: 'RUNNING', requesterUserId: 'u1' },
+    ...over,
+  })
+  const withViewport = async (matches: boolean, run: () => Promise<void>): Promise<void> => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    }
+    try { await run() } finally { host.window = original }
+  }
+  const insideNode = (node: FakeNode | undefined, ancestor: FakeNode | undefined): boolean => {
+    let parent = node?.parent ?? null
+    while (parent !== null) {
+      if (parent === ancestor) return true
+      parent = parent.parent
+    }
+    return false
+  }
+  const beforeNode = (first: FakeNode | undefined, second: FakeNode | undefined): boolean =>
+    first?.parent !== undefined && first.parent === second?.parent
+      && first.parent.children.indexOf(first) < first.parent.children.indexOf(second as FakeNode)
+  const focusTarget = () => {
+    const scrollIntoView = jest.fn()
+    const focus = jest.fn()
+    const original = (globalThis as { document?: Document }).document
+    ;(globalThis as { document?: Document }).document = {
+      getElementById: () => ({ scrollIntoView, focus } as unknown as HTMLElement),
+    } as unknown as Document
+    return { scrollIntoView, focus, restore: () => { (globalThis as { document?: Document }).document = original } }
+  }
+
+  test('US-015 AC-1/2: open wide panel owns the only Needs you placement', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({ thread: attentionThread({ todos: { source: 'tool', updatedAt: '', items: [] } }) })
+      try {
+        await m.settle()
+        const needs = m.app.one('[data-testid="thread-needs-you"]')
+        const pinned = m.app.one('[data-testid="spec-pinned-slot"]')
+        expect(needs).toBeDefined()
+        expect(insideNode(needs, pinned)).toBe(true)
+        expect(m.app.find('[data-testid="thread-needs-you"]')).toHaveLength(1)
+        expect(beforeNode(needs, m.app.one('[data-testid="thread-composer"]'))).toBe(false)
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-3: collapsed panel uses one Needs you item above the composer', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({ thread: attentionThread(), panelCollapsed: true })
+      try {
+        await m.settle()
+        const needs = m.app.one('[data-testid="thread-needs-you"]')
+        expect(needs).toBeDefined()
+        expect(insideNode(needs, m.app.one('[data-testid="spec-pinned-slot"]'))).toBe(false)
+        expect(beforeNode(needs, m.app.one('[data-testid="thread-composer"]'))).toBe(true)
+        expect(m.app.textOf(needs as FakeNode)).toContain('1 of 1')
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-4: a thread without worktrees keeps one-mode Needs you above the composer', async () => {
+    const m = mountPage({ thread: attentionThread({ kind: 'PROJECT', worktrees: [] }) })
+    try {
+      await m.settle()
+      const needs = m.app.one('[data-testid="thread-needs-you"]')
+      expect(needs).toBeDefined()
+      expect(m.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+      expect(m.app.textOf(needs as FakeNode)).toContain('1 of 1')
+      expect(beforeNode(needs, m.app.one('[data-testid="thread-composer"]'))).toBe(true)
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-5: timeline gets questionElsewhere=true', async () => {
+    const m = mountPage({ thread: attentionThread(), timelineMarker: true })
+    try {
+      await m.settle()
+      expect(m.app.one('[data-testid="page-timeline-question-elsewhere"]')?.props['data-question-elsewhere']).toBe('true')
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-6: answering the Needs you question forwards its request id and exact text', async () => {
+    const m = mountPage({ thread: attentionThread(), permissions: ['thread.answer'] })
+    try {
+      await m.settle()
+      const input = m.app.one('[data-testid="thread-answer-input"]')
+      expect(input).toBeDefined()
+      ;(input?.props['onUpdate:modelValue'] as ((value: string) => void) | undefined)?.('Answer from Needs you')
+      const send = m.app.one('[data-testid="thread-answer-send"]')
+      expect(send).toBeDefined()
+      ;(send?.props.onClick as (() => void) | undefined)?.()
+      await m.settle()
+      expect(m.answer).toHaveBeenCalledWith('q-1', 'Answer from Needs you')
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-7: header jump counts a pending question and one action as two items', async () => {
+    const m = mountPage({ thread: attentionThread({ pendingActions: [{ id: 'a1', approvalId: null, tool: 'edit', preview: '', projectSlug: 'web', expiresAt: '', createdAt: '' }] }), i18n: () => enI18n() })
+    try {
+      await m.settle()
+      expect(m.app.textOf(m.app.one('[data-testid="thread-review-jump"]') as FakeNode)).toContain('Review requests (2)')
+    } finally { m.app.unmount() }
+  })
+
+  test('US-015 AC-8: header jump focuses needs-you-first', async () => {
+    const target = focusTarget()
+    const m = mountPage({ thread: attentionThread() })
+    try {
+      await m.settle()
+      ;(m.app.one('[data-testid="thread-review-jump"]')?.props.onClick as (() => void) | undefined)?.()
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('US-015 AC-9: strip needs-you event focuses needs-you-first', async () => {
+    const target = focusTarget()
+    const m = mountPage({ thread: attentionThread(), flowStatus: { kind: 'needs', flowId: 'f1', questionCount: 1 } })
+    try {
+      await m.settle()
+      ;(m.app.one('[data-testid="strip-needs-you"]')?.props.onClick as (() => void) | undefined)?.()
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true })
+    } finally { m.app.unmount(); target.restore() }
+  })
+
+  test('US-015 AC-10/13: collapsed rail reflects three Needs you items and 2/3 todos', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({
+        thread: attentionThread({ pendingActions: [{ id: 'a1', approvalId: null, tool: 'edit', preview: '', projectSlug: 'web', expiresAt: '', createdAt: '' }], todos: { source: 'tool', updatedAt: '', items: [{ text: 'one', status: 'completed' }, { text: 'two', status: 'completed' }, { text: 'three', status: 'pending' }] } }),
+        flowStatus: { kind: 'needs', flowId: 'f1', questionCount: 2 }, panelCollapsed: true,
+      })
+      try {
+        await m.settle()
+        const panel = m.app.one('[data-testid="thread-spec-panel-marker"]')
+        expect(panel?.props['data-rail-needs-you']).toBe('3')
+        expect(panel?.props['data-rail-todo-done']).toBe('2')
+        expect(panel?.props['data-rail-todo-total']).toBe('3')
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-14: narrow viewport keeps Todo above composer and out of pinned slot', async () => {
+    await withViewport(false, async () => {
+      const m = mountPage({ thread: attentionThread({ todos: { source: 'tool', updatedAt: '', items: [{ text: 'todo', status: 'pending' }] } }) })
+      try {
+        await m.settle()
+        const todo = m.app.one('[data-testid="thread-todo-panel"]')
+        expect(todo).toBeDefined()
+        expect(beforeNode(todo, m.app.one('[data-testid="thread-composer"]'))).toBe(true)
+        expect(m.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('US-015 AC-15: no pending work and null flow status hides the header jump', async () => {
+    const m = mountPage({ thread: threadDetail(), flowStatus: null })
+    try {
+      await m.settle()
+      expect(m.app.one('[data-testid="thread-review-jump"]')).toBeUndefined()
+    } finally { m.app.unmount() }
   })
 })

@@ -420,7 +420,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :slug="slug"
         :image-base-path="imageBasePath"
         :discard-authority="discardAuthority"
-        question-elsewhere
+        :question-elsewhere="true"
         @answer="onAnswer"
         @discard="onDiscardMessage"
       />
