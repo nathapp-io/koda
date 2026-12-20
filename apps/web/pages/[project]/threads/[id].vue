@@ -59,6 +59,7 @@ let stopSpecSideWatch: (() => void) | null = null
 const specRepoId = ref<string | null>(null)
 const specTab = ref<SpecPanelTab>('spec')
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
+const timelineHandle = ref<{ follow: () => void } | null>(null)
 /**
  * worktree-cleanup US-009: bumped after an archive refusal so the controls' archive dialog opens again over the
  * freshly reloaded detail (the controls own the dialog and watch this token).
@@ -212,9 +213,13 @@ async function runAction(action: () => Promise<ThreadActionResult>): Promise<voi
  * only when there is at least one.
  */
 const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionResult> => {
-  const result = await controller.send(text, imageIds)
-  if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
-  return result
+  try {
+    const result = await controller.send(text, imageIds)
+    if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
+    return result
+  } finally {
+    timelineHandle.value?.follow()
+  }
 }
 const { startNow, freeingSlot } = useStartNow(controller, holder =>
   permissions.value.has('thread.stop')
@@ -237,10 +242,23 @@ const onMove = async (): Promise<void> => {
   }
   if (!result.ok) toast.error(extractApiError(result.error))
 }
-const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
+const onAnswer = async (requestId: string, text: string): Promise<void> => {
+  try {
+    await runAction(() => controller.answer(requestId, text))
+  } finally {
+    timelineHandle.value?.follow()
+  }
+}
 const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controller.changeMode(mode)
-const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
-  webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
+const onDecideApproval = async (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> => {
+  try {
+    return webTrust === undefined
+      ? await controller.decideApproval(requestId, decision)
+      : await controller.decideApproval(requestId, decision, webTrust)
+  } finally {
+    timelineHandle.value?.follow()
+  }
+}
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 /**
  * worktree-cleanup US-009: the archive dialog's confirmation carries `force` — true only for "Archive anyway", which
@@ -312,10 +330,6 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @archive="onArchive"
         @move="onMove"
       />
-      <!-- Kept in a separate row until US-011 relocates the mode control into the composer. -->
-      <div v-if="showModeControl" class="flex shrink-0 justify-end">
-        <FleetThreadsThreadModeControl :thread="controller.thread.value" :allowed="allowedModes" :change-mode="onChangeMode" />
-      </div>
       <FleetThreadsThreadKodaToolsNotice
         class="shrink-0"
         :thread="controller.thread.value"
@@ -347,6 +361,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       />
       <FleetThreadsThreadTimeline
         v-else
+        ref="timelineHandle"
         separate-review
         :thread="controller.thread.value"
         :messages="controller.messages.value"
@@ -387,7 +402,11 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :has-waiting-message="hasWaiting"
         :mcp-catalog="controller.thread.value.backend.kind === 'native' ? controller.thread.value.session?.mcpCatalog : undefined"
         @stop="onStop"
-      />
+      >
+        <template v-if="showModeControl" #leading>
+          <FleetThreadsThreadModeControl :thread="controller.thread.value" :allowed="allowedModes" :change-mode="onChangeMode" />
+        </template>
+      </FleetThreadsThreadComposer>
       <FleetThreadsThreadFlowsPanel v-if="!specAvailable" class="shrink-0" :slug="slug" :thread-id="threadId" />
       <!--
         W-M5: the narrow spec sheet is a real modal dialog (role, aria-modal, labelled by its title, Escape, focus

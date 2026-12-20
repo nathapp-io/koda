@@ -46,8 +46,10 @@ const mountComposer = (
   extraProps: Record<string, unknown> = {},
   alias: Record<string, unknown> = {},
   components: Record<string, unknown> = {},
+  slots: Record<string, () => unknown> = {},
 ): Mounted =>
   mountSfc(composerFile, {
+    ...(Object.keys(slots).length > 0 ? { slots } : {}),
     // thread-images US-014: the images half of the composer is covered by thread-composer-images.spec.ts, so these
     // tests mount it without the upload control they never drive.
     props: { composerState, send, showStop, uploadPath: '/projects/web/thread-images', canUploadImages: false, ...extraProps },
@@ -302,6 +304,29 @@ describe('US-019 composer listbox states and accessibility', () => {
     const highlighted = app.find('[data-testid="thread-composer-mcp-row"]')[0]
     expect(input?.props['aria-activedescendant']).toBe(highlighted?.props.id)
     expect(highlighted?.props.id).toEqual(expect.any(String))
+    app.unmount()
+  })
+})
+
+describe('US-011 composer leading slot', () => {
+  test('AC-1: leading content precedes Send in the bottom row', () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => i18nStub(), {}, {}, {}, {
+      leading: () => Vue.h('span', { 'data-testid': 'thread-mode' }, 'Read'),
+    })
+    const mode = app.one('[data-testid="thread-mode"]')
+    const send = app.one('[data-testid="thread-send"]')
+    expect(mode).toBeDefined()
+    expect(send).toBeDefined()
+    expect(mode?.parent).toBe(send?.parent)
+    expect(mode?.parent?.children.indexOf(mode as FakeNode)).toBeLessThan(mode?.parent?.children.indexOf(send as FakeNode) ?? -1)
+    app.unmount()
+  })
+
+  test('AC-2: leading content remains when readOnly hides input and Stop', () => {
+    const app = mountComposer({ canSend: false, reason: 'readOnly' }, undefined, false, jest.fn(), () => i18nStub(), {}, {}, {}, {
+      leading: () => Vue.h('span', { 'data-testid': 'thread-mode' }, 'Read'),
+    })
+    expect(app.one('[data-testid="thread-mode"]')).toBeDefined()
     app.unmount()
   })
 })

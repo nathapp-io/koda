@@ -75,10 +75,14 @@ function latest() {
  * reader is anywhere else (the composer, say) is followed by `latest` alone — a background arrival
  * must never pull the keyboard off what the reader is typing into.
  */
+function follow(): void {
+  latest()
+}
 function onLatest() {
   latest()
   viewport.value?.focus()
 }
+defineExpose({ follow })
 function trackPosition() {
   const node = viewport.value
   if (node) following.value = node.scrollHeight - node.clientHeight - node.scrollTop <= 48

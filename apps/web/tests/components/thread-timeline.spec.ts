@@ -905,6 +905,24 @@ describe('US-003 the transcript fills the page and scrolls alone', () => {
     app.unmount()
   })
 
+  test('US-011 AC-5, AC-6, AC-7: follow moves to the bottom, hides Latest, and leaves focus alone', async () => {
+    const active = { id: 'unchanged' }
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { activeElement: active } })
+    const app = mountTimeline(threadDetail(), [message({ content: 'hello' })])
+    const viewport = scrollable(found(app.one('[data-testid="thread-timeline"]'), 'viewport'))
+    ;(viewport.props.onScroll as () => void)()
+    await Vue.nextTick()
+    expect(app.one('[data-testid="thread-latest"]')).toBeDefined()
+    const follow = app.exposed?.follow
+    expect(typeof follow).toBe('function')
+    ;(follow as () => void)()
+    await Vue.nextTick()
+    expect(viewport.scrollTop).toBe(viewport.scrollHeight)
+    expect(app.one('[data-testid="thread-latest"]')).toBeUndefined()
+    expect(document.activeElement).toBe(active)
+    app.unmount()
+  })
+
   test('AC-6: a scrolled-away viewport offers Latest, and Latest jumps to the bottom', async () => {
     const app = mountTimeline(threadDetail(), [message({ content: 'hello' })])
 
