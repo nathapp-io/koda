@@ -313,6 +313,7 @@ function mountTimeline(
      */
     discardAuthority?: { userId: string | null; anyRow: boolean; ownRow: boolean }
     english?: boolean
+    questionElsewhere?: boolean
   } = {},
 ): Mounted {
   // The timeline's children resolve under either the contract names (explicit imports) or the
@@ -334,6 +335,7 @@ function mountTimeline(
     props: {
       thread, messages, isCreator: extra.isCreator ?? true, canAnswer: true,
       jobs: extra.jobs ?? { plan: null, run: null }, slug: extra.slug ?? 'web',
+      questionElsewhere: extra.questionElsewhere ?? false,
       discardAuthority: extra.discardAuthority ?? { userId: 'u1', anyRow: true, ownRow: true },
     },
     components: {
@@ -436,6 +438,22 @@ describe('US-006 AC1-AC13: components/fleet/threads transcript components', () =
     )
 
     expect(app.text()).toContain('fleet.threads.detail.contextReset')
+  })
+
+  test('AC-11: questionElsewhere true with a pending question renders no ThreadQuestionCard', () => {
+    const app = mountTimeline(
+      threadDetail({ pendingQuestion: { requestId: 'q1', text: 'Which DB?', expiresAt: '' } }), [],
+      { questionElsewhere: true },
+    )
+    expect(app.find('[data-testid="thread-question"]')).toHaveLength(0)
+  })
+
+  test('AC-12: questionElsewhere false with a pending question renders one ThreadQuestionCard', () => {
+    const app = mountTimeline(
+      threadDetail({ pendingQuestion: { requestId: 'q1', text: 'Which DB?', expiresAt: '' } }), [],
+      { questionElsewhere: false },
+    )
+    expect(app.find('[data-testid="thread-question"]')).toHaveLength(1)
   })
 
   test('AC9: ThreadTimeline with a pending question shows the question text Which DB?', () => {

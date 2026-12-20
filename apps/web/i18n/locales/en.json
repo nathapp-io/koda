@@ -1832,6 +1832,13 @@
       }
     },
     "threads": {
+      "needsYou": {
+        "title": "Needs you",
+        "position": "{index} of {count}",
+        "previous": "Previous",
+        "next": "Next",
+        "flowQuestions": "Answer {count} flow question(s)"
+      },
       "systemNote": {
         "flow": "flow",
         "job": "job",
