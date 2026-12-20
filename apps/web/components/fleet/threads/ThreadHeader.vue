@@ -4,6 +4,7 @@ import { tokenText } from '~/lib/fleet-analytics-format'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
 import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
+import { needsYouItems } from '~/lib/thread-needs-you'
 import { costText, estimatedCostText, isUnmeteredThread, sessionLabel } from '~/lib/thread-view'
 
 interface ThreadHeaderActions {
@@ -28,10 +29,13 @@ const { t } = useI18n()
 const controls = ref<{ openCap: () => void } | null>(null)
 
 const pendingCount = computed(() => (props.thread.pendingActions?.length ?? 0) + (props.thread.pendingApprovals?.length ?? 0))
+const attentionCount = computed(() => props.actions
+  ? needsYouItems(props.thread, props.actions.flowStatus).length
+  : pendingCount.value)
 function jumpToReview() {
-  const review = document.getElementById('thread-review')
-  review?.scrollIntoView({ block: 'start' })
-  review?.focus({ preventScroll: true })
+  const target = document.getElementById(props.actions ? 'needs-you-first' : 'thread-review')
+  target?.scrollIntoView({ block: 'start' })
+  target?.focus({ preventScroll: true })
 }
 const runner = computed(() => props.runners.find(r => r.id === props.thread.runnerId) ?? null)
 const skillNames = computed(() => props.thread.skills.flatMap(source => source.skills.map(skill => skill.name)))
@@ -59,8 +63,8 @@ const costLabel = computed(() => {
       <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{{ featureLabel }}</span>
       <Button v-if="props.specAvailable" type="button" variant="outline" class="lg:hidden" data-testid="thread-spec-open" @click="emit('open-spec')">{{ t('fleet.threads.specPanel.title') }}</Button>
       <span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ props.thread.backend.kind }}<span v-if="props.thread.backend.model"> · {{ props.thread.backend.model }}</span></span>
-      <Button v-if="pendingCount" class="ml-auto" size="sm" variant="outline" data-testid="thread-review-jump" @click="jumpToReview">
-        {{ t('threadReview.jump', { count: pendingCount }) }}
+      <Button v-if="attentionCount" class="ml-auto" size="sm" variant="outline" data-testid="thread-review-jump" @click="jumpToReview">
+        {{ t('threadReview.jump', { count: attentionCount }) }}
       </Button>
       <FleetThreadsThreadControls
         v-if="props.actions"

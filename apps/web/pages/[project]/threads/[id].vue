@@ -9,6 +9,8 @@ import { isArchiveConflict } from '~/lib/thread-controller'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import { moveConfirmCopy } from '~/lib/thread-move'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
+import { needsYouItems } from '~/lib/thread-needs-you'
+import { todoProgress } from '~/lib/thread-todo'
 import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
@@ -116,6 +118,17 @@ const specAvailable = computed(() => controller.thread.value !== null && panelWo
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
 const flowStatusState = useThreadFlowStatus(slug, threadId)
 const flowStatus = flowStatusState.status
+const needsYou = computed(() => controller.thread.value === null ? [] : needsYouItems(controller.thread.value, flowStatus.value))
+const showNeedsYouInPanel = computed(() => specAvailable.value && specSideWide.value && !specPanelCollapsed.value && !specSheetOpen.value)
+const todoRail = computed(() => {
+  const items = controller.thread.value?.todos?.items
+  return items === undefined ? null : todoProgress(items)
+})
+const focusNeedsYou = (): void => {
+  const target = document.getElementById('needs-you-first')
+  target?.scrollIntoView({ block: 'start' })
+  target?.focus({ preventScroll: true })
+}
 const flowStatusDriver = useThreadFlowStatusDriver(slug, threadId, controller.messages)
 useProjectEvents(slug, {
   onFleetJob: event => {
@@ -185,7 +198,6 @@ const discardAuthority = computed(() => ({
   anyRow: permissions.value.has('thread.message.send'),
   ownRow: permissions.value.hasOwn('thread.message.send'),
 }))
-const pendingApprovals = computed(() => controller.thread.value?.pendingApprovals ?? [])
 // Both questions and session approvals steer the running job on its requester's behalf.
 const canAnswer = computed(() => {
   const job = controller.thread.value?.activeJob
@@ -408,21 +420,24 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :slug="slug"
         :image-base-path="imageBasePath"
         :discard-authority="discardAuthority"
+        question-elsewhere
         @answer="onAnswer"
         @discard="onDiscardMessage"
       />
-      <FleetThreadsThreadReview
-        v-if="pendingApprovals.length || controller.thread.value.pendingActions?.length"
+      <FleetThreadsThreadNeedsYou
+        v-if="!showNeedsYouInPanel"
         class="shrink-0"
-        :key="controller.thread.value.id + ':' + (controller.thread.value.activeJob?.id ?? '')"
-        :actions="controller.thread.value.pendingActions ?? []"
-        :approvals="pendingApprovals"
-        :is-creator="isCreator"
+        :slug="slug"
+        :thread="controller.thread.value"
+        :items="needsYou"
+        mode="one"
         :can-answer="canAnswer"
+        :is-creator="isCreator"
         :decide="onDecideApproval"
+        @answer="onAnswer"
       />
-      <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
-      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" @start-again="onStartAgain" @open-flow-tab="onOpenFlowTab" />
+      <FleetThreadsThreadTodoPanel v-if="!showNeedsYouInPanel" class="shrink-0" :todos="controller.thread.value.todos" />
+      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" @start-again="onStartAgain" @open-flow-tab="onOpenFlowTab" @needs-you="focusNeedsYou" />
       <FleetThreadsThreadComposer
         ref="composerHandle"
         class="sticky bottom-0 z-10 shrink-0"
@@ -467,7 +482,21 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadPreApprovalCard v-if="!specAvailable" class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
+      <template #pinned>
+        <FleetThreadsThreadNeedsYou
+          v-if="showNeedsYouInPanel"
+          :slug="slug"
+          :thread="controller.thread.value"
+          :items="needsYou"
+          mode="section"
+          :can-answer="canAnswer"
+          :is-creator="isCreator"
+          :decide="onDecideApproval"
+          @answer="onAnswer"
+        />
+        <FleetThreadsThreadTodoPanel v-if="showNeedsYouInPanel" :todos="controller.thread.value.todos" />
+      </template>
       <template #flow><FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" /></template>
       <template #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
     </FleetThreadsThreadSpecPanel>

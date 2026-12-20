@@ -259,6 +259,7 @@ function specPanelStub(options: { ask?: boolean } = {}): unknown {
         ...(options.ask === true
           ? [Vue.h('button', { 'data-testid': 'spec-ask', onClick: () => emit('ask', '> AC-3') }, 'Ask')]
           : []),
+        Vue.h('div', { 'data-testid': 'spec-pinned-slot' }, slots.pinned?.()),
         Vue.h('div', { 'data-testid': 'spec-flow-slot' }, slots.flow?.()),
         Vue.h('div', { 'data-testid': 'spec-bar-slot' }, slots.bar?.()),
       ])
@@ -471,6 +472,7 @@ function mountPage(over: {
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
         : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
       FleetThreadsThreadComposer: composer,
+      FleetThreadsThreadNeedsYou: { props: ['mode', 'items'], template: '<div v-if="items.length" data-testid="thread-needs-you" :data-mode="mode" />' },
       FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
       FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /></div>' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
@@ -2116,6 +2118,18 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
     expect(m.focusStartCalls).toHaveLength(1)
     expect(panelOf(m)?.props['data-collapsed']).toBe('false')
     expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    m.app.unmount()
+  })
+
+  test('US-015 AC-11/12: todo panel is pinned inside an open wide spec panel, not above the composer', async () => {
+    const thread = threadDetail({ todos: { source: 'tool', updatedAt: '', items: [{ text: 'todo', status: 'pending' }] } })
+    const m = mountPage({ thread, specPanelMarker: true })
+    await Vue.nextTick()
+    const pinned = m.app.one('[data-testid="spec-pinned-slot"]')
+    expect(pinned).toBeDefined()
+    expect(m.app.one('[data-testid="thread-todo-panel"]', pinned)).toBeDefined()
+    expect(m.app.one('[data-testid="thread-todo-panel"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-needs-you"]')).toBeUndefined()
     m.app.unmount()
   })
 
