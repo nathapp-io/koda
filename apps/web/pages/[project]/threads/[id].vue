@@ -8,7 +8,8 @@ import type { ThreadActionResult } from '~/lib/thread-controller'
 import { isArchiveConflict } from '~/lib/thread-controller'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import { moveConfirmCopy } from '~/lib/thread-move'
-import type { ThreadApprovalDecision, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
+import { allowedThreadModes } from '~/lib/thread-mode-access'
+import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
@@ -126,6 +127,13 @@ const canStopQueuedHolder = (holder: ThreadSlotHolder): boolean =>
 const canMove = computed(() => controller.thread.value?.movable === true && mayActOnThread('thread.end-session'))
 /** thread-steer US-007: a running turn drives Stop, the tab title and the composer's hint from the same predicate. */
 const turnRunning = computed(() => isTurnRunning(controller.messages.value))
+/** Preserve mode access until US-011 moves this control into the composer. */
+const allowedModes = computed<ThreadMode[]>(() => allowedThreadModes(permissions.value, isCreator.value))
+const showModeControl = computed(() => {
+  const kind = controller.thread.value?.kind
+  if (kind === 'WORKSPACE') return false
+  return kind === 'REPO' || allowedModes.value.length > 0
+})
 
 /** thread-steer US-007: true while a message already waits for the running turn to end (the composer's hint reads it). */
 const hasWaiting = computed(() => hasWaitingMessage(controller.messages.value))
@@ -230,6 +238,7 @@ const onMove = async (): Promise<void> => {
   if (!result.ok) toast.error(extractApiError(result.error))
 }
 const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
+const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controller.changeMode(mode)
 const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
   webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
@@ -303,6 +312,10 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @archive="onArchive"
         @move="onMove"
       />
+      <!-- Kept in a separate row until US-011 relocates the mode control into the composer. -->
+      <div v-if="showModeControl" class="flex shrink-0 justify-end">
+        <FleetThreadsThreadModeControl :thread="controller.thread.value" :allowed="allowedModes" :change-mode="onChangeMode" />
+      </div>
       <FleetThreadsThreadKodaToolsNotice
         class="shrink-0"
         :thread="controller.thread.value"
