@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { MoreHorizontal } from 'lucide-vue-next'
 import type { SessionLabel, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -16,7 +17,7 @@ import type { SessionLabel, ThreadWorktreeDto } from '~/lib/thread-types'
  * `unpublished` verdict — this component does not re-derive it) and asks for an explicit "Archive anyway"
  * confirmation, which is what sends `force: true`. A thread with none keeps the ordinary confirmation.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   isCreator: boolean
   canManage: boolean
   sessionLabel: SessionLabel
@@ -32,10 +33,16 @@ const props = defineProps<{
    * — the dialog then opens again over the freshly reloaded detail, now naming the unpublished worktrees.
    */
   archiveReopen?: number
-}>()
+  variant?: 'row' | 'menu'
+  canMove?: boolean
+}>(), {
+  variant: 'row',
+  canMove: false,
+})
 const emit = defineEmits<{
   (event: 'endSession'): void
   (event: 'raiseCap', value: number): void
+  (event: 'move'): void
   /** `force` is true only for the "Archive anyway" confirmation of unpublished work. */
   (event: 'archive', payload: { force: boolean }): void
 }>()
@@ -48,6 +55,7 @@ const archiveOpen = ref(false)
 const showEnd = computed(() => props.isCreator && props.sessionLabel === 'live')
 const showRaise = computed(() => props.isCreator && !props.archived)
 const showArchive = computed(() => !props.archived && (props.isCreator || props.canManage))
+const showMenu = computed(() => props.variant === 'menu' && (showRaise.value || showArchive.value || props.canMove))
 /** The worktrees with work the owner has not published, as the API answers them; spec-only ones count too. */
 const unpublishedWorktrees = computed(() => (props.worktrees ?? []).filter(worktree => worktree.unpublished === true))
 
@@ -73,6 +81,8 @@ function openCap(): void {
   capValue.value = props.maxCostUsd
   capOpen.value = true
 }
+
+defineExpose({ openCap })
 
 function closeCap(): void {
   capOpen.value = false
@@ -113,27 +123,47 @@ function confirmArchive(): void {
 
 <template>
   <div class="flex flex-wrap items-center gap-2" data-testid="thread-controls">
-    <Button
-      v-if="showEnd"
-      type="button"
-      variant="outline"
-      data-testid="thread-end-session"
-      @click="emit('endSession')"
-    >{{ t('fleet.threads.controls.endSession') }}</Button>
-    <Button
-      v-if="showRaise"
-      type="button"
-      variant="outline"
-      data-testid="thread-raise-cap"
-      @click="openCap"
-    >{{ t('fleet.threads.controls.raiseCap') }}</Button>
-    <Button
-      v-if="showArchive"
-      type="button"
-      variant="outline"
-      data-testid="thread-archive"
-      @click="openArchive"
-    >{{ t('fleet.threads.controls.archive') }}</Button>
+    <DropdownMenu v-if="variant === 'menu' && showMenu">
+      <DropdownMenuTrigger as-child>
+        <Button type="button" variant="ghost" size="icon" data-testid="thread-more" :aria-label="t('fleet.threads.header.more')">
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem v-if="showRaise" data-testid="thread-raise-cap" @click="openCap">
+          {{ t('fleet.threads.controls.raiseCap') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="canMove" data-testid="thread-move" @click="emit('move')">
+          {{ t('fleet.threads.header.move') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="showArchive" data-testid="thread-archive" @click="openArchive">
+          {{ t('fleet.threads.controls.archive') }}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    <template v-if="variant === 'row'">
+      <Button
+        v-if="showEnd"
+        type="button"
+        variant="outline"
+        data-testid="thread-end-session"
+        @click="emit('endSession')"
+      >{{ t('fleet.threads.controls.endSession') }}</Button>
+      <Button
+        v-if="showRaise"
+        type="button"
+        variant="outline"
+        data-testid="thread-raise-cap"
+        @click="openCap"
+      >{{ t('fleet.threads.controls.raiseCap') }}</Button>
+      <Button
+        v-if="showArchive"
+        type="button"
+        variant="outline"
+        data-testid="thread-archive"
+        @click="openArchive"
+      >{{ t('fleet.threads.controls.archive') }}</Button>
+    </template>
 
     <Dialog :open="capOpen" @update:open="setCapOpen">
       <DialogContent v-if="capOpen" class="sm:max-w-[420px]">

@@ -2150,6 +2150,10 @@
         "spent": "{amount} spent so far",
         "spendingCapHint": "This thread's own runs stop once they have spent this much. The thread's creator can raise it."
       },
+      "header": {
+        "more": "Thread actions",
+        "move": "Move to another runner"
+      },
       "controls": {
         "endSession": "End session",
         "raiseCap": "Raise spending cap",

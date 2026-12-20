@@ -2150,6 +2150,10 @@
         "spent": "已花费 {amount}",
         "spendingCapHint": "此线程自身的运行在花费达到此金额后停止。线程创建者可以提高此上限。"
       },
+      "header": {
+        "more": "线程操作",
+        "move": "移动到其他运行器"
+      },
       "controls": {
         "endSession": "结束会话",
         "raiseCap": "提高支出上限",
