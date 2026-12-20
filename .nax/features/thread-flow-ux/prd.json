@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T13:31:24.427Z",
+  "updatedAt": "2026-12-20T14:08:51.444Z",
   "userStories": [
     {
       "id": "US-001",
@@ -832,14 +832,17 @@
         "US-011",
         "US-012"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Start/publish lifecycle, held approvals, cap editing and permission-preserving responsive slot relocation span several components; strict security isolation applies."
+        "reasoning": "Start/publish lifecycle, held approvals, cap editing and permission-preserving responsive slot relocation span several components; strict security isolation applies.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadPreApprovalCard.vue",
@@ -870,7 +873,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "6ee48b5d939887fcf72bfc67402e74c7271e410c"
     },
     {
       "id": "US-014",
