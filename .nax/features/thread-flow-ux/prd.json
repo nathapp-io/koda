@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T12:48:53.359Z",
+  "updatedAt": "2026-12-20T13:06:41.893Z",
   "userStories": [
     {
       "id": "US-001",
@@ -676,14 +676,17 @@
       "dependencies": [
         "US-010"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Three source files add a slot, exposed scroll method and callback wrappers using existing Vue/controller patterns; unchanged mode-access and session-approval paths retain security-isolated TDD."
+        "reasoning": "Three source files add a slot, exposed scroll method and callback wrappers using existing Vue/controller patterns; unchanged mode-access and session-approval paths retain security-isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadComposer.vue",
@@ -706,7 +709,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "dcd39dfd3a995235826a5c471c419de0ff48282b"
     },
     {
       "id": "US-012",
