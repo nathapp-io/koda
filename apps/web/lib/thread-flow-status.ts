@@ -2,6 +2,10 @@ import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
 import { isLiveFlow, openQuestions } from '~/lib/fleet-flows'
 
 export type FlowStatusKind = 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done'
+
+export function flowStatusShortKey(kind: FlowStatusKind): string {
+  return `fleet.threads.flowStrip.short.${kind}`
+}
 export type FlowStage = 'SPEC_REVIEW' | 'PLAN' | 'RUN' | 'REVIEW'
 export const FLOW_STAGES: readonly FlowStage[] = ['SPEC_REVIEW', 'PLAN', 'RUN', 'REVIEW']
 export interface FlowStageView { stage: FlowStage; state: 'done' | 'current' | 'pending' | 'failed' | 'waiting' }

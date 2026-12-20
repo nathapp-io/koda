@@ -2,7 +2,10 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n } from '../helpers/fleet-harness'
+import { flowStatusShortKey } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const file = webFile('components', 'fleet', 'threads', 'ThreadFlowStrip.vue')
 const status = (over: Partial<ThreadFlowStatus> = {}): ThreadFlowStatus => ({
@@ -82,6 +85,116 @@ describe('ThreadFlowStrip (US-004)', () => {
   test('AC-16: missing step start renders no elapsed time', () => {
     const app = mount(status({ stepStartedAt: null }))
     expect(app.one('[data-testid="thread-flow-elapsed"]')).toBeUndefined()
+    app.unmount()
+  })
+})
+
+describe('ThreadFlowStrip (US-005)', () => {
+  test('AC-1: stopped status renders translated stop reason', () => {
+    const app = mount(status({ kind: 'stopped', stopReason: 'step_failed' }))
+    expect(app.text()).toContain('Step failed')
+    app.unmount()
+  })
+  test('AC-2: stopped status names its translated current stage', () => {
+    const app = mount(status({ kind: 'stopped', currentStep: 'SPEC_REVIEW' }))
+    expect(app.text()).toContain('Stopped at Spec review')
+    app.unmount()
+  })
+  test('AC-3: stop detail is truncated to 160 characters plus ellipsis', () => {
+    const detail = 'x'.repeat(300)
+    const app = mount(status({ kind: 'stopped', stopDetail: detail }))
+    expect(app.text()).toContain(`${'x'.repeat(160)}…`)
+    expect(app.text()).not.toContain('x'.repeat(161))
+    app.unmount()
+  })
+  test('AC-4: stopped flow has a Details link', () => {
+    const app = mount(status({ kind: 'stopped' }))
+    expect(app.find('a').some(link => link.props.href === '/acme/flows/f1' && app.textOf(link).includes('Details'))).toBe(true)
+    app.unmount()
+  })
+  test('AC-5: Start again emits flow and repo ids', () => {
+    const app = mount(status({ kind: 'stopped' }))
+    const button = app.find('button').find(node => app.textOf(node).includes('Start again'))
+    expect(button).toBeDefined()
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    expect(app.emitted('start-again')).toEqual([[{ flowId: 'f1', repoId: 'r1' }]])
+    app.unmount()
+  })
+  test('AC-6: done status names ready PR', () => {
+    const app = mount(status({ kind: 'done', prNumber: 8 }))
+    expect(app.text()).toContain('Done — PR #8 ready')
+    app.unmount()
+  })
+  test('AC-7: done status without PR renders plain Done', () => {
+    const app = mount(status({ kind: 'done', prNumber: null }))
+    expect(app.text()).toContain('Done')
+    expect(app.text()).not.toContain('PR #')
+    app.unmount()
+  })
+  test('AC-8: multiple live flows show additional count', () => {
+    const app = mount(status({ liveCount: 3 }))
+    expect(app.find('button').some(button => app.textOf(button) === '+2 more')).toBe(true)
+    app.unmount()
+  })
+  test('AC-9: additional flow button emits open-flow-tab', () => {
+    const app = mount(status({ liveCount: 3 }))
+    const button = app.find('button').find(node => app.textOf(node) === '+2 more')
+    expect(button).toBeDefined()
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    expect(app.emitted('open-flow-tab')).toHaveLength(1)
+    app.unmount()
+  })
+  test('AC-10: short status key names stopped', () => {
+    expect(flowStatusShortKey('stopped')).toBe('fleet.threads.flowStrip.short.stopped')
+  })
+  test('AC-11: flow strip English keys all have non-empty Chinese values', () => {
+    type Locale = { fleet: { threads: { flowStrip: Record<string, string | Record<string, string>> } } }
+    const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as Locale
+    const zh = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/zh.json'), 'utf8')) as Locale
+    const assertNonEmptyParity = (english: Record<string, string | Record<string, string>>, chinese: Record<string, string | Record<string, string>>) => {
+      for (const [key, value] of Object.entries(english)) {
+        const translated = chinese[key]
+        expect(translated).toBeDefined()
+        if (typeof value === 'string') {
+          expect(typeof translated).toBe('string')
+          expect(translated).not.toBe('')
+        } else {
+          expect(typeof translated).toBe('object')
+          if (typeof translated === 'object') assertNonEmptyParity(value, translated)
+        }
+      }
+    }
+    assertNonEmptyParity(en.fleet.threads.flowStrip, zh.fleet.threads.flowStrip)
+  })
+  test('AC-12: running status without a current step renders starting without next stage', () => {
+    const app = mount(status({ currentStep: null, nextStage: 'RUN' }))
+    expect(app.text()).toContain('Starting — nothing needed from you')
+    expect(app.text()).not.toContain('next:')
+    app.unmount()
+  })
+  test('AC-13: stopped status without a current step renders plain stopped text', () => {
+    const app = mount(status({ kind: 'stopped', currentStep: null }))
+    expect(app.text()).toContain('Stopped')
+    expect(app.text()).not.toContain('Stopped at')
+    app.unmount()
+  })
+  test('AC-14: running PLAN retains translated step label', () => {
+    const app = mount(status())
+    expect(app.text()).toContain('Plan running')
+    app.unmount()
+  })
+  test('AC-15: running PLAN has four stage labels and PLAN is current', () => {
+    const app = mount(status())
+    const stageLabels = app.find('span').filter(stage => String(stage.props.class).includes('rounded-full'))
+    expect(stageLabels).toHaveLength(4)
+    const current = stageLabels.find(stage => stage.props['aria-current'] === 'step')
+    expect(current).toBeDefined()
+    expect(current === undefined ? '' : app.textOf(current)).toBe('Plan')
+    app.unmount()
+  })
+  test('AC-16: flow cost renders spent and cap', () => {
+    const app = mount(status({ costCapUsd: '10' }))
+    expect(app.text()).toContain('Flow $0.04 / $10')
     app.unmount()
   })
 })
