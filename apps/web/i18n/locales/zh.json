@@ -1832,6 +1832,18 @@
       }
     },
     "threads": {
+      "systemNote": {
+        "flow": "流程",
+        "job": "任务",
+        "flowStarted": "已为 {feature} 启动{flow}。",
+        "flowStep": "{flow} 已为 {feature} 启动步骤 {step}，任务为 {job}。",
+        "flowStopped": "{flow} 已为 {feature} 停止：{reason}{detail}",
+        "flowCompleted": "{flow} 已为 {feature} 完成{pr}。",
+        "flowFeatureReady": "{flow} 中的功能 {feature} 已就绪{pr}。",
+        "flowWaitingMerge": "{flow} 正在等待其拉取请求合并。",
+        "flowQuestions": "{flow} 的 {feature} 在 {step} 有 {count} 个问题需要回答。",
+        "requestDone": "{tool} 已获批准并完成：{result}"
+      },
       "flowStrip": {
         "running": "{step} 正在运行 — 无需你操作",
         "starting": "正在启动 — 无需你操作",

@@ -1832,6 +1832,18 @@
       }
     },
     "threads": {
+      "systemNote": {
+        "flow": "flow",
+        "job": "job",
+        "flowStarted": "Started {flow} for {feature}.",
+        "flowStep": "{flow} started {step} for {feature} in {job}.",
+        "flowStopped": "{flow} stopped for {feature}: {reason}{detail}",
+        "flowCompleted": "{flow} completed for {feature}{pr}.",
+        "flowFeatureReady": "{feature} is ready in {flow}{pr}.",
+        "flowWaitingMerge": "{flow} is waiting for its pull requests to be merged.",
+        "flowQuestions": "{flow} needs answers to {count} question(s) for {feature} at {step}.",
+        "requestDone": "{tool} was approved and done: {result}"
+      },
       "flowStrip": {
         "running": "{step} running — nothing needed from you",
         "starting": "Starting — nothing needed from you",
