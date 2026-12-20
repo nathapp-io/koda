@@ -268,6 +268,7 @@ function mountPage(over: {
    */
   composerMarker?: boolean
   specPanelMarker?: boolean
+  panelCollapsed?: boolean
   timelineMarker?: boolean
   followProbe?: boolean
   reviewProbe?: boolean
@@ -455,7 +456,7 @@ function mountPage(over: {
       useThreadHandoffJobs,
       useProjectEvents,
       useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null) }),
-      useThreadPanelState: () => ({ collapsed: ref(false) }),
+      useThreadPanelState: () => ({ collapsed: ref(over.panelCollapsed ?? false) }),
       useThreadFlowStatusDriver: flowDriver,
       useHead: (value: unknown) => {
         Vue.watchEffect(() => {
@@ -686,6 +687,16 @@ describe('US-010 spec panel placement and Ask interactions', () => {
         expect(noSpec.app.one('[data-testid="thread-spec-open"]')).toBeUndefined()
       } finally { noSpec.app.unmount() }
     } finally { withPanel.app.unmount() }
+  })
+
+  test('AC-8: a collapsed wide panel uses the 44px rail width at the wide breakpoint', async () => {
+    const page = mountPage({ thread: withSpec(), specPanelMarker: true, panelCollapsed: true })
+    await Vue.nextTick()
+    try {
+      const panel = page.app.one('[data-testid="thread-spec-panel-marker"]')
+      expect(panel?.props.class).toContain('lg:w-11')
+      expect(panel?.props.class).not.toContain('lg:w-[32rem]')
+    } finally { page.app.unmount() }
   })
 
   test('#697: a refusal-only worktree makes the panel and opener available', async () => {

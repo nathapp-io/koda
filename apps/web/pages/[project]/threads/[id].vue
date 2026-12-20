@@ -427,7 +427,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" collapsible class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
     <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}
     </p>
