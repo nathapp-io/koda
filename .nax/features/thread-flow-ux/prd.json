@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T13:06:41.893Z",
+  "updatedAt": "2026-12-20T13:31:24.427Z",
   "userStories": [
     {
       "id": "US-001",
@@ -744,14 +744,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "A storage watcher, one panel's CSS/slots and page-only binding are standard Vue patterns in three source files; collapse preserves rather than changes approval execution or authorization."
+        "reasoning": "A storage watcher, one panel's CSS/slots and page-only binding are standard Vue patterns in three source files; collapse preserves rather than changes approval execution or authorization.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadSpecPanel.vue",
@@ -790,7 +793,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8b55648b14ee71b80fbbb4b1cf44ce71a2e9e9ab"
     },
     {
       "id": "US-013",
