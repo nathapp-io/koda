@@ -372,7 +372,7 @@ function mountPage(over: {
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
       FleetThreadsThreadControls: over.realControls === true
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
-        : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
+        : { props: ['maxCostUsd', 'variant'], template: '<div data-testid="thread-controls" :data-variant="variant"><span data-testid="page-controls" :data-max-cost="maxCostUsd" /></div>' },
       ThreadControls: over.realControls === true
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
         : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
@@ -1635,6 +1635,10 @@ describe('worktree-cleanup US-009: the archive dialog on the thread page', () =>
     worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, writtenPaths: ['src/a.ts', 'src/b.ts'], ...over })
 
   const clickTestId = async (m: ReturnType<typeof mountPage>, testId: string): Promise<void> => {
+    if (testId === 'thread-archive') {
+      const more = m.app.one('[data-testid="thread-more"]')
+      if (more?.props.onClick) (more.props.onClick as () => void)()
+    }
     const node = m.app.one(`[data-testid="${testId}"]`)
     expect(node).toBeDefined()
     if (node === undefined) return

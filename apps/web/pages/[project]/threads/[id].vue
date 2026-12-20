@@ -7,9 +7,8 @@ import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { isArchiveConflict } from '~/lib/thread-controller'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
-import { allowedThreadModes } from '~/lib/thread-mode-access'
 import { moveConfirmCopy } from '~/lib/thread-move'
-import type { ThreadApprovalDecision, ThreadMode, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
+import type { ThreadApprovalDecision, ThreadSlotHolder, ThreadWebTrust } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
@@ -128,11 +127,6 @@ const canMove = computed(() => controller.thread.value?.movable === true && mayA
 /** thread-steer US-007: a running turn drives Stop, the tab title and the composer's hint from the same predicate. */
 const turnRunning = computed(() => isTurnRunning(controller.messages.value))
 
-/**
- * US-012 (F1): the modes this viewer may switch to. Mirrors the API — the target key counts in its own-or-any-row form
- * for the thread's creator, and another creator's thread also needs the any-row `thread.cap.update` authority.
- */
-const allowedModes = computed<ThreadMode[]>(() => allowedThreadModes(permissions.value, isCreator.value))
 /** thread-steer US-007: true while a message already waits for the running turn to end (the composer's hint reads it). */
 const hasWaiting = computed(() => hasWaitingMessage(controller.messages.value))
 /**
@@ -145,16 +139,6 @@ const discardAuthority = computed(() => ({
   anyRow: permissions.value.has('thread.message.send'),
   ownRow: permissions.value.hasOwn('thread.message.send'),
 }))
-/**
- * thread-agents-modes US-012: a REPO thread shows its mode control. thread-grow-in-place US-015: a PROJECT thread
- * takes the same three modes, so it shows the control once the viewer holds a key for at least one of them
- * (`allowedModes`); a WORKSPACE thread has no checkout to run a mode against and never shows it.
- */
-const showModeControl = computed(() => {
-  const kind = controller.thread.value?.kind
-  if (kind === 'WORKSPACE') return false
-  return kind === 'REPO' || allowedModes.value.length > 0
-})
 const pendingApprovals = computed(() => controller.thread.value?.pendingApprovals ?? [])
 // Both questions and session approvals steer the running job on its requester's behalf.
 const canAnswer = computed(() => {
@@ -246,7 +230,6 @@ const onMove = async (): Promise<void> => {
   if (!result.ok) toast.error(extractApiError(result.error))
 }
 const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
-const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controller.changeMode(mode)
 const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust): Promise<ThreadActionResult> =>
   webTrust === undefined ? controller.decideApproval(requestId, decision) : controller.decideApproval(requestId, decision, webTrust)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
@@ -307,37 +290,19 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
   <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:gap-4" data-testid="thread-page">
     <div class="flex min-w-0 flex-1 flex-col space-y-4">
     <template v-if="controller.thread.value">
-      <FleetThreadsThreadHeader class="shrink-0" :thread="controller.thread.value" :runners="options.runners.value" :project-slug="slug" :spec-available="specAvailable" @open-spec="specSheetOpen = true" />
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
-        <FleetThreadsThreadControls
-          :is-creator="isCreator"
-          :can-manage="canManage"
-          :session-label="sessionLabel(controller.thread.value)"
-          :archived="controller.thread.value.archivedAt !== null"
-          :max-cost-usd="controller.thread.value.maxCostUsd"
-          :worktrees="controller.thread.value.worktrees ?? []"
-          :archive-reopen="archiveReopen"
-          @end-session="onEndSession"
-          @raise-cap="onRaiseCap"
-          @archive="onArchive"
-        />
-        <!-- pr-commands US-017: offered only while the API reports the thread movable and the viewer holds the key. -->
-        <Button
-          v-if="canMove"
-          type="button"
-          variant="outline"
-          data-testid="thread-move"
-          @click="onMove"
-        >{{ t('fleet.threads.controls.move') }}</Button>
-        <!-- Compact mode control in the controls row (not its own panel), so the transcript keeps the height. -->
-        <FleetThreadsThreadModeControl
-          v-if="showModeControl"
-          class="sm:ms-auto"
-          :thread="controller.thread.value"
-          :allowed="allowedModes"
-          :change-mode="onChangeMode"
-        />
-      </div>
+      <FleetThreadsThreadHeader
+        class="shrink-0"
+        :thread="controller.thread.value"
+        :runners="options.runners.value"
+        :project-slug="slug"
+        :spec-available="specAvailable"
+        :actions="{ isCreator, canManage, canMove, archived: controller.thread.value.archivedAt !== null, maxCostUsd: controller.thread.value.maxCostUsd, worktrees: controller.thread.value.worktrees ?? [], archiveReopen, flowStatus }"
+        @open-spec="specSheetOpen = true"
+        @end-session="onEndSession"
+        @raise-cap="onRaiseCap"
+        @archive="onArchive"
+        @move="onMove"
+      />
       <FleetThreadsThreadKodaToolsNotice
         class="shrink-0"
         :thread="controller.thread.value"

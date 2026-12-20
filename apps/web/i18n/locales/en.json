@@ -2152,7 +2152,11 @@
       },
       "header": {
         "more": "Thread actions",
-        "move": "Move to another runner"
+        "move": "Move to another runner",
+        "flowCost": "Flow ${spent} / ${cap}",
+        "threadCost": "Thread cost: {amount}",
+        "flowSpent": "Flow spent: ${amount}",
+        "spendingCap": "Thread spending cap: ${amount}"
       },
       "controls": {
         "endSession": "End session",

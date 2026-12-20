@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
+import { defineComponent, h } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { i18nStub, uiStubs } from '../helpers/fleet-harness'
@@ -62,12 +63,56 @@ const runner = (over: Record<string, unknown> = {}): FleetRunnerSummary => ({
   ...over,
 })
 
-const mountHeader = (thread: ThreadDetailDto, runners: FleetRunnerSummary[] = [], projectSlug?: string): Mounted =>
+const mountHeader = (thread: ThreadDetailDto, runners: FleetRunnerSummary[] = [], projectSlug?: string, actions?: Record<string, unknown>): Mounted =>
   mountSfc(headerFile, {
-    props: { thread, runners, ...(projectSlug ? { projectSlug } : {}) },
-    components: uiStubs,
+    props: { thread, runners, ...(projectSlug ? { projectSlug } : {}), ...(actions ? { actions } : {}) },
+    components: {
+      ...uiStubs,
+      FleetThreadsThreadControls: defineComponent({
+        props: ['variant', 'isCreator'],
+        emits: ['endSession', 'raiseCap', 'archive', 'move'],
+        setup(props, { emit }) {
+          return () => h('div', { 'data-testid': 'thread-controls', variant: props.variant }, [
+            ...(props.isCreator ? [h('button', { 'data-testid': 'thread-end-session', onClick: () => emit('endSession') })] : []),
+          ])
+        },
+      }),
+    },
     globals: { useI18n: () => i18nStub() },
   })
+
+describe('US-010: ThreadHeader actions', () => {
+  test('AC-1, AC-2, AC-3: actions render menu controls and creator live end-session forwarding', async () => {
+    const app = mountHeader(threadDetail({ createdById: 'u1', activeJob: { state: 'RUNNING' } }), [], undefined, {
+      isCreator: true, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0, flowStatus: null,
+    })
+    expect(app.one('[data-testid="thread-controls"]')).toBeDefined()
+    expect(app.one('[data-testid="thread-controls"]')?.props.variant).toBe('menu')
+    expect(app.one('[data-testid="thread-end-session"]')).toBeDefined()
+    const endSession = app.one('[data-testid="thread-end-session"]')
+    if (endSession?.props.onClick) (endSession.props.onClick as () => void)()
+    expect(app.emitted('endSession')).toEqual([[]])
+    app.unmount()
+  })
+
+  test('AC-4, AC-10: no actions keeps the workspace header without controls or cost menu', () => {
+    const app = mountHeader(threadDetail())
+    expect(app.one('[data-testid="thread-end-session"]')).toBeUndefined()
+    expect(app.one('[data-testid="thread-cost"]')).toBeUndefined()
+    expect(app.one('[data-testid="thread-controls"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-5: flow status is appended to the thread cost trigger', () => {
+    const app = mountHeader(threadDetail({ costUsd: '1.25' }), [], undefined, {
+      isCreator: true, canManage: false, canMove: false, archived: false, maxCostUsd: '5', worktrees: [], archiveReopen: 0,
+      flowStatus: { spentUsd: '0.04', costCapUsd: '10' },
+    })
+    expect(app.one('[data-testid="thread-cost"]')).toBeDefined()
+    expect(app.text()).toContain('fleet.threads.header.flowCost')
+    app.unmount()
+  })
+})
 
 describe('US-008: ThreadHeader ticket link', () => {
   test('AC-7 and AC-8: a project header links the ticket ref to its project ticket route', () => {

@@ -2152,7 +2152,11 @@
       },
       "header": {
         "more": "线程操作",
-        "move": "移动到其他运行器"
+        "move": "移动到其他运行器",
+        "flowCost": "流程 ${spent} / ${cap}",
+        "threadCost": "线程费用：{amount}",
+        "flowSpent": "流程已用：${amount}",
+        "spendingCap": "线程消费上限：${amount}"
       },
       "controls": {
         "endSession": "结束会话",
