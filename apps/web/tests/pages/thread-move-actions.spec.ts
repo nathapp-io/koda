@@ -257,6 +257,8 @@ function mountProjectPage(over: MountOptions = {}): MovePage {
         runnerName: (id: string | null) => id,
       }),
       useProjectPermissions: () => projectPermissionsStub(over.keys ?? []),
+      useThreadFlowStatus: () => ({ status: ref(null) }),
+      useThreadFlowStatusDriver: () => ({ notifyFleetJob: jest.fn(), notifyResync: jest.fn() }),
     },
   })
   return { app, move, confirm, toasts, settle }

@@ -150,7 +150,7 @@ const NUXT_AUTO_IMPORTS = [
   'useI18n', 'useAppToast', 'useState', 'useHead', 'navigateTo', 'clearError', 'useApi', 'useColorMode', 'useRuntimeConfig', 'definePageMeta', 'useRegistrationStatus',
   'defineNuxtRouteMiddleware', 'abortNavigation', 'createError',
   'useAsyncData', 'useVisiblePolling', 'useFleetRunners', 'useFleetRepos', 'useRoute', 'useRouter',
-  'useFleetDispatchOptions', 'useFleetJobs', 'useProjectMembers',
+  'useFleetDispatchOptions', 'useFleetJobs', 'useProjectMembers', 'useThreadFlowStatus', 'useThreadFlowStatusDriver',
   // The ticket page reads the live comment list through useNuxtData (US-007 mounts it for real).
   'useNuxtData',
   'useAdminUsers', 'useProjectEvents', 'useAuth', 'useProjectMemberNames', 'useTimelineEvents', 'useFleetJobLogs',
@@ -180,6 +180,8 @@ const AUTO_IMPORT_DEFAULTS: Record<string, unknown> = {
   // Thread pages auto-import useThread/useThreads (US-004): tests override them through globals.
   useThread: undefined,
   useThreads: undefined,
+  useThreadFlowStatus: () => ({ status: Vue.ref(null) }),
+  useThreadFlowStatusDriver: () => ({ notifyFleetJob: () => undefined, notifyResync: () => undefined }),
   // Pages may mount without exercising roster lookups; these tests should make no API request.
   useProjectAgentNames: () => ({ agents: [], load: async () => undefined, nameOf: () => null }),
   onBeforeRouteLeave: () => undefined,

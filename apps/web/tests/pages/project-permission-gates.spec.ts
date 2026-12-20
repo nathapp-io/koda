@@ -164,6 +164,8 @@ function mountTicketPage(over: TicketOver = {}): TicketPage {
     useAsyncData: fakeAsyncData,
     useNuxtData: () => ({ data: ref(null) }),
     useProjectEvents: () => undefined,
+    useThreadFlowStatus: () => ({ status: ref(null) }),
+    useThreadFlowStatusDriver: () => ({ notifyFleetJob: jest.fn(), notifyResync: jest.fn() }),
     useProjectPermissions,
     useRoute: () => ({ params: { project: 'web', ref: ticket.ref } }),
     navigateTo: jest.fn(async () => undefined),
@@ -630,6 +632,8 @@ function mountThreadDetail(project: readonly string[]): Mounted {
       useAuth: () => ({ user: ref({ id: 'u1', email: 'owner@k.t', role: 'MEMBER' }) }),
       useHead: () => undefined,
       useProjectEvents: () => undefined,
+      useThreadFlowStatus: () => ({ status: ref(null) }),
+      useThreadFlowStatusDriver: () => ({ notifyFleetJob: jest.fn(), notifyResync: jest.fn() }),
       useThreadHandoffJobs: () => ({
         jobs: ref({ plan: null, run: null }),
         sync: jest.fn(async () => undefined),

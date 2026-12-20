@@ -1832,6 +1832,17 @@
       }
     },
     "threads": {
+      "flowStrip": {
+        "running": "{step} running — nothing needed from you",
+        "starting": "Starting — nothing needed from you",
+        "next": "next: {stage}",
+        "needs": "Needs you: answer {count} question(s)",
+        "waitingMerge": "Waiting for the pull request to be merged",
+        "viewJob": "View job",
+        "goToIt": "Go to it",
+        "openFlow": "Open flow",
+        "cost": "Flow ${spent} / ${cap}"
+      },
       "history": {
         "personal": "Personal · Only me",
         "approval": "Needs approval",

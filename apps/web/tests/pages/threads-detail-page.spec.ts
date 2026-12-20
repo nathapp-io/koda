@@ -283,6 +283,7 @@ function mountPage(over: {
   realControls?: boolean
   /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
   archive?: jest.Mock
+  flowStatus?: Record<string, unknown> | null
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -318,8 +319,11 @@ function mountPage(over: {
   const send = over.send ?? jest.fn(async (): Promise<ThreadActionResult> => ({ ok: true }))
   // The page surfaces every answer through the toast: a refusal as an error, a held discard as the request it names.
   const toasts = toastRecorder()
-  const useThreadHandoffJobs = jest.fn(() => ({ jobs, sync: jest.fn(async () => undefined), refreshJob, isHandoffJob: (id: string) => id === 'r1' }))
+  const useThreadHandoffJobs = jest.fn(() => ({ jobs, sync: jest.fn(async () => undefined), refreshJob, isHandoffJob: (id: string) => id === 'r1' || id === 'j-handoff' }))
   const useProjectEvents = jest.fn()
+  const notifyFleetJob = jest.fn()
+  const notifyResync = jest.fn()
+  const flowDriver = jest.fn(() => ({ notifyFleetJob, notifyResync }))
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
@@ -373,6 +377,8 @@ function mountPage(over: {
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
         : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
       FleetThreadsThreadComposer: composer,
+      FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
+      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], template: '<div v-if="status" data-testid="thread-flow-strip" />' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
       LoadingState: { template: '<section data-testid="thread-loading" />' },
       ThreadTimeline: timeline,
@@ -420,6 +426,8 @@ function mountPage(over: {
       }),
       useThreadHandoffJobs,
       useProjectEvents,
+      useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null) }),
+      useThreadFlowStatusDriver: flowDriver,
       useHead: (value: unknown) => {
         Vue.watchEffect(() => {
           head = (typeof value === 'function' ? value() : value) as CapturedHead
@@ -447,7 +455,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
+  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -728,6 +736,47 @@ describe('US-008 project Start now permission and interaction', () => {
   test('AC-7: any-row stop permission preserves the manager affordance for another creator holder', () => {
     const m = mountPage({ thread: queued('u2'), permissions: ['thread.stop'] })
     expect(m.app.find('button').some(button => m.app.textOf(button).includes('fleet.threads.queued.startNow'))).toBe(true)
+    m.app.unmount()
+  })
+})
+
+describe('US-004 flow strip page integration', () => {
+  const running = { flowId: 'f1', repoId: 'r1', feature: 'x', kind: 'running', stages: [], nextStage: null, currentStep: 'PLAN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
+  const pageEvents = (m: ReturnType<typeof mountPage>) => m.useProjectEvents.mock.calls[0]?.[1] as { onFleetJob: (event: { jobId: string }) => void; onResync: () => void }
+
+  test('AC-12: strip is between Todo and composer when no spec worktree exists', () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [], todos: { source: 'tool', updatedAt: '', items: [{ text: 'x', status: 'pending' }] } }), flowStatus: running })
+    const ids: string[] = []
+    const walk = (node: FakeNode): void => { const id = node.props['data-testid']; if (typeof id === 'string') ids.push(id); node.children.forEach(walk) }
+    walk(m.app.root)
+    expect(ids.indexOf('thread-todo-panel')).toBeLessThan(ids.indexOf('thread-flow-strip'))
+    expect(ids.indexOf('thread-flow-strip')).toBeLessThan(ids.indexOf('thread-composer'))
+    m.app.unmount()
+  })
+  test('AC-13: non-handoff fleet job events notify the flow driver', () => {
+    const m = mountPage()
+    pageEvents(m).onFleetJob({ jobId: 'ordinary-job' })
+    expect(m.notifyFleetJob).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+  test('AC-14: resync notifies the flow driver', () => {
+    const m = mountPage()
+    pageEvents(m).onResync()
+    expect(m.notifyResync).toHaveBeenCalledTimes(1)
+    expect(m.reloadThread).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+  test('AC-15: driver receives slug, thread id and controller messages', () => {
+    const m = mountPage()
+    expect(m.flowDriver).toHaveBeenCalledWith('web', 'th1', m.messages)
+    m.app.unmount()
+  })
+  test('AC-17: handoff job still reloads thread after notifying the driver', () => {
+    const m = mountPage()
+    pageEvents(m).onFleetJob({ jobId: 'j-handoff' })
+    expect(m.notifyFleetJob).toHaveBeenCalledTimes(1)
+    expect(m.reloadThread).toHaveBeenCalledTimes(1)
+    expect(m.refreshJob).toHaveBeenCalledWith('j-handoff')
     m.app.unmount()
   })
 })

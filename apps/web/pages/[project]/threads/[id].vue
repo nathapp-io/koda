@@ -77,13 +77,16 @@ const onSheetAsk = async (quote: string): Promise<void> => {
 }
 const specAvailable = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
+const { status: flowStatus } = useThreadFlowStatus(slug, threadId)
+const flowStatusDriver = useThreadFlowStatusDriver(slug, threadId, controller.messages)
 useProjectEvents(slug, {
   onFleetJob: event => {
+    flowStatusDriver.notifyFleetJob()
     if (!handoffJobs.isHandoffJob(event.jobId)) return
     void controller.reloadThread()
     void handoffJobs.refreshJob(event.jobId)
   },
-  onResync: () => { void controller.reloadThread() },
+  onResync: () => { flowStatusDriver.notifyResync(); void controller.reloadThread() },
 })
 const options = useFleetDispatchOptions(slug)
 const auth = useAuth()
@@ -388,6 +391,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :decide="onDecideApproval"
       />
       <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
+      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" />
       <FleetThreadsThreadComposer
         ref="composerHandle"
         class="sticky bottom-0 z-10 shrink-0"

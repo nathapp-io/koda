@@ -1832,6 +1832,17 @@
       }
     },
     "threads": {
+      "flowStrip": {
+        "running": "{step} 正在运行 — 无需你操作",
+        "starting": "正在启动 — 无需你操作",
+        "next": "下一步：{stage}",
+        "needs": "需要你：回答 {count} 个问题",
+        "waitingMerge": "等待拉取请求合并",
+        "viewJob": "查看任务",
+        "goToIt": "前往处理",
+        "openFlow": "打开流程",
+        "cost": "流程费用 ${spent} / ${cap}"
+      },
       "history": {
         "personal": "个人 · 仅自己可见",
         "approval": "需要审批",
