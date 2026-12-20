@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T10:56:47.594Z",
+  "updatedAt": "2026-12-20T11:06:39.991Z",
   "userStories": [
     {
       "id": "US-001",
@@ -156,14 +156,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Shared inflight state, lifecycle coalescing and polling are cross-module; read permission and revocation/cache disclosure gates require strict security-isolated TDD."
+        "reasoning": "Shared inflight state, lifecycle coalescing and polling are cross-module; read permission and revocation/cache disclosure gates require strict security-isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/composables/useThreadFlows.ts",
@@ -187,7 +190,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "0b0b5bf41b8ae0114fa80606acbc76f87c5849b4"
     },
     {
       "id": "US-004",
