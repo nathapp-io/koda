@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { createThreadNeedsYouState, type ThreadNeedsYouState } from '~/composables/useThreadNeedsYouState'
+import type { ThreadReviewCoordinator } from '~/composables/useThreadReviewCoordinator'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { NeedsYouItem } from '~/lib/thread-needs-you'
 import type { ThreadApprovalDecision, ThreadDetailDto, ThreadWebTrust } from '~/lib/thread-types'
@@ -15,6 +16,8 @@ const props = defineProps<{
   decide: (id: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
   /** Branch fix B3: page-owned state so paging and a responsive placement switch keep drafts and position. */
   state?: ThreadNeedsYouState
+  /** Whole-branch review B3/B13: the page-owned review coordinator/state shared across placements and remounts. */
+  reviewCoordinator?: ThreadReviewCoordinator
 }>()
 const emit = defineEmits<{ (event: 'answer', requestId: string, text: string): void }>()
 const { t } = useI18n()
@@ -79,6 +82,8 @@ function onAnswer(requestId: string, text: string): void {
         :is-creator="props.isCreator"
         :can-answer="props.canAnswer"
         :decide="props.decide"
+        :coordinator="props.reviewCoordinator"
+        :job-key="activeJobKey"
       />
       <NuxtLink
         v-else

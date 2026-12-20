@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
+import { createThreadReviewRequestState, sendApprovalDecision } from '~/composables/useThreadReviewState'
 import { withDeadline } from '~/lib/with-deadline'
-import { extractApiError } from '~/composables/useApi'
 import { revealInvisible } from '~/lib/reveal-invisible'
+import { approvalQueued, approvalRejection, approvalReviewKey, deliveryKeyOf } from '~/lib/thread-review'
+import type { ThreadReviewRequestState } from '~/lib/thread-review'
 import type { ThreadActionResult } from '~/lib/thread-controller'
-import type { ThreadApprovalDecision, ThreadApprovalDelivery, ThreadPendingApprovalDto, ThreadWebTrust } from '~/lib/thread-types'
+import type { ThreadApprovalDecision, ThreadPendingApprovalDto, ThreadWebTrust } from '~/lib/thread-types'
 
 /**
  * thread-agents-modes US-012: one answerable session approval of a thread (US-007 keeps the list, US-008 the route).
@@ -28,6 +30,10 @@ import type { ThreadApprovalDecision, ThreadApprovalDelivery, ThreadPendingAppro
  * waiting for the session to resolve the request. `supersededDelivery` is what keeps a resend honest: the outcome the
  * card already held when an accepted attempt started belongs to the previous attempt, so it is not shown as this one's.
  * A refused send preserves that rejection and clears the queued mark because no new command was accepted.
+ *
+ * Whole-branch review B3: the delivery, retry and held state lives in the page-owned `ThreadReviewRequestState` (or
+ * a local one when the card is mounted standalone), so paging or moving the review does not lose a queued decision,
+ * a held policy request or a retry.
  */
 const props = defineProps<{
   approval: ThreadPendingApprovalDto
@@ -35,9 +41,13 @@ const props = defineProps<{
   now?: Date
   canDecide: boolean
   decide: (requestId: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
+  /** Shared per-request state; the card creates its own when absent (standalone mounts). */
+  requestState?: ThreadReviewRequestState
 }>()
 const emit = defineEmits<{ queued: [value: boolean], held: [value: boolean] }>()
 const { t } = useI18n()
+const localState = reactive(createThreadReviewRequestState())
+const state = props.requestState ?? localState
 
 const toolText = computed(() => revealInvisible(props.approval.tool))
 const summaryText = computed(() => revealInvisible(props.approval.summary))
@@ -46,36 +56,26 @@ const reasonText = computed(() => props.approval.reason ? revealInvisible(props.
 const invisibleCount = computed(() => toolText.value.count + summaryText.value.count +
   (commandText.value?.count ?? 0) + (reasonText.value?.count ?? 0))
 
-/** Identifies one acknowledgement, so a reloaded copy of the same outcome is not mistaken for a new one. */
-function deliveryKeyOf(delivery: ThreadApprovalDelivery | undefined): string {
-  return delivery === undefined ? '' : `${delivery.decision}|${delivery.result}|${delivery.detail ?? ''}|${delivery.at}`
-}
-
 /** Every review field is agent text: shown through `revealInvisible` and `{{ }}` only, never as markup. */
 const reviewRows = computed(() => (props.approval.webReview?.reads ?? []).map(read => ({
   seq: read.seq, title: revealInvisible(read.title), url: revealInvisible(read.url),
 })))
 const reviewInvisible = computed(() => reviewRows.value.reduce((sum, row) => sum + row.title.count + row.url.count, 0))
 /** Identifies the request and its whole review, so a stored grant or open confirmation never outlives a change. */
-const reviewKey = computed(() => JSON.stringify([props.approval.requestId, props.approval.webReview ?? null]))
+const reviewKey = computed(() => approvalReviewKey(props.approval))
 
-const busy = ref(false)
-const refreshFailed = ref(false)
+const busy = computed(() => state.busy)
+const refreshFailed = computed(() => state.refreshFailed)
+const errorText = computed(() => state.errorText)
+const pendingId = computed(() => state.pendingId)
 const expired = computed(() => !(Date.parse(props.approval.expiresAt) > (props.now?.getTime() ?? Date.now())))
-watch(() => props.approval, () => { refreshFailed.value = false })
-/** The API accepted a decision for this request; it stays true until the page drops the request or the runner refuses. */
-const sent = ref(false)
-/** The acknowledgement held when the last accepted attempt started: an identical one is not that attempt's. */
-const supersededDelivery = ref('')
+watch(() => props.approval, () => { state.refreshFailed = false })
 /** The decision to resend, so a dropped or rejected acknowledgement can be sent again by hand. */
-const lastDecision = ref<ThreadApprovalDecision | null>(null)
-/** The grant the last attempt carried, with the card state it was made for; Retry resends it only while unchanged. */
-const lastGrant = ref<{ grant: ThreadWebTrust, key: string } | null>(null)
+const lastDecision = computed(() => state.lastDecision)
 /** The review key a Trust click on an incomplete review is waiting to confirm; null when no confirmation is open. */
 const confirmingKey = ref<string | null>(null)
 /** The held policy request id when a 202 answered instead of queueing. */
-const pendingId = ref('')
-const held = computed(() => !!pendingId.value)
+const held = computed(() => state.pendingId !== '')
 watch(held, value => emit('held', value))
 
 // A cancelled or rejected policy never produces a runner acknowledgement. Check local
@@ -94,14 +94,14 @@ watch([pendingId, inbox.approvalRequestsVersion, expired], ([id, , timedOut], _,
       const { status } = await withDeadline(inbox.get(id), 15_000)
       if (stopped || id !== pendingId.value) return
       if (['cancelled', 'rejected', 'expired', 'failed'].includes(status)) {
-        pendingId.value = ''
+        state.pendingId = ''
         return
       }
       // Execution queues the answer just like a direct 200 response.
       if (status === 'executed') {
-        supersededDelivery.value = deliveryKeyOf(props.approval.delivery)
-        sent.value = true
-        pendingId.value = ''
+        state.supersededDelivery = deliveryKeyOf(props.approval.delivery)
+        state.sent = true
+        state.pendingId = ''
         return
       }
     } catch {
@@ -110,25 +110,19 @@ watch([pendingId, inbox.approvalRequestsVersion, expired], ([id, , timedOut], _,
     if (!stopped) timer = setTimeout(checkPolicy, 10_000)
   }
   void checkPolicy()
-})
+}, { immediate: true })
 watch(() => [props.approval.requestId, deliveryKeyOf(props.approval.delivery)].join(':'), () => {
-  pendingId.value = ''
+  state.pendingId = ''
 })
 watch(reviewKey, (key) => {
   if (confirmingKey.value !== null && confirmingKey.value !== key) confirmingKey.value = null
 })
-/** The API's own refusal of the last send (the immediate 4xx), shown next to the runner's, never merged with it. */
-const errorText = ref('')
 
 /** The runner's rejection of the last attempt, or null when there is none to show. */
-const rejection = computed<ThreadApprovalDelivery | null>(() => {
-  const delivery = props.approval.delivery
-  if (delivery === undefined || delivery.result !== 'rejected') return null
-  return deliveryKeyOf(delivery) === supersededDelivery.value ? null : delivery
-})
+const rejection = computed(() => approvalRejection(props.approval, state))
 
 /** Queued: the API took the decision and the runner has not refused it. */
-const queued = computed(() => props.approval.delivery?.result === 'ok' || (sent.value && rejection.value === null))
+const queued = computed(() => approvalQueued(props.approval, state))
 
 /** The rejection in words; the runner's detail is its own text, so it is interpolated, never rendered as markup. */
 const rejectionText = computed(() => {
@@ -144,42 +138,27 @@ async function send(decision: ThreadApprovalDecision): Promise<void> {
 }
 
 async function submit(decision: ThreadApprovalDecision, grant?: ThreadWebTrust): Promise<boolean> {
-  if (held.value || busy.value || !props.canDecide || refreshFailed.value || expired.value
-    || !(Date.parse(props.approval.expiresAt) > Date.now())) return false
-  busy.value = true
-  sent.value = false
-  errorText.value = ''
-  lastDecision.value = decision
-  lastGrant.value = grant === undefined ? null : { grant, key: reviewKey.value }
-  confirmingKey.value = null
-  const previousDelivery = deliveryKeyOf(props.approval.delivery)
-  try {
-    const result = grant === undefined
-      ? await props.decide(props.approval.requestId, decision)
-      : await props.decide(props.approval.requestId, decision, grant)
-    if (result.ok) {
-      sent.value = true
-      refreshFailed.value = !!result.refreshFailed
-      supersededDelivery.value = previousDelivery
-    } else if (result.pendingApproval !== undefined) pendingId.value = result.pendingApproval
-    else errorText.value = extractApiError(result.error)
-    return result.ok && !result.refreshFailed
-  } catch (error) {
-    errorText.value = extractApiError(error)
-    return false
-  } finally {
-    busy.value = false
-  }
+  return sendApprovalDecision({
+    state,
+    approval: props.approval,
+    decision,
+    grant,
+    reviewKey: reviewKey.value,
+    allowed: props.canDecide,
+    now: props.now?.getTime(),
+    decide: props.decide,
+    clearConfirmation: () => { confirmingKey.value = null },
+  })
 }
 
 /** Send the last decision again, for a request the session has not resolved. */
 function resend(): void {
-  if (lastDecision.value === null || !retryable.value) return
-  void submit(lastDecision.value, lastGrant.value?.grant)
+  if (state.lastDecision === null || !retryable.value) return
+  void submit(state.lastDecision, state.lastGrant?.grant)
 }
 
 /** A grant is resent only for the exact request and review it was made for. */
-const retryable = computed(() => lastGrant.value === null || lastGrant.value.key === reviewKey.value)
+const retryable = computed(() => state.lastGrant === null || state.lastGrant.key === reviewKey.value)
 
 const trustAvailable = computed(() => {
   const review = props.approval.webReview

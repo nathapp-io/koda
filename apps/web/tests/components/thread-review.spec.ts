@@ -162,6 +162,9 @@ function setup(overrides: Record<string, unknown> = {}, options: SetupOptions = 
   const decide = jest.fn(async () => ({ ok: true }))
   const app = mountSfc(file('ThreadReview'), {
     globals,
+    alias: {
+      '~/composables/useApprovalRequests': { useApprovalRequests: () => ({ decide: submit }) },
+    },
     components: {
       ...uiStubs,
       ApprovalsApprovalInputPreview: preview.component,
@@ -331,7 +334,7 @@ describe('thread review', () => {
     app.unmount()
   })
 
-  test('B3: unmounting the review during Approve all does not stop the batch', async () => {
+  test('B13: unmounting the standalone review cancels its batch before the next request', async () => {
     let releaseFirst: (value: unknown) => void = () => undefined
     const decide = jest.fn((id: string) => id === 'r1'
       ? new Promise((resolve) => { releaseFirst = resolve })
@@ -344,12 +347,13 @@ describe('thread review', () => {
     await new Promise((resolve) => { setImmediate(resolve) })
     expect(decide.mock.calls).toEqual([['r1', 'allow']])
 
+    // Without a page-owned coordinator the review is the owning scope, so leaving disposes the batch.
     m.app.unmount()
     releaseFirst({ ok: true })
     await running
     await m.settle()
 
-    expect(decide.mock.calls).toEqual([['r1', 'allow'], ['r2', 'allow']])
+    expect(decide.mock.calls).toEqual([['r1', 'allow']])
   })
 
   test('stops at a refusal and does not send the following request', async () => {

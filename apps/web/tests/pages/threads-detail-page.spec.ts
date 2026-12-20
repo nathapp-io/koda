@@ -436,7 +436,7 @@ function mountPage(over: {
   // US-012: the mode control and the approval cards are the page's own children, mounted for real.
   const modeControl = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadModeControl.vue'), { useI18n: () => enI18n() })
   const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() }, {
-    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(), approvalRequestsVersion: ref(0) }) },
+    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(async () => ({ status: 'pending' })), approvalRequestsVersion: ref(0) }) },
   })
   const reviewPanel = over.reviewProbe
     ? Vue.defineComponent({
@@ -2475,6 +2475,149 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
         ])
       } finally { m.app.unmount() }
     })
+  })
+
+  test('B3: a queued approval survives collapsing the panel and paging back to it', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' })] }),
+        permissions: MODE_KEYS,
+      })
+      try {
+        await m.settle()
+        const approve = m.app.one('[data-testid="thread-approval-approve"]')
+        expect(approve).toBeDefined()
+        ;(approve?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeDefined()
+
+        // Collapsing moves Needs you from the panel section into the one-item page pager, where the question is
+        // first and the review unmounts; paging next mounts a fresh review over the same page-owned state.
+        m.panelCollapsed.value = true
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeUndefined()
+        const next = m.app.one('[data-testid="needs-you-next"]')
+        expect(next).toBeDefined()
+        ;(next?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+
+        const queued = m.app.one('[data-testid="thread-approval-queued"]')
+        expect(queued).toBeDefined()
+        expect(m.app.textOf(queued as FakeNode)).toBe('Decision sent. Waiting for the session to apply it.')
+        expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="review-all"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B3: a held policy request survives collapsing the panel and paging back to it', async () => {
+    await withViewport(true, async () => {
+      const m = mountPage({
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' })] }),
+        permissions: MODE_KEYS,
+        answerResult: { ok: false, pendingApproval: 'held-1' },
+      })
+      try {
+        await m.settle()
+        const approve = m.app.one('[data-testid="thread-approval-approve"]')
+        expect(approve).toBeDefined()
+        ;(approve?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeDefined()
+
+        m.panelCollapsed.value = true
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeUndefined()
+        const next = m.app.one('[data-testid="needs-you-next"]')
+        expect(next).toBeDefined()
+        ;(next?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+
+        const pending = m.app.one('[data-testid="thread-approval-policy-pending"]')
+        expect(pending).toBeDefined()
+        expect(m.app.textOf(pending as FakeNode)).toContain('held-1')
+        expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(true)
+        expect(m.app.one('[data-testid="review-all"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B13: a request replaced while the first approval is in flight stops the batch', async () => {
+    await withViewport(true, async () => {
+      let releaseFirst: (value: unknown) => void = () => undefined
+      const apiPost = jest.fn((path: string) => {
+        if (path.endsWith('/approvals/a1')) return new Promise((resolve) => { releaseFirst = resolve })
+        return Promise.resolve({})
+      })
+      const m = mountPage({
+        apiPost,
+        thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2' })] }),
+        permissions: MODE_KEYS,
+      })
+      try {
+        await m.settle()
+        ;(m.app.one('[data-testid="review-all"]')?.props.onClick as (() => void) | undefined)?.()
+        await m.settle()
+        const confirm = m.app.one('[data-testid="review-confirm"]')
+        expect(confirm).toBeDefined()
+        const batch = (confirm?.props.onClick as (() => Promise<void>) | undefined)?.()
+        await new Promise((resolve) => { setImmediate(resolve) })
+        expect(apiPost).toHaveBeenCalledTimes(1)
+
+        // The pinned review unmounts on collapse, and the next request is replaced while the first is in flight.
+        m.panelCollapsed.value = true
+        await m.settle()
+        const current = m.thread.value
+        if (current !== null) {
+          m.thread.value = {
+            ...current,
+            pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2', summary: 'Changed request' })],
+          }
+        }
+        await m.settle()
+
+        releaseFirst({})
+        await batch
+        await m.settle()
+
+        expect(apiPost.mock.calls.map(([path]) => String(path))).toEqual([
+          '/projects/web/threads/th1/approvals/a1',
+        ])
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test('B13: leaving the page during the first approval cancels the rest of the batch', async () => {
+    let releaseFirst: (value: unknown) => void = () => undefined
+    const apiPost = jest.fn((path: string) => {
+      if (path.endsWith('/approvals/a1')) return new Promise((resolve) => { releaseFirst = resolve })
+      return Promise.resolve({})
+    })
+    const m = mountPage({
+      apiPost,
+      thread: attentionThread({ pendingApprovals: [approval({ requestId: 'a1' }), approval({ requestId: 'a2' })] }),
+      permissions: MODE_KEYS,
+    })
+    await m.settle()
+    ;(m.app.one('[data-testid="review-all"]')?.props.onClick as (() => void) | undefined)?.()
+    await m.settle()
+    const confirm = m.app.one('[data-testid="review-confirm"]')
+    expect(confirm).toBeDefined()
+    const batch = (confirm?.props.onClick as (() => Promise<void>) | undefined)?.()
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(apiPost).toHaveBeenCalledTimes(1)
+
+    // Navigating away disposes the page-owned coordinator: the in-flight request settles, the next one never sends.
+    m.app.unmount()
+    releaseFirst({})
+    await batch
+    await new Promise((resolve) => { setImmediate(resolve) })
+
+    expect(apiPost.mock.calls.map(([path]) => String(path))).toEqual([
+      '/projects/web/threads/th1/approvals/a1',
+    ])
   })
 
   test('US-015 AC-5: timeline gets questionElsewhere=true', async () => {

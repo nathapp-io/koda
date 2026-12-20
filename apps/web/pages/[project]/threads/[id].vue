@@ -4,6 +4,7 @@ import { panelWorktrees, type SpecPanelTab } from '~/lib/thread-spec-panel'
 import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import { createThreadNeedsYouState } from '~/composables/useThreadNeedsYouState'
+import { useThreadReviewCoordinator } from '~/composables/useThreadReviewCoordinator'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { isArchiveConflict } from '~/lib/thread-controller'
@@ -333,6 +334,20 @@ const onDecideApproval = async (requestId: string, decision: ThreadApprovalDecis
     timelineHandle.value?.follow()
   }
 }
+/**
+ * Whole-branch review B3/B13: one review state and batch coordinator for the page's lifetime. The review remounts
+ * when Needs you pages or moves between the panel's pinned slot and the page column; the state stays keyed by the
+ * active job and request, and a batch checks the live thread before every decision and stops when the page is left.
+ */
+const reviewCoordinator = useThreadReviewCoordinator({
+  activeJobKey: () => controller.thread.value?.activeJob?.id ?? '',
+  actions: () => controller.thread.value?.pendingActions ?? [],
+  approvals: () => controller.thread.value?.pendingApprovals ?? [],
+  isCreator: () => isCreator.value,
+  canAnswer: () => canAnswer.value,
+  decideApproval: onDecideApproval,
+  onActionError: error => toast.error(extractApiError(error)),
+})
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 /**
  * worktree-cleanup US-009: the archive dialog's confirmation carries `force` — true only for "Archive anyway", which
@@ -456,6 +471,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :thread="controller.thread.value"
         :items="needsYou"
         :state="needsYouState"
+        :review-coordinator="reviewCoordinator"
         mode="one"
         :can-answer="canAnswer"
         :is-creator="isCreator"
@@ -516,6 +532,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           :thread="controller.thread.value"
           :items="needsYou"
           :state="needsYouState"
+          :review-coordinator="reviewCoordinator"
           mode="section"
           :can-answer="canAnswer"
           :is-creator="isCreator"

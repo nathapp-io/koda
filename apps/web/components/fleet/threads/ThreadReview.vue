@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
+import { extractApiError } from '~/composables/useApi'
+import {
+  ensureReviewJob, ensureReviewRequest, readReviewJob, readReviewRequest,
+} from '~/composables/useThreadReviewState'
+import { useThreadReviewCoordinator } from '~/composables/useThreadReviewCoordinator'
+import type { ThreadReviewCoordinator } from '~/composables/useThreadReviewCoordinator'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
+import { approvalQueued, reviewRowEligible, reviewRows, reviewSnapshotEntry } from '~/lib/thread-review'
+import type { ReviewRow, ThreadReviewJobState, ThreadReviewRequestState } from '~/lib/thread-review'
 import type { PendingActionDto, ThreadApprovalDecision, ThreadPendingApprovalDto, ThreadWebTrust } from '~/lib/thread-types'
 
 const props = defineProps<{
@@ -11,66 +19,104 @@ const props = defineProps<{
   isCreator: boolean
   canAnswer: boolean
   decide: (id: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
+  /**
+   * Whole-branch review B3/B13: the page-owned coordinator/state. Without one (the workspace page, component tests)
+   * the review creates its own, which is disposed with the review's own scope.
+   */
+  coordinator?: ThreadReviewCoordinator
+  /** Active job id when this review has no page coordinator; keys the shared state. */
+  jobKey?: string
 }>()
 const { t } = useI18n()
 const { now } = useApprovalCountdown()
-const selected = ref('')
+const localToast = props.coordinator === undefined && typeof useAppToast === 'function' ? useAppToast() : null
+// Without a page coordinator the review owns its state and reports an action failure through the toast.
+const coordinator = props.coordinator ?? useThreadReviewCoordinator({
+  activeJobKey: () => props.jobKey ?? '',
+  actions: () => props.actions,
+  approvals: () => props.approvals,
+  isCreator: () => props.isCreator,
+  canAnswer: () => props.canAnswer,
+  decideApproval: props.decide,
+  onActionError: error => localToast?.error(extractApiError(error)),
+})
+const state = coordinator.state
+const jobKey = computed(() => coordinator.activeJobKey())
 const panel = ref<HTMLElement | null>(null)
 const heading = ref<HTMLElement | null>(null)
-const held = ref(new Set<string>())
-const queued = ref(new Set<string>())
-const completed = ref(new Set<string>())
-const sending = ref(false)
-const failed = ref(false)
-const confirmation = ref<string[] | null>(null)
 
-// Keep each permission card mounted across navigation so delivery acknowledgements and retries survive.
-interface Card { approve: () => Promise<boolean>; available: boolean }
-const cards = new Map<string, Card>()
-function register(key: string, instance: unknown) {
-  if (instance) cards.set(key, instance as Card)
-  else cards.delete(key)
+function job(): ThreadReviewJobState {
+  return ensureReviewJob(state, jobKey.value)
 }
-function markQueued(key: string, value: boolean) {
-  if (!value) {
-    queued.value.delete(key)
-    return
+function rowState(rowKey: string): ThreadReviewRequestState {
+  return ensureReviewRequest(state, jobKey.value, rowKey)
+}
+function readRow(rowKey: string): ReturnType<typeof readReviewRequest> {
+  return readReviewRequest(state, jobKey.value, rowKey)
+}
+
+// Make sure every live row has a persistent state record before render reads it.
+watch([jobKey, () => props.actions, () => props.approvals], ([key, actions, approvals]) => {
+  ensureReviewJob(state, key)
+  for (const row of reviewRows(actions, approvals, { isCreator: props.isCreator, canAnswer: props.canAnswer })) {
+    ensureReviewRequest(state, key, row.key)
   }
-  queued.value.add(key)
-  if (!sending.value && selected.value === key) selected.value = eligible.value[0]?.key ?? key
-}
+}, { immediate: true, flush: 'sync' })
 
-const requests = computed(() => [
-  ...props.actions.map(action => ({
-    kind: 'action' as const, key: 'action:' + action.id, item: action,
-    title: action.projectSlug + ' · ' + action.tool,
-    allowed: props.isCreator && action.approvalId !== null,
-  })),
-  ...props.approvals.map(approval => ({
-    kind: 'runner' as const, key: 'runner:' + approval.requestId, item: approval,
-    title: approval.tool, allowed: props.canAnswer && !approval.delivery,
-  })),
-].filter(row => !completed.value.has(row.key)))
+const selected = computed({
+  get: () => readReviewJob(state, jobKey.value).selected,
+  set: (value: string) => { ensureReviewJob(state, jobKey.value).selected = value },
+})
+const confirmation = computed<string[] | null>({
+  get: () => readReviewJob(state, jobKey.value).confirmation,
+  set: (value) => { ensureReviewJob(state, jobKey.value).confirmation = value },
+})
+const sending = computed(() => readReviewJob(state, jobKey.value).sending)
+const failed = computed(() => readReviewJob(state, jobKey.value).failed)
+
+const requests = computed(() => reviewRows(props.actions, props.approvals, {
+  isCreator: props.isCreator,
+  canAnswer: props.canAnswer,
+  isCompleted: key => readRow(key).completed,
+}))
 const rejected = computed(() => requests.value.filter(row => row.kind === 'runner'
-  && row.item.delivery?.result === 'rejected' && !queued.value.has(row.key)))
+  && row.item.delivery?.result === 'rejected' && !isQueued(row)))
 /** One row of the review: a thread action, or a runner's own pending approval. */
-type RequestRow = (typeof requests)['value'][number]
+type RequestRow = ReviewRow
 const current = computed(() => Math.max(0, requests.value.findIndex(row => row.key === selected.value)))
 const eligible = computed(() => requests.value.filter(row =>
-  row.allowed && !held.value.has(row.key) && !queued.value.has(row.key) && Date.parse(row.item.expiresAt) > now.value.getTime(),
+  reviewRowEligible(row, readRow(row.key), now.value.getTime()),
 ))
 // Only one-time requests are supplied here. Standing flow pre-approval is a separate setting.
-const snapshot = computed(() => eligible.value.map(row => JSON.stringify([row.key, row.item])))
+const snapshot = computed(() => eligible.value.map(row => reviewSnapshotEntry(row)))
 const valid = computed(() => confirmation.value?.length === snapshot.value.length
   && snapshot.value.every((item, index) => item === confirmation.value?.[index]))
 watch(requests, rows => {
-  if (!rows.some(row => row.key === selected.value)) selected.value = rows[0]?.key ?? ''
+  const currentJob = job()
+  if (!rows.some(row => row.key === currentJob.selected)) currentJob.selected = rows[0]?.key ?? ''
 }, { immediate: true })
 
+/** Whether a runner row is already queued (API accepted its decision, runner has not refused it). */
+function isQueued(row: RequestRow): boolean {
+  return row.kind === 'runner' && approvalQueued(row.item, readRow(row.key))
+}
+
+function markQueued(key: string, value: boolean) {
+  if (!value) return
+  const currentJob = job()
+  if (!currentJob.sending && currentJob.selected === key) currentJob.selected = eligible.value[0]?.key ?? key
+}
+
 function finish(key: string) {
-  const index = requests.value.findIndex(row => row.key === key)
-  completed.value.add(key)
-  selected.value = requests.value[index]?.key ?? requests.value[0]?.key ?? ''
+  const currentJob = job()
+  // `requests` already hides the completed row: rebuild the order without that filter so the next selection
+  // lands where the decided request was, as it did when the row was only hidden after computing its index.
+  const all = reviewRows(props.actions, props.approvals, { isCreator: props.isCreator, canAnswer: props.canAnswer })
+  const rows = all.filter(row => row.key === key || !readRow(row.key).completed)
+  const index = rows.findIndex(row => row.key === key)
+  rowState(key).completed = true
+  const remaining = rows.filter(row => row.key !== key)
+  currentJob.selected = remaining[index]?.key ?? remaining[0]?.key ?? ''
 }
 
 /**
@@ -83,42 +129,26 @@ function isActive(row: RequestRow, index: number): boolean {
 }
 
 async function beginReview() {
-  confirmation.value = snapshot.value.slice()
-  failed.value = false
+  const currentJob = job()
+  currentJob.confirmation = snapshot.value.slice()
+  currentJob.failed = false
   await nextTick()
   heading.value?.focus?.()
 }
 
 async function cancelReview() {
-  confirmation.value = null
+  job().confirmation = null
   await nextTick()
   const target = panel.value?.querySelector?.<HTMLElement>('[data-review-trigger]') ?? panel.value
   target?.focus?.()
 }
 
 async function approveAll() {
-  if (!valid.value || sending.value || !confirmation.value) return
-  // Branch fix B3: capture each request's card before the loop so leaving the review (or moving it to the other
-  // placement) does not abort the batch when the old component tree unmounts.
-  const batch = eligible.value.map(row => ({ row, card: cards.get(row.key) }))
-  const frozen = confirmation.value
-  sending.value = true
-  failed.value = false
-  try {
-    for (const [index, entry] of batch.entries()) {
-      const { row, card } = entry
-      // Never include a late arrival or send a changed, expired, or already queued request.
-      if (!snapshot.value.includes(frozen[index] ?? '') || Date.parse(row.item.expiresAt) <= Date.now()
-        || !card?.available || !(await card.approve())) {
-        selected.value = row.key
-        failed.value = true
-        break
-      }
-    }
-  } finally {
-    sending.value = false
-    confirmation.value = null
-  }
+  const currentJob = job()
+  if (!valid.value || currentJob.sending || currentJob.confirmation === null) return
+  // Branch fix B13: the page-owned coordinator checks every frozen request against the live thread, active job,
+  // permissions and delivery state before sending, and cancels when the owning page is disposed.
+  await coordinator.runBatch(jobKey.value, currentJob.confirmation.slice())
 }
 </script>
 
@@ -142,7 +172,7 @@ async function approveAll() {
       <button v-for="(row, index) in requests" :key="row.key" type="button" class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left hover:bg-muted" :class="{ 'bg-primary/10 font-semibold': current === index }" :aria-current="current === index" @click="selected = row.key">
         <span>{{ index + 1 }}</span>
         <span class="shrink-0 text-muted-foreground">{{ t(row.kind === 'action' ? 'threadReview.action' : 'threadReview.runner') }}</span>
-        <span v-if="queued.has(row.key)">{{ t('threadReview.queued') }}</span>
+        <span v-if="isQueued(row)">{{ t('threadReview.queued') }}</span>
         <span class="min-w-0 truncate">{{ revealInvisible(row.title).text }} · {{ revealInvisible(row.kind === 'action' ? row.item.preview : row.item.summary).text }}</span>
       </button>
     </div>
@@ -150,24 +180,23 @@ async function approveAll() {
     <div v-for="(row, index) in requests" :key="row.key" :hidden="!isActive(row, index)" class="p-2 [overflow-wrap:anywhere]">
       <FleetThreadsThreadActionCard
         v-if="row.kind === 'action'"
-        :ref="instance => register(row.key, instance)"
         :action="row.item"
         :now="now"
         :can-decide="isCreator"
         :preview-only="!!confirmation"
         :active="isActive(row, index)"
+        :request-state="rowState(row.key)"
         @decided="finish(row.key)"
       />
       <FleetThreadsThreadApprovalCard
         v-else
-        :ref="instance => register(row.key, instance)"
         :approval="row.item"
         :now="now"
         :can-decide="canAnswer"
         :decide="decide"
         :preview-only="!!confirmation"
+        :request-state="rowState(row.key)"
         @queued="value => markQueued(row.key, value)"
-        @held="value => value ? held.add(row.key) : held.delete(row.key)"
       />
     </div>
     <div v-if="confirmation || eligible.length > 1" class="flex flex-wrap justify-end gap-2 border-t border-border p-3">
