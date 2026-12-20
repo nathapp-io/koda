@@ -435,6 +435,7 @@ function mountPage(over: {
       },
     })
     : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
+  const needsYouPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadNeedsYou.vue'), { useI18n: () => enI18n() })
   const composer = over.composerMarker === true ? composerMarker() : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), { useI18n: () => i18nStub() })
   // thread-grow-in-place US-014: the page renders one row per worktree inside the strip, through the real row and the
@@ -472,7 +473,7 @@ function mountPage(over: {
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
         : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
       FleetThreadsThreadComposer: composer,
-      FleetThreadsThreadNeedsYou: { props: ['mode', 'items'], template: '<div v-if="items.length" data-testid="thread-needs-you" :data-mode="mode" />' },
+      FleetThreadsThreadNeedsYou: needsYouPanel,
       FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
       FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /></div>' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
@@ -2122,15 +2123,28 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
   })
 
   test('US-015 AC-11/12: todo panel is pinned inside an open wide spec panel, not above the composer', async () => {
-    const thread = threadDetail({ todos: { source: 'tool', updatedAt: '', items: [{ text: 'todo', status: 'pending' }] } })
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    }
+    const thread = threadDetail({
+      todos: { source: 'tool', updatedAt: '', items: [{ text: 'todo', status: 'pending' }] },
+      worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })],
+    })
     const m = mountPage({ thread, specPanelMarker: true })
-    await Vue.nextTick()
-    const pinned = m.app.one('[data-testid="spec-pinned-slot"]')
-    expect(pinned).toBeDefined()
-    expect(m.app.one('[data-testid="thread-todo-panel"]', pinned)).toBeDefined()
-    expect(m.app.one('[data-testid="thread-todo-panel"]')).toBeDefined()
-    expect(m.app.one('[data-testid="thread-needs-you"]')).toBeUndefined()
-    m.app.unmount()
+    try {
+      await m.settle()
+      const pinned = m.app.one('[data-testid="spec-pinned-slot"]')
+      expect(pinned).toBeDefined()
+      expect(m.app.one('[data-testid="thread-todo-panel"]', pinned)).toBeDefined()
+      expect(m.app.find('[data-testid="thread-todo-panel"]')).toHaveLength(1)
+      expect(m.app.one('[data-testid="thread-needs-you"]')).toBeUndefined()
+    } finally {
+      m.app.unmount()
+      host.window = original
+    }
   })
 
   test('US-015 AC-15: on a wide screen with the panel collapsed, open-flow-tab expands it on the Flow tab', async () => {
