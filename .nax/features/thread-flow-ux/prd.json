@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T11:37:03.843Z",
+  "updatedAt": "2026-12-20T11:43:13.430Z",
   "userStories": [
     {
       "id": "US-001",
@@ -431,14 +431,17 @@
         "parser"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "A pure text-to-union parser with existing templates and explicit JSON parse failure behavior; API files are read-only context."
+        "reasoning": "A pure text-to-union parser with existing templates and explicit JSON parse failure behavior; API files are read-only context.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/flows/flow-thread-notes.ts",
@@ -453,7 +456,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b4ed20dc57e9c9d0dd8968ba6ed5b4d0cbed1887"
     },
     {
       "id": "US-008",
