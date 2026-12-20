@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T11:06:39.991Z",
+  "updatedAt": "2026-12-20T11:19:45.176Z",
   "userStories": [
     {
       "id": "US-001",
@@ -226,14 +226,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "One strip and one page use standard Vue timers, props and existing event callbacks; harness updates do not introduce a new integration or permission policy."
+        "reasoning": "One strip and one page use standard Vue timers, props and existing event callbacks; harness updates do not introduce a new integration or permission policy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/[project]/threads/[id].vue",
@@ -272,7 +275,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "2a6124a5b511d79d72a8b92314b15fb81549a819"
     },
     {
       "id": "US-005",
