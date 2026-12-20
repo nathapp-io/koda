@@ -48,6 +48,8 @@ interface MountOptions {
   flowRecords?: Vue.Ref<Array<{ id: string; state: string; repoId?: string }>>
   recordCreated?: jest.Mock
   loadFlows?: jest.Mock
+  /** US-013: the page-owned flow status the bar renders while its started flow is live. */
+  flowStatus?: Record<string, unknown> | null
 }
 
 async function mount(over: MountOptions = {}) {
@@ -66,6 +68,7 @@ async function mount(over: MountOptions = {}) {
       thread: over.thread ?? thread(rows),
       publish,
       ...(over.publishTimeoutMs === undefined ? {} : { publishTimeoutMs: over.publishTimeoutMs }),
+      ...(over.flowStatus === undefined ? {} : { flowStatus: over.flowStatus }),
     },
     components: { ...uiStubs },
     alias: {
@@ -551,7 +554,8 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(loadFlows).not.toHaveBeenCalled()
     expect(app.one('[data-testid="bundle-started"]')).toBeDefined()
     expect(app.one('[data-testid="bundle-error"]')).toBeUndefined()
-    expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(true)
+    // US-013: the started line replaces the disabled start control while the started flow is live.
+    expect(app.one('[data-testid="bundle-action"]')).toBeUndefined()
 
     flowRecords.value = [{ ...flow, state: 'COMPLETED' }]
     await settle()
@@ -592,6 +596,104 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     await settle()
     expect(app.one('[data-testid="bundle-cap-error-r1"]')).toBeUndefined()
     expect(app.one('[data-testid="bundle-action"]')?.props.disabled).toBe(false)
+    app.unmount()
+  })
+})
+
+/** A stand-in for `document`, which the node test environment does not provide. */
+function fakeDocument(): { activeElement: unknown } {
+  const doc = { activeElement: null as unknown }
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc })
+  return doc
+}
+
+describe('US-013 ThreadSpecApprovalBar start contract', () => {
+  const liveFlow = (id = 'f1') => ({ id, repoId: 'r1', state: 'RUNNING' })
+
+  test('AC-6: a successful start emits started with the created flow ids', async () => {
+    const flows = [liveFlow('f1'), liveFlow('f2')]
+    const { app } = await mount({ rows: [wt('r1'), wt('r2')], response: flows })
+    await click(app.one('[data-testid="bundle-action"]'))
+    const started = app.emitted('started')
+    expect(started).toHaveLength(1)
+    expect(started[0]?.[0]).toEqual(['f1', 'f2'])
+    app.unmount()
+  })
+
+  test('AC-6: a held start emits no started', async () => {
+    const { app } = await mount({ response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.emitted('started')).toEqual([])
+    app.unmount()
+  })
+
+  test('AC-7: with a running flow status the started line reads the short running text, not a disabled button', async () => {
+    const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
+    const recordCreated = jest.fn((created: { id: string; repoId?: string; state: string }) => { flowRecords.value = [created] })
+    const { app } = await mount({ flowRecords, recordCreated, response: [liveFlow()], flowStatus: { kind: 'running' } })
+    await click(app.one('[data-testid="bundle-action"]'))
+    const line = app.one('[data-testid="bundle-started"]')
+    expect(line).toBeDefined()
+    expect(app.textOf(line as FakeNode)).toBe(enI18n().t('fleet.threads.flowStrip.short.running'))
+    expect(app.one('[data-testid="bundle-action"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-7: an unknown flow status falls back to the bar\'s own started note', async () => {
+    const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
+    const recordCreated = jest.fn((created: { id: string; repoId?: string; state: string }) => { flowRecords.value = [created] })
+    const { app } = await mount({ flowRecords, recordCreated, response: [liveFlow()], flowStatus: null })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.textOf(app.one('[data-testid="bundle-started"]') as FakeNode)).toBe(enI18n().t('fleet.threads.specPanel.bar.started'))
+    app.unmount()
+  })
+
+  test('AC-8: focusStart focuses an enabled start control and returns true', async () => {
+    const doc = fakeDocument()
+    const { app } = await mount()
+    const button = app.one('[data-testid="bundle-action"]') as FakeNode & { focus?: () => void }
+    expect(button.props.disabled).toBe(false)
+    button.focus = jest.fn(() => { doc.activeElement = button })
+    const focusStart = app.exposed?.focusStart as (() => boolean) | undefined
+    expect(typeof focusStart).toBe('function')
+    expect(focusStart?.()).toBe(true)
+    expect(doc.activeElement).toBe(button)
+    expect(button.focus).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('AC-9: focusStart on a disabled start control returns false and focuses nothing', async () => {
+    const doc = fakeDocument()
+    const { app } = await mount({ keys: [] })
+    const button = app.one('[data-testid="bundle-action"]') as FakeNode & { focus?: () => void }
+    expect(button.props.disabled).toBe(true)
+    button.focus = jest.fn()
+    const focusStart = app.exposed?.focusStart as (() => boolean) | undefined
+    expect(focusStart?.()).toBe(false)
+    expect(button.focus).not.toHaveBeenCalled()
+    expect(doc.activeElement).toBeNull()
+    app.unmount()
+  })
+
+  test('AC-16: focusStart returns false when no start control is rendered', async () => {
+    const doc = fakeDocument()
+    const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
+    const recordCreated = jest.fn((created: { id: string; repoId?: string; state: string }) => { flowRecords.value = [created] })
+    const { app } = await mount({ flowRecords, recordCreated, response: [liveFlow()], flowStatus: { kind: 'running' } })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.one('[data-testid="bundle-action"]')).toBeUndefined()
+    const focusStart = app.exposed?.focusStart as (() => boolean) | undefined
+    expect(focusStart?.()).toBe(false)
+    expect(doc.activeElement).toBeNull()
+    app.unmount()
+  })
+
+  test('US-013: focusStart returns false on the publish step, which offers no start control', async () => {
+    fakeDocument()
+    const { app } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] })] })
+    expect(app.textOf(app.one('[data-testid="bundle-action"]') as FakeNode)).toBe('Publish specs')
+    const focusStart = app.exposed?.focusStart as (() => boolean) | undefined
+    expect(focusStart?.()).toBe(false)
     app.unmount()
   })
 })

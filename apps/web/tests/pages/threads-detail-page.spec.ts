@@ -241,6 +241,62 @@ function composerMarker(): unknown {
 }
 
 /**
+ * US-013: the spec panel stub. It renders the `flow` slot (where the page places the auto-approve card) and the
+ * `bar` slot (the approval bar), and reports the tab the page selected so a test can read it.
+ */
+function specPanelStub(options: { ask?: boolean } = {}): unknown {
+  return Vue.defineComponent({
+    name: 'SpecPanelStub',
+    props: ['slug', 'thread', 'collapsible', 'collapsed', 'tab', 'repoId'],
+    emits: ['ask', 'update:collapsed', 'update:tab', 'update:repoId'],
+    setup(props, { slots, emit }) {
+      return () => Vue.h('aside', {
+        'data-testid': 'thread-spec-panel-marker',
+        'data-collapsible': String(props.collapsible),
+        'data-collapsed': String(props.collapsed),
+        'data-tab': String(props.tab ?? ''),
+      }, [
+        ...(options.ask === true
+          ? [Vue.h('button', { 'data-testid': 'spec-ask', onClick: () => emit('ask', '> AC-3') }, 'Ask')]
+          : []),
+        Vue.h('div', { 'data-testid': 'spec-flow-slot' }, slots.flow?.()),
+        Vue.h('div', { 'data-testid': 'spec-bar-slot' }, slots.bar?.()),
+      ])
+    },
+  })
+}
+
+/**
+ * US-013: the spec approval bar stub. Its `started` event is what the page answers with the Flow tab and a follow,
+ * and its exposed `focusStart()` is what the page's start-again handler calls once the Flow tab is selected.
+ */
+function approvalBarStub(state: {
+  focusStartResult: boolean
+  focusStartCalls: Array<{ tab: unknown }>
+  app: () => ReturnType<typeof mountSfc> | undefined
+}): unknown {
+  return Vue.defineComponent({
+    name: 'SpecApprovalBarStub',
+    props: ['slug', 'thread', 'publish', 'flowStatus'],
+    emits: ['started'],
+    setup(props, { expose, emit }) {
+      expose({
+        focusStart: (): boolean => {
+          state.focusStartCalls.push({ tab: state.app()?.one('[data-testid="thread-spec-panel-marker"]')?.props['data-tab'] })
+          return state.focusStartResult
+        },
+      })
+      return () => Vue.h('button', {
+        'data-testid': 'spec-approval-bar',
+        'data-slug': String(props.slug ?? ''),
+        'data-flow-kind': String((props.flowStatus as { kind?: string } | null)?.kind ?? ''),
+        onClick: () => emit('started', ['f1']),
+      }, 'Approve & start flow')
+    },
+  })
+}
+
+/**
  * Mounts the page with a stubbed useThread (US-003 covers the controller) and the real thread
  * components registered under the names the page binds. useHead is captured the same way
  * fleet-approval-badge.spec.ts does, so the running-turn title is observable.
@@ -288,6 +344,8 @@ function mountPage(over: {
   /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
   archive?: jest.Mock
   flowStatus?: Record<string, unknown> | null
+  /** US-013: what the spec approval bar's `focusStart()` answers (the page leaves the panel on the Flow tab either way). */
+  focusStartResult?: boolean
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -332,6 +390,11 @@ function mountPage(over: {
   const notifyFleetJob = jest.fn()
   const notifyResync = jest.fn()
   const flowDriver = jest.fn(() => ({ notifyFleetJob, notifyResync }))
+  // US-013: the page refreshes the shared flow status after the approval bar reports a start.
+  const refreshFlowStatus = jest.fn(async () => undefined)
+  // US-013: the approval bar's focusStart(); the page answers start-again with it once the Flow tab is selected.
+  const focusStartCalls: Array<{ tab: unknown }> = []
+  const mountedRef: { app?: ReturnType<typeof mountSfc> } = {}
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
@@ -393,11 +456,14 @@ function mountPage(over: {
       FleetThreadsThreadHeader: header,
       FleetThreadsThreadPrStatus: { props: ['prErrorDetail'], template: '<div data-testid="page-pr-error-detail" :data-detail="prErrorDetail" />' },
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
-      FleetThreadsThreadSpecPanel: over.specPanelMarker
-        ? { props: ['slug', 'thread', 'collapsible', 'collapsed'], emits: ['ask', 'update:collapsed'], template: '<aside data-testid="thread-spec-panel-marker" :data-collapsible="String(collapsible)" :data-collapsed="String(collapsed)"><button data-testid="spec-ask" @click="$emit(\'ask\', \'> AC-3\')">Ask</button></aside>' }
-        : { props: ['slug', 'thread', 'collapsible', 'collapsed'], template: '<aside data-testid="thread-spec-panel-marker" :data-collapsible="collapsible" :data-collapsed="collapsed" />' },
+      FleetThreadsThreadSpecPanel: specPanelStub({ ask: over.specPanelMarker === true }),
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
+      FleetThreadsThreadSpecApprovalBar: approvalBarStub({
+        focusStartResult: over.focusStartResult ?? true,
+        focusStartCalls,
+        app: () => mountedRef.app,
+      }),
       FleetThreadsThreadControls: over.realControls === true
         ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), { useI18n: over.i18n ?? (() => i18nStub()) })
         : { props: ['maxCostUsd', 'variant'], template: '<div data-testid="thread-controls" :data-variant="variant"><span data-testid="page-controls" :data-max-cost="maxCostUsd" /></div>' },
@@ -406,7 +472,7 @@ function mountPage(over: {
         : { props: ['maxCostUsd'], template: '<div data-testid="page-controls" :data-max-cost="maxCostUsd" />' },
       FleetThreadsThreadComposer: composer,
       FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
-      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], template: '<div v-if="status" data-testid="thread-flow-strip" />' },
+      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /></div>' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
       LoadingState: { template: '<section data-testid="thread-loading" />' },
       ThreadTimeline: timeline,
@@ -455,7 +521,7 @@ function mountPage(over: {
       }),
       useThreadHandoffJobs,
       useProjectEvents,
-      useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null) }),
+      useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null), refresh: refreshFlowStatus }),
       useThreadPanelState: () => ({ collapsed: ref(over.panelCollapsed ?? false) }),
       useThreadFlowStatusDriver: flowDriver,
       useHead: (value: unknown) => {
@@ -479,13 +545,14 @@ function mountPage(over: {
       useProjectPermissions: () => permissionSetStub,
     },
   })
+  mountedRef.app = app
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 6; i += 1) {
       await new Promise((resolve) => { setImmediate(resolve) })
       await Vue.nextTick()
     }
   }
-  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, answer, follow, decisionReturn: (): ThreadActionResult | undefined => decisionReturn, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
+  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, answer, follow, decisionReturn: (): ThreadActionResult | undefined => decisionReturn, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive, refreshFlowStatus, focusStartCalls }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -1895,5 +1962,184 @@ describe('worktree-cleanup US-009: the archive dialog on the thread page', () =>
     expect(m.reloadThread).not.toHaveBeenCalled()
     expect(m.toasts.errors).toEqual([extractApiError(error)])
     m.app.unmount()
+  })
+})
+
+/**
+ * US-013: the auto-approve card lives in the spec panel's Flow pane when the thread has a spec, and the page
+ * answers the approval bar's `started` and the strip's `start-again` / `open-flow-tab` events.
+ */
+describe('US-013: project thread page — the Flow tab, start and start again', () => {
+  const withSpec = () => threadDetail({ worktrees: [worktree({ repoId: 'r1', latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
+  const stoppedStatus = { flowId: 'f1', repoId: 'r1', feature: 'add-auth', kind: 'stopped', stages: [], nextStage: null, currentStep: 'RUN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
+
+  const inside = (node: FakeNode | undefined, ancestor: FakeNode | undefined): boolean => {
+    if (node === undefined || ancestor === undefined) return false
+    let current = node.parent
+    while (current !== null) {
+      if (current === ancestor) return true
+      current = current.parent
+    }
+    return false
+  }
+
+  const clickTestId = async (m: ReturnType<typeof mountPage>, testId: string): Promise<void> => {
+    const node = m.app.one(`[data-testid="${testId}"]`)
+    expect(node).toBeDefined()
+    if (node === undefined) return
+    ;(node.props.onClick as () => void)()
+    await m.settle()
+  }
+
+  const panelOf = (m: ReturnType<typeof mountPage>) => m.app.one('[data-testid="thread-spec-panel-marker"]')
+
+  /** Replaces `window` with a narrow one (below the `lg` breakpoint), as the #702 responsive tests do. */
+  const withNarrowWindow = async (body: () => Promise<void>): Promise<void> => {
+    const host = globalThis as { window?: unknown }
+    const original = host.window
+    host.window = {
+      ...(typeof original === 'object' && original !== null ? original : {}),
+      matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    }
+    try {
+      await body()
+    } finally {
+      host.window = original
+    }
+  }
+
+  test('AC-4: with a spec panel the auto-approve card renders inside the panel\'s flow slot', async () => {
+    const m = mountPage({ thread: withSpec() })
+    await m.settle()
+    const card = m.app.one('[data-testid="thread-preapproval-card"]')
+    const slot = m.app.one('[data-testid="spec-flow-slot"]')
+    expect(panelOf(m)).toBeDefined()
+    expect(card).toBeDefined()
+    expect(inside(card, slot)).toBe(true)
+    // The card is mounted once: it is not also left in the page column.
+    expect(m.app.find('[data-testid="thread-preapproval-card"]')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-5: without worktrees the auto-approve card renders in the page column', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'PROJECT', worktrees: [] }) })
+    await m.settle()
+    const card = m.app.one('[data-testid="thread-preapproval-card"]')
+    expect(card).toBeDefined()
+    expect(panelOf(m)).toBeUndefined()
+    expect(inside(card, panelOf(m))).toBe(false)
+    expect(m.app.one('[data-testid="spec-flow-slot"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-10: when the approval bar reports a start the page selects the Flow tab', async () => {
+    const m = mountPage({ thread: withSpec() })
+    await m.settle()
+    expect(panelOf(m)?.props['data-tab']).toBe('spec')
+
+    await clickTestId(m, 'spec-approval-bar')
+
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    m.app.unmount()
+  })
+
+  test('AC-11: when the approval bar reports a start the timeline is followed once', async () => {
+    const m = mountPage({ thread: withSpec(), followProbe: true })
+    await m.settle()
+    expect(m.follow).not.toHaveBeenCalled()
+
+    await clickTestId(m, 'spec-approval-bar')
+
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('US-013: a start also refreshes the page\'s shared flow status', async () => {
+    const m = mountPage({ thread: withSpec() })
+    await m.settle()
+    await clickTestId(m, 'spec-approval-bar')
+    expect(m.refreshFlowStatus).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('US-013: the page hands its flow status to the approval bars', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: { kind: 'running' } })
+    await m.settle()
+    expect(m.app.one('[data-testid="spec-approval-bar"]')?.props['data-flow-kind']).toBe('running')
+    m.app.unmount()
+  })
+
+  test('AC-12: on a wide screen with the panel collapsed, start-again expands the panel', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus, panelCollapsed: true })
+    await m.settle()
+    expect(panelOf(m)?.props['data-collapsed']).toBe('true')
+
+    await clickTestId(m, 'strip-start-again')
+
+    expect(panelOf(m)?.props['data-collapsed']).toBe('false')
+    m.app.unmount()
+  })
+
+  test('AC-13: on a wide screen, start-again calls focusStart after the Flow tab is selected', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus })
+    await m.settle()
+    expect(panelOf(m)?.props['data-tab']).toBe('spec')
+
+    await clickTestId(m, 'strip-start-again')
+
+    expect(m.focusStartCalls).toEqual([{ tab: 'flow' }])
+    m.app.unmount()
+  })
+
+  test('AC-14: on a narrow screen, start-again opens the spec sheet on the Flow tab', async () => {
+    await withNarrowWindow(async () => {
+      const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus })
+      await m.settle()
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeUndefined()
+
+      await clickTestId(m, 'strip-start-again')
+
+      const sheet = m.app.one('[data-testid="thread-spec-sheet"]')
+      expect(sheet).toBeDefined()
+      expect(m.app.find('[data-testid="thread-spec-panel-marker"]', sheet)).toHaveLength(1)
+      expect(panelOf(m)?.props['data-tab']).toBe('flow')
+      m.app.unmount()
+    })
+  })
+
+  test('AC-17: when focusStart finds no start control the panel stays expanded on the Flow tab', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus, panelCollapsed: true, focusStartResult: false })
+    await m.settle()
+
+    await clickTestId(m, 'strip-start-again')
+
+    expect(m.focusStartCalls).toHaveLength(1)
+    expect(panelOf(m)?.props['data-collapsed']).toBe('false')
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    m.app.unmount()
+  })
+
+  test('US-015 AC-15: on a wide screen with the panel collapsed, open-flow-tab expands it on the Flow tab', async () => {
+    const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus, panelCollapsed: true })
+    await m.settle()
+
+    await clickTestId(m, 'strip-open-flow-tab')
+
+    expect(panelOf(m)?.props['data-collapsed']).toBe('false')
+    expect(panelOf(m)?.props['data-tab']).toBe('flow')
+    expect(m.focusStartCalls).toEqual([])
+    m.app.unmount()
+  })
+
+  test('US-013: on a narrow screen, open-flow-tab opens the spec sheet on the Flow tab', async () => {
+    await withNarrowWindow(async () => {
+      const m = mountPage({ thread: withSpec(), flowStatus: stoppedStatus })
+      await m.settle()
+      await clickTestId(m, 'strip-open-flow-tab')
+      expect(m.app.one('[data-testid="thread-spec-sheet"]')).toBeDefined()
+      expect(panelOf(m)?.props['data-tab']).toBe('flow')
+      expect(m.focusStartCalls).toEqual([])
+      m.app.unmount()
+    })
   })
 })

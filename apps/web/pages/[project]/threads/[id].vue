@@ -61,6 +61,8 @@ const specRepoId = ref<string | null>(null)
 const specTab = ref<SpecPanelTab>('spec')
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
 const timelineHandle = ref<{ follow: () => void } | null>(null)
+/** US-013: the mounted approval bar, whose exposed `focusStart()` start-again reaches once the Flow tab is shown. */
+const specApprovalBar = ref<{ focusStart: () => boolean } | null>(null)
 /**
  * worktree-cleanup US-009: bumped after an archive refusal so the controls' archive dialog opens again over the
  * freshly reloaded detail (the controls own the dialog and watch this token).
@@ -77,9 +79,43 @@ const onSheetAsk = async (quote: string): Promise<void> => {
   await nextTick()
   composerHandle.value?.insertQuote(quote)
 }
+/**
+ * US-013: a start from the panel's approval bar. The flows now exist, so show the Flow tab, re-read the shared flow
+ * status the strip and the bar's started line read, and follow the transcript (the API writes a flow-start note).
+ */
+const onFlowStarted = (): void => {
+  specTab.value = 'flow'
+  void flowStatusState.refresh()
+  timelineHandle.value?.follow()
+}
+/**
+ * US-013: reveal the Flow pane. A wide screen expands the side panel; a phone opens the spec sheet, whose panel
+ * mounts on the tab it is handed.
+ */
+const revealFlowTab = async (): Promise<void> => {
+  specTab.value = 'flow'
+  if (specSideWide.value) {
+    specPanelCollapsed.value = false
+    await nextTick()
+    return
+  }
+  specSheetOpen.value = true
+}
+/**
+ * US-013: "Start again" on the strip. No API resumes a stopped flow, so the page reveals the approval bar's
+ * "Approve & start flow" and focuses it — the bar's one-approval bundle request is the start, as it was the first
+ * time. When focusStart() finds no enabled start control the panel stays expanded on the Flow tab.
+ */
+const onStartAgain = async (): Promise<void> => {
+  await revealFlowTab()
+  specApprovalBar.value?.focusStart()
+}
+/** US-013: the strip's "+N more" opens the Flow tab, where the thread's other live flows are listed. */
+const onOpenFlowTab = (): Promise<void> => revealFlowTab()
 const specAvailable = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
-const { status: flowStatus } = useThreadFlowStatus(slug, threadId)
+const flowStatusState = useThreadFlowStatus(slug, threadId)
+const flowStatus = flowStatusState.status
 const flowStatusDriver = useThreadFlowStatusDriver(slug, threadId, controller.messages)
 useProjectEvents(slug, {
   onFleetJob: event => {
@@ -386,7 +422,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :decide="onDecideApproval"
       />
       <FleetThreadsThreadTodoPanel class="shrink-0" :todos="controller.thread.value.todos" />
-      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" />
+      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" @start-again="onStartAgain" @open-flow-tab="onOpenFlowTab" />
       <FleetThreadsThreadComposer
         ref="composerHandle"
         class="sticky bottom-0 z-10 shrink-0"
@@ -420,14 +456,21 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           :aria-describedby="undefined"
         >
           <div class="mb-3 flex items-center justify-between"><DialogTitle class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</DialogTitle><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
-          <FleetThreadsThreadSpecPanel v-model:repo-id="specRepoId" v-model:tab="specTab" :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+          <FleetThreadsThreadSpecPanel v-model:repo-id="specRepoId" v-model:tab="specTab" :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk">
+            <template #flow><FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" /></template>
+            <template #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
+          </FleetThreadsThreadSpecPanel>
         </DialogContent>
       </Dialog>
       <FleetThreadsThreadStartFlow class="shrink-0" :slug="slug" :thread="controller.thread.value" />
-      <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
+      <!-- US-013: with a spec the auto-approve card lives in the panel's Flow pane; without one it stays here. -->
+      <FleetThreadsThreadPreApprovalCard v-if="!specAvailable" class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
+      <template #flow><FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" /></template>
+      <template #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
+    </FleetThreadsThreadSpecPanel>
     <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}
     </p>

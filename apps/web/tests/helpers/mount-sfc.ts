@@ -183,7 +183,7 @@ const AUTO_IMPORT_DEFAULTS: Record<string, unknown> = {
   // Thread pages auto-import useThread/useThreads (US-004): tests override them through globals.
   useThread: undefined,
   useThreads: undefined,
-  useThreadFlowStatus: () => ({ status: Vue.ref(null) }),
+  useThreadFlowStatus: () => ({ status: Vue.ref(null), refresh: async () => undefined }),
   useThreadFlowStatusDriver: () => ({ notifyFleetJob: () => undefined, notifyResync: () => undefined }),
   useThreadPanelState: () => ({ collapsed: Vue.ref(false) }),
   // Pages may mount without exercising roster lookups; these tests should make no API request.
@@ -294,6 +294,8 @@ function withEmitRecorder(inner: Component, record: (name: string, args: unknown
       expose({
         get insertQuote() { return child.value?.$?.exposed?.insertQuote },
         get follow() { return child.value?.$?.exposed?.follow },
+        // US-013: the spec approval bar's start-control focus, driven by the page's start-again handler.
+        get focusStart() { return child.value?.$?.exposed?.focusStart },
       })
       const listeners: Record<string, unknown> = {}
       for (const name of names) {

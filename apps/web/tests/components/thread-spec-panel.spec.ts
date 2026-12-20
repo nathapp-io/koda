@@ -169,7 +169,7 @@ interface PanelMount {
   markdown: Array<{ content: string; slug?: string }>
 }
 
-async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean } = {}): Promise<PanelMount> {
+async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean; flowSlot?: boolean } = {}): Promise<PanelMount> {
   const api = fakeApi(options.specs ?? { r1: appSpec(), r2: libSpec() })
   const markdown: Array<{ content: string; slug?: string }> = []
   const app = mountSfc(panelFile, {
@@ -182,7 +182,10 @@ async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<st
       ...(options.collapsed === undefined ? {} : { collapsed: options.collapsed }),
       ...(options.rail === undefined ? {} : { rail: options.rail }),
     },
-    slots: options.shellSlots ? { pinned: () => Vue.h('div', { 'data-testid': 'pinned-content' }, 'Pinned'), bar: () => Vue.h('div', { 'data-testid': 'bar-content' }, 'Bar') } : {}, 
+    slots: {
+      ...(options.shellSlots ? { pinned: () => Vue.h('div', { 'data-testid': 'pinned-content' }, 'Pinned'), bar: () => Vue.h('div', { 'data-testid': 'bar-content' }, 'Bar') } : {}),
+      ...(options.flowSlot ? { flow: () => Vue.h('div', { 'data-testid': 'flow-slot-content' }, 'Flow slot') } : {}),
+    }, 
     components: {
       ...uiStubs,
       FleetNativeSelect: loadSfc(selectFile),
@@ -311,6 +314,33 @@ describe('US-009 ThreadSpecPanel', () => {
     const flows = app.one('[data-testid="flow-panel-stub"]')
     expect(flows?.props['data-slug']).toBe(SLUG)
     expect(flows?.props['data-thread']).toBe(THREAD_ID)
+    app.unmount()
+  })
+
+  test('US-013 AC-15: changing a mounted panel\'s tab prop from spec to flow renders the flow pane', async () => {
+    const { app } = await mountPanel({ tab: 'spec' })
+    expect(app.one('[data-testid="spec-pane-spec"]')).toBeDefined()
+    expect(app.one('[data-testid="spec-pane-flow"]')).toBeUndefined()
+
+    app.setProps({ tab: 'flow' })
+    await settle()
+
+    expect(app.one('[data-testid="spec-pane-flow"]')).toBeDefined()
+    expect(app.one('[data-testid="spec-pane-spec"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('US-013: the flow slot renders inside the Flow pane above ThreadFlowsPanel', async () => {
+    const { app } = await mountPanel({ flowSlot: true })
+
+    await click(app.one('[data-testid="spec-tab-flow"]'))
+
+    const pane = app.one('[data-testid="spec-pane-flow"]') as FakeNode
+    const slotContent = app.one('[data-testid="flow-slot-content"]')
+    const flows = app.one('[data-testid="flow-panel-stub"]')
+    expect(slotContent).toBeDefined()
+    expect(flows).toBeDefined()
+    expect(pane.children.indexOf(slotContent as FakeNode)).toBeLessThan(pane.children.indexOf(flows as FakeNode))
     app.unmount()
   })
 

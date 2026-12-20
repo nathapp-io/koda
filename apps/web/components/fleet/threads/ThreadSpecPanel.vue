@@ -21,7 +21,8 @@ import type { FlowStatusKind } from '~/lib/thread-flow-status'
  * that (`US-010`); here it is only emitted.
  *
  * Nothing here edits a spec: the panel is read-only plus Ask, and the `bar` slot under the tabs is where the page
- * places the approval bar (`US-011`).
+ * places the approval bar (`US-011`). The `flow` slot sits above the flows list in the Flow pane, where the page
+ * places the auto-approve card (`US-013`).
  */
 /**
  * #702 W-M2: `repoId` and `tab` are where a panel mounted again starts (the phone sheet mounts a fresh one on every
@@ -216,7 +217,9 @@ function chooseWorktree(repoId: string): void {
       </p>
     </div>
 
-    <div v-else role="tabpanel" class="min-w-0" data-testid="spec-pane-flow">
+    <div v-else role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-flow">
+      <!-- US-013: the page's auto-approve card sits above the thread's flows, in the Flow tab only. -->
+      <slot name="flow" />
       <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" :repo-id="selected?.repoId" />
     </div>
 
