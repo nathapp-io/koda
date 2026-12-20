@@ -332,11 +332,16 @@ describe('US-009: ThreadControls menu variant', () => {
     app.unmount()
   })
 
-  test('AC-11: menu trigger label is non-empty in both locales', () => {
-    const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as { fleet: { threads: { header: { more: string } } } }
-    const zh = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/zh.json'), 'utf8')) as { fleet: { threads: { header: { more: string } } } }
-    expect(en.fleet.threads.header.more.trim().length).toBeGreaterThan(0)
-    expect(zh.fleet.threads.header.more.trim().length).toBeGreaterThan(0)
+  test('AC-11 and US-010 AC-14: every thread header key is non-empty in both locales', () => {
+    const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as { fleet: { threads: { header: Record<string, string> } } }
+    const zh = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/zh.json'), 'utf8')) as { fleet: { threads: { header: Record<string, string> } } }
+    const enHeader = en.fleet.threads.header
+    const zhHeader = zh.fleet.threads.header
+    expect(Object.keys(zhHeader).sort()).toEqual(Object.keys(enHeader).sort())
+    for (const key of Object.keys(enHeader)) {
+      expect(enHeader[key].trim().length).toBeGreaterThan(0)
+      expect(zhHeader[key].trim().length).toBeGreaterThan(0)
+    }
   })
 })
 

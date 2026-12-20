@@ -198,9 +198,25 @@ const threadController = (detail: ThreadDetailDto, move: jest.Mock, messages: Re
 /** The page's header/timeline/etc. children: real files that read their own composables are stubbed away. */
 const pageChildStubs = (): Record<string, unknown> => {
   const child = inert('StubThreadChild')
+  const header = defineComponent({
+    name: 'ThreadHeaderMenuStub',
+    props: ['actions'],
+    emits: ['move'],
+    setup(props, { emit }) {
+      const open = ref(false)
+      return () => {
+        const actions = props.actions as { isCreator?: boolean; canManage?: boolean; canMove?: boolean } | undefined
+        const showMore = Boolean(actions?.isCreator || actions?.canManage || actions?.canMove)
+        return Vue.h('div', { 'data-testid': 'thread-header' }, [
+          ...(showMore ? [Vue.h('button', { 'data-testid': 'thread-more', onClick: () => { open.value = !open.value } })] : []),
+          ...(open.value && actions?.canMove ? [Vue.h('button', { 'data-testid': 'thread-move', onClick: () => emit('move') }, 'Move to another runner')] : []),
+        ])
+      }
+    },
+  })
   return {
     ...uiStubs,
-    FleetThreadsThreadHeader: child,
+    FleetThreadsThreadHeader: header,
     FleetThreadsThreadPrStatus: child,
     FleetThreadsThreadControls: child,
     FleetThreadsThreadStaleBanner: child,
@@ -264,8 +280,19 @@ function mountProjectPage(over: MountOptions = {}): MovePage {
   return { app, move, confirm, toasts, settle }
 }
 
-/** The move action, or undefined when the page rendered none. */
-const moveAction = (app: Mounted): FakeNode | undefined => app.one('[data-testid="thread-move"]')
+/** Open the project header overflow menu before selecting Move; workspace keeps its direct button. */
+const moveAction = async (app: Mounted): Promise<FakeNode | undefined> => {
+  const more = app.one('[data-testid="thread-more"]')
+  if (more?.props.onClick) {
+    (more.props.onClick as () => void)()
+    await Vue.nextTick()
+  }
+  return app.one('[data-testid="thread-move"]')
+}
+const selectMove = async (app: Mounted): Promise<void> => {
+  const action = await moveAction(app)
+  if (action?.props.onClick) (action.props.onClick as () => void)()
+}
 
 /** The first `useConfirm().confirm(...)` options object the page asked with. */
 const confirmedWith = (confirm: jest.Mock): { title: string; body: string; confirmLabel?: string } =>
@@ -279,7 +306,7 @@ describe('US-017 AC-2 … AC-5: who sees the move action on the project thread p
     const m = mountProjectPage({ thread: { movable: true, createdById: 'u1' }, keys: OWN_ROW, userId: 'u1' })
     await m.settle()
 
-    const action = moveAction(m.app)
+    const action = await moveAction(m.app)
     expect(action).toBeDefined()
     expect(action ? m.app.textOf(action) : '').toBe(copy('fleet.threads.controls.move'))
     expect(action ? m.app.textOf(action) : '').toBe('Move to another runner')
@@ -290,7 +317,7 @@ describe('US-017 AC-2 … AC-5: who sees the move action on the project thread p
     const m = mountProjectPage({ thread: { movable: true, createdById: 'u1' }, keys: ANY_ROW, userId: 'u2' })
     await m.settle()
 
-    expect(moveAction(m.app)).toBeDefined()
+    expect(await moveAction(m.app)).toBeDefined()
     m.app.unmount()
   })
 
@@ -299,12 +326,12 @@ describe('US-017 AC-2 … AC-5: who sees the move action on the project thread p
     // never renders the control, so it would not exercise the gate this AC is about.
     const ownOnly = mountProjectPage({ thread: { movable: true, createdById: 'u1' }, keys: OWN_ROW, userId: 'u2' })
     await ownOnly.settle()
-    expect(moveAction(ownOnly.app)).toBeUndefined()
+    expect(await moveAction(ownOnly.app)).toBeUndefined()
     ownOnly.app.unmount()
 
     const anyRow = mountProjectPage({ thread: { movable: true, createdById: 'u1' }, keys: ANY_ROW, userId: 'u2' })
     await anyRow.settle()
-    expect(moveAction(anyRow.app)).toBeDefined()
+    expect(await moveAction(anyRow.app)).toBeDefined()
     anyRow.app.unmount()
   })
 
@@ -312,20 +339,20 @@ describe('US-017 AC-2 … AC-5: who sees the move action on the project thread p
     const m = mountProjectPage({ thread: { movable: true, createdById: 'u2' }, keys: ['thread.archive'], userId: 'u2' })
     await m.settle()
 
-    expect(moveAction(m.app)).toBeUndefined()
+    expect(await moveAction(m.app)).toBeUndefined()
     m.app.unmount()
   })
 
   test('AC-5: a thread the API answers movable false shows no move action while a movable one shows it', async () => {
     const available = mountProjectPage({ thread: { movable: false }, keys: ANY_ROW, userId: 'u1' })
     await available.settle()
-    expect(moveAction(available.app)).toBeUndefined()
+    expect(await moveAction(available.app)).toBeUndefined()
     available.app.unmount()
 
     // Same viewer, same keys: only the API's answer differs, so the flag is what the gate reads.
     const movable = mountProjectPage({ thread: { movable: true }, keys: ANY_ROW, userId: 'u1' })
     await movable.settle()
-    expect(moveAction(movable.app)).toBeDefined()
+    expect(await moveAction(movable.app)).toBeDefined()
     movable.app.unmount()
   })
 })
@@ -335,7 +362,7 @@ describe('US-017 AC-6 … AC-9: the move action confirms first, then moves', () 
     const m = mountProjectPage({ thread: { kind: 'REPO', mode: 'full', movable: true }, keys: ANY_ROW })
     await m.settle()
 
-    const action = moveAction(m.app)
+    const action = await moveAction(m.app)
     expect(action).toBeDefined()
     ;(action?.props.onClick as () => void)()
     await m.settle()
@@ -352,7 +379,7 @@ describe('US-017 AC-6 … AC-9: the move action confirms first, then moves', () 
     const m = mountProjectPage({ thread: { kind: 'REPO', mode: 'ask', movable: true }, keys: ANY_ROW })
     await m.settle()
 
-    ;(moveAction(m.app)?.props.onClick as () => void)()
+    await selectMove(m.app)
     await m.settle()
 
     expect(confirmedWith(m.confirm).body).toBe(copy('fleet.threads.controls.moveBodyUnpublished'))
@@ -363,7 +390,7 @@ describe('US-017 AC-6 … AC-9: the move action confirms first, then moves', () 
     const m = mountProjectPage({ thread: { kind: 'PROJECT', mode: 'read', movable: true }, keys: ANY_ROW })
     await m.settle()
 
-    ;(moveAction(m.app)?.props.onClick as () => void)()
+    await selectMove(m.app)
     await m.settle()
 
     const asked = confirmedWith(m.confirm)
@@ -377,7 +404,7 @@ describe('US-017 AC-6 … AC-9: the move action confirms first, then moves', () 
     const m = mountProjectPage({ thread: { kind: 'REPO', mode: 'read', movable: true }, keys: ANY_ROW })
     await m.settle()
 
-    ;(moveAction(m.app)?.props.onClick as () => void)()
+    await selectMove(m.app)
     await m.settle()
 
     expect(confirmedWith(m.confirm).body).toBe(copy('fleet.threads.controls.moveBody'))
@@ -389,7 +416,7 @@ describe('US-017 AC-6 … AC-9: the move action confirms first, then moves', () 
     const m = mountProjectPage({ thread: { movable: true }, keys: ANY_ROW, answer: true })
     await m.settle()
 
-    ;(moveAction(m.app)?.props.onClick as () => void)()
+    await selectMove(m.app)
     await m.settle()
 
     expect(m.confirm).toHaveBeenCalledTimes(1)
@@ -401,7 +428,7 @@ describe('US-017 AC-6 … AC-9: the move action confirms first, then moves', () 
     const m = mountProjectPage({ thread: { movable: true }, keys: ANY_ROW, answer: false })
     await m.settle()
 
-    ;(moveAction(m.app)?.props.onClick as () => void)()
+    await selectMove(m.app)
     await m.settle()
 
     expect(m.confirm).toHaveBeenCalledTimes(1)
@@ -445,7 +472,7 @@ describe('US-017 AC-10: the personal workspace thread page', () => {
     const m = mountWorkspacePage({ thread: { movable: true }, keys: OWN_ROW })
     await m.settle()
 
-    const action = moveAction(m.app)
+    const action = await moveAction(m.app)
     expect(action).toBeDefined()
     expect(action ? m.app.textOf(action) : '').toBe('Move to another runner')
     m.app.unmount()
@@ -455,7 +482,7 @@ describe('US-017 AC-10: the personal workspace thread page', () => {
     const m = mountWorkspacePage({ thread: { movable: false }, keys: OWN_ROW })
     await m.settle()
 
-    expect(moveAction(m.app)).toBeUndefined()
+    expect(await moveAction(m.app)).toBeUndefined()
     m.app.unmount()
   })
 
@@ -463,7 +490,7 @@ describe('US-017 AC-10: the personal workspace thread page', () => {
     const m = mountWorkspacePage({ thread: { movable: true }, keys: [] })
     await m.settle()
 
-    expect(moveAction(m.app)).toBeUndefined()
+    expect(await moveAction(m.app)).toBeUndefined()
     m.app.unmount()
   })
 
@@ -471,7 +498,7 @@ describe('US-017 AC-10: the personal workspace thread page', () => {
     const m = mountWorkspacePage({ thread: { movable: true }, keys: OWN_ROW, answer: true })
     await m.settle()
 
-    ;(moveAction(m.app)?.props.onClick as () => void)()
+    await selectMove(m.app)
     await m.settle()
 
     expect(m.move).toHaveBeenCalledTimes(1)

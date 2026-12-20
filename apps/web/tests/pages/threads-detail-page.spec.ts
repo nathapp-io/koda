@@ -838,6 +838,17 @@ describe('US-002: project thread conversation ordering and cap wiring', () => {
     expect(m.app.one('[data-testid="page-controls"]')?.props['data-max-cost']).toBe('0.5')
     m.app.unmount()
   })
+
+  test('US-010 AC-11: exactly one ThreadControls instance is rendered inside the header', async () => {
+    const m = mountPage()
+    const controls = m.app.find('[data-testid="thread-controls"]')
+    const header = m.app.one('[data-testid="thread-header"]')
+    expect(controls).toHaveLength(1)
+    expect(header).toBeDefined()
+    const containsControls = (node: FakeNode): boolean => node.props['data-testid'] === 'thread-controls' || node.children.some(containsControls)
+    expect(header ? containsControls(header) : false).toBe(true)
+    m.app.unmount()
+  })
 })
 
 describe('US-020 project MCP catalog wiring', () => {
