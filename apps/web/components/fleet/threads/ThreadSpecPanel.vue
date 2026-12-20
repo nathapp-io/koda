@@ -7,6 +7,8 @@ import { askTargets, draftAhead, openQuestions, panelWorktrees, specRefusalNotic
 import type { DiffLine } from '~/lib/nax-config-diff'
 import type { AskTarget, SpecPanelTab } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto } from '~/lib/thread-types'
+import { flowStatusShortKey } from '~/lib/thread-flow-status'
+import type { FlowStatusKind } from '~/lib/thread-flow-status'
 
 /**
  * thread-spec-panel-flow US-009: the read-only spec panel of a thread.
@@ -26,11 +28,12 @@ import type { ThreadDetailDto } from '~/lib/thread-types'
  * open); the panel reports changes to them so the page can keep them. Both are optional: alone, the panel keeps its
  * own state.
  */
-const props = defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab }>()
+const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null } }>(), { collapsible: false, collapsed: false })
 const emit = defineEmits<{
   (event: 'ask', quote: string): void
   (event: 'update:repoId', repoId: string | null): void
   (event: 'update:tab', tab: SpecPanelTab): void
+  (event: 'update:collapsed', collapsed: boolean): void
 }>()
 
 const { t } = useI18n()
@@ -59,6 +62,9 @@ watch(identity, () => {
 // The local name differs from the `tab` prop, which is only the initial value.
 const activeTab = ref<SpecPanelTab>(props.tab ?? 'spec')
 watch(activeTab, (value) => { emit('update:tab', value) })
+watch(() => props.tab, (value) => { if (value !== undefined && value !== activeTab.value) activeTab.value = value })
+const expandPanel = (): void => emit('update:collapsed', false)
+const togglePanel = (): void => emit('update:collapsed', !props.collapsed)
 const worktreeOptions = computed(() =>
   worktrees.value.map(worktree => ({ value: worktree.repoId, label: worktree.repo ?? worktree.repoId })))
 const content = computed(() => latest.value?.content ?? '')
@@ -89,11 +95,12 @@ function chooseWorktree(repoId: string): void {
 <template>
   <aside
     v-if="worktrees.length > 0"
-    class="flex min-w-0 flex-col gap-3"
+    :class="['flex min-w-0 flex-col', collapsed && collapsible ? 'w-11 items-center gap-1' : 'gap-3']"
     :aria-label="t('fleet.threads.specPanel.title')"
     data-testid="thread-spec-panel"
   >
-    <header class="flex flex-wrap items-center gap-2">
+    <header v-show="!collapsible || !collapsed" class="flex flex-wrap items-center gap-2">
+      <Button v-if="collapsible" type="button" variant="outline" size="sm" data-testid="thread-panel-toggle" :aria-label="t('fleet.threads.panel.toggle')" :aria-expanded="!collapsed" @click="togglePanel">{{ t(collapsed ? 'fleet.threads.panel.expand' : 'fleet.threads.panel.collapse') }}</Button>
       <h2 class="text-sm font-medium">{{ t('fleet.threads.specPanel.title') }}</h2>
       <FleetNativeSelect
         v-if="worktrees.length > 1"
@@ -106,6 +113,10 @@ function chooseWorktree(repoId: string): void {
       />
     </header>
 
+    <div v-show="!collapsible || !collapsed" class="min-h-0">
+      <slot name="pinned" />
+    </div>
+    <div v-show="!collapsible || !collapsed" class="min-h-0 flex-1 overflow-y-auto" data-testid="thread-panel-scroll">
     <p
       v-if="refusalNotice"
       role="status"
@@ -132,7 +143,7 @@ function chooseWorktree(repoId: string): void {
       <p v-if="questions !== ''" class="mt-1 whitespace-pre-wrap">{{ questions }}</p>
     </section>
 
-    <div class="flex flex-wrap gap-1" role="tablist" :aria-label="t('fleet.threads.specPanel.tabs')" data-testid="spec-tabs">
+    <div class="sticky top-0 z-10 flex flex-wrap gap-1 bg-background py-1" role="tablist" :aria-label="t('fleet.threads.specPanel.tabs')" data-testid="spec-tabs">
       <Button
         v-for="name in SPEC_PANEL_TABS"
         :key="name"
@@ -209,8 +220,14 @@ function chooseWorktree(repoId: string): void {
       <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" :repo-id="selected?.repoId" />
     </div>
 
-    <div data-testid="spec-bar">
+    </div>
+    <div v-show="!collapsible || !collapsed" data-testid="spec-bar">
       <slot name="bar" />
+    </div>
+    <div v-if="collapsible && collapsed" class="flex flex-col items-center gap-2 py-2" data-testid="thread-panel-rail">
+      <Button v-if="(rail?.needsYou ?? 0) > 0" type="button" size="sm" variant="outline" data-testid="thread-panel-needs-you" :aria-label="t('fleet.threads.panel.needsYou')" @click="expandPanel">{{ rail?.needsYou }}</Button>
+      <Button v-if="rail?.todo" type="button" size="sm" variant="outline" :aria-label="t('fleet.threads.panel.todo')" @click="expandPanel">{{ rail.todo.done }}/{{ rail.todo.total }}</Button>
+      <Button v-if="rail?.flowKind" type="button" size="sm" variant="outline" :aria-label="t('fleet.threads.panel.flow')" @click="expandPanel">{{ t(flowStatusShortKey(rail.flowKind)) }}</Button>
     </div>
   </aside>
 </template>

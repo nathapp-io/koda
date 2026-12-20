@@ -48,6 +48,7 @@ const slug = route.params.project as string
 const threadId = route.params.id as string
 const controller = useThread(slug, threadId)
 const specSheetOpen = ref(false)
+const { collapsed: specPanelCollapsed } = useThreadPanelState(threadId)
 /**
  * #702 W-M2: the side panel mounts only on a wide screen (`lg`, 1024 px). On a phone it would be hidden by CSS yet
  * still read the spec history; there the sheet holds the one panel. Decided after mount so the server and the client
@@ -426,7 +427,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" collapsible class="hidden min-w-0 lg:flex lg:w-[32rem] lg:shrink-0" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)"><template #bar><FleetThreadsThreadSpecApprovalBar :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" /></template></FleetThreadsThreadSpecPanel>
     <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}
     </p>

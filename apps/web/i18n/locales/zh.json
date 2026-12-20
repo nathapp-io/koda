@@ -2369,6 +2369,14 @@
         "unreadable": "无法读取规格文件（符号链接或非普通文件）。",
         "hashMismatch": "上次规格上传在传输中损坏，将在下一轮重试。"
       },
+      "panel": {
+        "toggle": "切换规格面板",
+        "collapse": "收起",
+        "expand": "展开",
+        "needsYou": "需要你处理",
+        "todo": "待办进度",
+        "flow": "流程状态"
+      },
       "specPanel": {
         "title": "规格",
         "worktree": "工作树",

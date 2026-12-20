@@ -246,6 +246,7 @@ function mountPage(over: {
       // Permissions P1 US-007: ThreadControls' canManage prop follows the project `thread.archive` key.
       useProjectPermissions: () => projectPermissionsStub(['thread.archive', 'thread.message.send.own']),
       useThreadFlowStatus: () => ({ status: ref(null) }),
+      useThreadPanelState: () => ({ collapsed: ref(false) }),
       useThreadFlowStatusDriver: () => ({ notifyFleetJob: jest.fn(), notifyResync: jest.fn() }),
     },
   })

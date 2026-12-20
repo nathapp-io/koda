@@ -2369,6 +2369,14 @@
         "unreadable": "The spec file cannot be read (a symlink or not a regular file).",
         "hashMismatch": "The last spec upload was damaged in transit; it is retried at the next turn."
       },
+      "panel": {
+        "toggle": "Toggle spec panel",
+        "collapse": "Collapse",
+        "expand": "Expand",
+        "needsYou": "Needs you",
+        "todo": "Todo progress",
+        "flow": "Flow status"
+      },
       "specPanel": {
         "title": "Spec",
         "worktree": "Worktree",

@@ -274,6 +274,7 @@ function mountProjectPage(over: MountOptions = {}): MovePage {
       }),
       useProjectPermissions: () => projectPermissionsStub(over.keys ?? []),
       useThreadFlowStatus: () => ({ status: ref(null) }),
+      useThreadPanelState: () => ({ collapsed: ref(false) }),
       useThreadFlowStatusDriver: () => ({ notifyFleetJob: jest.fn(), notifyResync: jest.fn() }),
     },
   })

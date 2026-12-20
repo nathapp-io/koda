@@ -1,4 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import * as Vue from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
@@ -167,7 +169,7 @@ interface PanelMount {
   markdown: Array<{ content: string; slug?: string }>
 }
 
-async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string } = {}): Promise<PanelMount> {
+async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean } = {}): Promise<PanelMount> {
   const api = fakeApi(options.specs ?? { r1: appSpec(), r2: libSpec() })
   const markdown: Array<{ content: string; slug?: string }> = []
   const app = mountSfc(panelFile, {
@@ -176,7 +178,11 @@ async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<st
       thread: options.thread ?? thread([worktree({ latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA })]),
       ...(options.repoId === undefined ? {} : { repoId: options.repoId }),
       ...(options.tab === undefined ? {} : { tab: options.tab }),
+      ...(options.collapsible === undefined ? {} : { collapsible: options.collapsible }),
+      ...(options.collapsed === undefined ? {} : { collapsed: options.collapsed }),
+      ...(options.rail === undefined ? {} : { rail: options.rail }),
     },
+    slots: options.shellSlots ? { pinned: () => Vue.h('div', { 'data-testid': 'pinned-content' }, 'Pinned'), bar: () => Vue.h('div', { 'data-testid': 'bar-content' }, 'Bar') } : {}, 
     components: {
       ...uiStubs,
       FleetNativeSelect: loadSfc(selectFile),
@@ -343,6 +349,62 @@ describe('US-009 ThreadSpecPanel', () => {
     expect(api.calls).toContain('/projects/web/threads/th1/worktrees/r2/spec-versions/1')
     expect(markdown[markdown.length - 1]).toEqual({ content: LIB_SPEC, slug: SLUG })
     expect(htmlStrings(app).join('')).toContain('<h1>Lib spec</h1>')
+    app.unmount()
+  })
+
+  test('AC-15: every English panel key has a non-empty Chinese value', () => {
+    const locales = (['en', 'zh'] as const).map(locale => JSON.parse(readFileSync(join(__dirname, '../../i18n/locales', `${locale}.json`), 'utf8')) as { fleet: { threads: { panel: Record<string, string> } } })
+    const english = locales[0].fleet.threads.panel
+    const chinese = locales[1].fleet.threads.panel
+    for (const key of Object.keys(english)) expect(chinese[key]?.trim()).not.toBe('')
+  })
+
+  test('AC-5: collapsible panel has an expanded toggle and AC-6 clicking collapses it', async () => {
+    const { app } = await mountPanel({ collapsible: true, collapsed: false })
+    const toggle = app.one('[data-testid="thread-panel-toggle"]')
+    expect(toggle?.props['aria-expanded']).toBe(true)
+    await click(toggle)
+    expect(app.emitted('update:collapsed')).toEqual([[true]])
+    app.unmount()
+  })
+
+  test('AC-7: non-collapsible panel has no toggle', async () => {
+    const { app } = await mountPanel()
+    expect(app.one('[data-testid="thread-panel-toggle"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-8 and AC-9: collapsed panel displays rail while keeping bar content mounted', async () => {
+    const { app } = await mountPanel({ collapsible: true, collapsed: true, shellSlots: true })
+    expect(app.one('[data-testid="thread-panel-rail"]')).toBeDefined()
+    expect(app.one('[data-testid="bar-content"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-10 and AC-11: rail badge shows needs-you count and expands on activation', async () => {
+    const { app } = await mountPanel({ collapsible: true, collapsed: true, rail: { needsYou: 3, todo: null, flowKind: null } })
+    const badge = app.one('[data-testid="thread-panel-needs-you"]')
+    expect(app.textOf(badge as FakeNode)).toBe('3')
+    await click(badge)
+    expect(app.emitted('update:collapsed')).toEqual([[false]])
+    app.unmount()
+  })
+
+  test('AC-12, AC-13 and AC-14: sticky tabs and pinned/bar slots straddle scroll region', async () => {
+    const { app } = await mountPanel({ collapsible: true, shellSlots: true })
+    const tabs = app.one('[data-testid="spec-tabs"]')
+    expect(String(tabs?.props.class)).toContain('sticky top-0')
+    const pinned = app.one('[data-testid="pinned-content"]')
+    const scroll = app.one('[data-testid="thread-panel-scroll"]')
+    const bar = app.one('[data-testid="bar-content"]')
+    expect(pinned).toBeDefined()
+    expect(scroll).toBeDefined()
+    expect(bar).toBeDefined()
+    const panel = app.one('[data-testid="thread-spec-panel"]') as FakeNode
+    const pinnedWrapper = (pinned as FakeNode).parent as FakeNode
+    const barWrapper = app.one('[data-testid="spec-bar"]') as FakeNode
+    expect(panel.children.indexOf(pinnedWrapper)).toBeLessThan(panel.children.indexOf(scroll as FakeNode))
+    expect(panel.children.indexOf(barWrapper)).toBeGreaterThan(panel.children.indexOf(scroll as FakeNode))
     app.unmount()
   })
 

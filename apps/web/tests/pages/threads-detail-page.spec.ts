@@ -393,8 +393,8 @@ function mountPage(over: {
       FleetThreadsThreadPrStatus: { props: ['prErrorDetail'], template: '<div data-testid="page-pr-error-detail" :data-detail="prErrorDetail" />' },
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
       FleetThreadsThreadSpecPanel: over.specPanelMarker
-        ? { props: ['slug', 'thread'], emits: ['ask'], template: '<aside data-testid="thread-spec-panel-marker"><button data-testid="spec-ask" @click="$emit(\'ask\', \'> AC-3\')">Ask</button></aside>' }
-        : { props: ['slug', 'thread'], template: '<aside data-testid="thread-spec-panel-marker" />' },
+        ? { props: ['slug', 'thread', 'collapsible', 'collapsed'], emits: ['ask', 'update:collapsed'], template: '<aside data-testid="thread-spec-panel-marker" :data-collapsible="String(collapsible)" :data-collapsed="String(collapsed)"><button data-testid="spec-ask" @click="$emit(\'ask\', \'> AC-3\')">Ask</button></aside>' }
+        : { props: ['slug', 'thread', 'collapsible', 'collapsed'], template: '<aside data-testid="thread-spec-panel-marker" :data-collapsible="collapsible" :data-collapsed="collapsed" />' },
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
       FleetThreadsThreadControls: over.realControls === true
@@ -455,6 +455,7 @@ function mountPage(over: {
       useThreadHandoffJobs,
       useProjectEvents,
       useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null) }),
+      useThreadPanelState: () => ({ collapsed: ref(false) }),
       useThreadFlowStatusDriver: flowDriver,
       useHead: (value: unknown) => {
         Vue.watchEffect(() => {
@@ -674,6 +675,8 @@ describe('US-010 spec panel placement and Ask interactions', () => {
       expect(root?.props.class).toContain('lg:flex-row')
       expect(panel?.props.class).toContain('lg:flex')
       expect(panel?.props.class).toContain('lg:w-[32rem]')
+      expect(panel?.props['data-collapsible']).toBe('')
+      expect(panel?.props['data-collapsed']).toBe('false')
       expect(withPanel.app.one('[data-testid="thread-flows-panel"]')).toBeUndefined()
       expect(withPanel.app.one('[data-testid="thread-start-flow"]')).toBeDefined()
 

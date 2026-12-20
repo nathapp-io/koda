@@ -25,6 +25,7 @@ const nodeRequire = createRequire(join(webRoot, 'package.json'))
 export interface FakeNode {
   tag: string
   props: Record<string, unknown>
+  style: Record<string, string>
   children: FakeNode[]
   text: string
   parent: FakeNode | null
@@ -83,6 +84,7 @@ export interface Mounted {
 const node = (tag: string, text = ''): FakeNode => ({
   tag,
   props: {},
+  style: {},
   children: [],
   text,
   parent: null,
@@ -151,7 +153,7 @@ const NUXT_AUTO_IMPORTS = [
   'useI18n', 'useAppToast', 'useState', 'useHead', 'navigateTo', 'clearError', 'useApi', 'useColorMode', 'useRuntimeConfig', 'definePageMeta', 'useRegistrationStatus',
   'defineNuxtRouteMiddleware', 'abortNavigation', 'createError',
   'useAsyncData', 'useVisiblePolling', 'useFleetRunners', 'useFleetRepos', 'useRoute', 'useRouter',
-  'useFleetDispatchOptions', 'useFleetJobs', 'useProjectMembers', 'useThreadFlowStatus', 'useThreadFlowStatusDriver',
+  'useFleetDispatchOptions', 'useFleetJobs', 'useProjectMembers', 'useThreadFlowStatus', 'useThreadFlowStatusDriver', 'useThreadPanelState',
   // The ticket page reads the live comment list through useNuxtData (US-007 mounts it for real).
   'useNuxtData',
   'useAdminUsers', 'useProjectEvents', 'useAuth', 'useProjectMemberNames', 'useTimelineEvents', 'useFleetJobLogs',
@@ -183,6 +185,7 @@ const AUTO_IMPORT_DEFAULTS: Record<string, unknown> = {
   useThreads: undefined,
   useThreadFlowStatus: () => ({ status: Vue.ref(null) }),
   useThreadFlowStatusDriver: () => ({ notifyFleetJob: () => undefined, notifyResync: () => undefined }),
+  useThreadPanelState: () => ({ collapsed: Vue.ref(false) }),
   // Pages may mount without exercising roster lookups; these tests should make no API request.
   useProjectAgentNames: () => ({ agents: [], load: async () => undefined, nameOf: () => null }),
   onBeforeRouteLeave: () => undefined,
