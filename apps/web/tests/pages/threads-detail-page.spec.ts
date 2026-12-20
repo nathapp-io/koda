@@ -269,6 +269,9 @@ function mountPage(over: {
   composerMarker?: boolean
   specPanelMarker?: boolean
   timelineMarker?: boolean
+  followProbe?: boolean
+  reviewProbe?: boolean
+  answerResult?: ThreadActionResult
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
   /** web-ux-p1-fixes US-003: the send action the composer's submit reaches (a pending answer names the request). */
@@ -307,7 +310,11 @@ function mountPage(over: {
   const refreshJob = jest.fn(async () => undefined)
   // thread-agents-modes US-012: the page binds the mode control and the approval cards to these two controller actions.
   const changeMode = jest.fn(async () => ({ ok: true }))
-  const stubDecide = jest.fn(async () => ({ ok: true }))
+  const decisionResult = over.answerResult ?? { ok: true }
+  const stubDecide = jest.fn(async () => decisionResult)
+  const answer = jest.fn(async () => over.answerResult ?? { ok: true })
+  const follow = jest.fn()
+  let decisionReturn: ThreadActionResult | undefined
   const decideApproval = over.apiPost === undefined ? stubDecide : jest.fn(createThreadController({
     api: { get: jest.fn(async () => ({})), post: over.apiPost, patch: jest.fn() },
     slug: 'web', threadId: 'th1',
@@ -327,9 +334,19 @@ function mountPage(over: {
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
-  const timeline = over.timelineMarker
-    ? { props: ['imageBasePath'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath" />' }
-    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
+  const timeline = over.followProbe
+    ? Vue.defineComponent({
+      emits: ['answer', 'discard'],
+      setup(_props, { emit, expose }) {
+        expose({ follow })
+        return () => Vue.h('div', { 'data-testid': 'timeline-follow-probe' }, [
+          Vue.h('button', { 'data-testid': 'timeline-answer-probe', onClick: () => emit('answer', 'q1', 'answer') }),
+        ])
+      },
+    })
+    : over.timelineMarker
+      ? { props: ['imageBasePath'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath" />' }
+      : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
   const threadMessage = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadMessage.vue'), { useI18n: () => i18nStub() })
   const toolChip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadToolChip.vue'), { useI18n: () => i18nStub() })
   const questionCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQuestionCard.vue'), { useI18n: () => i18nStub() })
@@ -342,7 +359,17 @@ function mountPage(over: {
   const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() }, {
     '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(), approvalRequestsVersion: ref(0) }) },
   })
-  const reviewPanel = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
+  const reviewPanel = over.reviewProbe
+    ? Vue.defineComponent({
+      props: { decide: { type: Function, required: true } },
+      setup(props) {
+        return () => Vue.h('button', {
+          'data-testid': 'review-decision-probe',
+          onClick: async () => { decisionReturn = await (props.decide as (id: string, decision: 'allow') => Promise<ThreadActionResult>)('r1', 'allow') },
+        })
+      },
+    })
+    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadReview.vue'), { useI18n: () => enI18n() })
   const composer = over.composerMarker === true ? composerMarker() : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), { useI18n: () => i18nStub() })
   // thread-grow-in-place US-014: the page renders one row per worktree inside the strip, through the real row and the
@@ -419,6 +446,7 @@ function mountPage(over: {
         reloadThread,
         stopHolder,
         send,
+        answer,
         changeMode,
         decideApproval,
         discardMessage,
@@ -455,13 +483,130 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
+  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, answer, follow, decisionReturn: (): ThreadActionResult | undefined => decisionReturn, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
 function headTitle(head: CapturedHead): unknown {
   return typeof head.title === 'function' ? (head.title as () => unknown)() : head.title
 }
+
+describe('US-011 composer placement and own-action following', () => {
+  const isDescendant = (node: FakeNode | undefined, ancestor: FakeNode): boolean => {
+    let current = node?.parent ?? null
+    while (current !== null) {
+      if (current === ancestor) return true
+      current = current.parent
+    }
+    return false
+  }
+
+  test('AC-3: REPO thread-mode is inside the composer', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'REPO' }) })
+    await m.settle()
+    const composer = m.app.one('[data-testid="thread-composer"]')
+    const mode = m.app.one('[data-testid="thread-mode"]')
+    expect(composer).toBeDefined()
+    expect(mode).toBeDefined()
+    expect(isDescendant(mode, composer as FakeNode)).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-4: WORKSPACE thread has no thread-mode in the composer', async () => {
+    const m = mountPage({ thread: threadDetail({ kind: 'WORKSPACE', repoId: null }) })
+    await m.settle()
+    expect(m.app.one('[data-testid="thread-composer"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-mode"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-8: a refused send follows the timeline after the send resolves', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, error: new Error('refused') }))
+    const m = mountPage({ followProbe: true, permissions: ['thread.message.send'], send })
+    await m.settle()
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-9: after onDecideApproval resolves, the timeline is followed', async () => {
+    const m = mountPage({ followProbe: true, reviewProbe: true, answerResult: { ok: true }, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    const button = m.app.one('[data-testid="review-decision-probe"]')
+    expect(button).toBeDefined()
+    await (button?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-10: after onAnswer resolves, the timeline is followed', async () => {
+    const m = mountPage({ followProbe: true, answerResult: { ok: true } })
+    await m.settle()
+    const button = m.app.one('[data-testid="timeline-answer-probe"]')
+    expect(button).toBeDefined()
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    await m.settle()
+    expect(m.answer).toHaveBeenCalledWith('q1', 'answer')
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-11: approval refusal still follows after decision settles', async () => {
+    const error = new Error('decision refused')
+    const m = mountPage({ followProbe: true, reviewProbe: true, answerResult: { ok: false, error }, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    await (m.app.one('[data-testid="review-decision-probe"]')?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-12: answer refusal still follows while onAnswer resolves void', async () => {
+    const m = mountPage({ followProbe: true, answerResult: { ok: false, error: new Error('answer refused') } })
+    await m.settle()
+    ;(m.app.one('[data-testid="timeline-answer-probe"]')?.props.onClick as (() => void) | undefined)?.()
+    await m.settle()
+    expect(m.answer).toHaveBeenCalledTimes(1)
+    expect(m.follow).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+  })
+
+  test('AC-13: send refusal without approval keeps its page error toast', async () => {
+    const send = jest.fn(async (): Promise<ThreadActionResult> => ({ ok: false, error: new Error('send refused') }))
+    const m = mountPage({ permissions: ['thread.message.send'], send })
+    await m.settle()
+    expect(typeAndEnter(m.app, 'hello')).toBe(true)
+    await m.settle()
+    expect(m.toasts.errors).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-14: answer refusal without approval keeps its page error toast', async () => {
+    const m = mountPage({ followProbe: true, answerResult: { ok: false, error: new Error('answer refused') } })
+    await m.settle()
+    ;(m.app.one('[data-testid="timeline-answer-probe"]')?.props.onClick as (() => void) | undefined)?.()
+    await m.settle()
+    expect(m.toasts.errors).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-15: approval decision forwards the controller result unchanged', async () => {
+    const result: ThreadActionResult = { ok: false, error: new Error('approval refused') }
+    const m = mountPage({ reviewProbe: true, answerResult: result, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    await (m.app.one('[data-testid="review-decision-probe"]')?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.decisionReturn()).toBe(result)
+    m.app.unmount()
+  })
+
+  test('AC-16: approval decision refusal does not add a page error toast', async () => {
+    const m = mountPage({ reviewProbe: true, answerResult: { ok: false, error: new Error('approval refused') }, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    await m.settle()
+    await (m.app.one('[data-testid="review-decision-probe"]')?.props.onClick as (() => Promise<void>) | undefined)?.()
+    expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
+  })
+})
 
 describe('US-010 spec panel placement and Ask interactions', () => {
   const withSpec = () => threadDetail({ worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
