@@ -1,0 +1,486 @@
+import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import * as Vue from 'vue'
+import type { Ref } from 'vue'
+import { useThreadFlowStatus, useThreadFlowStatusDriver } from '~/composables/useThreadFlowStatus'
+import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
+import { threadFlowStatus } from '~/lib/thread-flow-status'
+import type { ChatMessageDto } from '~/lib/thread-types'
+import { mountSetup } from '../helpers/mount-sfc'
+
+/**
+ * US-003: shared flow status (`useThreadFlowStatus`) and its lifecycle/timer refresh driver
+ * (`useThreadFlowStatusDriver`).
+ *
+ * Both composables read Nuxt auto-imports (`useState`, `useProjectPermissions`) and the shared
+ * `useThreadFlows` -> `useFleetFlows` -> `useApi` chain. The harness installs those globals the way
+ * the other composable specs in this folder do.
+ */
+
+const g = globalThis as Record<string, unknown>
+
+const flow = (overrides: Partial<FleetFlowDto> = {}): FleetFlowDto => ({
+  id: 'f1',
+  projectId: 'p1',
+  repoId: 'r1',
+  threadId: 't1',
+  entry: 'THREAD',
+  createdBy: { type: 'USER', id: 'u1' },
+  branch: 'main',
+  specSha: 'sha',
+  pinnedRunnerId: null,
+  roles: { reviewer: 'r', supervisor: 's' },
+  costCapUsd: '10',
+  spentUsd: '0.04',
+  state: 'RUNNING',
+  approval: null,
+  stopReason: null,
+  stopDetail: null,
+  endedAt: null,
+  createdAt: '2026-12-20T10:00:00Z',
+  features: [{
+    feature: 'feat-a',
+    specPath: '.nax/features/feat-a/spec.md',
+    branch: null,
+    dependsOn: [],
+    state: 'RUNNING',
+    currentStep: 'PLAN',
+    prNumber: null,
+    questionsJobId: null,
+    questions: null,
+    answers: null,
+    answeredAt: null,
+  }],
+  url: '',
+  ...overrides,
+})
+
+const page = (records: readonly FleetFlowDto[]) => ({
+  records: [...records],
+  total: records.length,
+  current: 1,
+  size: 20,
+  hasNext: false,
+  hasPrev: false,
+})
+
+const overview = (jobs: readonly FleetFlowJobDto[] = []) => ({
+  repo: null,
+  ticketRef: null,
+  jobs: [...jobs],
+  truncated: false,
+  unknownCostCount: 0,
+})
+
+interface Harness {
+  canRead: Ref<boolean>
+  get: jest.Mock
+  toast: { success: jest.Mock; error: jest.Mock }
+  useAppToast: jest.Mock
+}
+
+function install(options: { held?: boolean; get?: jest.Mock } = {}): Harness {
+  const store = new Map<string, unknown>()
+  const canRead = Vue.ref(options.held ?? true)
+  const get = options.get ?? jest.fn(async (path: string) =>
+    path.endsWith('/overview') ? overview() : page([flow()]))
+  const toast = { success: jest.fn(), error: jest.fn() }
+  const useAppToast = jest.fn(() => toast)
+  g.useState = (key: string, init: () => unknown) => {
+    if (!store.has(key)) store.set(key, Vue.ref(init()))
+    return store.get(key)
+  }
+  g.useApi = () => ({ $api: { get } })
+  g.useProjectPermissions = () => ({
+    permissions: Vue.computed(() => ({
+      has: (key: string) => key === 'fleet.flow.read' && canRead.value,
+      hasOwn: (key: string) => key === 'fleet.flow.read' && canRead.value,
+    })),
+  })
+  g.useAppToast = useAppToast
+  return { canRead, get, toast, useAppToast }
+}
+
+const listCalls = (get: jest.Mock): number =>
+  get.mock.calls.filter(([path]) => String(path).includes('/flows?')).length
+
+const settle = async (): Promise<void> => {
+  await jest.advanceTimersByTimeAsync(0)
+  await Vue.nextTick()
+}
+
+function mountDriver(
+  slug: string,
+  threadId: string,
+  messages: Ref<ChatMessageDto[]>,
+): { driver: { notifyFleetJob: () => void; notifyResync: () => void }; unmount: () => void } {
+  let driver: { notifyFleetJob: () => void; notifyResync: () => void } | undefined
+  const mounted = mountSetup(() => {
+    driver = useThreadFlowStatusDriver(slug, threadId, messages)
+  })
+  if (!driver) throw new Error('driver was not created')
+  return { driver, unmount: mounted.unmount }
+}
+
+afterEach(() => {
+  jest.useRealTimers()
+  delete g.useState
+  delete g.useApi
+  delete g.useProjectPermissions
+  delete g.useAppToast
+})
+
+describe('useThreadFlowStatus', () => {
+  test('AC-1: two consumers of one thread join one flow list read', async () => {
+    const threadId = 't-ac1'
+    let releaseList!: (value: unknown) => void
+    const get = jest.fn((path: string): Promise<unknown> => path.endsWith('/overview')
+      ? Promise.resolve(overview())
+      : new Promise((resolve) => { releaseList = resolve }))
+    const h = install({ get })
+    const first = useThreadFlowStatus('acme', threadId)
+    const second = useThreadFlowStatus('acme', threadId)
+
+    const one = first.refresh()
+    const two = second.refresh()
+    expect(listCalls(h.get)).toBe(1)
+
+    releaseList(page([flow()]))
+    await Promise.all([one, two])
+
+    expect(listCalls(h.get)).toBe(1)
+    expect(h.get).toHaveBeenCalledWith(`/projects/acme/flows?current=1&size=20&threadId=${threadId}`)
+    expect(first.status.value?.flowId).toBe('f1')
+    expect(second.status.value?.flowId).toBe('f1')
+  })
+
+  test('AC-2: status.flowId is the id threadFlowStatus selects from the loaded flows', async () => {
+    const threadId = 't-ac2'
+    const running = flow({ id: 'f1', state: 'RUNNING', createdAt: '2026-12-20T10:00:00Z' })
+    const done = flow({ id: 'f2', state: 'COMPLETED', createdAt: '2026-12-20T11:00:00Z' })
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([running, done]))
+    install({ get })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+
+    await refresh()
+
+    expect(status.value?.flowId).toBe('f1')
+    expect(status.value?.flowId).toBe(threadFlowStatus([running, done], [])?.flowId)
+  })
+
+  test('AC-3: refresh reads the overview of the selected flow', async () => {
+    const threadId = 't-ac3'
+    const running = flow({ id: 'f1', state: 'RUNNING', createdAt: '2026-12-20T10:00:00Z' })
+    const done = flow({ id: 'f2', state: 'COMPLETED', createdAt: '2026-12-20T11:00:00Z' })
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([running, done]))
+    install({ get })
+
+    await useThreadFlowStatus('acme', threadId).refresh()
+
+    expect(get).toHaveBeenCalledWith('/projects/acme/flows/f1/overview')
+  })
+
+  test('AC-4: a rejected overview keeps the selected flow with no current job', async () => {
+    const threadId = 't-ac4'
+    const running = flow({ id: 'f1', state: 'RUNNING' })
+    const get = jest.fn(async (path: string): Promise<unknown> => {
+      if (path.endsWith('/overview')) throw new Error('overview down')
+      return page([running])
+    })
+    install({ get })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+
+    await refresh()
+
+    expect(status.value?.flowId).toBe('f1')
+    expect(status.value?.currentJobId).toBeNull()
+  })
+
+  test('AC-5: a rejected flow list read leaves status null', async () => {
+    const threadId = 't-ac5'
+    let failList = false
+    const get = jest.fn(async (path: string): Promise<unknown> => {
+      if (path.endsWith('/overview')) return overview()
+      if (failList) throw new Error('list down')
+      return page([flow()])
+    })
+    install({ get })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+
+    await refresh()
+    expect(status.value).not.toBeNull()
+
+    failList = true
+    await refresh()
+
+    expect(status.value).toBeNull()
+  })
+
+  test('AC-6: a viewer without fleet.flow.read reads no flow list', async () => {
+    const threadId = 't-ac6'
+    const get = jest.fn(async (): Promise<unknown> => page([flow()]))
+    install({ get, held: false })
+
+    await useThreadFlowStatus('acme', threadId).refresh()
+
+    expect(listCalls(get)).toBe(0)
+  })
+
+  test('AC-16: a rejected overview leaves stepStartedAt null', async () => {
+    const threadId = 't-ac16'
+    const running = flow({ id: 'f1', state: 'RUNNING' })
+    const get = jest.fn(async (path: string): Promise<unknown> => {
+      if (path.endsWith('/overview')) throw new Error('overview down')
+      return page([running])
+    })
+    install({ get })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+
+    await refresh()
+
+    expect(status.value?.stepStartedAt).toBeNull()
+  })
+
+  test('AC-17: a rejected flow list read emits no toast', async () => {
+    const threadId = 't-ac17'
+    const get = jest.fn(async (): Promise<unknown> => { throw new Error('list down') })
+    const h = install({ get })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+
+    await refresh()
+
+    expect(status.value).toBeNull()
+    expect(h.useAppToast).not.toHaveBeenCalled()
+    expect(h.toast.error).not.toHaveBeenCalled()
+    expect(h.toast.success).not.toHaveBeenCalled()
+  })
+
+  test('AC-18: a viewer without fleet.flow.read has a null status', async () => {
+    const threadId = 't-ac18'
+    const h = install({ held: false })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+    status.value = threadFlowStatus([flow()], [])
+    expect(status.value).not.toBeNull()
+
+    await refresh()
+
+    expect(status.value).toBeNull()
+    expect(listCalls(h.get)).toBe(0)
+  })
+
+  test('AC-19: a viewer without fleet.flow.read reads no overview', async () => {
+    const threadId = 't-ac19'
+    const get = jest.fn(async (): Promise<unknown> => page([flow()]))
+    install({ get, held: false })
+
+    await useThreadFlowStatus('acme', threadId).refresh()
+
+    expect(get.mock.calls.filter(([path]) => String(path).endsWith('/overview'))).toHaveLength(0)
+  })
+})
+
+describe('useThreadFlowStatusDriver', () => {
+  test('AC-7: appending a system message triggers a refresh', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac7'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    expect(listCalls(get)).toBe(1)
+    get.mockClear()
+
+    messages.value = [...messages.value, { role: 'system', content: 'Flow f1 started.' } as ChatMessageDto]
+    await Vue.nextTick()
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
+  test('AC-8: three notifyFleetJob calls inside two seconds start one refresh in the window', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac8'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { driver, unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    driver.notifyFleetJob()
+    await jest.advanceTimersByTimeAsync(500)
+    driver.notifyFleetJob()
+    await jest.advanceTimersByTimeAsync(500)
+    driver.notifyFleetJob()
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+
+    await jest.advanceTimersByTimeAsync(1_000)
+    await settle()
+    expect(listCalls(get)).toBe(2)
+    unmount()
+  })
+
+  test('AC-9: notifyFleetJob on a stopped flow does not refresh', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac9'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow({ state: 'STOPPED' })]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { driver, unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value?.kind).toBe('stopped')
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    driver.notifyFleetJob()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(0)
+    unmount()
+  })
+
+  test('AC-10: notifyResync on a stopped flow refreshes', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac10'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow({ state: 'STOPPED' })]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { driver, unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value?.kind).toBe('stopped')
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    driver.notifyResync()
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
+  test('AC-11: a running flow refreshes every 20 seconds', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac11'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value?.kind).toBe('running')
+    get.mockClear()
+
+    await jest.advanceTimersByTimeAsync(20_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
+  test('AC-12: a done flow causes no refresh over 60 seconds', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac12'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow({ state: 'COMPLETED' })]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value?.kind).toBe('done')
+    get.mockClear()
+
+    await jest.advanceTimersByTimeAsync(60_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(0)
+    unmount()
+  })
+
+  test('AC-13: after unmount advancing 60 seconds causes no refresh', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac13'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value?.kind).toBe('running')
+    get.mockClear()
+    unmount()
+
+    await jest.advanceTimersByTimeAsync(60_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(0)
+  })
+
+  test('AC-14: gaining fleet.flow.read after mount triggers a refresh', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac14'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    const h = install({ get, held: false })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(listCalls(get)).toBe(0)
+
+    h.canRead.value = true
+    await Vue.nextTick()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
+  test('AC-15: losing fleet.flow.read clears the status', async () => {
+    jest.useFakeTimers()
+    const threadId = 't-ac15'
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    const h = install({ get, held: true })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('acme', threadId)
+    const { unmount } = mountDriver('acme', threadId, messages)
+
+    await settle()
+    expect(status.value?.kind).toBe('running')
+
+    h.canRead.value = false
+    await Vue.nextTick()
+
+    expect(status.value).toBeNull()
+    unmount()
+  })
+})
