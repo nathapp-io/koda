@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T11:54:08.515Z",
+  "updatedAt": "2026-12-20T12:05:26.894Z",
   "userStories": [
     {
       "id": "US-001",
@@ -541,14 +541,17 @@
         "backward-compatibility"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard menu extension, but creator/manager/archive/session visibility and cap/archive actions are security-sensitive and must retain their gates."
+        "reasoning": "Standard menu extension, but creator/manager/archive/session visibility and cap/archive actions are security-sensitive and must retain their gates.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadControls.vue",
@@ -561,7 +564,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "28ea670624c26169bb8a51dcb2a86f749b9fad61"
     },
     {
       "id": "US-010",
