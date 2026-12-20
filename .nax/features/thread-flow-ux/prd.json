@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T11:43:13.430Z",
+  "updatedAt": "2026-12-20T11:54:08.515Z",
   "userStories": [
     {
       "id": "US-001",
@@ -484,14 +484,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Localized component rendering using an upstream pure parser; fields stay interpolation-only and existing unparsed behavior is pinned."
+        "reasoning": "Localized component rendering using an upstream pure parser; fields stay interpolation-only and existing unparsed behavior is pinned.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadMessage.vue",
@@ -510,7 +513,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8e6e329f929edc4d0183b08370e26b126835445e"
     },
     {
       "id": "US-009",
