@@ -82,7 +82,7 @@ const liveFlow = computed(() => worktrees.value.some(worktree => flowRecords.val
 const invalidCapRepos = computed(() => new Set(worktrees.value.filter(worktree => !isValidBundleCap(caps[worktree.repoId] ?? 10)).map(worktree => worktree.repoId)))
 const startBlocked = computed(() => step.value === 'start' && (liveFlow.value || invalidCapRepos.value.size > 0))
 const blockedReason = computed<null | 'archived' | 'sessionOther' | 'sessionAgent' | 'permission' | 'liveFlow' | 'capInvalid'>(() => {
-  if (busy.value || worktrees.value.length === 0 || (started.value && liveFlow.value)) return null
+  if (busy.value || worktrees.value.length === 0 || showStarted.value) return null
   if (archived.value) return 'archived'
   // #702 W-L7: a null requester is an agent's own session (the API maps a non-USER requester away), not a person's.
   if (step.value === 'publish' && !ownsLiveSession.value) return liveSessionRequester.value === null ? 'sessionAgent' : 'sessionOther'
@@ -161,9 +161,10 @@ async function recordStarted(result: unknown): Promise<void> {
 /**
  * US-013: once this bar has started its flows and one of them is still live, it names the flow's state (the short
  * status line the strip shares) instead of offering a disabled start control. Without a page status it keeps its
- * own started note.
+ * own started note. Branch fix B8: the started line belongs to the start step only — new unpublished work switches
+ * the bar back to Publish, which must stay available while the started flow is live.
  */
-const showStarted = computed(() => started.value && liveFlow.value)
+const showStarted = computed(() => started.value && liveFlow.value && step.value === 'start')
 const startedLine = computed(() => {
   const status = props.flowStatus ?? null
   return t(status === null ? 'fleet.threads.specPanel.bar.started' : flowStatusShortKey(status.kind))

@@ -4,7 +4,7 @@ import { useFleetFlows } from '~/composables/useFleetFlows'
 import { useThreadFlows } from '~/composables/useThreadFlows'
 import { threadFlowStatus } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
-import type { FleetFlowJobDto } from '~/lib/fleet-flows'
+import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
 import type { ChatMessageDto } from '~/lib/thread-types'
 
 /** The key a viewer needs before its flow status may be read. */
@@ -15,8 +15,14 @@ const COALESCE_MS = 2_000
 const POLL_MS = 20_000
 const POLLING_KINDS: readonly string[] = ['running', 'needs', 'waiting_merge']
 
+/** A status read's shared list identity, so a refresh after a write does not join a read of the replaced list. */
+interface InflightRead {
+  promise: Promise<void>
+  source: FleetFlowDto[]
+}
+
 /** Per thread, so two consumers of one thread join one flow list and overview read. */
-const inflight = new Map<string, Promise<void>>()
+const inflight = new Map<string, InflightRead>()
 /** Per thread, bumped when a read must no longer commit (its permission was revoked). */
 const generations = new Map<string, number>()
 
@@ -39,7 +45,7 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
   const fleetFlows = useFleetFlows(slug)
   const { permissions } = useProjectPermissions(slug)
 
-  async function read(generation: number): Promise<void> {
+  async function read(generation: number, entry: InflightRead): Promise<void> {
     const stale = (): boolean => generationOf(key) !== generation
     if (!permissions.value.has(FLOW_READ)) {
       status.value = null
@@ -48,9 +54,11 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
     await threadFlows.load()
     if (stale()) return
     const flows = threadFlows.records.value
+    // The overview read belongs to this exact list snapshot; a concurrent write replaces the array.
+    entry.source = flows
     const base = threadFlowStatus(flows, [])
     if (base === null) {
-      if (!stale() && permissions.value.has(FLOW_READ)) status.value = null
+      if (!stale() && permissions.value.has(FLOW_READ) && threadFlows.records.value === flows) status.value = null
       return
     }
     let jobs: FleetFlowJobDto[] = []
@@ -61,17 +69,29 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
       jobs = []
     }
     if (stale() || !permissions.value.has(FLOW_READ)) return
+    // Branch fix B6: a start or another load replaced the source records while the overview was pending. Never
+    // commit the old list's status; queue a fresh read over the replacement.
+    if (threadFlows.records.value !== flows) {
+      void refresh()
+      return
+    }
     status.value = threadFlowStatus(flows, jobs)
   }
 
   function refresh(): Promise<void> {
+    const source = threadFlows.records.value
     const pending = inflight.get(key)
-    if (pending) return pending
+    if (pending !== undefined && pending.source === source) return pending.promise
+    // Branch fix B6: a pending read captured records that a successful start has since replaced; it must not be
+    // reused as the answer for the newer list (its delayed overview would commit the pre-start status).
+    if (pending !== undefined) invalidate(key)
     const generation = generationOf(key)
-    const request: Promise<void> = read(generation).finally(() => {
-      if (inflight.get(key) === request) inflight.delete(key)
+    const entry: InflightRead = { source, promise: Promise.resolve() }
+    const request: Promise<void> = read(generation, entry).finally(() => {
+      if (inflight.get(key)?.promise === request) inflight.delete(key)
     })
-    inflight.set(key, request)
+    entry.promise = request
+    inflight.set(key, entry)
     return request
   }
 

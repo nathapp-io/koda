@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
+import { createThreadNeedsYouState, type ThreadNeedsYouState } from '~/composables/useThreadNeedsYouState'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { NeedsYouItem } from '~/lib/thread-needs-you'
 import type { ThreadApprovalDecision, ThreadDetailDto, ThreadWebTrust } from '~/lib/thread-types'
@@ -12,16 +13,32 @@ const props = defineProps<{
   canAnswer: boolean
   isCreator: boolean
   decide: (id: string, decision: ThreadApprovalDecision, webTrust?: ThreadWebTrust) => Promise<ThreadActionResult>
+  /** Branch fix B3: page-owned state so paging and a responsive placement switch keep drafts and position. */
+  state?: ThreadNeedsYouState
 }>()
 const emit = defineEmits<{ (event: 'answer', requestId: string, text: string): void }>()
 const { t } = useI18n()
-const index = ref(0)
-watch(() => props.items.length, length => { index.value = length === 0 ? 0 : Math.min(index.value, length - 1) })
+const state = props.state ?? createThreadNeedsYouState()
+const index = state.index
+watch(() => props.items.length, length => { index.value = length === 0 ? 0 : Math.min(index.value, length - 1) }, { immediate: true })
 const visibleItems = computed(() => props.mode === 'one'
   ? props.items.slice(index.value, index.value + 1)
   : props.items)
 const reviewActions = computed(() => props.thread.pendingActions ?? [])
 const reviewApprovals = computed(() => props.thread.pendingApprovals ?? [])
+const activeJobKey = computed(() => props.thread.activeJob?.id ?? '')
+watch(activeJobKey, () => { index.value = 0 })
+const draftKey = (requestId: string): string => `${activeJobKey.value}:${requestId}`
+const draftFor = (requestId: string): string => state.drafts[draftKey(requestId)] ?? ''
+function setDraft(requestId: string, text: string): void {
+  state.drafts[draftKey(requestId)] = text
+}
+function itemKey(item: NeedsYouItem): string {
+  const job = activeJobKey.value
+  if (item.kind === 'question') return `question:${job}:${item.question.requestId}`
+  if (item.kind === 'flow_questions') return `flow_questions:${job}:${item.flowId}`
+  return `review:${job}`
+}
 function onAnswer(requestId: string, text: string): void {
   emit('answer', requestId, text)
 }
@@ -42,7 +59,7 @@ function onAnswer(requestId: string, text: string): void {
     </div>
     <div
       v-for="(item, itemIndex) in visibleItems"
-      :key="item.kind + ':' + (item.kind === 'question' ? item.question.requestId : item.kind === 'flow_questions' ? item.flowId : 'review')"
+      :key="itemKey(item)"
       :id="itemIndex === 0 ? 'needs-you-first' : undefined"
       :tabindex="itemIndex === 0 ? -1 : undefined"
       class="min-w-0"
@@ -51,6 +68,8 @@ function onAnswer(requestId: string, text: string): void {
         v-if="item.kind === 'question'"
         :question="item.question"
         :can-answer="props.canAnswer"
+        :draft="draftFor(item.question.requestId)"
+        @update:draft="text => setDraft(item.question.requestId, text)"
         @answer="onAnswer"
       />
       <FleetThreadsThreadReview

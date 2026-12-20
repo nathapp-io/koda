@@ -1874,7 +1874,8 @@
         "viewJob": "View job",
         "goToIt": "Go to it",
         "openFlow": "Open flow",
-        "cost": "Flow ${spent} / ${cap}"
+        "cost": "Flow ${spent} / ${cap}",
+        "stages": "Flow stages"
       },
       "history": {
         "personal": "Personal · Only me",

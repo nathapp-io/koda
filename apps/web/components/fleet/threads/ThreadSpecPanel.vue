@@ -29,7 +29,7 @@ import type { FlowStatusKind } from '~/lib/thread-flow-status'
  * open); the panel reports changes to them so the page can keep them. Both are optional: alone, the panel keeps its
  * own state.
  */
-const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null } }>(), { collapsible: false, collapsed: false })
+const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null } }>(), { collapsible: false, collapsed: false, flowAllRepos: false })
 const emit = defineEmits<{
   (event: 'ask', quote: string): void
   (event: 'update:repoId', repoId: string | null): void
@@ -220,7 +220,7 @@ function chooseWorktree(repoId: string): void {
     <div v-else role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-flow">
       <!-- US-013: the page's auto-approve card sits above the thread's flows, in the Flow tab only. -->
       <slot name="flow" />
-      <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" :repo-id="selected?.repoId" />
+      <FleetThreadsThreadFlowsPanel :slug="props.slug" :thread-id="props.thread.id" :repo-id="props.flowAllRepos ? undefined : selected?.repoId" />
     </div>
 
     </div>
@@ -228,6 +228,7 @@ function chooseWorktree(repoId: string): void {
       <slot name="bar" />
     </div>
     <div v-if="collapsible && collapsed" class="flex flex-col items-center gap-2 py-2" data-testid="thread-panel-rail">
+      <Button type="button" size="sm" variant="outline" data-testid="thread-panel-rail-expand" :aria-label="t('fleet.threads.panel.expand')" :aria-expanded="false" @click="expandPanel">{{ t('fleet.threads.panel.expand') }}</Button>
       <Button v-if="(rail?.needsYou ?? 0) > 0" type="button" size="sm" variant="outline" data-testid="thread-panel-needs-you" :aria-label="t('fleet.threads.panel.needsYou')" @click="expandPanel">{{ rail?.needsYou }}</Button>
       <Button v-if="rail?.todo" type="button" size="sm" variant="outline" :aria-label="t('fleet.threads.panel.todo')" @click="expandPanel">{{ rail.todo.done }}/{{ rail.todo.total }}</Button>
       <Button v-if="rail?.flowKind" type="button" size="sm" variant="outline" :aria-label="t('fleet.threads.panel.flow')" @click="expandPanel">{{ t(flowStatusShortKey(rail.flowKind)) }}</Button>

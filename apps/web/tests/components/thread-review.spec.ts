@@ -331,6 +331,27 @@ describe('thread review', () => {
     app.unmount()
   })
 
+  test('B3: unmounting the review during Approve all does not stop the batch', async () => {
+    let releaseFirst: (value: unknown) => void = () => undefined
+    const decide = jest.fn((id: string) => id === 'r1'
+      ? new Promise((resolve) => { releaseFirst = resolve })
+      : Promise.resolve({ ok: true }))
+    const m = setup({ actions: [], decide, approvals: [approval, { ...approval, requestId: 'r2' }] })
+    await m.click('review-all')
+    const confirm = m.one('review-confirm')
+    expect(confirm).toBeDefined()
+    const running = (confirm?.props.onClick as () => Promise<void>)()
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(decide.mock.calls).toEqual([['r1', 'allow']])
+
+    m.app.unmount()
+    releaseFirst({ ok: true })
+    await running
+    await m.settle()
+
+    expect(decide.mock.calls).toEqual([['r1', 'allow'], ['r2', 'allow']])
+  })
+
   test('stops at a refusal and does not send the following request', async () => {
     const { app, click, submit, decide } = setup()
     submit.mockRejectedValueOnce(new Error('refused'))

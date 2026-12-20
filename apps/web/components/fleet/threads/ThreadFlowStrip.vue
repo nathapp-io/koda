@@ -54,7 +54,7 @@ const next = (): string | null => {
 
 <template>
   <section v-if="status" data-testid="thread-flow-strip" class="shrink-0 rounded-lg border border-border bg-card p-3 text-sm">
-    <div class="mb-2 flex items-center gap-2" aria-label="Flow stages">
+    <div class="mb-2 flex items-center gap-2" :aria-label="t('fleet.threads.flowStrip.stages')">
       <span v-for="stage in status.stages" :key="stage.stage" :aria-current="['current', 'failed', 'waiting'].includes(stage.state) ? 'step' : undefined" class="rounded-full border border-border px-2 py-0.5 text-xs">
         {{ t(`fleet.flows.step.${stage.stage}`) }}
       </span>

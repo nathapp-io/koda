@@ -1874,7 +1874,8 @@
         "viewJob": "查看任务",
         "goToIt": "前往处理",
         "openFlow": "打开流程",
-        "cost": "流程费用 ${spent} / ${cap}"
+        "cost": "流程费用 ${spent} / ${cap}",
+        "stages": "流程阶段"
       },
       "history": {
         "personal": "个人 · 仅自己可见",

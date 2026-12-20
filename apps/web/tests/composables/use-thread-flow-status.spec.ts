@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import type { Ref } from 'vue'
 import { useThreadFlowStatus, useThreadFlowStatusDriver } from '~/composables/useThreadFlowStatus'
+import { useThreadFlows } from '~/composables/useThreadFlows'
 import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
 import { threadFlowStatus } from '~/lib/thread-flow-status'
 import type { ChatMessageDto } from '~/lib/thread-types'
@@ -278,6 +279,119 @@ describe('useThreadFlowStatus', () => {
     await useThreadFlowStatus('acme', threadId).refresh()
 
     expect(get.mock.calls.filter(([path]) => String(path).endsWith('/overview'))).toHaveLength(0)
+  })
+
+  const flush = async (): Promise<void> => {
+    for (let i = 0; i < 12; i += 1) await Promise.resolve()
+    await Vue.nextTick()
+  }
+
+  test('B7: a live flow on page two is selected and counted', async () => {
+    const threadId = 't-b7'
+    const completed = Array.from({ length: 20 }, (_, index) => flow({
+      id: `done-${index}`, state: 'COMPLETED', createdAt: `2026-12-20T10:${String(index).padStart(2, '0')}:00Z`,
+    }))
+    const olderLive = flow({ id: 'live-old', state: 'RUNNING', createdAt: '2026-12-19T10:00:00Z' })
+    const secondLive = flow({ id: 'live-older', state: 'WAITING_ANSWER', createdAt: '2026-12-19T09:00:00Z' })
+    const get = jest.fn(async (path: string): Promise<unknown> => {
+      if (path.endsWith('/overview')) return overview()
+      if (path.includes('current=2')) {
+        return { records: [olderLive, secondLive], total: 22, current: 2, size: 20, hasNext: false, hasPrev: true }
+      }
+      return { records: completed, total: 22, current: 1, size: 20, hasNext: true, hasPrev: false }
+    })
+    install({ get })
+    const { status, refresh } = useThreadFlowStatus('acme', threadId)
+
+    await refresh()
+
+    expect(get).toHaveBeenCalledWith(`/projects/acme/flows?current=2&size=20&threadId=${threadId}`)
+    expect(get).toHaveBeenCalledWith('/projects/acme/flows/live-old/overview')
+    expect(status.value?.flowId).toBe('live-old')
+    expect(status.value?.kind).toBe('running')
+    expect(status.value?.liveCount).toBe(2)
+  })
+
+  test('B6: a start replacing the list during a pending overview starts a fresh read and blocks the old commit', async () => {
+    const threadId = 't-b6-race'
+    const oldFlow = flow({ id: 'f-old', state: 'RUNNING', createdAt: '2026-12-20T10:00:00Z' })
+    const newFlow = flow({ id: 'f-new', state: 'RUNNING', createdAt: '2026-12-20T11:00:00Z', repoId: 'r2' })
+    const lists = [page([oldFlow]), page([newFlow])]
+    const overviews = new Map<string, Array<(value: unknown) => void>>()
+    const get = jest.fn((path: string): Promise<unknown> => {
+      if (path.endsWith('/overview')) {
+        return new Promise((resolve) => {
+          const pending = overviews.get(path) ?? []
+          pending.push(resolve)
+          overviews.set(path, pending)
+        })
+      }
+      return Promise.resolve(lists.shift() ?? page([newFlow]))
+    })
+    install({ get })
+    const state = useThreadFlowStatus('acme', threadId)
+    const release = (path: string, value: unknown): void => {
+      const pending = overviews.get(path)
+      expect(pending?.length).toBeGreaterThan(0)
+      for (const resolve of pending?.splice(0) ?? []) resolve(value)
+    }
+
+    const first = state.refresh()
+    await flush()
+    expect(get).toHaveBeenCalledWith('/projects/acme/flows/f-old/overview')
+
+    useThreadFlows('acme', threadId).recordCreated(newFlow)
+    const second = state.refresh()
+    await flush()
+    expect(listCalls(get)).toBe(2)
+    expect(get).toHaveBeenCalledWith('/projects/acme/flows/f-new/overview')
+
+    release('/projects/acme/flows/f-new/overview', overview())
+    await second
+    await flush()
+    expect(state.status.value?.flowId).toBe('f-new')
+
+    release('/projects/acme/flows/f-old/overview', overview())
+    await first
+    await flush()
+    expect(state.status.value?.flowId).toBe('f-new')
+  })
+
+  test('B6: a list replacement during a pending overview queues its own fresh read', async () => {
+    const threadId = 't-b6-queue'
+    const oldFlow = flow({ id: 'f-old', state: 'RUNNING', createdAt: '2026-12-20T10:00:00Z' })
+    const newFlow = flow({ id: 'f-new', state: 'STOPPED', createdAt: '2026-12-20T11:00:00Z', repoId: 'r2' })
+    const lists = [page([oldFlow]), page([newFlow])]
+    const overviews = new Map<string, Array<(value: unknown) => void>>()
+    const get = jest.fn((path: string): Promise<unknown> => {
+      if (path.endsWith('/overview')) {
+        return new Promise((resolve) => {
+          const pending = overviews.get(path) ?? []
+          pending.push(resolve)
+          overviews.set(path, pending)
+        })
+      }
+      return Promise.resolve(lists.shift() ?? page([newFlow]))
+    })
+    install({ get })
+    const state = useThreadFlowStatus('acme', threadId)
+    const release = (path: string, value: unknown): void => {
+      for (const resolve of overviews.get(path)?.splice(0) ?? []) resolve(value)
+    }
+
+    const first = state.refresh()
+    await flush()
+    useThreadFlows('acme', threadId).recordCreated(newFlow)
+    release('/projects/acme/flows/f-old/overview', overview())
+    await first
+    await flush()
+
+    expect(listCalls(get)).toBe(2)
+    expect(get).toHaveBeenCalledWith('/projects/acme/flows/f-new/overview')
+    release('/projects/acme/flows/f-new/overview', overview())
+    await flush()
+    expect(state.status.value?.flowId).toBe('f-new')
+    expect(state.status.value?.kind).toBe('stopped')
   })
 })
 

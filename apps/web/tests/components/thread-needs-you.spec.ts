@@ -2,21 +2,30 @@ import { describe, expect, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { mountSfc, loadSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { createThreadNeedsYouState } from '~/composables/useThreadNeedsYouState'
+import type { ThreadNeedsYouState } from '~/composables/useThreadNeedsYouState'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import type { NeedsYouItem } from '~/lib/thread-needs-you'
 
 const file = webFile('components', 'fleet', 'threads', 'ThreadNeedsYou.vue')
+const questionFile = webFile('components', 'fleet', 'threads', 'ThreadQuestionCard.vue')
 const thread = { id: 't1', pendingQuestion: null, pendingActions: [], pendingApprovals: [] } as unknown as ThreadDetailDto
-function mount(mode: 'section' | 'one', items: NeedsYouItem[]): Mounted {
+function mount(mode: 'section' | 'one', items: NeedsYouItem[], options: { realQuestion?: boolean; state?: ThreadNeedsYouState } = {}): Mounted {
+  const question = options.realQuestion === true
+    ? loadSfc(questionFile, { useI18n: () => enI18n() })
+    : { props: ['question', 'canAnswer'], template: '<div data-testid="question-item">question</div>' }
   return mountSfc(file, {
-    props: { slug: 'acme', thread, items, mode, canAnswer: true, isCreator: true, decide: async () => ({ ok: true }) },
+    props: {
+      slug: 'acme', thread, items, mode, canAnswer: true, isCreator: true, decide: async () => ({ ok: true }),
+      ...(options.state === undefined ? {} : { state: options.state }),
+    },
     components: {
       ...uiStubs,
-      ThreadQuestionCard: { props: ['question', 'canAnswer'], template: '<div data-testid="question-item">question</div>' },
-      FleetThreadsThreadQuestionCard: { props: ['question', 'canAnswer'], template: '<div data-testid="question-item">question</div>' },
+      ThreadQuestionCard: question,
+      FleetThreadsThreadQuestionCard: question,
       ThreadReview: { props: ['actions', 'approvals', 'isCreator', 'canAnswer', 'decide'], template: '<div data-testid="review-item">review</div>' },
       FleetThreadsThreadReview: { props: ['actions', 'approvals', 'isCreator', 'canAnswer', 'decide'], template: '<div data-testid="review-item">review</div>' },
       NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
@@ -30,6 +39,12 @@ const flow: NeedsYouItem = { kind: 'flow_questions', count: 2, flowId: 'flow-id'
 const click = (node: FakeNode): void => { (node.props.onClick as () => void)() }
 
 describe('ThreadNeedsYou', () => {
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 4; i += 1) {
+      await new Promise((resolve) => { setImmediate(resolve) })
+      await Vue.nextTick()
+    }
+  }
   test('AC-5: section mode with no items renders nothing', () => {
     expect(mount('section', []).text()).toBe('')
   })
@@ -59,6 +74,31 @@ describe('ThreadNeedsYou', () => {
     const app = mount('section', [question])
     const wrapper = app.find('div').find(node => node.props.id === 'needs-you-first')
     expect(wrapper?.props.tabindex).toBe(-1)
+  })
+  test('B3: a typed answer survives paging away, back, and a remount with the shared state', async () => {
+    const secondQuestion: NeedsYouItem = { kind: 'question', question: { requestId: 'q2', text: 'Q2?', expiresAt: '' } }
+    const state = createThreadNeedsYouState()
+    const app = mount('one', [question, secondQuestion], { realQuestion: true, state })
+    const firstInput = app.one('[data-testid="thread-answer-input"]')
+    expect(firstInput).toBeDefined()
+    ;(firstInput?.props['onUpdate:modelValue'] as (value: string) => void)('half typed')
+    await settle()
+
+    click(app.one('[data-testid="needs-you-next"]') as FakeNode)
+    await settle()
+    expect(app.text()).toContain('2 of 2')
+    const secondInput = app.one('[data-testid="thread-answer-input"]')
+    expect(secondInput).toBeDefined()
+    expect(String(secondInput?.props['model-value'] ?? '')).toBe('')
+
+    click(app.one('[data-testid="needs-you-prev"]') as FakeNode)
+    await settle()
+    expect(app.one('[data-testid="thread-answer-input"]')?.props['model-value']).toBe('half typed')
+    app.unmount()
+
+    const remounted = mount('one', [question, secondQuestion], { realQuestion: true, state })
+    expect(remounted.one('[data-testid="thread-answer-input"]')?.props['model-value']).toBe('half typed')
+    remounted.unmount()
   })
   test('AC-13: every en needsYou key has a non-empty zh value', () => {
     type JsonObject = Record<string, unknown>

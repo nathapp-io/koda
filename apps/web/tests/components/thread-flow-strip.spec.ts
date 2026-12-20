@@ -197,4 +197,25 @@ describe('ThreadFlowStrip (US-005)', () => {
     expect(app.text()).toContain('Flow $0.04 / $10')
     app.unmount()
   })
+  test('B12: the stage group accessible name is translated', () => {
+    const app = mount(status())
+    const group = app.find('div').find(node => String(node.props.class ?? '').includes('mb-2'))
+    expect(group?.props['aria-label']).toBe(enI18n().t('fleet.threads.flowStrip.stages'))
+    expect(group?.props['aria-label']).toBe('Flow stages')
+    app.unmount()
+
+    type Tree = Record<string, unknown>
+    const zh = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/zh.json'), 'utf8')) as Tree
+    const zhT = (key: string): string =>
+      key.split('.').reduce<unknown>((node, part) => (node as Tree | undefined)?.[part], zh) as string
+    const zhApp = mountSfc(file, {
+      components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
+      globals: { ...Vue, useI18n: () => ({ t: zhT }) },
+      props: { slug: 'acme', status: status() },
+    })
+    const zhGroup = zhApp.find('div').find(node => String(node.props.class ?? '').includes('mb-2'))
+    expect(zhGroup?.props['aria-label']).toBe('流程阶段')
+    expect(zhGroup?.props['aria-label']).not.toBe('Flow stages')
+    zhApp.unmount()
+  })
 })

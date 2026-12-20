@@ -709,4 +709,26 @@ describe('US-013 ThreadSpecApprovalBar start contract', () => {
     expect(focusStart?.()).toBe(false)
     app.unmount()
   })
+
+  test('B8: a started flow with new unpublished work restores the publish action', async () => {
+    const flowRecords = Vue.ref<Array<{ id: string; state: string; repoId?: string }>>([])
+    const recordCreated = jest.fn((created: { id: string; repoId?: string; state: string }) => { flowRecords.value = [created] })
+    const rows = [wt('r1')]
+    const { app, setThread } = await mount({
+      rows, flowRecords, recordCreated, response: [liveFlow()], flowStatus: { kind: 'running' },
+    })
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(app.one('[data-testid="bundle-started"]')).toBeDefined()
+    expect(app.one('[data-testid="bundle-action"]')).toBeUndefined()
+
+    setThread(thread([wt('r1', { writtenPaths: ['spec.md'] })]))
+    await settle()
+
+    expect(app.one('[data-testid="bundle-started"]')).toBeUndefined()
+    const publish = app.one('[data-testid="bundle-action"]')
+    expect(publish).toBeDefined()
+    expect(app.textOf(publish as FakeNode)).toBe('Publish specs')
+    expect(publish?.props.disabled).toBe(false)
+    app.unmount()
+  })
 })

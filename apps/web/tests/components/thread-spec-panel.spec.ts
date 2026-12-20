@@ -5,7 +5,9 @@ import * as Vue from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { useThreadPanelState } from '~/composables/useThreadPanelState'
 import { lineDiff } from '~/lib/nax-config-diff'
+import type { FleetFlowDto } from '~/lib/fleet-flows'
 import type { ThreadDetailDto, ThreadSpecVersionSummary, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -169,9 +171,21 @@ interface PanelMount {
   markdown: Array<{ content: string; slug?: string }>
 }
 
-async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean; flowSlot?: boolean } = {}): Promise<PanelMount> {
+async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; realFlowsPanel?: boolean; flows?: FleetFlowDto[]; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean; flowSlot?: boolean } = {}): Promise<PanelMount> {
   const api = fakeApi(options.specs ?? { r1: appSpec(), r2: libSpec() })
   const markdown: Array<{ content: string; slug?: string }> = []
+  const realFlowsPanel = options.realFlowsPanel === true
+    ? loadSfc(webFile('components', 'fleet', 'threads', 'ThreadFlowsPanel.vue'), {
+        useI18n: () => enI18n(),
+        useProjectPermissions: () => ({
+          permissions: Vue.computed(() => ({ has: (key: string) => key === 'fleet.flow.read', hasOwn: () => false })),
+        }),
+      }, {
+        '~/composables/useThreadFlows': {
+          useThreadFlows: () => ({ records: Vue.ref(options.flows ?? []), load: async () => undefined, clear: () => undefined }),
+        },
+      })
+    : flowsPanelStub as unknown
   const app = mountSfc(panelFile, {
     props: {
       slug: SLUG,
@@ -180,6 +194,7 @@ async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<st
       ...(options.tab === undefined ? {} : { tab: options.tab }),
       ...(options.collapsible === undefined ? {} : { collapsible: options.collapsible }),
       ...(options.collapsed === undefined ? {} : { collapsed: options.collapsed }),
+      ...(options.flowAllRepos === undefined ? {} : { flowAllRepos: options.flowAllRepos }),
       ...(options.rail === undefined ? {} : { rail: options.rail }),
     },
     slots: {
@@ -189,7 +204,7 @@ async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<st
     components: {
       ...uiStubs,
       FleetNativeSelect: loadSfc(selectFile),
-      FleetThreadsThreadFlowsPanel: flowsPanelStub as unknown,
+      FleetThreadsThreadFlowsPanel: realFlowsPanel,
     },
     alias: {
       '~/lib/thread-markdown': {
@@ -672,6 +687,65 @@ describe('US-009 ThreadSpecPanel', () => {
 
     expect(app.one('[data-testid="thread-spec-panel"]')).toBeUndefined()
     expect(api.calls).toEqual([])
+    app.unmount()
+  })
+
+  test('B2: a collapsed panel with no rail badges still offers an accessible expand control', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: jest.fn(() => 'collapsed'), setItem: jest.fn() },
+    })
+    try {
+      const restored = Vue.effectScope().run(() => useThreadPanelState('t-b2'))
+      expect(restored?.collapsed.value).toBe(true)
+      const { app } = await mountPanel({ collapsible: true, collapsed: restored?.collapsed.value })
+      expect(app.one('[data-testid="thread-panel-rail"]')).toBeDefined()
+      expect(app.one('[data-testid="thread-panel-needs-you"]')).toBeUndefined()
+      expect(app.one('[data-testid="thread-panel-todo"]')).toBeUndefined()
+      expect(app.one('[data-testid="thread-panel-flow"]')).toBeUndefined()
+
+      const expand = app.one('[data-testid="thread-panel-rail-expand"]')
+      expect(expand).toBeDefined()
+      expect(expand?.props['aria-label']).toBe(enI18n().t('fleet.threads.panel.expand'))
+      expect(app.textOf(expand as FakeNode)).toBe(enI18n().t('fleet.threads.panel.expand'))
+
+      await click(expand)
+      expect(app.emitted('update:collapsed')).toEqual([[false]])
+      app.setProps({ collapsed: false })
+      await settle()
+      expect(app.one('[data-testid="thread-panel-toggle"]')?.props['aria-expanded']).toBe(true)
+      app.unmount()
+    } finally {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'localStorage')
+      else Object.defineProperty(globalThis, 'localStorage', descriptor)
+    }
+  })
+
+  test('B5: flowAllRepos lists every flow of a multi-repository thread while the default scopes to the worktree', async () => {
+    const flowRecord = (id: string, repoId: string): FleetFlowDto => ({
+      id, projectId: 'p1', repoId, threadId: THREAD_ID, entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' },
+      branch: 'main', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'r', supervisor: 's' }, costCapUsd: '10',
+      spentUsd: '0', state: 'RUNNING', approval: null, stopReason: null, stopDetail: null, endedAt: null,
+      createdAt: '2026-12-18T00:00:00.000Z', features: [], url: '',
+    })
+    const two = thread([
+      worktree({ id: 'tw1', repoId: 'r1', repo: 'acme/app', latestSpecVersion: 2, latestSpecSha256: DRAFT_SHA, publishedSpecSha256: PUBLISHED_SHA }),
+      worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', latestSpecVersion: 1, latestSpecSha256: 'c'.repeat(64) }),
+    ])
+    const { app } = await mountPanel({
+      thread: two, tab: 'flow', realFlowsPanel: true, flows: [flowRecord('f1', 'r1'), flowRecord('f2', 'r2')],
+    })
+    const links = (): unknown[] => app.find('[data-stub="nuxt-link"]').map(node => node.props.to)
+    expect(links()).toEqual(['/web/flows/f1'])
+
+    app.setProps({ flowAllRepos: true })
+    await settle()
+    expect(links()).toEqual(['/web/flows/f1', '/web/flows/f2'])
+
+    app.setProps({ flowAllRepos: false })
+    await settle()
+    expect(links()).toEqual(['/web/flows/f1'])
     app.unmount()
   })
 })

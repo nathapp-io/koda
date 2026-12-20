@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { revealInvisible } from '~/lib/reveal-invisible'
 import type { ThreadActionResult } from '~/lib/thread-controller'
@@ -23,8 +23,6 @@ const completed = ref(new Set<string>())
 const sending = ref(false)
 const failed = ref(false)
 const confirmation = ref<string[] | null>(null)
-let mounted = true
-onBeforeUnmount(() => { mounted = false })
 
 // Keep each permission card mounted across navigation so delivery acknowledgements and retries survive.
 interface Card { approve: () => Promise<boolean>; available: boolean }
@@ -100,15 +98,16 @@ async function cancelReview() {
 
 async function approveAll() {
   if (!valid.value || sending.value || !confirmation.value) return
-  const batch = eligible.value.slice()
+  // Branch fix B3: capture each request's card before the loop so leaving the review (or moving it to the other
+  // placement) does not abort the batch when the old component tree unmounts.
+  const batch = eligible.value.map(row => ({ row, card: cards.get(row.key) }))
   const frozen = confirmation.value
   sending.value = true
   failed.value = false
   try {
-    for (const [index, row] of batch.entries()) {
+    for (const [index, entry] of batch.entries()) {
+      const { row, card } = entry
       // Never include a late arrival or send a changed, expired, or already queued request.
-      const card = cards.get(row.key)
-      if (!mounted) return
       if (!snapshot.value.includes(frozen[index] ?? '') || Date.parse(row.item.expiresAt) <= Date.now()
         || !card?.available || !(await card.approve())) {
         selected.value = row.key
