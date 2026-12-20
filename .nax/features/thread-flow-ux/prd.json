@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T11:27:16.974Z",
+  "updatedAt": "2026-12-20T11:37:03.843Z",
   "userStories": [
     {
       "id": "US-001",
@@ -364,14 +364,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The page-to-strip-to-row-to-bar prop chain and variants use existing helpers and standard Vue patterns; creator/session-sensitive action gates retain the mandatory security TDD strategy."
+        "reasoning": "The page-to-strip-to-row-to-bar prop chain and variants use existing helpers and standard Vue patterns; creator/session-sensitive action gates retain the mandatory security TDD strategy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadActionBar.vue",
@@ -398,7 +401,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "da52ec2b849df6cc1ba0abb015364fc8d251a138"
     },
     {
       "id": "US-007",
