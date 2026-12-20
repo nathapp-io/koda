@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T14:08:51.444Z",
+  "updatedAt": "2026-12-20T14:17:07.104Z",
   "userStories": [
     {
       "id": "US-001",
@@ -908,14 +908,17 @@
         "US-003",
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A small pure item reducer and Vue wrapper reuse existing question/review cards and add one timeline prop; forwarding creator/canAnswer and approval decisions invokes the security strategy."
+        "reasoning": "A small pure item reducer and Vue wrapper reuse existing question/review cards and add one timeline prop; forwarding creator/canAnswer and approval decisions invokes the security strategy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadReview.vue",
@@ -939,7 +942,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4b63dc88d90d05d77fe98afa30794e1bba1f1057"
     },
     {
       "id": "US-015",
