@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux",
   "branchName": "feat/thread-flow-ux",
   "createdAt": "2026-12-20T10:43:48.123Z",
-  "updatedAt": "2026-12-20T11:19:45.176Z",
+  "updatedAt": "2026-12-20T11:27:16.974Z",
   "userStories": [
     {
       "id": "US-001",
@@ -309,14 +309,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Localized presentation branches and a pure translation-key helper extend existing upstream outputs; restart is an emit, not a workflow mutation."
+        "reasoning": "Localized presentation branches and a pure translation-key helper extend existing upstream outputs; restart is an emit, not a workflow mutation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadFlowStrip.vue",
@@ -329,7 +332,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e30194284e26508e451f2b6300076b07fe01d61b"
     },
     {
       "id": "US-006",
