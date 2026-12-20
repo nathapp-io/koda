@@ -334,6 +334,7 @@ function mountPage(over: {
   followProbe?: boolean
   reviewProbe?: boolean
   answerResult?: ThreadActionResult
+  policyStatus?: () => Promise<{ status: string }>
   /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
   discardResult?: ThreadActionResult
   /** web-ux-p1-fixes US-003: the send action the composer's submit reaches (a pending answer names the request). */
@@ -436,7 +437,7 @@ function mountPage(over: {
   // US-012: the mode control and the approval cards are the page's own children, mounted for real.
   const modeControl = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadModeControl.vue'), { useI18n: () => enI18n() })
   const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() }, {
-    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: jest.fn(async () => ({ status: 'pending' })), approvalRequestsVersion: ref(0) }) },
+    '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: over.policyStatus ?? jest.fn(async () => ({ status: 'pending' })), approvalRequestsVersion: ref(0) }) },
   })
   const reviewPanel = over.reviewProbe
     ? Vue.defineComponent({
@@ -2540,6 +2541,47 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
         expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(true)
         expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(true)
         expect(m.app.one('[data-testid="review-all"]')).toBeUndefined()
+      } finally { m.app.unmount() }
+    })
+  })
+
+  test.each(['new', 'unchanged'])('B3: a held retry executes while paged away (runner rejection: %s)', async (outcome) => {
+    await withViewport(true, async () => {
+      const delivery = { decision: 'allow', result: 'rejected', detail: 'session_closed', at: '2026-10-14T10:00:00Z' }
+      const policyStatus = jest.fn(async () => ({ status: 'pending' }))
+      const m = mountPage({
+        thread: attentionThread({ pendingApprovals: [approval({ delivery })] }),
+        permissions: MODE_KEYS,
+        answerResult: { ok: false, pendingApproval: 'held-1' },
+        policyStatus,
+      })
+      try {
+        await m.settle()
+        await clickTestId(m, 'thread-approval-approve')
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeDefined()
+        m.panelCollapsed.value = true
+        await m.settle()
+        expect(m.app.one('[data-testid="thread-approval"]')).toBeUndefined()
+
+        policyStatus.mockResolvedValue({ status: 'executed' })
+        const at = outcome === 'new' ? '2026-10-14T10:01:00Z' : delivery.at
+        m.thread.value = attentionThread({ pendingApprovals: [approval({ delivery: { ...delivery, at } })] })
+        await m.settle()
+        await clickTestId(m, 'needs-you-next')
+
+        expect(m.app.one('[data-testid="thread-approval-policy-pending"]')).toBeUndefined()
+        if (outcome === 'new') {
+          expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeUndefined()
+          expect(m.app.one('[data-testid="thread-approval-rejected"]')).toBeDefined()
+          expect(m.app.one('[data-testid="thread-approval-approve"]')?.props.disabled).toBe(false)
+          expect(m.app.one('[data-testid="thread-approval-deny"]')?.props.disabled).toBe(false)
+          // The page already saw the acknowledgement; remounting needs no second policy lookup.
+          expect(policyStatus).toHaveBeenCalledTimes(1)
+        } else {
+          expect(m.app.one('[data-testid="thread-approval-queued"]')).toBeDefined()
+          expect(m.app.one('[data-testid="thread-approval-rejected"]')).toBeUndefined()
+        }
+        expect(m.decideApproval).toHaveBeenCalledTimes(1)
       } finally { m.app.unmount() }
     })
   })

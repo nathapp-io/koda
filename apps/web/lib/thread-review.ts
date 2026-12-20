@@ -20,6 +20,8 @@ export interface ThreadReviewRequestState {
   supersededDelivery: string
   /** The approval request id when a 202 answered instead of queueing (held policy request). */
   pendingId: string
+  /** Delivery at submission of the held decision. Only supersede it if the policy executes. */
+  pendingDelivery: string
   /** The decision a dropped or rejected acknowledgement can retry. */
   lastDecision: ThreadApprovalDecision | null
   /** The grant and the review key it was made for, so Retry resends it only while unchanged. */
@@ -58,6 +60,7 @@ export function emptyReviewRequestState(): ThreadReviewRequestState {
     sent: false,
     supersededDelivery: '',
     pendingId: '',
+    pendingDelivery: '',
     lastDecision: null,
     lastGrant: null,
     busy: false,

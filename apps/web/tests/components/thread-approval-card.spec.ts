@@ -670,6 +670,28 @@ describe('thread-web-trust US-007: review and trust', () => {
     d.app.unmount()
   })
 
+  test('B3: an executed policy does not supersede a rejection that arrived during submission', async () => {
+    const m = mountCard({
+      pending: true,
+      policyStatus: async () => ({ status: 'executed' }),
+      postAnswer: { id: 'apr-9', permissionKey: 'thread.answer', status: 'pending' },
+    })
+    try {
+      const sending = m.click('thread-approval-approve')
+      m.app.setProps({ approval: approval({ delivery: {
+        decision: 'allow', result: 'rejected', detail: 'expired', at: '2026-10-14T10:00:00Z',
+      } }) })
+      await settle()
+      m.release()
+      await sending
+      await settle()
+      expect(m.byId('thread-approval-policy-pending')).toBeUndefined()
+      expect(m.textOf('thread-approval-rejected')).toBe('The runner did not apply the decision: expired')
+      expect(m.byId('thread-approval-queued')).toBeUndefined()
+      expect(m.disabled('thread-approval-deny')).toBe(false)
+    } finally { m.app.unmount() }
+  })
+
   test('an executed policy moves the card to queued without sending another answer', async () => {
     const m = mountCard({
       policyStatus: async () => ({ status: 'executed' }),

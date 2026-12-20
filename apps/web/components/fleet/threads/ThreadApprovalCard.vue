@@ -99,7 +99,7 @@ watch([pendingId, inbox.approvalRequestsVersion, expired], ([id, , timedOut], _,
       }
       // Execution queues the answer just like a direct 200 response.
       if (status === 'executed') {
-        state.supersededDelivery = deliveryKeyOf(props.approval.delivery)
+        state.supersededDelivery = state.pendingDelivery
         state.sent = true
         state.pendingId = ''
         return

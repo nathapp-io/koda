@@ -1,4 +1,4 @@
-import { getCurrentInstance, getCurrentScope, onBeforeUnmount, onScopeDispose } from 'vue'
+import { getCurrentInstance, getCurrentScope, onBeforeUnmount, onScopeDispose, watchEffect } from 'vue'
 import { useApprovalRequests } from '~/composables/useApprovalRequests'
 import {
   createThreadReviewState, ensureReviewJob, ensureReviewRequest, readReviewJob, readReviewRequest,
@@ -6,7 +6,7 @@ import {
 } from '~/composables/useThreadReviewState'
 import type { ThreadReviewState } from '~/composables/useThreadReviewState'
 import {
-  approvalQueued, approvalReviewKey, reviewRowEligible, reviewRowKeyOf, reviewRows, reviewSnapshotEntry,
+  approvalQueued, approvalReviewKey, deliveryKeyOf, reviewRowEligible, reviewRowKeyOf, reviewRows, reviewSnapshotEntry,
 } from '~/lib/thread-review'
 import type { ReviewRow, ThreadReviewJobState, ThreadReviewRequestState } from '~/lib/thread-review'
 import type { ThreadActionResult } from '~/lib/thread-controller'
@@ -76,6 +76,20 @@ export function useThreadReviewCoordinator(
     readReviewRequest(state, jobKey, rowKey)
   const ensureJob = (jobKey: string = activeJobKey()): ThreadReviewJobState => ensureReviewJob(state, jobKey)
   const readJob = (jobKey: string = activeJobKey()): Readonly<ThreadReviewJobState> => readReviewJob(state, jobKey)
+
+  // The review can be paged away when a runner acknowledges a held decision. A new delivery
+  // settles the hold without waiting for a card to remount and poll the policy again.
+  watchEffect(() => {
+    const jobKey = activeJobKey()
+    for (const approval of context.approvals()) {
+      if (!approval.delivery) continue
+      const rowKey = 'runner:' + approval.requestId
+      const request = readRequest(rowKey, jobKey)
+      if (request.pendingId && deliveryKeyOf(approval.delivery) !== request.pendingDelivery) {
+        ensureRequest(rowKey, jobKey).pendingId = ''
+      }
+    }
+  })
 
   function liveRows(jobKey: string): ReviewRow[] {
     return reviewRows(context.actions(), context.approvals(), {

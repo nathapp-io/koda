@@ -117,6 +117,7 @@ export async function sendApprovalDecision(input: ApprovalDecisionInput): Promis
       state.refreshFailed = !!result.refreshFailed
       state.supersededDelivery = previousDelivery
     } else if (result.pendingApproval !== undefined) {
+      state.pendingDelivery = previousDelivery
       state.pendingId = result.pendingApproval
     } else {
       state.errorText = extractApiError(result.error)
