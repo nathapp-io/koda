@@ -14,6 +14,13 @@ describe('authConfig defaults', () => {
     expect(() => authConfig()).toThrow(key);
   });
 
+  it.each(['JWT_EXPIRES_IN', 'JWT_REFRESH_EXPIRES_IN'])('rejects %s durations signAsync() cannot sign (unitless or milliseconds)', (key) => {
+    for (const value of ['900', '500ms', '2msecs']) {
+      process.env[key] = value;
+      expect(() => authConfig()).toThrow(key);
+    }
+  });
+
   it('uses hardened defaults when expiry env vars are unset', () => {
     const prevJwtExpiresIn = process.env['JWT_EXPIRES_IN'];
     const prevJwtRefreshExpiresIn = process.env['JWT_REFRESH_EXPIRES_IN'];

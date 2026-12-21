@@ -58,10 +58,11 @@ function normalizedOwnerEmail(raw: string | undefined): string | undefined {
   return value ? value : undefined;
 }
 
-// Keep the synchronous signer's duration syntax, including unitless milliseconds.
+// `signAsync()` (the jose path) accepts a number of seconds or a time span with a unit, not unitless
+// strings or millisecond units; reject them at startup instead of at the first token mint.
 function jwtExpiry(key: string, fallback: JwtTimeSpan): JwtTimeSpan {
   const value = process.env[key] ?? fallback;
-  const duration = /^(?:\d+|\d*\.\d+)(?: *(?:years?|yrs?|y|weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|milliseconds?|msecs?|ms))?$/i;
+  const duration = /^(?:\d+|\d*\.\d+) *(?:years?|yrs?|y|weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)$/i;
   if (value.length > 100 || !duration.test(value)) {
     throw new Error(`${key} must be a JWT duration such as 15m or 7d`);
   }

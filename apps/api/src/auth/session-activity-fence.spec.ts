@@ -110,12 +110,12 @@ describe('session activity cache fence', () => {
         { provide: TRANSACTION_MANAGER, useValue: { run: vi.fn((fn: () => Promise<unknown>) => fn()) } },
         {
           provide: JwtStrategyProvider,
-          useValue: { sign: vi.fn(() => 'access-token') },
+          useValue: { signAsync: vi.fn(async () => 'access-token') },
         },
         {
           provide: JwtRefreshStrategyProvider,
           useValue: {
-            sign: vi.fn(() => `e30.${Buffer.from(JSON.stringify({ exp: 2_000_000_000 })).toString('base64url')}.signature`),
+            signAsync: vi.fn(async () => `e30.${Buffer.from(JSON.stringify({ exp: 2_000_000_000 })).toString('base64url')}.signature`),
           },
         },
       ],

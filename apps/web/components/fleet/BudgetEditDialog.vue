@@ -98,7 +98,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetBudgets } from '~/composables/useFleetBudgets'
 import { focusFirstInvalid } from '~/lib/focus-target'

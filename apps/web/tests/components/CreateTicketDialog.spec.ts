@@ -81,10 +81,10 @@ describe('US-004-3 AC2: Form uses VeeValidate with toTypedSchema wrapping a Zod 
     expect(source).toContain('vee-validate')
   })
 
-  test('source imports toTypedSchema from @vee-validate/zod', () => {
+  test('source imports toTypedSchema from ~/lib/zod-vee-adapter', () => {
     const source = readFileSync(dialogPath, 'utf-8')
     expect(source).toContain('toTypedSchema')
-    expect(source).toContain('@vee-validate/zod')
+    expect(source).toContain('~/lib/zod-vee-adapter')
   })
 
   test('source uses toTypedSchema wrapping a z.object', () => {

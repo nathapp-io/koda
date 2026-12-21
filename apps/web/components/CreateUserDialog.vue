@@ -45,7 +45,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { focusFirstInvalid } from '~/lib/focus-target'

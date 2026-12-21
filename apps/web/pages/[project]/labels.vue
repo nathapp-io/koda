@@ -4,7 +4,7 @@ definePageMeta({ layout: 'default' })
 import { nextTick } from 'vue'
 import { focusById } from '~/lib/focus-target'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'

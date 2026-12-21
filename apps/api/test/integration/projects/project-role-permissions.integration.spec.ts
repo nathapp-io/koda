@@ -233,7 +233,7 @@ describeIntegration('project-role permissions (#144)', () => {
 
   it('a forged projectRole claim in an otherwise valid JWT is ignored', async () => {
     const signer = app.get(JwtStrategyProvider);
-    const forged = await signer.sign({ sub: ids.pviewer, email: 'pviewer@koda.test', role: 'MEMBER', tokenVersion: 0, projectRole: 'ADMIN' });
+    const forged = await signer.signAsync({ sub: ids.pviewer, email: 'pviewer@koda.test', role: 'MEMBER', tokenVersion: 0, projectRole: 'ADMIN' });
     const ref = await ticketIn('CREATED');
     await request(server).delete(`/api/projects/team/tickets/${ref}`).set({ Authorization: `Bearer ${forged}` }).expect(403);
     // The forged token itself is valid: a read succeeds.

@@ -37,7 +37,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { CAPACITY_MAX, CAPACITY_MIN, parseLabels } from '~/lib/fleet-validation'
@@ -63,7 +63,7 @@ const formSchema = toTypedSchema(z.object({
       message: parsed.error === 'tooMany' ? t('fleet.validation.labelsTooMany') : t('fleet.validation.labelInvalid', { label: parsed.label }),
     })
   }),
-  capacity: z.coerce.number({ invalid_type_error: t('fleet.validation.capacityRange') })
+  capacity: z.coerce.number({ error: t('fleet.validation.capacityRange') })
     .int(t('fleet.validation.capacityRange'))
     .min(CAPACITY_MIN, t('fleet.validation.capacityRange'))
     .max(CAPACITY_MAX, t('fleet.validation.capacityRange')),

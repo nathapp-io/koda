@@ -24,7 +24,7 @@ describe('login return-to redirect', () => {
       },
       alias: {
         'vee-validate': { useForm },
-        '@vee-validate/zod': { toTypedSchema: (schema: unknown) => schema },
+        '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema },
       },
       components: {
         FormField: { template: '<div><slot :componentField="{}" /></div>' },

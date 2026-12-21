@@ -247,7 +247,7 @@ describeDb('DELETE /api/auth/sessions/:id (PG)', () => {
   });
 
   it('AC-14: refuses a user access token signed without a sid claim', async () => {
-    const legacy = app.get(JwtStrategyProvider).sign({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
+    const legacy = await app.get(JwtStrategyProvider).signAsync({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
     const second = await login();
 
     await revoke(sessionIdOf(second), legacy).expect(401);

@@ -32,7 +32,7 @@ function mountLogin(options: {
   const navigateTo = jest.fn()
   const toastError = jest.fn()
   const submitValues: { current: Record<string, unknown> } = { current: { email: 'a@b.com', password: 'pw' } }
-  const alias: Record<string, unknown> = { '~/composables/useApi': apiModule, 'vee-validate': { useForm: () => ({ handleSubmit: (fn: (v: Record<string, unknown>) => Promise<unknown>) => () => fn(submitValues.current), setFieldValue: jest.fn() }) }, '@vee-validate/zod': { toTypedSchema: (schema: unknown) => schema } }
+  const alias: Record<string, unknown> = { '~/composables/useApi': apiModule, 'vee-validate': { useForm: () => ({ handleSubmit: (fn: (v: Record<string, unknown>) => Promise<unknown>) => () => fn(submitValues.current), setFieldValue: jest.fn() }) }, '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema } }
   const mounted = mountSfc(pagePath, {
     globals: {
       useRoute: () => ({ query: { redirect: '/demo/fleet' } }), useRegistrationStatus: () => ({ open: false, load: jest.fn() }), useHead: jest.fn(),

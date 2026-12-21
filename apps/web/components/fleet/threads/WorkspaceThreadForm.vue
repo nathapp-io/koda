@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { withThreadSuggestions, suggestedTitle } from '~/lib/thread-suggestions'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { useThreadStartDraft } from '~/composables/useThreadStartDraft'
 import { useThreadOpening } from '~/composables/useThreadOpening'
 import { pendingApproval } from '~/lib/approval-requests'

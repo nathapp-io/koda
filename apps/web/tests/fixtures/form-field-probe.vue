@@ -50,7 +50,7 @@
 <script setup lang="ts">
 import { computed, provide, ref } from 'vue'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 
 const props = defineProps<{ kind: string; legacyError?: string; childId?: string }>()

@@ -139,7 +139,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { createProjectSchema, deriveProjectKey, deriveProjectSlug, WIZARD_STEPS, wizardStep } from '~/lib/project-create'
 import { useCreateProject } from '~/composables/useCreateProject'
 import { useProjectRef } from '~/composables/useProjectRef'

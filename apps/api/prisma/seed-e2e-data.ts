@@ -10,7 +10,7 @@
  * mirrors into `User.role`, and the `project-admin` binding in the fleet project.
  */
 import * as bcrypt from 'bcrypt';
-import { JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
+import { DefaultJwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { grantBaseline, grantRole } from '../src/permissions/test-helpers/permission-fixtures';
@@ -200,7 +200,7 @@ async function seedAuthJourney(db: PrismaClient): Promise<E2eAuthFixture> {
     seededAt: now.getTime(),
     accounts,
     userAgent: JOURNEY_USER_AGENT,
-    refreshToken: signRefreshToken(sessionUser.id, sessionId, tokenId),
+    refreshToken: await signRefreshToken(sessionUser.id, sessionId, tokenId),
   };
 }
 
@@ -210,14 +210,14 @@ async function seedAuthJourney(db: PrismaClient): Promise<E2eAuthFixture> {
  * The library's own provider does the signing, so the `typ: "refresh"` claim and the expiry come
  * from the same place the API's tokens come from — nothing about the claim shape is restated here.
  */
-function signRefreshToken(userId: string, sessionId: string, tokenId: string): string {
+async function signRefreshToken(userId: string, sessionId: string, tokenId: string): Promise<string> {
   const secret = process.env['JWT_REFRESH_SECRET'];
   if (!secret) {
     throw new Error('JWT_REFRESH_SECRET is required to seed the e2e refresh token');
   }
-  const provider = new JwtRefreshStrategyProvider({
+  const provider = new DefaultJwtRefreshStrategyProvider({
     secret,
     signOption: { expiresIn: process.env['JWT_REFRESH_EXPIRES_IN'] ?? '7d' },
   });
-  return provider.sign({ sub: userId, tokenVersion: 0, sid: sessionId, jti: tokenId });
+  return provider.signAsync({ sub: userId, tokenVersion: 0, sid: sessionId, jti: tokenId });
 }

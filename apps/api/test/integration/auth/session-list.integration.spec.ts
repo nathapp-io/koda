@@ -126,7 +126,7 @@ describeDb('GET /api/auth/sessions (PG)', () => {
   });
 
   it('AC-11: refuses user access tokens without a sid claim', async () => {
-    const legacy = app.get(JwtStrategyProvider).sign({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
+    const legacy = await app.get(JwtStrategyProvider).signAsync({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
     await list(legacy).expect(401);
   });
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { useField } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
 import type { ThreadPendingQuestion } from '~/lib/thread-types'
 

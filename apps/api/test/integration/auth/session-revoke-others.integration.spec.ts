@@ -141,7 +141,7 @@ describeDb('POST /api/auth/sessions/revoke-others (PG)', () => {
   });
 
   it('AC-10: refuses a user token signed without sid', async () => {
-    const legacy = app.get(JwtStrategyProvider).sign({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
+    const legacy = await app.get(JwtStrategyProvider).signAsync({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
     await revokeOthers(legacy).expect(401);
   });
 });

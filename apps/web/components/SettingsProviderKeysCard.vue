@@ -2,7 +2,7 @@
 import { computed, defineComponent, h, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import SettingsToolTokenForm from './SettingsToolTokenForm.vue'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { extractApiError } from '~/composables/useApi'
 import { useProviderCredentials, type ProviderCredentialRow } from '~/composables/useProviderCredentials'
 import { useModelProviders } from '~/composables/useModelProviders'

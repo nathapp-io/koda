@@ -53,7 +53,7 @@ function mountLogin(options: { loginResult?: unknown; verifyImpl?: () => Promise
   const alias: Record<string, unknown> = { '~/composables/useApi': apiModule }
   if (options.realValidation !== true) {
     alias['vee-validate'] = { useForm }
-    alias['@vee-validate/zod'] = { toTypedSchema: (schema: unknown) => schema }
+    alias['~/lib/zod-vee-adapter'] = { toTypedSchema: (schema: unknown) => schema }
   }
   const mounted = mountSfc(file, {
     globals: {

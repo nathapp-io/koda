@@ -111,11 +111,11 @@ describe('AuthService', () => {
   };
 
   const mockJwtStrategyProvider = {
-    sign: vi.fn(),
+    signAsync: vi.fn(),
   };
 
   const mockJwtRefreshStrategyProvider = {
-    sign: vi.fn(),
+    signAsync: vi.fn(),
   };
 
   const mockCacheManager = {
@@ -165,8 +165,8 @@ describe('AuthService', () => {
     // Drop queued once-values and per-test implementations so test order cannot matter.
     Object.values(mockAuthRepository).forEach((m) => m.mockReset());
     mockConfigService.get.mockReset();
-    mockJwtStrategyProvider.sign.mockReset();
-    mockJwtRefreshStrategyProvider.sign.mockReset();
+    mockJwtStrategyProvider.signAsync.mockReset();
+    mockJwtRefreshStrategyProvider.signAsync.mockReset();
     mockCacheManager.invalidate.mockReset();
     mockAuthSessions.start.mockReset().mockResolvedValue(true);
     mockAuthSessions.rotate.mockReset();
@@ -207,8 +207,8 @@ describe('AuthService', () => {
     authRepo = module.get<PrismaAuthRepository>(PrismaAuthRepository);
 
     // Default mock values
-    mockJwtStrategyProvider.sign.mockReturnValue('mock-token');
-    mockJwtRefreshStrategyProvider.sign.mockReturnValue(
+    mockJwtStrategyProvider.signAsync.mockResolvedValue('mock-token');
+    mockJwtRefreshStrategyProvider.signAsync.mockResolvedValue(
       `e30.${Buffer.from(JSON.stringify({ exp: 2_000_000_000 })).toString('base64url')}.signature`,
     );
     mockMembership.isGlobalAdmin.mockResolvedValue(false);
@@ -276,8 +276,8 @@ describe('AuthService', () => {
       mockMembership.isGlobalAdmin.mockRejectedValueOnce(error);
       mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash: await bcrypt.hash('Password123!', 4) });
       await expect(service.login({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT)).rejects.toBe(error);
-      expect(mockJwtStrategyProvider.sign).not.toHaveBeenCalled();
-      expect(mockJwtRefreshStrategyProvider.sign).not.toHaveBeenCalled();
+      expect(mockJwtStrategyProvider.signAsync).not.toHaveBeenCalled();
+      expect(mockJwtRefreshStrategyProvider.signAsync).not.toHaveBeenCalled();
     });
 
     it('US-002 AC-12: issues one session and preserves exactly the response keys', async () => {
@@ -288,8 +288,8 @@ describe('AuthService', () => {
         userId: mockUser.id,
         expiresAt: expect.any(Date),
       }), undefined);
-      const refreshClaims = (mockJwtRefreshStrategyProvider.sign as Mock).mock.calls[0][0];
-      const accessClaims = (mockJwtStrategyProvider.sign as Mock).mock.calls[0][0];
+      const refreshClaims = (mockJwtRefreshStrategyProvider.signAsync as Mock).mock.calls[0][0];
+      const accessClaims = (mockJwtStrategyProvider.signAsync as Mock).mock.calls[0][0];
       expect(refreshClaims).toEqual(expect.objectContaining({ sid: expect.any(String), jti: expect.any(String) }));
       expect(accessClaims).toEqual(expect.objectContaining({ sid: refreshClaims.sid }));
       // auth-sessions US-001: the session this issues records the client the sign-in presented.
@@ -304,7 +304,7 @@ describe('AuthService', () => {
       const response = await service.issueSession(mockUser, SESSION_CLIENT);
       const role = admin ? 'ADMIN' : 'MEMBER';
       expect(response.user.role).toBe(role);
-      expect(mockJwtStrategyProvider.sign).toHaveBeenCalledWith(expect.objectContaining({ role }));
+      expect(mockJwtStrategyProvider.signAsync).toHaveBeenCalledWith(expect.objectContaining({ role }));
       expect(mockMembership.isGlobalAdmin).toHaveBeenCalledTimes(1);
     });
 
@@ -331,7 +331,7 @@ describe('AuthService', () => {
       });
       await service.register({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT);
       expect(mockAuthRepository.findUserById).toHaveBeenCalledWith(mockUser.id);
-      expect(mockJwtStrategyProvider.sign).toHaveBeenCalledWith(expect.objectContaining({ tokenVersion: 7 }));
+      expect(mockJwtStrategyProvider.signAsync).toHaveBeenCalledWith(expect.objectContaining({ tokenVersion: 7 }));
     });
   });
 
@@ -478,7 +478,7 @@ describe('AuthService', () => {
       // The user row and its bindings are one transaction, so the failed binding takes the row with it
       // and the Owner seat stays free. The response is the failure, never a session.
       expect(mockMembership.bindBaseline).not.toHaveBeenCalled();
-      expect(mockJwtStrategyProvider.sign).not.toHaveBeenCalled();
+      expect(mockJwtStrategyProvider.signAsync).not.toHaveBeenCalled();
     });
   });
 
@@ -804,9 +804,9 @@ describe('AuthService', () => {
       mockAuthSessions.rotate.mockResolvedValue({ kind: 'rotated' });
       const decode = (token: string): Record<string, unknown> =>
         JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as Record<string, unknown>;
-      mockJwtStrategyProvider.sign.mockImplementation((payload: Record<string, unknown>) =>
+      mockJwtStrategyProvider.signAsync.mockImplementation(async (payload: Record<string, unknown>) =>
         `e30.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`);
-      mockJwtRefreshStrategyProvider.sign.mockImplementation((payload: Record<string, unknown>) =>
+      mockJwtRefreshStrategyProvider.signAsync.mockImplementation(async (payload: Record<string, unknown>) =>
         `e30.${Buffer.from(JSON.stringify({ ...payload, exp: 2_000_000_000 })).toString('base64url')}.sig`);
       const principal = {
         id: 'user-1', name: 'u', blacklisted: false, revoked: false, authorities: [],
@@ -970,8 +970,8 @@ describe('AuthService', () => {
 
       expect(mockAuthSessions.rotate).not.toHaveBeenCalled();
       expect(mockAuthSessions.start).not.toHaveBeenCalled();
-      expect(mockJwtStrategyProvider.sign).not.toHaveBeenCalled();
-      expect(mockJwtRefreshStrategyProvider.sign).not.toHaveBeenCalled();
+      expect(mockJwtStrategyProvider.signAsync).not.toHaveBeenCalled();
+      expect(mockJwtRefreshStrategyProvider.signAsync).not.toHaveBeenCalled();
     });
   });
 
@@ -1036,11 +1036,11 @@ describe('AuthService', () => {
   });
 
   describe('JWT token generation', () => {
-    it('should generate access token with correct payload', () => {
-      const token = service.generateAccessToken(mockUser.id, mockUser.email, 'MEMBER', mockUser.tokenVersion, 's1');
+    it('should generate access token with correct payload', async () => {
+      const token = await service.generateAccessToken(mockUser.id, mockUser.email, 'MEMBER', mockUser.tokenVersion, 's1');
 
       expect(token).toBe('mock-token');
-      expect(mockJwtStrategyProvider.sign).toHaveBeenCalledWith({
+      expect(mockJwtStrategyProvider.signAsync).toHaveBeenCalledWith({
         sub: mockUser.id,
         email: mockUser.email,
         role: 'MEMBER',
@@ -1049,11 +1049,11 @@ describe('AuthService', () => {
       });
     });
 
-    it('should generate refresh token', () => {
-      const token = service.generateRefreshToken(mockUser.id, mockUser.tokenVersion, 's1', 't1');
+    it('should generate refresh token', async () => {
+      const token = await service.generateRefreshToken(mockUser.id, mockUser.tokenVersion, 's1', 't1');
 
       expect(token).toMatch(/^e30\..+\.signature$/);
-      expect(mockJwtRefreshStrategyProvider.sign).toHaveBeenCalledWith({
+      expect(mockJwtRefreshStrategyProvider.signAsync).toHaveBeenCalledWith({
         sub: mockUser.id,
         tokenVersion: mockUser.tokenVersion,
         sid: 's1',
@@ -1061,11 +1061,11 @@ describe('AuthService', () => {
       });
     });
 
-    it('should include sub, email, role, and tokenVersion in JWT payload', () => {
-      const token = service.generateAccessToken(mockUser.id, mockUser.email, 'ADMIN', 2, 's1');
+    it('should include sub, email, role, and tokenVersion in JWT payload', async () => {
+      const token = await service.generateAccessToken(mockUser.id, mockUser.email, 'ADMIN', 2, 's1');
 
       expect(token).toBe('mock-token');
-      const callArgs = (mockJwtStrategyProvider.sign as Mock).mock.calls[0][0];
+      const callArgs = (mockJwtStrategyProvider.signAsync as Mock).mock.calls[0][0];
       expect(callArgs.sub).toBe(mockUser.id);
       expect(callArgs.email).toBe(mockUser.email);
       expect(callArgs.role).toBe('ADMIN');
