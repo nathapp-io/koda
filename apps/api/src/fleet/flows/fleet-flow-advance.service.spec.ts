@@ -42,6 +42,7 @@ afterEach(() => { decisions.forced = null; });
 const NOW = new Date('2026-11-07T12:30:00.000Z');
 const APPROVED_AT = new Date('2026-11-07T12:00:00.000Z');
 const RUN_PR = 'https://github.com/o/r/pull/12';
+const CANCELLED_J1 = { cancelled: ['j1'], requested: [], live: [], wake: [] };
 const SPEC_FINDING = { id: 'F1', class: 'minor', summary: 'Missing AC', fix: 'add it' };
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
@@ -167,6 +168,14 @@ function build(opts: HarnessOptions = {}) {
     }),
     adoptForFlow,
     cancel: vi.fn(),
+    /** #721: ends the job this pass dispatched when the record transaction finds the flow stopped. */
+    cancelDispatchedForFlowStop: vi.fn<FleetJobsService['cancelDispatchedForFlowStop']>(async () => {
+      expect(inTransaction).toBe(true);
+      return CANCELLED_J1;
+    }),
+    publishCancellation: vi.fn<FleetJobsService['publishCancellation']>(() => {
+      expect(inTransaction).toBe(false);
+    }),
   };
   const reviews = {
     claimHead: vi.fn<FleetReviewClaimService['claimHead']>(async () => {
@@ -1084,10 +1093,10 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     expect(h.wrote()).toBe(false);
   });
 
-  it.each(['STOPPED', 'PENDING'] as const)('dispatch AC-14: leaves the job running when record sees %s', async (state) => {
+  it('dispatch AC-14: leaves the job running when record sees a re-ask (PENDING)', async () => {
     const h = build();
     h.jobs.dispatch.mockImplementation(async () => {
-      h.flows.lockById.mockResolvedValue(flow({ state }));
+      h.flows.lockById.mockResolvedValue(flow({ state: 'PENDING' }));
       return { job: { id: 'j1' } };
     });
     await h.service.advance('flow-1', NOW);
@@ -1095,6 +1104,32 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     expect(h.flows.lockById).toHaveBeenCalledTimes(2);
     expect(h.wrote()).toBe(false);
     expect(h.jobs.cancel).not.toHaveBeenCalled();
+    expect(h.jobs.cancelDispatchedForFlowStop).not.toHaveBeenCalled();
+    expect(h.jobs.publishCancellation).not.toHaveBeenCalled();
+  });
+
+  it('#721: cancels the job it dispatched when the record transaction finds the flow stopped', async () => {
+    // The stop committed between the dispatch insert and the record lock: it read the flow's live jobs
+    // before this job existed, so the job is this pass's to end.
+    const h = build();
+    h.jobs.dispatch.mockImplementation(async () => {
+      h.flows.lockById.mockResolvedValue(flow({ state: 'STOPPED', stopReason: 'human_stop', endedAt: NOW }));
+      return { job: { id: 'j1' } };
+    });
+    await h.service.advance('flow-1', NOW);
+    expect(h.flows.lockById).toHaveBeenCalledTimes(2); // The decide lock, then the record lock: no extra read.
+    expect(h.jobs.cancelDispatchedForFlowStop).toHaveBeenCalledExactlyOnceWith('flow-1', 'j1', NOW);
+    expect(h.jobs.publishCancellation).toHaveBeenCalledExactlyOnceWith(CANCELLED_J1);
+    expect(h.steps.markStep).not.toHaveBeenCalled();
+    expect(h.wrote()).toBe(false);
+  });
+
+  it('#721: records the step and cancels nothing when the flow is still live', async () => {
+    const h = build();
+    await h.service.advance('flow-1', NOW);
+    expect(h.steps.markStep).toHaveBeenCalledWith('flow-1', 'feature-1', 'SPEC_REVIEW', { flowState: 'RUNNING' });
+    expect(h.jobs.cancelDispatchedForFlowStop).not.toHaveBeenCalled();
+    expect(h.jobs.publishCancellation).not.toHaveBeenCalled();
   });
 
   it.each(['QUEUED', 'COMPLETED'] as const)('recovers an APPROVED SPEC_REVIEW at approvedAt (%s) without redispatch', async (state) => {

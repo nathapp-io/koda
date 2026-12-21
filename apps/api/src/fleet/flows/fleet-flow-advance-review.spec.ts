@@ -119,6 +119,13 @@ function build(opts: Options = {}) {
     return true;
   });
   const markDispatched = vi.fn(async () => undefined);
+  /** #721: ends the job this pass dispatched when the record transaction finds the flow stopped. */
+  const cancelled = { cancelled: ['j3'], requested: [], live: [], wake: [] };
+  const cancelDispatchedForFlowStop = vi.fn(async () => {
+    expect(inTransaction).toBe(true);
+    return cancelled;
+  });
+  const publishCancellation = vi.fn(() => { expect(inTransaction).toBe(false); });
   const reviews = {
     claimHead: vi.fn(async (): Promise<HeadClaim> => {
       expect(inTransaction).toBe(false);
@@ -133,7 +140,7 @@ function build(opts: Options = {}) {
   };
   const service = new FleetFlowAdvanceService(
     flows as never, steps as never, threads as never, repos as never, activity as never, audit as never,
-    txManager as never, { dispatch, adoptForFlow, cancel: vi.fn() } as never,
+    txManager as never, { dispatch, adoptForFlow, cancel: vi.fn(), cancelDispatchedForFlowStop, publishCancellation } as never,
     { effectiveKeys: vi.fn(async () => new Set(['fleet.job.dispatch'])) } as never,
     { reaskLocked: vi.fn(async () => record) } as never,
     { mintReadOnlyToken: vi.fn(async () => ({ token: 'test-only-token', expiresAt: NOW })), getBranchHead: vi.fn(async () => record.specSha) } as never,
@@ -152,7 +159,8 @@ function build(opts: Options = {}) {
 
   return {
     service, flows, steps, repos, activity, audit, reviews, order, record, wrote, reviewBody,
-    dispatch, adoptForFlow, inTransaction: () => inTransaction,
+    dispatch, adoptForFlow, cancelDispatchedForFlowStop, publishCancellation, cancelled,
+    inTransaction: () => inTransaction,
   };
 }
 
@@ -244,6 +252,26 @@ describe('FleetFlowAdvanceService.advance, REVIEW through the head claim', () =>
     expect(h.steps.markStep).not.toHaveBeenCalled();
     expect(h.flows.stop).not.toHaveBeenCalled();
     expect(h.wrote()).toBe(false);
+  });
+
+  it('#721: cancels the REVIEW it dispatched when the record transaction finds the flow stopped', async () => {
+    const h = build({ claim: { kind: 'claimed', claimId: 'c1' }, locks: [{}, { state: 'STOPPED' }] });
+
+    await h.service.advance('flow-1', NOW);
+
+    expect(h.dispatch).toHaveBeenCalledTimes(1);
+    expect(h.cancelDispatchedForFlowStop).toHaveBeenCalledExactlyOnceWith('flow-1', 'j3', NOW);
+    expect(h.publishCancellation).toHaveBeenCalledExactlyOnceWith(h.cancelled);
+    expect(h.steps.markStep).not.toHaveBeenCalled();
+  });
+
+  it('#721: an adopted head is not this flow\'s job, so a stop cancels nothing', async () => {
+    const h = build({ claim: { kind: 'owned', jobId: 'j9' }, locks: [{}, { state: 'STOPPED' }] });
+
+    await h.service.advance('flow-1', NOW);
+
+    expect(h.cancelDispatchedForFlowStop).not.toHaveBeenCalled();
+    expect(h.publishCancellation).not.toHaveBeenCalled();
   });
 
   it('AC-8: a head another flow already adopted stops as dispatch_refused', async () => {

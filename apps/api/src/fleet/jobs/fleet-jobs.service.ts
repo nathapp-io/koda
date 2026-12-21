@@ -26,7 +26,7 @@ import type { LiveFleetJobEvent } from '../../live/live-event';
 import { isThreadKind } from '../common/thread-jobs';
 import type { FlowStep } from '../flows/flow-steps';
 import { canTransition, isTerminal } from './job-state';
-import { JobTransitionsService, SYSTEM_ACTOR } from './job-transitions.service';
+import { JobTransitionsService, SYSTEM_ACTOR, type TransitionActorRef } from './job-transitions.service';
 import { RunnerNotifier } from './runner-notifier';
 import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import { PlacementService } from './placement.service';
@@ -441,29 +441,47 @@ export class FleetJobsService {
    * no per-job audit row is written. Publish the returned result with `publishCancellation` after commit.
    */
   async cancelForFlowStop(flowId: string, actor: { type: 'USER' | 'AGENT'; id: string }, now: Date): Promise<BudgetCancelResult> {
+    const candidates = await this.repo.findFlowLiveJobs(flowId);
+    return this.cancelFlowJobs(flowId, candidates.map((candidate) => candidate.id), actor, now);
+  }
+
+  /**
+   * #721: ends one step job a stopped flow's advance pass dispatched, in the caller's transaction. The stop read
+   * the flow's live jobs before this job's insert committed, so it never saw it; the pass's record transaction
+   * finds the flow stopped and calls this. Same rules as `cancelForFlowStop`, with the system as the actor: no
+   * person asked for this cancel, so no requester is stored. Publish the result with `publishCancellation`.
+   */
+  async cancelDispatchedForFlowStop(flowId: string, jobId: string, now: Date): Promise<BudgetCancelResult> {
+    return this.cancelFlowJobs(flowId, [jobId], SYSTEM_ACTOR, now);
+  }
+
+  /** The shared body of the flow-stop cancels: each job re-read under its row lock, in job-id order. */
+  private async cancelFlowJobs(
+    flowId: string, jobIds: readonly string[], actor: TransitionActorRef, now: Date,
+  ): Promise<BudgetCancelResult> {
     const reason = FLOW_STOPPED_REASON;
     const result: BudgetCancelResult = { cancelled: [], requested: [], live: [], wake: [] };
-    const candidates = await this.repo.findFlowLiveJobs(flowId);
+    // Only a person or agent is stored as the requester; a system cancel leaves those columns empty.
+    const requester = actor.type === 'USER' || actor.type === 'AGENT'
+      ? { cancelRequestedById: actor.id, cancelRequestedByType: actor.type } : {};
     // B3: every distinct job row lock first, in the one global job-id order.
-    const locked = await this.lockJobs(candidates.map((candidate) => candidate.id));
-    for (const candidate of candidates) {
-      const job = locked.get(candidate.id) ?? null;
+    const locked = await this.lockJobs(jobIds);
+    for (const jobId of jobIds) {
+      const job = locked.get(jobId) ?? null;
       if (!job || job.flowId !== flowId || job.cancelRequestedAt) continue;
       const unacked = job.state === FleetJobState.ASSIGNED
         && (await this.repo.findPendingCommand({ jobId: job.id, type: FleetCommandType.ASSIGN, leaseEpoch: job.leaseEpoch })) !== null;
       if (job.state === FleetJobState.QUEUED || unacked) {
         const transition = await this.transitions.apply({
           job, to: FleetJobState.CANCELLED, by: 'server', now, actor, reason,
-          extra: { cancelReason: reason, cancelRequestedById: actor.id, cancelRequestedByType: actor.type },
+          extra: { cancelReason: reason, ...requester },
         });
         result.cancelled.push(job.id);
         result.live.push(transition.live);
         continue;
       }
       if ((job.state !== FleetJobState.ASSIGNED && job.state !== FleetJobState.RUNNING) || !job.runnerId) continue;
-      const updated = await this.repo.update(job.id, {
-        cancelRequestedAt: now, cancelReason: reason, cancelRequestedById: actor.id, cancelRequestedByType: actor.type,
-      });
+      const updated = await this.repo.update(job.id, { cancelRequestedAt: now, cancelReason: reason, ...requester });
       await this.repo.createCommand({ runnerId: job.runnerId, jobId: job.id, type: FleetCommandType.CANCEL, leaseEpoch: job.leaseEpoch, payload: {} });
       await this.repo.appendEvent(job.id, {
         leaseEpoch: job.leaseEpoch, runnerSeq: null, type: 'lifecycle',
