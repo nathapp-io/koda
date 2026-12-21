@@ -28,7 +28,7 @@ import type { FlowStep } from '../flows/flow-steps';
 import { canTransition, isTerminal } from './job-state';
 import { JobTransitionsService, SYSTEM_ACTOR } from './job-transitions.service';
 import { RunnerNotifier } from './runner-notifier';
-import { PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
+import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import { PlacementService } from './placement.service';
 import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
 import { FleetApprovalAskStore } from '../approvals/fleet-approval-ask.store';
@@ -114,8 +114,7 @@ export class FleetJobsService {
     // Placement checks the same capability again on assignment and requeue.
     if (opts.flowId && input.agentInput?.name === 'explore') {
       const runners = await this.repo.findPlacementRunners(input.pinnedRunnerId ? [input.pinnedRunnerId] : undefined);
-      const enabled = runners.filter((runner) => runner.enabled);
-      if (enabled.length && !enabled.some((runner) => runner.capabilities.builtinExplore)) {
+      if (lacksBuiltinExplore(toPlacementJob(input, repo), runners)) {
         throw new ValidationAppException({ reason: 'runner nax too old for built-in explore. Upgrade nax and koda-runner or set FLEET_FLOW_REVIEW_AGENT to a custom agent.' }, 'fleet.dispatchInput');
       }
     }

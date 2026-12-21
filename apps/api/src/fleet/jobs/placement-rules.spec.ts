@@ -2,7 +2,7 @@ import type { ProfileNeeds, RunnerCapabilities } from '../common/protocol';
 import { parseCapabilitiesCore } from '../common/capabilities-core';
 import { MISFIT_REASONS } from '../dashboard/dashboard.types';
 import {
-  EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, orderCandidates, PERMANENT_MISFITS, PlacementJob, PlacementRunner, placementThreadOf, PlacementThread, profileMisfit, QUEUED_SCAN_LIMIT,
+  EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, orderCandidates, PERMANENT_MISFITS, PlacementJob, PlacementRunner, placementThreadOf, PlacementThread, profileMisfit, QUEUED_SCAN_LIMIT, lacksBuiltinExplore,
   THREAD_MISFIT_ORDER,
   toLoads, toPlacementJob, withVaultProviders,
   servesThreadBackend, threadCapabilityMisfit,
@@ -30,6 +30,35 @@ const job = (over: Partial<PlacementJob> = {}): PlacementJob => ({
 const misfit = (j: PlacementJob, r: PlacementRunner, load = EMPTY_LOAD) => firstMisfit(j, r, load, NOW, 90);
 const TG_FAILED = { ok: false, plugin: 'telegram', code: 'TELEGRAM_NOT_CONFIGURED' };
 const brokenFast = { fast: { protocol: 'native' as const, providers: ['deepseek'], sandbox: true, interaction: TG_FAILED } };
+
+describe('built-in explore placement misfit (US-001)', () => {
+  const exploreJob = job({ command: 'AGENT', profiles: [], selectorLabels: [], needsBuiltinExplore: true });
+  const capable = runner({ capabilities: caps({ agentsRun: true, builtinExplore: true, profiles: {} }) });
+
+  it('AC-1/2/3: distinguishes built-in explore support from general agent support', () => {
+    expect(misfit(exploreJob, runner({ capabilities: caps({ agentsRun: true, profiles: {} }) }))).toBe('builtin_explore');
+    expect(misfit(exploreJob, capable)).toBeNull();
+    expect(misfit(exploreJob, runner({ capabilities: caps({ profiles: {} }) }))).toBe('agents_run');
+  });
+
+  it('AC-4/5/6: regular agent jobs do not require builtin explore and the reason is recoverable/exported', () => {
+    expect(misfit(job({ command: 'AGENT', profiles: [], selectorLabels: [] }), runner({ capabilities: caps({ agentsRun: true, profiles: {} }) }))).toBeNull();
+    expect(PERMANENT_MISFITS.has('builtin_explore')).toBe(false);
+    expect(MISFIT_REASONS).toContain('builtin_explore');
+  });
+
+  it('identity candidates respect enabled state, labels and pins, and ignore online state', () => {
+    const unsupported = runner({ id: 'a', labels: ['x'], capabilities: caps({ agentsRun: true, profiles: {} }) });
+    const irrelevantSupport = runner({ id: 'b', labels: [], capabilities: caps({ agentsRun: true, builtinExplore: true, profiles: {} }) });
+    const labelled = { ...exploreJob, selectorLabels: ['x'] };
+    expect(lacksBuiltinExplore(labelled, [unsupported, irrelevantSupport])).toBe(true);
+    expect(lacksBuiltinExplore(labelled, [{ ...unsupported, enabled: false }, irrelevantSupport])).toBe(false);
+    expect(lacksBuiltinExplore(labelled, [irrelevantSupport])).toBe(false);
+    expect(lacksBuiltinExplore({ ...labelled, pinnedRunnerId: 'b' }, [unsupported, irrelevantSupport])).toBe(false);
+    expect(lacksBuiltinExplore({ ...labelled, pinnedRunnerId: 'a' }, [unsupported, irrelevantSupport])).toBe(true);
+    expect(lacksBuiltinExplore(labelled, [{ ...unsupported, lastSeenAt: new Date(0) }])).toBe(true);
+  });
+});
 
 describe('placement rules (spec §4)', () => {
   it('AC-5: mode-capable sessions fail closed on old runners; read stays compatible', () => {
