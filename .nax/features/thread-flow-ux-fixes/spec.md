@@ -10,7 +10,7 @@ Live check on koda-test at 425e99fb (1440x900 and 390x844 viewports) and the pre
 
 - M3: `useThreadFlowStatusDriver().notifyFleetJob()` returns early only for `done` and `stopped`. With no flow on the thread, `status.value` is `null`, so every `onFleetJob` event of the whole project schedules a full flow-list read (coalesced to one per 2 s). Before #711 the page reacted only to its own handoff jobs.
 - LC-1: the page container `[data-testid="thread-page"]` is the scroller at the wide breakpoint (scrollHeight 920, clientHeight 755 in the live check) and opens at scrollTop 0. The flow strip renders after the timeline and before the sticky composer, so the newest item is hidden under the composer until the reader scrolls.
-- LC-2: every stage chip renders with the same classes; only `aria-current` marks a stage. The `done` / `current` / `pending` / `failed` / `waiting` state that `flowStatusFrom` computes in `apps/web/lib/thread-flow-status.ts` is never drawn, so the strip cannot show which step failed or which are done.
+- LC-2: every stage chip renders with the same classes; only `aria-current` marks a stage. The `done` / `current` / `pending` / `failed` / `waiting` state that `threadFlowStatus` computes in `apps/web/lib/thread-flow-status.ts` is never drawn, so the strip cannot show which step failed or which are done.
 - LC-3: the collapsed rail is 44 px wide (`w-11` on the rail, `lg:w-11` on the page). Its buttons carry text ("Expand", "Flow stopped"), which overflow and are cut off at the right edge of the viewport.
 - LC-4: the header toggle sits inside the header that `v-show` hides when collapsed, so pressing it drops focus to `<body>`. Its `aria-label` "Toggle spec panel" does not contain its visible text "Collapse" (label-in-name).
 
@@ -22,7 +22,7 @@ Every change is in `apps/web`. No API, runner or protocol change.
 
 Read-only symbols (verified on main 425e99fb):
 
-- `flowStatusFrom` and `FlowStageView` in `apps/web/lib/thread-flow-status.ts`: `FlowStageView = { stage: FlowStage; state: 'done' | 'current' | 'pending' | 'failed' | 'waiting' }`. `ThreadFlowStatus.stages` is the ordered list of four stages `SPEC_REVIEW`, `PLAN`, `RUN`, `REVIEW` (labels "Spec review", "Plan", "Run", "Review" via `fleet.flows.step.<stage>`).
+- `threadFlowStatus` and `FlowStageView` in `apps/web/lib/thread-flow-status.ts`: `FlowStageView = { stage: FlowStage; state: 'done' | 'current' | 'pending' | 'failed' | 'waiting' }`. `ThreadFlowStatus.stages` is the ordered list of four stages `SPEC_REVIEW`, `PLAN`, `RUN`, `REVIEW` (labels "Spec review", "Plan", "Run", "Review" via `fleet.flows.step.<stage>`).
 - `useThreadFlowStatus(slug, threadId)` returns `{ status, refresh }`; `status` is `null` while no flow has been read for the thread.
 - `ThreadTimeline` exposes `follow()` (scrolls its own `[data-testid="thread-timeline"]` viewport to the bottom and resumes following).
 
