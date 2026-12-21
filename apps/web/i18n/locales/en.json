@@ -1837,7 +1837,8 @@
         "position": "{index} of {count}",
         "previous": "Previous",
         "next": "Next",
-        "flowQuestions": "Answer {count} flow question(s)"
+        "flowQuestions": "Answer {count} flow question(s)",
+        "flowApproval": "The flow is waiting for approval"
       },
       "systemNote": {
         "flow": "flow",
@@ -1852,6 +1853,8 @@
         "requestDone": "{tool} was approved and done: {result}"
       },
       "flowStrip": {
+        "approval": "Waiting for approval to start",
+        "openApproval": "Open approval",
         "running": "{step} running — nothing needed from you",
         "starting": "Starting — nothing needed from you",
         "next": "next: {stage}",
@@ -1866,6 +1869,7 @@
         "more": "+{count} more",
         "short": {
           "running": "Flow running",
+          "approval": "Flow waiting for approval",
           "needs": "Flow needs you",
           "waiting_merge": "Flow waiting for merge",
           "stopped": "Flow stopped",

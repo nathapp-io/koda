@@ -13,13 +13,13 @@ import type { NeedsYouItem } from '~/lib/thread-needs-you'
 const file = webFile('components', 'fleet', 'threads', 'ThreadNeedsYou.vue')
 const questionFile = webFile('components', 'fleet', 'threads', 'ThreadQuestionCard.vue')
 const thread = { id: 't1', pendingQuestion: null, pendingActions: [], pendingApprovals: [] } as unknown as ThreadDetailDto
-function mount(mode: 'section' | 'one', items: NeedsYouItem[], options: { realQuestion?: boolean; state?: ThreadNeedsYouState } = {}): Mounted {
+function mount(mode: 'section' | 'one', items: NeedsYouItem[], options: { realQuestion?: boolean; state?: ThreadNeedsYouState; slug?: string } = {}): Mounted {
   const question = options.realQuestion === true
     ? loadSfc(questionFile, { useI18n: () => enI18n() })
     : { props: ['question', 'canAnswer'], template: '<div data-testid="question-item">question</div>' }
   return mountSfc(file, {
     props: {
-      slug: 'acme', thread, items, mode, canAnswer: true, isCreator: true, decide: async () => ({ ok: true }),
+      slug: options.slug ?? 'acme', thread, items, mode, canAnswer: true, isCreator: true, decide: async () => ({ ok: true }),
       ...(options.state === undefined ? {} : { state: options.state }),
     },
     components: {
@@ -36,6 +36,7 @@ function mount(mode: 'section' | 'one', items: NeedsYouItem[], options: { realQu
 const question: NeedsYouItem = { kind: 'question', question: { requestId: 'q1', text: 'Q?', expiresAt: '' } }
 const review: NeedsYouItem = { kind: 'review', count: 1 }
 const flow: NeedsYouItem = { kind: 'flow_questions', count: 2, flowId: 'flow-id' }
+const flowApproval: NeedsYouItem = { kind: 'flow_approval', flowId: 'flow-id', approvalRequestId: 'ask1' }
 const click = (node: FakeNode): void => { (node.props.onClick as () => void)() }
 
 describe('ThreadNeedsYou', () => {
@@ -69,6 +70,13 @@ describe('ThreadNeedsYou', () => {
   test('AC-9: flow questions link to /acme/flows/flow-id', () => {
     const app = mount('section', [flow])
     expect(app.find('a').some(link => link.props.href === '/acme/flows/flow-id')).toBe(true)
+  })
+  test('US-004 AC-9: flow approval links to its request inbox', () => {
+    const app = mount('section', [flowApproval], { slug: 'web' })
+    const link = app.find('[data-testid="needs-you-flow-approval"]')[0]
+    expect(link?.props.href).toBe('/web/approvals?id=ask1')
+    expect(link === undefined ? '' : app.textOf(link)).toContain('The flow is waiting for approval')
+    app.unmount()
   })
   test('AC-10: first rendered item wrapper has needs-you-first id and tabindex -1', () => {
     const app = mount('section', [question])

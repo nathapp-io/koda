@@ -4,6 +4,7 @@ import { createThreadNeedsYouState, type ThreadNeedsYouState } from '~/composabl
 import type { ThreadReviewCoordinator } from '~/composables/useThreadReviewCoordinator'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { NeedsYouItem } from '~/lib/thread-needs-you'
+import { inboxHref } from '~/lib/approval-requests'
 import type { ThreadApprovalDecision, ThreadDetailDto, ThreadWebTrust } from '~/lib/thread-types'
 
 const props = defineProps<{
@@ -40,6 +41,7 @@ function itemKey(item: NeedsYouItem): string {
   const job = activeJobKey.value
   if (item.kind === 'question') return `question:${job}:${item.question.requestId}`
   if (item.kind === 'flow_questions') return `flow_questions:${job}:${item.flowId}`
+  if (item.kind === 'flow_approval') return `flow_approval:${job}:${item.flowId}`
   return `review:${job}`
 }
 function onAnswer(requestId: string, text: string): void {
@@ -86,7 +88,16 @@ function onAnswer(requestId: string, text: string): void {
         :job-key="activeJobKey"
       />
       <NuxtLink
-        v-else
+        v-else-if="item.kind === 'flow_approval'"
+        :to="inboxHref(props.slug, item.approvalRequestId)"
+        class="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm hover:bg-muted"
+        data-testid="needs-you-flow-approval"
+      >
+        <span>{{ t('fleet.threads.needsYou.flowApproval') }}</span>
+        <span aria-hidden="true">→</span>
+      </NuxtLink>
+      <NuxtLink
+        v-else-if="item.kind === 'flow_questions'"
         :to="`/${props.slug}/flows/${item.flowId}`"
         class="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3 text-sm hover:bg-muted"
         data-testid="needs-you-flow"

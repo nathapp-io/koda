@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { elapsedSeconds, flowStageOf } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
 import { flowStepKey } from '~/lib/fleet-flows'
+import { inboxHref } from '~/lib/approval-requests'
 
 const props = defineProps<{ slug: string; status: ThreadFlowStatus | null }>()
 const emit = defineEmits<{
@@ -37,6 +38,7 @@ const line = (): string => {
   if (status === null) return ''
   if (status.kind === 'needs') return t('fleet.threads.flowStrip.needs', { count: status.questionCount })
   if (status.kind === 'waiting_merge') return t('fleet.threads.flowStrip.waitingMerge')
+  if (status.kind === 'approval') return t('fleet.threads.flowStrip.approval')
   if (status.kind === 'done') return status.prNumber === null
     ? t('fleet.threads.flowStrip.done')
     : t('fleet.threads.flowStrip.donePr', { number: status.prNumber })
@@ -76,6 +78,7 @@ const next = (): string | null => {
       <span v-if="status.kind === 'running' && status.stepStartedAt !== null && elapsed() !== null" data-testid="thread-flow-elapsed">{{ elapsed() }}</span>
       <span v-if="status.kind === 'running' && next()">{{ next() }}</span>
       <NuxtLink v-if="status.kind === 'running' && status.currentJobId" :to="`/${slug}/fleet/jobs/${status.currentJobId}`">{{ t('fleet.threads.flowStrip.viewJob') }}</NuxtLink>
+      <NuxtLink v-if="status.kind === 'approval' && typeof status.approvalRequestId === 'string' && status.approvalRequestId.length > 0" :to="inboxHref(slug, status.approvalRequestId)" data-testid="thread-flow-open-approval">{{ t('fleet.threads.flowStrip.openApproval') }}</NuxtLink>
       <button v-if="status.kind === 'needs'" type="button" @click="emit('needs-you')">{{ t('fleet.threads.flowStrip.goToIt') }}</button>
       <NuxtLink v-if="status.kind === 'waiting_merge' || status.kind === 'done'" :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.openFlow') }}</NuxtLink>
       <template v-if="status.kind === 'stopped'">
