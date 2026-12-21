@@ -583,7 +583,7 @@ describeIntegration('refresh rotation (PG)', () => {
         expiresAt: new Date(Date.now() - 60_000),
       },
     });
-    const expired = await refresh(refreshSigner.signAsync({
+    const expired = await refresh(await refreshSigner.signAsync({
       sub: userId, tokenVersion: user.tokenVersion, sid: expiredSessionId, jti: randomUUID(),
     }));
     expect(expired.status).toBe(401);
@@ -603,7 +603,7 @@ describeIntegration('refresh rotation (PG)', () => {
     // The access token is still accepted, so the 401 below proves the eviction, not an uncached read.
     expect(await me(pair.accessToken)).toBe(200);
 
-    const res = await refresh(refreshSigner.signAsync({
+    const res = await refresh(await refreshSigner.signAsync({
       sub: user.id, tokenVersion: user.tokenVersion, sid: sessionId, jti: randomUUID(),
     }));
 
@@ -621,7 +621,7 @@ describeIntegration('refresh rotation (PG)', () => {
     const { userId, pair } = await newUserWithSession();
     const user = await userRow(userId);
 
-    await refresh(refreshSigner.signAsync({
+    await refresh(await refreshSigner.signAsync({
       sub: userId, tokenVersion: user.tokenVersion, sid: sessionIdOf(pair), jti: randomUUID(),
     })).expect(401);
 
