@@ -35,15 +35,27 @@ describe('built-in explore placement misfit (US-001)', () => {
   const exploreJob = job({ command: 'AGENT', profiles: [], selectorLabels: [], needsBuiltinExplore: true });
   const capable = runner({ capabilities: caps({ agentsRun: true, builtinExplore: true, profiles: {} }) });
 
-  it('AC-1/2/3: distinguishes built-in explore support from general agent support', () => {
+  it('AC-1: missing builtinExplore is reported as builtin_explore when agentsRun is available', () => {
     expect(misfit(exploreJob, runner({ capabilities: caps({ agentsRun: true, profiles: {} }) }))).toBe('builtin_explore');
+  });
+
+  it('AC-2: an otherwise fitting explore runner with builtinExplore has no misfit', () => {
     expect(misfit(exploreJob, capable)).toBeNull();
+  });
+
+  it('AC-3: missing agentsRun takes precedence over builtinExplore', () => {
     expect(misfit(exploreJob, runner({ capabilities: caps({ profiles: {} }) }))).toBe('agents_run');
   });
 
-  it('AC-4/5/6: regular agent jobs do not require builtin explore and the reason is recoverable/exported', () => {
+  it('AC-4: an ordinary AGENT job does not require builtinExplore', () => {
     expect(misfit(job({ command: 'AGENT', profiles: [], selectorLabels: [] }), runner({ capabilities: caps({ agentsRun: true, profiles: {} }) }))).toBeNull();
+  });
+
+  it('AC-5: builtin_explore is not a permanent misfit', () => {
     expect(PERMANENT_MISFITS.has('builtin_explore')).toBe(false);
+  });
+
+  it('AC-6: dashboard misfit reasons include builtin_explore', () => {
     expect(MISFIT_REASONS).toContain('builtin_explore');
   });
 

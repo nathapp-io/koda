@@ -429,6 +429,12 @@ describe('review decisions dispatch snapshot', () => {
     expect(repo.createJob).toHaveBeenCalledTimes(1);
   });
 
+  it('identity candidate regression: ignores a disabled label match and an enabled nonmatching runner', async () => {
+    const { service, repo } = setup([runnerRow('a', ['x'], true, false), runnerRow('c', [], false)]);
+    await service.dispatch('u', 'p', exploreDispatch() as never, { flowId: 'flow1' });
+    expect(repo.createJob).toHaveBeenCalledTimes(1);
+  });
+
   it('AC-14/15: pinned explore dispatch judges only its pinned runner after a recoverable pinned verdict', async () => {
     const { service, repo, placement } = setup([runnerRow('a', [], false), runnerRow('b', [], true)]);
     placement.evaluatePinned.mockResolvedValue(null);
@@ -438,9 +444,10 @@ describe('review decisions dispatch snapshot', () => {
     expect(repo.createJob).not.toHaveBeenCalled();
   });
 
-  it('AC-16: custom flow agents do not require builtin explore', async () => {
+  it('AC-16: custom flow agents bypass the explore-only gate', async () => {
     const { service, repo } = setup([runnerRow('a', ['x'], false)]);
     await service.dispatch('u', 'p', exploreDispatch('plugin:reviewer') as never, { flowId: 'flow1' });
+    expect(repo.findPlacementRunners).not.toHaveBeenCalled();
     expect(repo.createJob).toHaveBeenCalledTimes(1);
   });
 
