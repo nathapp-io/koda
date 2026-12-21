@@ -188,6 +188,20 @@ describe('US-008 botRulings', () => {
 describe('NaxCapabilityProbe agents run (fleet-agent-job US-007)', () => {
   const TASK_FILE_HELP = { code: 0, stdout: 'Usage: nax agents run --task-file <path> [--model <alias>]', stderr: '', timedOut: false };
 
+  test.each([
+    ['pass exactly one of --task or --task-file', true],
+    ['agent explore not found; see nax agents', undefined],
+  ] as const)('probes built-in explore without a task: %s', async (stderr, expected) => {
+    const home = await naxHome([]);
+    const nax = new FakeNaxCli({ agentsRun: TASK_FILE_HELP, explore: { code: 2, stdout: '', stderr, timedOut: false } });
+    expect((await probeWith(home, nax).run()).capabilities.builtinExplore).toBe(expected);
+    const trust = nax.calls.find(call => call.args[0] === 'trust' && call.args[1] === 'add');
+    const probe = nax.calls.find(call => call.args[2] === 'explore');
+    expect(trust?.env?.['NAX_GLOBAL_CONFIG_DIR']).toBeDefined();
+    expect(trust?.env?.['NAX_GLOBAL_CONFIG_DIR']).not.toBe(home);
+    expect(probe?.env).toEqual(trust?.env);
+  });
+
   test('AC-1: reports agentsRun when agents run --help exits 0 naming --task-file', async () => {
     const home = await naxHome([]);
     const nax = new FakeNaxCli({ agentsRun: TASK_FILE_HELP });

@@ -213,6 +213,12 @@ describe('parseCapabilitiesCore', () => {
    * malformed report rather than a supported "off" — the capability is never advertised as off.
    */
   describe('agentsRun (US-005)', () => {
+    it('accepts built-in explore only alongside agentsRun', () => {
+      expect(parseCapabilitiesCore({ ...valid, agentsRun: true, builtinExplore: true }).builtinExplore).toBe(true);
+      expect(() => parseCapabilitiesCore({ ...valid, builtinExplore: true })).toThrow();
+      expect(() => parseCapabilitiesCore({ ...valid, agentsRun: true, builtinExplore: 'true' })).toThrow();
+    });
+
     it('AC-1: keeps agentsRun: true from the report', () => {
       expect(parseCapabilitiesCore({ ...valid, agentsRun: true }).agentsRun).toBe(true);
     });

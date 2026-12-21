@@ -349,6 +349,7 @@ describe('review decisions dispatch snapshot', () => {
   const decisions = [{ id: 'm1', statement: 'auth: tokens live in Redis', source: 'koda:memory/m1' }];
   const setup = () => {
     const repo = {
+      findPlacementRunners: vi.fn().mockResolvedValue([{ enabled: true, capabilities: { agentsRun: true } }]),
       findRepo: vi.fn().mockResolvedValue({ id: 'r', projectId: 'p', provider: 'github', defaultBranch: 'main' }),
       lockLiveProject: vi.fn().mockResolvedValue(true),
       createJob: vi.fn().mockImplementation(async (input: NewFleetJob) => ({ ...input, id: 'j', state: 'QUEUED', queuedAt: new Date() })),
@@ -391,6 +392,17 @@ describe('review decisions dispatch snapshot', () => {
     expect(rulings.snapshotForFix).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'r', provider: 'github' }), 42);
     expect(selector.selectForReview.mock.invocationCallOrder[0]).toBeLessThan(rulings.snapshotForFix.mock.invocationCallOrder[0]);
     expect(rulings.snapshotForFix.mock.invocationCallOrder[0]).toBeLessThan(tx.run.mock.invocationCallOrder[0]);
+  });
+
+  it('refuses explore before queuing on old nax but allows a custom flow agent', async () => {
+    const { service, repo } = setup();
+    const dispatch = (name: string) => service.dispatch('u', 'p', {
+      repoId: 'r', command: 'AGENT', feature: 'agent-task', maxCostUsd: 1, agent: { name, task: 'go' },
+    } as never, { flowId: 'flow1', flowStep: 'SPEC_REVIEW' });
+    await expect(dispatch('explore')).rejects.toMatchObject({ args: { reason: expect.stringContaining('runner nax too old') } });
+    expect(repo.createJob).not.toHaveBeenCalled();
+    await dispatch('plugin:reviewer');
+    expect(repo.createJob).toHaveBeenCalledWith(expect.objectContaining({ agentInput: { name: 'plugin:reviewer', task: 'go' } }));
   });
 
   it.each(['REVIEW', 'FIX', 'AGENT'] as const)('US-003 dispatches GitLab %s jobs', async (command) => {

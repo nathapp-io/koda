@@ -936,7 +936,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     expect(h.jobs.dispatch).toHaveBeenCalledTimes(1);
     expect(h.jobs.dispatch).toHaveBeenCalledWith('u1', 'p1', buildStepDispatch({
       flow: h.record, feature: h.record.features[0], step: 'SPEC_REVIEW',
-      remainingCapUsd: '10.0000', reviewAgent: 'Explore',
+      remainingCapUsd: '10.0000', reviewAgent: 'explore',
     }), expect.any(Object));
   });
 
@@ -1020,7 +1020,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     const h = planPass();
     await h.service.advance('flow-1', NOW);
     expect(h.jobs.dispatch).toHaveBeenCalledWith('u1', 'p1', buildStepDispatch({
-      flow: h.record, feature: h.record.features[0], step: 'PLAN', remainingCapUsd: '10.0000', reviewAgent: 'Explore',
+      flow: h.record, feature: h.record.features[0], step: 'PLAN', remainingCapUsd: '10.0000', reviewAgent: 'explore',
     }), { flowId: 'flow-1', flowStep: 'PLAN', flowFeatureId: 'feature-1', auditKey: 'system.flow.advance' });
     expect(h.outbox.record).not.toHaveBeenCalled();
     expect(h.activity.record.mock.calls.map(([entry]) => entry.action)).toEqual(['flow.step']);
@@ -1136,7 +1136,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     h.steps.latestJobForStep.mockResolvedValue(plan);
     await h.service.advance('flow-1', NOW);
     expect(h.jobs.dispatch).toHaveBeenCalledWith('u1', 'p1', buildStepDispatch({
-      flow: h.record, feature: h.record.features[0], step, remainingCapUsd: '10.0000', reviewAgent: 'Explore',
+      flow: h.record, feature: h.record.features[0], step, remainingCapUsd: '10.0000', reviewAgent: 'explore',
       plan, ...(step === 'PRD_REVIEW' ? { prdEdits: true } : {}), ...(step === 'FIX' ? { pr: { number: 12 } } : {}),
     }), { flowId: 'flow-1', flowStep: step, flowFeatureId: 'feature-1', auditKey: 'system.flow.advance' });
     if (step === 'FIX') expect(h.rulings.ruledItemIds).not.toHaveBeenCalled();

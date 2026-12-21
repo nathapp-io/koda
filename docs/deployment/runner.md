@@ -18,6 +18,18 @@
   approval-gated and audited) skips that check; use it only on purpose.
   GitLab details: [gitlab.md](gitlab.md#fix-and-default-branch-protection).
 
+### Flow review agents
+
+Flow steps `SPEC_REVIEW`, `PRD_REVIEW` and `RULE` default to `explore`. Upgrade
+koda-runner and use a nax build that supports built-in agents in `nax agents run`
+([nax #3189](https://github.com/nathapp-io/nax/issues/3189)). The runner checks
+for this support in an empty home without sending a task to a model.
+
+On older installations, set `FLEET_FLOW_REVIEW_AGENT` on the API to a custom
+agent name such as `flow-reviewer` and install it on each eligible runner.
+The name `explore` always requires built-in support for flows. Both review
+steps use the `/spec-review` skill and need only read access to the checkout.
+
 ## Install the package
 
 `@nathapp/koda-runner` is on npm, released with koda at the same version. As the service user:

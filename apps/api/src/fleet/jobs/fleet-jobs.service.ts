@@ -110,6 +110,16 @@ export class FleetJobsService {
       if (verdict !== null && PERMANENT_MISFITS.has(verdict)) throw new FleetDispatchException(verdict);
     }
 
+    // Stop before creating a flow job that would wait forever on an older fleet.
+    // Placement checks the same capability again on assignment and requeue.
+    if (opts.flowId && input.agentInput?.name === 'explore') {
+      const runners = await this.repo.findPlacementRunners(input.pinnedRunnerId ? [input.pinnedRunnerId] : undefined);
+      const enabled = runners.filter((runner) => runner.enabled);
+      if (enabled.length && !enabled.some((runner) => runner.capabilities.builtinExplore)) {
+        throw new ValidationAppException({ reason: 'runner nax too old for built-in explore. Upgrade nax and koda-runner or set FLEET_FLOW_REVIEW_AGENT to a custom agent.' }, 'fleet.dispatchInput');
+      }
+    }
+
     // S1b §2.3: no new job in a paused scope, the pinned runner's included.
     await this.budgets.assertNotPaused(jobGateKeys({ projectId, repoId: repo.id, pinnedRunnerId: input.pinnedRunnerId }), new Date());
 

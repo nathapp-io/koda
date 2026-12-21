@@ -211,7 +211,7 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     flowTickMs: Number(process.env['FLEET_FLOW_TICK_MS'] ?? 30_000),
     flowMergePollMs: Number(process.env['FLEET_FLOW_MERGE_POLL_MS'] ?? 120_000),
     flowPrWaitMs: Number(process.env['FLEET_FLOW_PR_WAIT_MS'] ?? 1_800_000),
-    flowReviewAgent: process.env['FLEET_FLOW_REVIEW_AGENT'] ?? 'Explore',
+    flowReviewAgent: process.env['FLEET_FLOW_REVIEW_AGENT'] ?? 'explore',
   };
 });
 

@@ -48,7 +48,7 @@ export function testFleetConfig(overrides: Partial<IFleetConfig> = {}): IFleetCo
     flowTickMs: 30_000,
     flowMergePollMs: 0,
     flowPrWaitMs: 1_800_000,
-    flowReviewAgent: 'Explore',
+    flowReviewAgent: 'explore',
     ...overrides,
   };
 }

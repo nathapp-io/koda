@@ -51,6 +51,7 @@ export interface PlacementJob {
   thread?: PlacementThread;
   /** Only explicit FIX jobs with a non-empty ruling snapshot need this capability. */
   needsBotRulings?: true;
+  needsBuiltinExplore?: true;
   /**
    * C10 (branch review B3): the provider ids koda can hand this job through a runner's provider-key
    * socket — the active keys of the job's own project/repo scope. Absent means none, and then a
@@ -135,7 +136,7 @@ function capabilityMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitRe
   if (job.needsBotRulings && caps.botRulings !== true) return 'bot_rulings';
   // US-005: an AGENT job runs `nax agents run`, so only a runner advertising it can host one. Recoverable (a
   // runner upgrade clears it), so an unfit runner leaves the job QUEUED — never a terminal refusal.
-  if (job.command === 'AGENT' && caps.agentsRun !== true) return 'agents_run';
+  if (job.command === 'AGENT' && (caps.agentsRun !== true || (job.needsBuiltinExplore && !caps.builtinExplore))) return 'agents_run';
   // Fleet S3 D470: a config job runs no agent, so only the S3 capability and the forge tools matter.
   if (isConfigKind(job.command)) return caps.configJobs === true ? toolsMisfit(job, caps) : 'config_jobs';
   // Plan D270: a gated/escalate job on a runner without the relay would have every ask denied (A7), so never place it.
@@ -350,11 +351,12 @@ export const toLoads = (refs: readonly { runnerId: string; repoId: string; comma
   }, new Map<string, RunnerLoad>());
 
 export const toPlacementJob = (
-  job: Pick<FleetJobRecord, 'command' | 'repoId' | 'profiles' | 'selectorLabels' | 'pinnedRunnerId' | 'bashMode' | 'prRulings'>,
+  job: Pick<FleetJobRecord, 'command' | 'repoId' | 'profiles' | 'selectorLabels' | 'pinnedRunnerId' | 'bashMode' | 'prRulings' | 'agentInput' | 'flowId'>,
   repo: Pick<FleetRepoRef, 'provider' | 'projectId'>,
   thread?: PlacementThread,
 ): PlacementJob => ({
   command: job.command, repoId: job.repoId, projectId: repo.projectId, provider: repo.provider, profiles: job.profiles, selectorLabels: job.selectorLabels, pinnedRunnerId: job.pinnedRunnerId, bashMode: job.bashMode,
+  ...(job.flowId && job.agentInput?.name === 'explore' ? { needsBuiltinExplore: true as const } : {}),
   ...(thread ? { thread } : {}),
   ...(job.command === 'FIX' && job.prRulings && 'rulings' in job.prRulings && job.prRulings.rulings.length > 0 ? { needsBotRulings: true as const } : {}),
 });

@@ -26,7 +26,7 @@ describe('fleet config', () => {
     delete process.env.FLEET_FLOW_TICK_MS;
     delete process.env.FLEET_FLOW_PR_WAIT_MS;
     delete process.env.FLEET_FLOW_REVIEW_AGENT;
-    expect(fleetConfig()).toMatchObject({ flowTickMs: 30_000, flowPrWaitMs: 1_800_000, flowReviewAgent: 'Explore' });
+    expect(fleetConfig()).toMatchObject({ flowTickMs: 30_000, flowPrWaitMs: 1_800_000, flowReviewAgent: 'explore' });
   });
 
   it('flow AC-2: reads flow overrides including a plugin review agent', () => {

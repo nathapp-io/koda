@@ -146,7 +146,7 @@ function build(opts: Options = {}) {
     reviews.markDispatched, reviews.release,
   ].some((fn) => fn.mock.calls.length > 0);
   const reviewBody = (): ReturnType<typeof buildStepDispatch> => buildStepDispatch({
-    flow: record, feature: record.features[0], step: 'REVIEW', remainingCapUsd: '10.0000', reviewAgent: 'Explore',
+    flow: record, feature: record.features[0], step: 'REVIEW', remainingCapUsd: '10.0000', reviewAgent: 'explore',
     pr: { number: 12 },
   });
 

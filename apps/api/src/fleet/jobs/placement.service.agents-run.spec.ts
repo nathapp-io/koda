@@ -76,6 +76,15 @@ describe('US-005 AC-13: an AGENT job waits for a runner that reports agentsRun',
     expect(repo.createCommand).not.toHaveBeenCalled();
   });
 
+  it('places a flow using explore only on the runner with built-in support', async () => {
+    const capabilities = { ...runnerRow().capabilities, agentsRun: true as const };
+    const { service } = fixture([
+      runnerRow({ capabilities }),
+      runnerRow({ id: 'r2', capabilities: { ...capabilities, builtinExplore: true } }),
+    ], agentJob({ flowId: 'flow1', agentInput: { name: 'explore', task: 'review' } }));
+    expect(await service.placeJob('j1', NOW)).toMatchObject({ assigned: true, runnerId: 'r2' });
+  });
+
   it('assigns the same job once a candidate reports agentsRun', async () => {
     const { service, repo } = fixture([
       runnerRow({ id: 'r1', name: 'box-1' }),
