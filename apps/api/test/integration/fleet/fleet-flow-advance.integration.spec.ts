@@ -6,7 +6,7 @@ import { FleetFlowTicker } from '../../../src/fleet/flows/fleet-flow.ticker';
 import { FLEET_FLOW_STEP_REPOSITORY, type IFleetFlowStepRepository } from '../../../src/fleet/flows/domain/fleet-flow-step.domain';
 import { FleetFlowsService } from '../../../src/fleet/flows/fleet-flows.service';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
+import { FLOW_REVIEW_CAPS, insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 
@@ -44,7 +44,7 @@ integration('fleet flow advancement through the database', () => {
     await db.fleetFlow.deleteMany();
     await db.fleetJob.deleteMany({ where: { projectId } });
     await db.chatThread.deleteMany({ where: { projectId } });
-    const runner = await insertRunner(db, { name: `flow-runner-${Date.now()}`, createdById: creatorId });
+    const runner = await insertRunner(db, { capabilities: FLOW_REVIEW_CAPS, name: `flow-runner-${Date.now()}`, createdById: creatorId });
     runnerId = runner.id;
     const thread = await db.chatThread.create({ data: {
       projectId, repoId, title: 'flow integration', createdById: creatorId,

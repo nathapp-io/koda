@@ -13,6 +13,12 @@ export const FLEET_CAPS: RunnerCapabilities = {
   executors: ['host'],
 };
 
+export const FLOW_REVIEW_CAPS: RunnerCapabilities = {
+  ...FLEET_CAPS,
+  agentsRun: true,
+  builtinExplore: true,
+};
+
 let seq = 0;
 
 /** An admin, a project `web` and a GitHub fleet repo acme/app, straight into PG. */

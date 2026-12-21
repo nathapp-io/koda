@@ -6,7 +6,7 @@ import { FleetFlowTicker } from '../../../src/fleet/flows/fleet-flow.ticker';
 import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import type { VcsPrStatus } from '../../../src/vcs/types';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
+import { FLOW_REVIEW_CAPS, insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -55,7 +55,7 @@ integration('two-feature fleet flows through tick against PG with a stubbed forg
     db = fixtureDb(app);
     ({ projectId, repoId, adminId: creatorId } = await seedFleetBase(db));
     approverId = (await db.user.create({ data: { email: 'features-approver@koda.test', passwordHash: 'x' } })).id;
-    runnerId = (await insertRunner(db, { createdById: creatorId })).id;
+    runnerId = (await insertRunner(db, { capabilities: FLOW_REVIEW_CAPS, createdById: creatorId })).id;
     repoName = (await db.fleetRepo.findUniqueOrThrow({ where: { id: repoId } })).name;
     ticker = app.get(FleetFlowTicker);
     github = app.get(GitHubAppClient);

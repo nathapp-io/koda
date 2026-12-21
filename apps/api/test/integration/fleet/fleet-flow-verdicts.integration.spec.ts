@@ -9,7 +9,7 @@ import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client
 import { FanOutPublisher } from '../../../src/outbox/fan-out-publisher';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
+import { FLOW_REVIEW_CAPS, insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
 import { outboxRecord } from '../../helpers/outbox-record';
 import { resetDb } from '../../helpers/reset-db';
@@ -50,7 +50,7 @@ integration('classified fleet flow verdicts through tick and outbox (PG)', () =>
     approverId = (await db.user.create({ data: { email: 'flow-approver@koda.test', passwordHash: 'x' } })).id;
     await grantBaseline(db, { type: 'USER', id: approverId });
     await grantRole(db, { type: 'USER', id: approverId }, 'admin', null);
-    runnerId = (await insertRunner(db, { createdById: creatorId })).id;
+    runnerId = (await insertRunner(db, { capabilities: FLOW_REVIEW_CAPS, createdById: creatorId })).id;
     repoName = (await db.fleetRepo.findUniqueOrThrow({ where: { id: repoId } })).name;
     ticker = app.get(FleetFlowTicker);
     github = app.get(GitHubAppClient);
