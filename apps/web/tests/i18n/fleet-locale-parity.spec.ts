@@ -21,7 +21,7 @@ function leafPaths(node: unknown, prefix = ''): string[] {
 // dynamic key (fleet.state.<STATE> ...), which used-keys-exist.spec cannot see.
 const ENUMS: Record<string, string[]> = {
   'fleet.state': ['QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING', 'COMPLETED', 'FAILED', 'ESCALATED', 'CRASHED', 'CANCELLED'],
-  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
+  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
   'fleet.repoReason': [
     'github_app_not_configured', 'github_app_key_unreadable', 'app_not_installed', 'app_permissions_insufficient',
     'repo_not_found', 'provider_unreachable', 'provider_error', 'vcs_connection_missing', 'vcs_connection_mismatch',
@@ -164,6 +164,19 @@ describe('Fleet locale parity (en and zh)', () => {
   test('nav has the project fleet jobs link (slice 4c)', () => {
     expect(at(en, 'nav.fleetJobs')).toBe(at(en, 'fleet.jobs.title'))
     expect(at(zh, 'nav.fleetJobs')).toBeTruthy()
+  })
+
+  test('AC-1/AC-2: builtin_explore has the specified English and distinct non-empty Chinese copy', () => {
+    expect(at(en, 'fleet.misfit.builtin_explore')).toBe('nax on this runner has no built-in explore agent (upgrade nax and koda-runner)')
+    expect(String(at(zh, 'fleet.misfit.builtin_explore') ?? '').trim()).not.toBe('')
+    expect(at(zh, 'fleet.misfit.builtin_explore')).not.toBe(at(en, 'fleet.misfit.builtin_explore'))
+  })
+
+  test('AC-3: agents_run keeps its English capability message through vue-i18n', () => {
+    const i18n = createI18n({ legacy: true, locale: 'en', messages: { en: en as never } })
+    expect(i18n.global.t('fleet.misfit.agents_run')).toBe('nax on this runner cannot run agent tasks')
+    expect(i18n.global.t('fleet.misfit.builtin_explore')).toBe('nax on this runner has no built-in explore agent (upgrade nax and koda-runner)')
+    expect(i18n.global.t('fleet.misfit.agents_run')).not.toBe(i18n.global.t('fleet.misfit.builtin_explore'))
   })
 
   test('AC-9/AC-10: AGENT command and capability misfit labels are translated in both locales', () => {

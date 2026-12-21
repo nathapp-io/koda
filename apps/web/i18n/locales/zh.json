@@ -2594,6 +2594,7 @@
       "bot_review": "此运行器上的 nax 无法执行 PR 评审",
       "bot_fix": "此运行器上的 nax 无法执行 PR 修复",
       "agents_run": "此运行器上的 nax 无法执行代理任务",
+      "builtin_explore": "此运行器上的 nax 没有内置 explore 智能体（请升级 nax 和 koda-runner）",
       "trust_domain": "执行机正在运行其他项目的任务（隔离）",
       "thread_capacity": "运行器已达到线程容量上限",
       "thread_backend": "运行器不提供此线程后端",

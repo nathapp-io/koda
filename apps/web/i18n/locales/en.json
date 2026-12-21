@@ -2594,6 +2594,7 @@
       "bot_review": "nax on this runner cannot run PR reviews",
       "bot_fix": "nax on this runner cannot run PR fixes",
       "agents_run": "nax on this runner cannot run agent tasks",
+      "builtin_explore": "nax on this runner has no built-in explore agent (upgrade nax and koda-runner)",
       "trust_domain": "Runner holds another project's job (isolation)",
       "thread_capacity": "Runner is at thread capacity",
       "thread_backend": "Runner does not offer this thread backend",
