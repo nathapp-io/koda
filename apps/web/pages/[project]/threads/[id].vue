@@ -524,7 +524,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadPreApprovalCard v-if="!specAvailable" class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :flow-all-repos="specAllRepos" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :flow-all-repos="specAllRepos" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-24' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
       <template #pinned>
         <FleetThreadsThreadNeedsYou
           v-if="showNeedsYouInPanel"

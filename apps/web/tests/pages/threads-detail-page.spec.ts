@@ -793,12 +793,13 @@ describe('US-010 spec panel placement and Ask interactions', () => {
     } finally { withPanel.app.unmount() }
   })
 
-  test('AC-8: a collapsed wide panel uses the 44px rail width at the wide breakpoint', async () => {
+  test('US-003 AC-10: a collapsed wide panel uses the rail width at the wide breakpoint', async () => {
     const page = mountPage({ thread: withSpec(), specPanelMarker: true, panelCollapsed: true })
     await Vue.nextTick()
     try {
       const panel = page.app.one('[data-testid="thread-spec-panel-marker"]')
-      expect(panel?.props.class).toContain('lg:w-11')
+      expect(panel?.props.class).toContain('lg:w-24')
+      expect(panel?.props.class).not.toContain('lg:w-11')
       expect(panel?.props.class).not.toContain('lg:w-[32rem]')
     } finally { page.app.unmount() }
   })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useThreadSpecVersions } from '~/composables/useThreadSpecVersions'
 import { lineDiff } from '~/lib/nax-config-diff'
 import { renderThreadMarkdown } from '~/lib/thread-markdown'
@@ -64,8 +64,30 @@ watch(identity, () => {
 const activeTab = ref<SpecPanelTab>(props.tab ?? 'spec')
 watch(activeTab, (value) => { emit('update:tab', value) })
 watch(() => props.tab, (value) => { if (value !== undefined && value !== activeTab.value) activeTab.value = value })
-const expandPanel = (): void => emit('update:collapsed', false)
-const togglePanel = (): void => emit('update:collapsed', !props.collapsed)
+type FocusTarget = 'header' | 'rail'
+const focusHandoff = ref<FocusTarget | null>(null)
+const toggleButton = ref<{ $el?: HTMLElement } | null>(null)
+const railExpandButton = ref<{ $el?: HTMLElement } | null>(null)
+const requestCollapse = (collapsed: boolean, focusTarget: FocusTarget): void => {
+  focusHandoff.value = focusTarget
+  emit('update:collapsed', collapsed)
+  const requestedTarget = focusTarget
+  void nextTick().then(() => nextTick()).then(() => {
+    if (focusHandoff.value === requestedTarget) focusHandoff.value = null
+  })
+}
+const expandPanel = (): void => requestCollapse(false, 'header')
+const togglePanel = (): void => requestCollapse(!props.collapsed, 'rail')
+watch(() => props.collapsed, (collapsed) => {
+  const target = focusHandoff.value
+  if (target === null) return
+  focusHandoff.value = null
+  if (collapsed !== (target === 'rail')) return
+  void nextTick().then(() => {
+    const element = target === 'rail' ? railExpandButton.value?.$el : toggleButton.value?.$el
+    if (element !== undefined && typeof element.focus === 'function') element.focus()
+  })
+}, { flush: 'post' })
 const worktreeOptions = computed(() =>
   worktrees.value.map(worktree => ({ value: worktree.repoId, label: worktree.repo ?? worktree.repoId })))
 const content = computed(() => latest.value?.content ?? '')
@@ -96,12 +118,12 @@ function chooseWorktree(repoId: string): void {
 <template>
   <aside
     v-if="worktrees.length > 0"
-    :class="['flex min-w-0 flex-col', collapsed && collapsible ? 'w-11 items-center gap-1' : 'gap-3']"
+    :class="['flex min-w-0 flex-col', collapsed && collapsible ? 'w-24 items-center gap-1' : 'gap-3']"
     :aria-label="t('fleet.threads.specPanel.title')"
     data-testid="thread-spec-panel"
   >
     <header v-show="!collapsible || !collapsed" class="flex flex-wrap items-center gap-2">
-      <Button v-if="collapsible" type="button" variant="outline" size="sm" data-testid="thread-panel-toggle" :aria-label="t('fleet.threads.panel.toggle')" :aria-expanded="!collapsed" @click="togglePanel">{{ t(collapsed ? 'fleet.threads.panel.expand' : 'fleet.threads.panel.collapse') }}</Button>
+      <Button v-if="collapsible" ref="toggleButton" type="button" variant="outline" size="sm" data-testid="thread-panel-toggle" :aria-expanded="!collapsed" @click="togglePanel">{{ t(collapsed ? 'fleet.threads.panel.expand' : 'fleet.threads.panel.collapse') }}</Button>
       <h2 class="text-sm font-medium">{{ t('fleet.threads.specPanel.title') }}</h2>
       <FleetNativeSelect
         v-if="worktrees.length > 1"
@@ -228,10 +250,10 @@ function chooseWorktree(repoId: string): void {
       <slot name="bar" />
     </div>
     <div v-if="collapsible && collapsed" class="flex flex-col items-center gap-2 py-2" data-testid="thread-panel-rail">
-      <Button type="button" size="sm" variant="outline" data-testid="thread-panel-rail-expand" :aria-label="t('fleet.threads.panel.expand')" :aria-expanded="false" @click="expandPanel">{{ t('fleet.threads.panel.expand') }}</Button>
-      <Button v-if="(rail?.needsYou ?? 0) > 0" type="button" size="sm" variant="outline" data-testid="thread-panel-needs-you" :aria-label="t('fleet.threads.panel.needsYou')" @click="expandPanel">{{ rail?.needsYou }}</Button>
-      <Button v-if="rail?.todo" type="button" size="sm" variant="outline" :aria-label="t('fleet.threads.panel.todo')" @click="expandPanel">{{ rail.todo.done }}/{{ rail.todo.total }}</Button>
-      <Button v-if="rail?.flowKind" type="button" size="sm" variant="outline" :aria-label="t('fleet.threads.panel.flow')" @click="expandPanel">{{ t(flowStatusShortKey(rail.flowKind)) }}</Button>
+      <Button ref="railExpandButton" type="button" size="sm" variant="outline" class="h-auto w-full whitespace-normal" data-testid="thread-panel-rail-expand" :aria-label="t('fleet.threads.panel.expand')" :aria-expanded="false" @click="expandPanel">{{ t('fleet.threads.panel.expand') }}</Button>
+      <Button v-if="(rail?.needsYou ?? 0) > 0" type="button" size="sm" variant="outline" class="h-auto w-full whitespace-normal" data-testid="thread-panel-needs-you" :aria-label="t('fleet.threads.panel.needsYou')" @click="expandPanel">{{ rail?.needsYou }}</Button>
+      <Button v-if="rail?.todo" type="button" size="sm" variant="outline" class="h-auto w-full whitespace-normal" :aria-label="t('fleet.threads.panel.todo')" @click="expandPanel">{{ rail.todo.done }}/{{ rail.todo.total }}</Button>
+      <Button v-if="rail?.flowKind" type="button" size="sm" variant="outline" class="h-auto w-full whitespace-normal" :aria-label="t('fleet.threads.panel.flow')" @click="expandPanel">{{ t(flowStatusShortKey(rail.flowKind)) }}</Button>
     </div>
   </aside>
 </template>
