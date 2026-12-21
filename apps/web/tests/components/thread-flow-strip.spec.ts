@@ -121,17 +121,17 @@ describe('ThreadFlowStrip stage states (US-002)', () => {
     expect(chips.every(chip => stageClass(chip).includes('border-dashed'))).toBe(true)
     app.unmount()
   })
-  test('AC-5: failed stage uses destructive text', () => {
+  test('AC-5: failed stage uses rejected status text', () => {
     const app = mount(status({ kind: 'stopped', stages: [
       { stage: 'SPEC_REVIEW', state: 'failed' }, { stage: 'PLAN', state: 'pending' },
       { stage: 'RUN', state: 'pending' }, { stage: 'REVIEW', state: 'pending' },
     ] }))
     const chip = stageChips(app)[0]
     expect(chip?.props['data-state']).toBe('failed')
-    if (chip !== undefined) expect(stageClass(chip)).toContain('text-destructive')
+    if (chip !== undefined) expect(stageClass(chip)).toContain('text-status-rejected')
     app.unmount()
   })
-  test('AC-6: waiting stage uses outline primary styling', () => {
+  test('AC-6: waiting stage uses outline link styling', () => {
     const app = mount(status({ kind: 'waiting_merge', stages: [
       { stage: 'SPEC_REVIEW', state: 'done' }, { stage: 'PLAN', state: 'done' },
       { stage: 'RUN', state: 'done' }, { stage: 'REVIEW', state: 'waiting' },
@@ -139,7 +139,7 @@ describe('ThreadFlowStrip stage states (US-002)', () => {
     const chip = stageChips(app).find(item => item.props['data-state'] === 'waiting')
     expect(chip).toBeDefined()
     if (chip !== undefined) {
-      expect(stageClass(chip)).toContain('text-primary')
+      expect(stageClass(chip)).toContain('text-link')
       expect(stageClass(chip)).not.toContain('bg-primary')
     }
     app.unmount()

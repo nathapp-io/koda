@@ -14,8 +14,10 @@ const { t } = useI18n()
 const stageStateClasses: Record<ThreadFlowStatus['stages'][number]['state'], string> = {
   done: 'border-border bg-muted text-muted-foreground',
   current: 'border-primary bg-primary text-primary-foreground',
-  waiting: 'border-primary text-primary',
-  failed: 'border-destructive text-destructive',
+  // Outlined chips use the readable accent/status text tokens, not the fill colours: `--primary`
+  // (3.6:1) and `--destructive` (2.68:1) as text on a dark card fail WCAG AA (token-contrast.spec).
+  waiting: 'border-primary text-link',
+  failed: 'border-destructive text-status-rejected',
   pending: 'border-dashed border-border text-muted-foreground',
 }
 const now = ref(Date.now())
