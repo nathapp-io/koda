@@ -1875,7 +1875,14 @@
         "goToIt": "前往处理",
         "openFlow": "打开流程",
         "cost": "流程费用 ${spent} / ${cap}",
-        "stages": "流程阶段"
+        "stages": "流程阶段",
+        "stageState": {
+          "done": "已完成",
+          "current": "当前步骤",
+          "pending": "尚未开始",
+          "failed": "在此停止",
+          "waiting": "等待中"
+        }
       },
       "history": {
         "personal": "个人 · 仅自己可见",

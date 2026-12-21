@@ -1875,7 +1875,14 @@
         "goToIt": "Go to it",
         "openFlow": "Open flow",
         "cost": "Flow ${spent} / ${cap}",
-        "stages": "Flow stages"
+        "stages": "Flow stages",
+        "stageState": {
+          "done": "done",
+          "current": "current step",
+          "pending": "not started",
+          "failed": "stopped here",
+          "waiting": "waiting"
+        }
       },
       "history": {
         "personal": "Personal · Only me",

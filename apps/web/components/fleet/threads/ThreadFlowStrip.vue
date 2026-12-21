@@ -11,6 +11,13 @@ const emit = defineEmits<{
   (event: 'open-flow-tab'): void
 }>()
 const { t } = useI18n()
+const stageStateClasses: Record<ThreadFlowStatus['stages'][number]['state'], string> = {
+  done: 'border-border bg-muted text-muted-foreground',
+  current: 'border-primary bg-primary text-primary-foreground',
+  waiting: 'border-primary text-primary',
+  failed: 'border-destructive text-destructive',
+  pending: 'border-dashed border-border text-muted-foreground',
+}
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | null = null
 onMounted(() => { timer = setInterval(() => { now.value = Date.now() }, 10_000) })
@@ -54,9 +61,10 @@ const next = (): string | null => {
 
 <template>
   <section v-if="status" data-testid="thread-flow-strip" class="shrink-0 rounded-lg border border-border bg-card p-3 text-sm">
-    <div class="mb-2 flex items-center gap-2" :aria-label="t('fleet.threads.flowStrip.stages')">
-      <span v-for="stage in status.stages" :key="stage.stage" :aria-current="['current', 'failed', 'waiting'].includes(stage.state) ? 'step' : undefined" class="rounded-full border border-border px-2 py-0.5 text-xs">
-        {{ t(`fleet.flows.step.${stage.stage}`) }}
+    <div role="list" class="mb-2 flex items-center gap-2" :aria-label="t('fleet.threads.flowStrip.stages')">
+      <span v-for="stage in status.stages" :key="stage.stage" role="listitem" data-testid="thread-flow-stage" :data-state="stage.state" :aria-current="['current', 'failed', 'waiting'].includes(stage.state) ? 'step' : undefined" :class="['rounded-full border px-2 py-0.5 text-xs', stageStateClasses[stage.state]]">
+        <span data-testid="thread-flow-stage-label">{{ t(`fleet.flows.step.${stage.stage}`) }}</span>
+        <span class="sr-only">{{ t(`fleet.threads.flowStrip.stageState.${stage.state}`) }}</span>
       </span>
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
