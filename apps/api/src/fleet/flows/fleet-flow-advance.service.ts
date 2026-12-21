@@ -41,6 +41,7 @@ import { GitLabRepoCredentials } from '../git-broker/gitlab-repo-credentials';
 import { GitLabAccessChecker } from '../git-broker/gitlab-access-checker';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { isTerminal } from '../jobs/job-state';
+import { FleetFlowState } from './flow-states';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
 import { FLEET_FLOW_QUESTIONS, FLEET_FLOW_STOPPED } from '../../notifications/fleet/fleet-notification-events';
 import { FLEET_THREAD_OUTCOME, type ThreadOutcomePayload } from '../common/thread-outcome-events';
@@ -165,11 +166,28 @@ export class FleetFlowAdvanceService {
       await this.refuseDispatch(flow, feature, action.step, error, now);
       return;
     }
-    await this.txManager.run(async () => {
-      const current = await this.lockLive(flow);
-      if (!current) return; // A stop/re-ask does not cancel the dispatched job.
-      await this.recordStep(current, feature.id, action.step, jobId, action.pr?.number, action.accepted);
+    await this.recordDispatched(flow, jobId, now, (current) =>
+      this.recordStep(current, feature.id, action.step, jobId, action.pr?.number, action.accepted));
+  }
+
+  /**
+   * The record transaction after a dispatch. A live flow records the step. A flow stopped meanwhile ends the job
+   * this pass just dispatched (#721): the stop read the flow's live jobs before this insert committed, so it never
+   * saw the job. A re-ask keeps it, as a reapproval never cancels a job. Cancellations publish after the commit.
+   */
+  private async recordDispatched(
+    flow: FleetFlowRecord, jobId: string, now: Date, record: (current: FleetFlowRecord) => Promise<void>,
+  ): Promise<void> {
+    const cancellation = await this.txManager.run(async () => {
+      const { live, locked } = await this.lockForRecord(flow);
+      if (live) {
+        await record(live);
+        return null;
+      }
+      if (locked?.state !== FleetFlowState.STOPPED) return null;
+      return this.jobs.cancelDispatchedForFlowStop(flow.id, jobId, now);
     });
+    if (cancellation) this.jobs.publishCancellation(cancellation);
   }
 
   /**
@@ -480,11 +498,8 @@ export class FleetFlowAdvanceService {
       await this.refuseDispatch(flow, feature, 'REVIEW', error, now);
       return;
     }
-    await this.txManager.run(async () => {
-      const current = await this.lockLive(flow);
-      if (!current) return;
-      await this.recordStep(current, feature.id, 'REVIEW', jobId, pr.number);
-    });
+    await this.recordDispatched(flow, jobId, now, (current) =>
+      this.recordStep(current, feature.id, 'REVIEW', jobId, pr.number));
   }
 
   /**
@@ -570,12 +585,22 @@ export class FleetFlowAdvanceService {
 
   /** Recheck the approval generation as well as state: a re-ask may already have been approved again. */
   private async lockLive(previous: FleetFlowRecord): Promise<FleetFlowRecord | null> {
-    if (!(await this.lockParent(previous))) return null;
+    return (await this.lockForRecord(previous)).live;
+  }
+
+  /**
+   * `lockLive`, also returning the row the flow lock read (null when the parent or flow is gone), so a record
+   * pass can tell a stopped flow from a re-asked one without a second lock.
+   */
+  private async lockForRecord(
+    previous: FleetFlowRecord,
+  ): Promise<{ live: FleetFlowRecord | null; locked: FleetFlowRecord | null }> {
+    if (!(await this.lockParent(previous))) return { live: null, locked: null };
     const current = await this.flows.lockById(previous.id);
-    if (!current || (current.state !== 'APPROVED' && current.state !== 'RUNNING')) return null;
+    if (!current || (current.state !== 'APPROVED' && current.state !== 'RUNNING')) return { live: null, locked: current };
     if (current.branch !== previous.branch || current.specSha !== previous.specSha
-      || current.approvedAt?.getTime() !== previous.approvedAt?.getTime()) return null;
-    return current;
+      || current.approvedAt?.getTime() !== previous.approvedAt?.getTime()) return { live: null, locked: current };
+    return { live: current, locked: current };
   }
 
   /**

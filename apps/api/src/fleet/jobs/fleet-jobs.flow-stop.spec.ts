@@ -219,3 +219,50 @@ describe('publishCancellation (US-003)', () => {
     expect(notifier.notify.mock.calls.map(([id]) => id)).toEqual(['rn2', 'rn1']);
   });
 });
+
+/**
+ * #721: a stop that read the flow's live jobs before a step job's insert committed never saw it. The advance pass
+ * that dispatched the job finds the flow stopped in its record transaction and ends that one job through the same
+ * rules. Nobody asked for this cancel by hand, so the actor is the system and no requester is stored.
+ */
+describe('cancel the step job a stopped flow dispatched (#721)', () => {
+  it('ends a QUEUED job on the server as the system with reason flow stopped', async () => {
+    const job = flowJob({ id: 'j1', state: 'QUEUED', runnerId: null, leaseEpoch: 0 });
+    const { service, repo, transitions } = setup([], [job]);
+    const result = await service.cancelDispatchedForFlowStop('flow1', 'j1', now);
+    expect(repo.findFlowLiveJobs).not.toHaveBeenCalled();
+    expect(repo.lockById).toHaveBeenCalledExactlyOnceWith('j1');
+    expect(transitions.apply).toHaveBeenCalledExactlyOnceWith({
+      job, to: 'CANCELLED', by: 'server', now, actor: { type: 'SYSTEM', id: 'system' }, reason: 'flow stopped',
+      extra: { cancelReason: 'flow stopped' },
+    });
+    expect(result).toEqual({ cancelled: ['j1'], requested: [], live: [{ id: 'transition' }], wake: [] });
+  });
+
+  it('requests cancellation of a job a runner already started, attributed to the system', async () => {
+    const job = flowJob({ id: 'j1', state: 'RUNNING', runnerId: 'rn1', leaseEpoch: 3, requestedById: 'u9' });
+    const { service, repo, activity } = setup([], [job]);
+    const result = await service.cancelDispatchedForFlowStop('flow1', 'j1', now);
+    expect(repo.update).toHaveBeenCalledWith('j1', { cancelRequestedAt: now, cancelReason: 'flow stopped' });
+    expect(repo.createCommand).toHaveBeenCalledExactlyOnceWith({ runnerId: 'rn1', jobId: 'j1', type: 'CANCEL', leaseEpoch: 3, payload: {} });
+    expect(activity.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actorType: 'SYSTEM', actorId: 'system', action: 'job.cancel_requested', entityId: 'j1', responsibleUserId: 'u9',
+    }));
+    expect(result).toMatchObject({ cancelled: [], requested: ['j1'], wake: ['rn1'] });
+  });
+
+  it('leaves a job that belongs to another flow', async () => {
+    const job = flowJob({ id: 'j1', state: 'QUEUED', runnerId: null, flowId: 'flow2' });
+    const { service, transitions } = setup([], [job]);
+    await expect(service.cancelDispatchedForFlowStop('flow1', 'j1', now)).resolves.toEqual(EMPTY);
+    expect(transitions.apply).not.toHaveBeenCalled();
+  });
+
+  it('leaves a job that already finished', async () => {
+    const job = flowJob({ id: 'j1', state: 'COMPLETED' });
+    const { service, transitions, repo } = setup([], [job]);
+    await expect(service.cancelDispatchedForFlowStop('flow1', 'j1', now)).resolves.toEqual(EMPTY);
+    expect(transitions.apply).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+});
