@@ -10,7 +10,7 @@ import { systemNow } from '../../src/time';
 
 /**
  * D107, slice 3 design §4 "3b merge gate": the probe against the installed, released nax, read-only (no nax run,
- * no nax plan, no trust add). Run it on each runner machine: `KODA_NAX_LIVE=1 bun run test:live`. Never in CI.
+ * no nax plan, trust add only in a disposable probe home). Run it on each runner machine: `KODA_NAX_LIVE=1 bun run test:live`. Never in CI.
  */
 // The nax sandbox withholds host configuration and capability probes.
 const enabled = process.env['KODA_NAX_LIVE'] === '1' && !isNaxSandboxed();

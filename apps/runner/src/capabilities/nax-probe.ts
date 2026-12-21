@@ -471,8 +471,14 @@ export class NaxCapabilityProbe implements CapabilityProbe {
       const trust = await this.deps.nax.run(['trust', 'add', cwd, '--yes'], options);
       if (trust.code !== 0 || trust.timedOut || trust.spawnError) return false;
       const result = await this.deps.nax.run(['agents', 'run', 'explore', '--json'], options);
-      return result.code === 2 && !result.timedOut && !result.spawnError
-        && result.stderr.trim() === 'pass exactly one of --task or --task-file';
+      if (result.code !== 2 || result.timedOut || result.spawnError
+        || result.stderr.trim() !== 'pass exactly one of --task or --task-file') return false;
+
+      // If nax ever validates the task before agent lookup, even an unknown
+      // name would reach the same error. Require evidence of lookup first.
+      const missing = await this.deps.nax.run(['agents', 'run', 'koda-probe-missing', '--json'], options);
+      return missing.code === 2 && !missing.timedOut && !missing.spawnError
+        && missing.stderr.trim() === 'agent koda-probe-missing not found; see nax agents';
     } finally {
       await home.remove();
     }
