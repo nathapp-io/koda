@@ -3,7 +3,7 @@
   "feature": "flow-stop-and-gates",
   "branchName": "feat/flow-stop-and-gates",
   "createdAt": "2026-12-21T07:24:18.435Z",
-  "updatedAt": "2026-12-21T07:24:18.435Z",
+  "updatedAt": "2026-12-21T07:55:23.280Z",
   "userStories": [
     {
       "id": "US-001",
@@ -36,14 +36,17 @@
         "bugfix"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "A bounded pure candidate predicate and additive reason extend existing placement/dispatch patterns and Swagger metadata; compatibility gating is not authentication or access control. Test both the pure rules and real dispatch seam before implementation."
+        "reasoning": "A bounded pure candidate predicate and additive reason extend existing placement/dispatch patterns and Swagger metadata; compatibility gating is not authentication or access control. Test both the pure rules and real dispatch seam before implementation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/placement-rules.ts",
@@ -63,7 +66,52 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.96,
+        "answers": {
+          "difficulty": 2.02,
+          "config_or_rename": 0,
+          "new_subsystem": 0.97,
+          "security_critical": 0.04,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.08
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2166,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "decidedAt": "2026-12-21T07:27:08.984Z"
+      },
+      "storyGitRef": "5df1b3ac08a106b1ff3c2e7c6bf5e20a19a53b23"
     },
     {
       "id": "US-002",
@@ -104,7 +152,51 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.65,
+        "answers": {
+          "difficulty": 1.65,
+          "config_or_rename": 0.03,
+          "new_subsystem": 0.31,
+          "security_critical": 0.01,
+          "novel_algorithm": 0.01,
+          "convention_heavy": 0.98
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1071,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "decidedAt": "2026-12-21T07:27:08.984Z"
+      }
     },
     {
       "id": "US-003",
@@ -193,7 +285,51 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 2.17,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.3,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.11
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2805,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "decidedAt": "2026-12-21T07:27:08.984Z"
+      }
     },
     {
       "id": "US-004",
@@ -240,7 +376,51 @@
         "apps/web/components/fleet/threads/ThreadNeedsYou.vue"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.98,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.23,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.84
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1876,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "decidedAt": "2026-12-21T07:27:08.984Z"
+      }
     },
     {
       "id": "US-005",
@@ -293,7 +473,51 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.78,
+        "answers": {
+          "difficulty": 1.78,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.1,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.01,
+          "convention_heavy": 0.12
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1771,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "decidedAt": "2026-12-21T07:27:08.984Z"
+      }
     }
   ],
   "analysis": "Feature goal and completion: close #713–#716 with exactly five independent implementation stories: candidate-scoped built-in explore validation and diagnostics, its web wording, cancellation of live jobs when a person or agent stops a flow, visible start-approval prompts on threads, and conservative publish defaults. Completion includes the specified unit behaviors, real-PostgreSQL stop-route and repository behaviors, localized UI links, and regenerated OpenAPI reason enums. This is an enhancement to an existing Bun/Turborepo TypeScript monorepo, not greenfield work. The supplied automated stack summary incorrectly calls web Next.js: the app context identifies Nuxt 4 SSR with Vue components and Jest (.nax/mono/apps/web/context.md:20). API is NestJS/Fastify with Prisma and Vitest (.nax/mono/apps/api/context.md:25). Keep persistence and workflow rules in API and web as a thin client. Codebase-memory MCP and package-documentation MCP are not exposed in this session; discovery used direct reads, Glob and Grep instead. No source changes or test execution were performed while preparing this PRD. Implementation agents must read their app context; before writing NestJS code, consult .nax/rules/nathapp-packages.md and the Nathapp documentation tools when available.\n\nUS-001 existing behavior and impact: MisfitReason and PERMANENT_MISFITS live in apps/api/src/fleet/jobs/placement-rules.ts:10 and :23; capabilityMisfit currently conflates missing agentsRun and builtinExplore under agents_run (:135–143). firstMisfit applies enabled/online/budget/label rules before capability checks, and pinned jobs deliberately ignore selector labels (:284). toPlacementJob adds needsBuiltinExplore only for a stored flow-linked explore job (:356). dispatch currently normalizes input, evaluates an optional pin, then checks every enabled runner for builtinExplore without label filtering (apps/api/src/fleet/jobs/fleet-jobs.service.ts:90–122). Replace only the explore compatibility check with lacksBuiltinExplore(toPlacementJob(input, repo), runners); retain the surrounding opts.flowId/name guard and exact exception text/key. Important seam: normalizeDispatch supplies input before opts.flowId is added at job insertion (apps/api/src/fleet/jobs/dispatch-input.ts:29; apps/api/src/fleet/jobs/fleet-jobs.service.ts:155). The new helper must implement the specified identity/capability judgment directly, not short-circuit on job.needsBuiltinExplore: the pre-insert projection need not carry that flag. Candidate identity means enabled plus pin equality, or enabled plus every selector label when unpinned; ignore online status, load, capacity and unrelated placement rules in this helper. Require both agentsRun === true and builtinExplore === true on the same candidate. No identity candidates means this new check does not refuse; retain existing pin validation, including not-found and permanent-misfit handling, rather than changing access or pin semantics.\n\nThe shared reason reaches dashboard and credential DTOs through MISFIT_REASONS (apps/api/src/fleet/dashboard/dashboard.types.ts:124; dashboard/dto/fleet-dashboard.dto.ts:88; dashboard/dto/credential-board.dto.ts:58), while PlacementMisfitDto has its own explicit Swagger enum (apps/api/src/fleet/jobs/dto/fleet-job.dto.ts:167–170). QueuedTurnReasonDto declares reason: MisfitReason with @ApiProperty() (apps/api/src/fleet/threads/dto/thread.dto.ts:173–177); its generated schema already contains the inferred union enum (openapi.json:31071), so regenerate rather than unnecessarily changing that DTO. PlacementService and judgeUnplaceable consume these shared rules (apps/api/src/fleet/jobs/placement.service.ts:17; unplaceable-verdict.ts:1, :28–33). Keeping builtin_explore out of PERMANENT_MISFITS preserves no_fit/warning instead of never/error for an already queued job. Schedules also read PERMANENT_MISFITS (apps/api/src/fleet/schedules/schedules.service.ts:12), so do not broaden permanence. Tests already exist in placement-rules.spec.ts, dto/fleet-job.dto.misfit.spec.ts:11–28 and fleet-jobs.service.spec.ts:397. The latter's setup at :349–368 needs a returned placement stub with evaluatePinned resolving null; its old runner fixture has only enabled/capabilities, so give new candidate fixtures real ids/labels without weakening any existing assertion. Root package.json:20 defines bun run api:export-spec, which builds API before exporting. Inspect generated changes to PlacementMisfitDto, AttentionReasonDto, ProfileCellDto and QueuedTurnReasonDto; no routes or unrelated fields should change. US-001 retains the binding apps/api workdir even though it also regenerates the explicitly prescribed root artifact openapi.json. Never hand-edit generated CLI clients.\n\nUS-002 impact: apps/web/lib/fleet-types.ts:336–340 owns the hand-written MisfitReason union. Add the same additive reason and both locale keys; do not create another generated web client. Existing consumers already form fleet.misfit.<reason> dynamically, including apps/web/lib/fleet-dashboard.ts:167, so shared wording supplies dashboard and job diagnostics without new rendering branches. The parity pin at apps/web/tests/i18n/fleet-locale-parity.spec.ts:24 enumerates reasons, and :170–174 demonstrates exact English/non-empty Chinese assertions for agents_run. Add builtin_explore to that pin and assert its specified English wording plus distinct non-empty Chinese text. The existing English agents_run key is at apps/web/i18n/locales/en.json:2596 and must retain its meaning. API/web enum updates are additive but both should ship in the same release to prevent untranslated new diagnostics; their story dependencies remain empty as required.\n\nUS-003 existing architecture and changes: BudgetCancelResult already carries cancelled/requested/live/wake (apps/api/src/fleet/jobs/fleet-jobs.service.ts:44–51). lockJobs sorts and deduplicates ids before lockById (:340); cancelForBudget shows QUEUED/unacked ASSIGNED transitions (:349–380), and cancelForRunnerDisabled shows row revalidation, current-epoch CANCEL creation, lifecycle events and responsible-user activity (:388–435). Reuse those conventions without changing runner-disable or budget semantics and without copying their SYSTEM attribution into this actor-initiated operation. Add findFlowLiveJobs to IFleetJobRepository near existing locking/query methods (apps/api/src/fleet/jobs/domain/fleet-job.domain.ts:495–512) and implement with the transaction-scoped database and toJob mapping alongside findRunnerHeld (apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:479). Filter explicitly to QUEUED, ASSIGNED and RUNNING, flowId equality, and id ascending. Do not reuse ACTIVE_STATES or RUNNER_HELD_STATES wholesale: both contain UPLOADING, and RUNNER_HELD_STATES omits QUEUED (apps/api/src/fleet/jobs/job-state.ts:8–10). Re-read all candidates under id-ordered locks, verify flow membership and cancelRequestedAt, use transitions for server-owned cancellation, and issue runner requests only for acked ASSIGNED/RUNNING jobs with a runner. Preserve leaseEpoch fencing, requester type/id, responsibleUserOf(job), the exact flow stopped reason, and the absence of individual fleet.job.cancel audits.\n\nFleetFlowsService currently has seven constructor arguments (apps/api/src/fleet/flows/fleet-flows.service.ts:90–99). Its stop method locks thread or repo, then flow, validates the state, stops, closes a pending ask, audits and records activity in one transaction (:164–191). Inject jobs as the eighth parameter; cancel immediately after flows.stop inside that same transaction, then publish the returned effects after txManager.run resolves and return the stopped record. The actual module file/class is apps/api/src/fleet/flows/flows.module.ts / FlowsModule, not fleet-flows.module.ts / FleetFlowsModule; it already imports FleetJobsModule (:28, :45), whose exports already include FleetJobsService (apps/api/src/fleet/jobs/fleet-jobs.module.ts:55). There is no need for a new module or dependency cycle. The existing member/permission-gated project stop route is apps/api/src/fleet/flows/project-flows.controller.ts:51–65. Keep its approval-gate and authorization behavior unchanged; exercise the real route with a member holding fleet.flow.stop. Live publisher and notifier already call committedEffect (apps/api/src/fleet/jobs/fleet-job-live.publisher.ts:25; runner-notifier.ts:13); apps/api/src/common/committed-effects.ts:5–23 explains outermost-owner commit deferral and dropping effects on rollback. publishCancellation should call those existing abstractions, not emit directly or open its own transaction. Lock order remains parent, flow, job ids; never acquire a flow lock from a job-held transaction.\n\nUS-003 regression coverage: apps/api/src/fleet/jobs/fleet-jobs.service.spec.ts:8–112 has reusable cancellation fixtures and lock-order assertions. apps/api/src/fleet/flows/fleet-flow-read-stop.spec.ts:19–32 constructs the service, :100–123 pins parent/flow ordering and terminal refusal, and :124–143 covers the route gate; add jobs stubs without changing those existing assertions or their recorded calls arrays. Also adapt direct constructors at fleet-flow-answer.spec.ts:31, fleet-flow-overview.spec.ts:34 and fleet-flow-publish.listener.spec.ts:45, with the exact mock styles requested. The database suite apps/api/test/integration/fleet-flow-read-stop.integration.spec.ts:17–68 already uses canRunDbTests, shared HTTP boot and flow fixtures, and :143 onward covers stop/audit behavior. Extend existing database suites for both the real stop route and ordered repository query. Database tests must run through the named host testScoped command in apps/api, with the required spec paths; do not count sandbox-skipped tests as execution, start another database, disable locks or unset NAX_SANDBOXED. Report host PostgreSQL failures as infrastructure issues. Unit/DI tests stay database-free.\n\nPrincipal US-003 risks are duplicate commands, a job changing state between query and lock, accidental cancellation of UPLOADING, attribution drift, publications before commit and deadlocks from inverted locks. Query order plus lockJobs and locked-row rechecks address those risks. A request to cancel a running job is asynchronous: the flow is immediately STOPPED but the runner still reports the job's eventual terminal state. No rollback of already pushed branches/PRs is promised. The explicitly deferred advance/stop insert race is visible at apps/api/src/fleet/flows/fleet-flow-advance.service.ts:163–170: dispatch occurs outside the decision transaction, and lockLive can find the flow stopped after insertion. Do not close that window in this feature.\n\nUS-004 state and consumers: apps/web/lib/thread-flow-status.ts:4 defines the status union, :12–30 defines ThreadFlowStatus, :63–72 maps states, and :74–120 selects the newest live flow and computes stages. Preserve selection, costs and other status behavior while overriding only selected PENDING + non-empty approval request id to approval and forcing all four stages pending. approvalRequestId is optional for backward-compatible typed builders but every new threadFlowStatus result must set it to the selected approval id or null. The existing API-shaped FleetFlowApprovalDto already carries the request id (apps/web/lib/fleet-flows.ts:14, :60); no API contract change is needed. The composable polls every 20 seconds but currently recognizes only running/needs/waiting_merge (apps/web/composables/useThreadFlowStatus.ts:15–16); adding approval preserves its existing coalescing, read-permission and stale-read behavior. ThreadFlowStrip's line function and actions are at apps/web/components/fleet/threads/ThreadFlowStrip.vue:35–57 and :72–85. Add the exact waiting copy and request-specific link using inboxHref, which encodes project slug and request id (apps/web/lib/approval-requests.ts:244–247).\n\nNeedsYouItem and needsYouItems are a small pure discriminated union/aggregator (apps/web/lib/thread-needs-you.ts:4–18); append flow_approval only with a non-empty id. ThreadNeedsYou currently keys questions/flow_questions/review at :39–44 and uses a final bare v-else for flow_questions at :87–97; add the approval branch before it and make flow_questions explicit to retain narrowing and pagination/draft state. Page integration already reads the shared status and computes needsYou (apps/web/pages/[project]/threads/[id].vue:160–176), renders the strip (:503), and forwards the kind into the spec rail (:548), so avoid separate status fetching or page-owned authorization logic. Other type/short-label consumers include ThreadHeader.vue:5–7, ThreadWorktreeRow.vue:7, ThreadSpecPanel.vue:10–11 and ThreadSpecApprovalBar.vue:22–23. The new short.approval locale key supports these consumers automatically. Existing English namespaces are apps/web/i18n/locales/en.json:1835–1889; update both en.json and zh.json. Reuse tests/lib/thread-flow-status.spec.ts:32 onward, tests/lib/thread-needs-you.spec.ts:20 onward, tests/components/thread-flow-strip.spec.ts:28 onward, tests/components/thread-needs-you.spec.ts:16 onward and tests/composables/use-thread-flow-status.spec.ts:20 onward with fake timers and existing SFC/i18n harnesses. This story displays an approval link only; no decision API, role check or per-viewer permission calculation is introduced.\n\nUS-005 behavior and tests: apps/web/components/fleet/threads/ThreadPublishDialog.vue:14 reads the selected worktree's PR, :22–32 initializes and resets openPr solely from supportsPr, :28 preserves mode/kind visibility, and :50–57 preserves disabled state and emitted current choice. Replace all three defaults with supportsPr.value && Boolean(props.worktree.prUrl); keep the switch enabled and user-toggleable when supported and keep existing read/WORKSPACE and unsupported/no-runner behavior. Use that worktree's prUrl rather than any thread-level or other-worktree value, and do not conflate the Boolean default with safePrUrl link sanitization. The component is mounted by ThreadActionBar.vue:28; worktree-strip tests mount the real action/dialog chain (apps/web/tests/components/thread-worktree-strip.spec.ts:86–102). Regression tests deliberately encode the old default: tests/components/thread-publish-dialog.spec.ts:47–70, :121–126, :147–154, :198–224. Update those named tests as specified, not production callers to compensate. Tests for PROJECT opt-in and choice forwarding must explicitly toggle through onUpdate:checked before confirming. The parent assertions at tests/components/thread-action-bar.spec.ts:24 and thread-worktree-strip.spec.ts:324 must keep expecting the chosen repoId and openPr true after explicit opt-in. Reopening resets the choice, rather than persisting a prior user's toggle.\n\nDelivery and compatibility: every story has dependencies [] and its exact binding workdir; US-001 and US-003 share fleet-jobs.service.ts and its tests, while US-002 and US-004 share locale files, so merges must preserve disjoint edits. Existing files can contain the implementation and all required tests; no new file is required. Run scoped Vitest/Jest behavior tests as part of each story's TDD strategy; US-003 uses three-session-tdd-lite for transactional flow/job coordination; its existing permission-gated route and actor attribution are preserved without changing authentication, authorization checks or approval decisions. Standard build/lint/typecheck are pipeline gates, not acceptance criteria. Compound source acceptance cases are separated into independently testable assertions where they describe distinct effects; numbered AC references retained verbatim in descriptions refer to the source spec's numbering, not the expanded array positions. The enum and optional status field are additive; the intended externally visible changes are only improved refusal/diagnostic precision, cancellation requests, approval prompts and a different default publish choice. No runner, protocol, schema, database migration, data backfill or changeset is needed. Regenerate the OpenAPI artifact from root rather than hand-editing generated JSON or clients. Keep feature-level exclusions intact, especially UPLOADING semantics, per-viewer approval decisions, the advance/stop race and the separate workflow.ci idea.\n\nRefine-pass audit (source spec re-read from .nax/features/flow-stop-and-gates/spec.md): all 47 numbered source criteria are retained in their original stories, including regression qualifiers. Mapping below uses source AC number -> revised acceptanceCriteria array position(s), both one-based. US-001: 1->1 (missing builtin capability); 2->2 (supported explore); 3->3 (agentsRun absent); 4->4 (ordinary AGENT unaffected); 5->5 (not permanent); 6->6 (dashboard list); 7->7 (Swagger enum); 8->8,9 (label-matched refusal and no insertion); 9->10 (supporting match creates once); 10->11,12 (disabled supporting runner excluded); 11->13 (no label match still creates); 12->14,15 (pinned refusal with evaluatePinned null and no insertion); 13->16 (custom plugin agent unaffected). US-002: 1->1 (exact English copy); 2->2 (non-empty distinct Chinese); revised criterion 3 additionally protects the existing agents_run capability-failure wording as the requested negative-path regression. US-003: 1->1,2 (queued transition/result); 2->3,4 (pending current-epoch ASSIGN transition/result); 3->5 (request fields and USER attribution); 4->6,7 (one current-epoch CANCEL and requested/wake result); 5->8,9 (empty publication has no effects); 6->10 (AGENT activity attribution); 7->11,12 (already-requested job unchanged/no duplicate command); 8->13,14,15,16 (locked UPLOADING job has no writes or cancellation result); 9->17 (id lock order); 10->18 (stop/cancel transaction order); 11->19 (publish after tx.run); 12->20,21,22 (COMPLETED refusal and no cancellation/publication); 13->23,24 (single live batch and deduplicated runner wake); 14->25,26,27,28,29 (real POST status, flow state, request fields, single CANCEL, completed job untouched); 15->30 (ordered flow query excluding UPLOADING, COMPLETED and other flows). Revised US-003 criteria 31,32,33 preserve the additional failure-table requirements for no live jobs and ignored uploading results. US-004: 1->1 (approval status/id); 2->2 (PENDING without approval remains running/null); 3->3 (four pending stages); 4->4,5 (waiting copy instead of nothing-needed copy); 5->6 (strip request-specific link/text); 6->7 (sole flow_approval Needs-you item); 7->8 (running creates no approval item); 8->9 (Needs-you request-specific link/text); 9->10 (20-second polling); 10->11 (short English label); 11->12 (all four distinct non-empty Chinese labels). US-005: 1->1 (supported switch off/enabled without PR); 2->2 (untouched confirm false); 3->3 (existing worktree PR defaults on); 4->4 (explicit opt-in confirms true); 5->5 (reopen restores default); 6->6 (capability loss off/disabled). No deprecated file/grep/verbatim AC tags occur.\n\nAll five failure-table rows have acceptance assertions: UPLOADING skip/result-ignore in US-003 positions 13–16 and 33; already-requested idempotency in 11–12; terminal refusal in 20–22; no-live-job stop and empty publication in 31–32 plus 8–9; no label-matching explore candidate still creates in US-001 position 13. Negative paths also exist independently for US-001 (missing capability/refused dispatch), US-002 (agents_run retains its own failure message), US-004 (missing approval and running-status fallback), and US-005 (no PR and capability loss). All assertions are observable via calls/results, Swagger metadata, locale content, rendered element properties/text, timer-driven requests or PostgreSQL state. Every split real-route assertion now repeats the real-DB, assigned-runner/acked-ASSIGN, same-flow and already-COMPLETED fixture qualifiers rather than relying on another assertion's shorthand. The source AC-14 phrase about setting cancelRequestedAt to flow stopped is resolved using the source algorithm and actual Date | null interface (apps/api/src/fleet/jobs/domain/fleet-job.domain.ts:209): the timestamp is set and cancelReason is flow stopped. wake contains runner ids, not job ids (fleet-jobs.service.ts:50, :430); the single-UPLOADING-candidate assertion now checks empty arrays directly instead of conflating those identities. The sole-Needs-you-item fixture explicitly empties pendingActions as well as pendingApprovals, matching thread-needs-you.ts:12.\n\nContext lists now match all spec-recommended files within the five-file limit, including restoring US-003's real stop-route integration suite; the domain interface remains a required implementation file in its description/analysis, not a new output file. No new helper, test file, endpoint, generated client or dependency was invented. The binding IDs, workdirs and empty dependency arrays are unchanged. Routing was reduced only where evidence justified it: US-003 retains complex coordination risk but uses three-session-tdd-lite because existing locks/cancellation patterns are reused and no security gate or decision logic changes; all other stories retain simple/medium tdd-simple. Description prose now qualifies the overbroad fast-fail claim to keep the no-candidate queue case and existing pin validation intact. All six feature exclusions remain verbatim in top-level outOfScope: per-viewer decision checks; UPLOADING/no result rollback; the advance/stop dispatch race; non-permanence/warning verdict; workflow.ci opt-in; and no runner/protocol/schema/migration/changeset changes. Relevant API scope boundaries also repeat the complete no-schema/no-runner/no-changeset exclusion. No story-local exclusion was hoisted, and implementation/test/OpenAPI work named as in-scope is not excluded elsewhere.",
