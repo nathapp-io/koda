@@ -193,4 +193,29 @@ describeIntegration('PrismaFleetJobRepository (PG)', () => {
     const loads = await repo.findActiveLoads([runnerId]);
     expect(loads.every((l) => l.runnerId === runnerId)).toBe(true);
   });
+
+  it('US-003 AC-30: findFlowLiveJobs returns the flow live jobs in id order and nothing else', async () => {
+    const flow = (branch: string) => prisma.fleetFlow.create({ data: {
+      projectId, repoId: base.repoId, entry: 'NAX', createdByType: 'USER', createdById: userId,
+      branch, specSha: 'a'.repeat(40), setSha: 'a'.repeat(40),
+      reviewerRole: 'reviewer', supervisorRole: 'supervisor', costCapUsd: '5',
+    } });
+    const target = await flow('feat/live-target');
+    const otherFlow = await flow('feat/live-other');
+    const job = (id: string, state: string, flowId: string) => prisma.fleetJob.create({ data: {
+      id, projectId, repoId: base.repoId, ref: 'main', command: 'RUN', feature: `live-${id}`, profiles: [],
+      maxCostUsd: '5', bashMode: 'raw', approvalTimeoutSec: 600, selectorLabels: [], pinnedRunnerId: null,
+      requestedById: userId, state, flowId, flowStep: 'RUN',
+    } });
+    await job('live-c', 'QUEUED', target.id);
+    await job('live-a', 'ASSIGNED', target.id);
+    await job('live-d', 'UPLOADING', target.id);
+    await job('live-e', 'COMPLETED', target.id);
+    await job('live-b', 'RUNNING', target.id);
+    await job('live-z', 'RUNNING', otherFlow.id);
+    const rows = await repo.findFlowLiveJobs(target.id);
+    expect(rows.map((row) => [row.id, row.state])).toEqual([
+      ['live-a', 'ASSIGNED'], ['live-b', 'RUNNING'], ['live-c', 'QUEUED'],
+    ]);
+  });
 });

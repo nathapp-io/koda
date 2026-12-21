@@ -28,7 +28,7 @@ function setup(initial = record()) {
   const audit = { record: vi.fn() };
   const activity = { record: vi.fn() };
   const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => { calls.push('tx'); return fn(); }) };
-  const service = new FleetFlowsService(flows as never, threads as never, repos as never, asks as never, audit as never, activity as never, tx as never);
+  const service = new FleetFlowsService(flows as never, threads as never, repos as never, asks as never, audit as never, activity as never, tx as never, {} as never);
   return { calls, flows, threads, repos, audit, activity, tx, service };
 }
 

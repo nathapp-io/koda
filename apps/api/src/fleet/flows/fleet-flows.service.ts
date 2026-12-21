@@ -10,6 +10,7 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { Prisma } from '../../generated/prisma/client';
 import { FleetActivityService } from '../activity/fleet-activity.service';
+import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { resolveThreadWorktree } from '../threads/domain/chat-thread.domain';
 import { ThreadsService } from '../threads/threads.service';
@@ -95,6 +96,7 @@ export class FleetFlowsService {
     private readonly audit: AuditRecorder,
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly jobs: FleetJobsService,
   ) {}
 
   list(projectId: string, page: IPageOption, filters: { threadId?: string } = {}): Promise<IPageResult<FleetFlowRecord>> {
@@ -157,7 +159,7 @@ export class FleetFlowsService {
   }
 
   async stop(projectId: string, id: string, actor: FlowCreator, now = new Date()): Promise<FleetFlowRecord> {
-    return this.txManager.run(async () => {
+    const { stopped, cancellation } = await this.txManager.run(async () => {
       // Only use the unlocked lookup to select the parent lock. State is read again under the flow
       // lock, after the parent, just as create and re-publish serialise on that parent first.
       const target = await this.get(projectId, id);
@@ -167,6 +169,9 @@ export class FleetFlowsService {
       if (!flow || flow.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.flows.notFound');
       if (!canTransitionFlow(flow.state, 'STOPPED')) throw new ConflictAppException({}, 'fleet.flows.notStoppable');
       const stopped = await this.flows.stop(flow.id, 'human_stop', now);
+      // US-003: the flow's live step jobs end with it — server-side while no runner holds them, a cancel
+      // request otherwise. Same transaction, after the flow lock, so a refusal above cancels nothing.
+      const cancellation = await this.jobs.cancelForFlowStop(flow.id, actor, now);
       // A decision may already hold the ask. SKIP LOCKED returning null is fine: the start command
       // re-reads the terminal flow and cannot approve it after this transaction commits.
       if (flow.approvalRequestId !== null) {
@@ -180,8 +185,11 @@ export class FleetFlowsService {
         actorType: actor.type, actorId: actor.id, action: 'flow.stopped', entityType: 'flow',
         entityId: flow.id, projectId, payload: { flowId: flow.id, stopReason: 'human_stop' },
       });
-      return stopped;
+      return { stopped, cancellation };
     });
+    // US-003: live events and runner wakes are effects of a committed stop; an empty result publishes nothing.
+    this.jobs.publishCancellation(cancellation);
+    return stopped;
   }
 
   /** Re-evaluate a committed publication. Later-state coordination belongs to F3. */

@@ -9,7 +9,7 @@ import { FleetFlowsService } from '../../src/fleet/flows/fleet-flows.service';
 import { ProjectsService } from '../../src/projects/projects.service';
 import type { FleetFlowDto } from '../../src/fleet/flows/dto/fleet-flow.dto';
 import { fixtureDb, withTestActor } from '../helpers/action-context';
-import { rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
+import { rosterFleetAgent, insertRunner, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle } from '../helpers/http-app';
 import { resetDb } from '../helpers/reset-db';
 import { canRunDbTests } from '../helpers/test-environment';
@@ -221,5 +221,61 @@ describeDb('fleet flow read and stop endpoints', () => {
     const foreign = await create(world.opsProjectId, world.foreignRepoId);
     refusal(await stop(foreign.id).expect(404), 'fleet.flows.notFound.404');
     expect((await db.fleetFlow.findUniqueOrThrow({ where: { id: foreign.id } })).state).toBe('PENDING');
+  });
+
+  /** US-003: a RUNNING flow whose step job is RUNNING (runner assigned, ASSIGN acked) beside a COMPLETED job. */
+  async function createRunningFlowWithStepJobs() {
+    const flow = await create();
+    const runner = await insertRunner(db);
+    await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING' } });
+    const feature = await db.fleetFlowFeature.findFirstOrThrow({ where: { flowId: flow.id }, orderBy: { position: 'asc' } });
+    await db.fleetFlowFeature.update({ where: { id: feature.id }, data: { state: 'RUNNING' } });
+    const step = ++serial;
+    const shared = {
+      projectId: world.projectId, repoId: world.repoId, ref: flow.branch, profiles: [] as string[], maxCostUsd: '5',
+      bashMode: 'raw', approvalTimeoutSec: 600, selectorLabels: [] as string[], requestedById: world.ids.dev,
+      requestedByType: 'USER', flowId: flow.id, flowFeatureId: feature.id,
+    };
+    const running = await db.fleetJob.create({ data: {
+      ...shared, command: 'RUN', feature: `step-running-${step}`, flowStep: 'RUN', state: 'RUNNING',
+      runnerId: runner.id, runnerBootId: 'boot-1', leaseEpoch: 2, assignedAt: new Date(), startedAt: new Date(),
+    } });
+    const completed = await db.fleetJob.create({ data: {
+      ...shared, command: 'PLAN', feature: `step-completed-${step}`, flowStep: 'PLAN', state: 'COMPLETED', finishedAt: new Date(),
+    } });
+    return { flow, runner, running, completed };
+  }
+
+  it('AC-25: stopping a RUNNING flow with live step jobs answers 200', async () => {
+    const { flow } = await createRunningFlowWithStepJobs();
+    await stop(flow.id).expect(200);
+  });
+  it('AC-26: stopping a RUNNING flow leaves the flow STOPPED', async () => {
+    const { flow } = await createRunningFlowWithStepJobs();
+    await stop(flow.id).expect(200);
+    expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ state: 'STOPPED', stopReason: 'human_stop' });
+  });
+  it('AC-27: stopping a RUNNING flow requests cancellation of its RUNNING step job', async () => {
+    const { flow, running } = await createRunningFlowWithStepJobs();
+    await stop(flow.id).expect(200);
+    const job = await db.fleetJob.findUniqueOrThrow({ where: { id: running.id } });
+    expect(job.cancelRequestedAt).toBeInstanceOf(Date);
+    expect(job).toMatchObject({ state: 'RUNNING', cancelReason: 'flow stopped', cancelRequestedById: world.ids.dev, cancelRequestedByType: 'USER' });
+    expect(await db.fleetActivity.findFirstOrThrow({ where: { action: 'job.cancel_requested', jobId: running.id } }))
+      .toMatchObject({ actorType: 'USER', actorId: world.ids.dev, entityType: 'job', entityId: running.id, projectId: world.projectId, payload: { state: 'RUNNING', reason: 'flow stopped' } });
+  });
+  it('AC-28: stopping a RUNNING flow creates exactly one CANCEL command for the RUNNING job', async () => {
+    const { flow, running, runner } = await createRunningFlowWithStepJobs();
+    await stop(flow.id).expect(200);
+    const commands = await db.fleetCommand.findMany({ where: { jobId: running.id } });
+    expect(commands).toMatchObject([{ type: 'CANCEL', runnerId: runner.id, leaseEpoch: 2, payload: {} }]);
+    expect(commands).toHaveLength(1);
+  });
+  it('AC-29: stopping a RUNNING flow writes nothing to the flow job that already COMPLETED', async () => {
+    const { flow, completed } = await createRunningFlowWithStepJobs();
+    const before = await db.fleetJob.findUniqueOrThrow({ where: { id: completed.id } });
+    await stop(flow.id).expect(200);
+    expect(await db.fleetJob.findUniqueOrThrow({ where: { id: completed.id } })).toEqual(before);
+    expect(await db.fleetCommand.count({ where: { jobId: completed.id } })).toBe(0);
   });
 });
