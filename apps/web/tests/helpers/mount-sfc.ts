@@ -35,6 +35,9 @@ export interface FakeNode {
   getRootNode: () => undefined
   readonly options: FakeNode[]
   value: string
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
 }
 
 export interface MountOptions {
@@ -85,6 +88,9 @@ const node = (tag: string, text = ''): FakeNode => ({
   tag,
   props: {},
   style: {},
+  scrollTop: 0,
+  scrollHeight: 0,
+  clientHeight: 0,
   children: [],
   text,
   parent: null,

@@ -366,6 +366,8 @@ function mountPage(over: {
   const loadFailed = ref(over.loadFailed ?? false)
   const retry = over.retry ?? jest.fn(async () => undefined)
   const messages = ref(over.messages ?? [])
+  const transcriptLoading = ref(over.transcriptLoading ?? false)
+  const flowStatus = ref(over.flowStatus ?? null)
   const runners = ref(over.runners ?? [])
   let head: CapturedHead = {}
   const jobs = ref({ plan: null, run: over.job as never ?? null })
@@ -518,7 +520,7 @@ function mountPage(over: {
       useAuth: () => ({ user: ref({ id: over.viewerId ?? 'u1', email: 'owner@k.t', role: 'MEMBER' }) }),
       useConfirm: () => ({ confirm: async () => over.confirmResult ?? true }),
       useThread: () => ({
-        transcriptLoading: ref(over.transcriptLoading ?? false),
+        transcriptLoading,
         thread,
         messages,
         loadFailed,
@@ -539,7 +541,7 @@ function mountPage(over: {
       }),
       useThreadHandoffJobs,
       useProjectEvents,
-      useThreadFlowStatus: () => ({ status: ref(over.flowStatus ?? null), refresh: refreshFlowStatus }),
+      useThreadFlowStatus: () => ({ status: flowStatus, refresh: refreshFlowStatus }),
       useThreadPanelState: () => ({ collapsed: panelCollapsedState }),
       useThreadFlowStatusDriver: flowDriver,
       useHead: (value: unknown) => {
@@ -570,7 +572,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, messages, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, answer, follow, answerResults, lastAnswer: (): Promise<unknown> | undefined => answerResults.at(-1), decisionReturn: (): ThreadActionResult | undefined => decisionReturn, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive, refreshFlowStatus, focusStartCalls, panelCollapsed: panelCollapsedState }
+  return { app, messages, transcriptLoading, flowStatus, settle, head: (): CapturedHead => head, useProjectEvents, flowDriver, notifyFleetJob, notifyResync, reloadThread, stopHolder, send, answer, follow, answerResults, lastAnswer: (): Promise<unknown> | undefined => answerResults.at(-1), decisionReturn: (): ThreadActionResult | undefined => decisionReturn, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending, archive, refreshFlowStatus, focusStartCalls, panelCollapsed: panelCollapsedState }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -590,6 +592,106 @@ beforeAll(async () => {
     warm.app.unmount()
   }
 }, 60_000)
+
+describe('US-004 page-level following', () => {
+  const geometry = (page: ReturnType<typeof mountPage>, top: number, height = 900, client = 700): FakeNode => {
+    const node = page.app.one('[data-testid="thread-page"]')
+    expect(node).toBeDefined()
+    ;(node as FakeNode).scrollTop = top
+    ;(node as FakeNode).scrollHeight = height
+    ;(node as FakeNode).clientHeight = client
+    return node as FakeNode
+  }
+
+  test('AC-1: first non-empty transcript load follows the page scroller', async () => {
+    const page = mountPage({ transcriptLoading: true })
+    const root = geometry(page, 0, 900)
+    page.transcriptLoading.value = false
+    page.messages.value = [message()]
+    await page.settle()
+    expect(root.scrollTop).toBe(root.scrollHeight)
+    page.app.unmount()
+  })
+
+  test('AC-2: later transcript messages do not move a reader who scrolled up', async () => {
+    const page = mountPage({ transcriptLoading: true })
+    const root = geometry(page, 0, 900)
+    page.messages.value = [message()]
+    page.transcriptLoading.value = false
+    await page.settle()
+    root.scrollTop = 0
+    page.messages.value = [...page.messages.value, message({ id: 'm2', seq: 2 })]
+    await page.settle()
+    expect(root.scrollTop).toBe(0)
+    page.app.unmount()
+  })
+
+  test('AC-3: send resolution follows the page scroller', async () => {
+    const page = mountPage({ permissions: ['thread.message.send'] })
+    const root = geometry(page, 0)
+    await page.settle()
+    expect(typeAndEnter(page.app, 'hello')).toBe(true)
+    await page.settle()
+    expect(root.scrollTop).toBe(root.scrollHeight)
+    page.app.unmount()
+  })
+
+  test("AC-4: approval bar started follows the page scroller", async () => {
+    const page = mountPage({ thread: threadDetail({ worktrees: [worktree({ latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] }), specPanelMarker: true })
+    const root = geometry(page, 0)
+    await page.settle()
+    const bar = page.app.one('[data-testid="spec-approval-bar"]')
+    expect(bar).toBeDefined()
+    ;(bar?.props.onClick as (() => void) | undefined)?.()
+    await page.settle()
+    expect(root.scrollTop).toBe(root.scrollHeight)
+    page.app.unmount()
+  })
+
+  test('AC-5: answering a question follows the page scroller', async () => {
+    const page = mountPage({ followProbe: true })
+    const root = geometry(page, 0)
+    await page.settle()
+    const answerButton = page.app.one('[data-testid="timeline-answer-probe"]')
+    ;(answerButton?.props.onClick as (() => unknown) | undefined)?.()
+    await page.settle()
+    expect(root.scrollTop).toBe(root.scrollHeight)
+    page.app.unmount()
+  })
+
+  test('AC-6: deciding an approval follows the page scroller', async () => {
+    const page = mountPage({ reviewProbe: true, thread: threadDetail({ pendingApprovals: [approval()] }) })
+    const root = geometry(page, 0)
+    await page.settle()
+    const decision = page.app.one('[data-testid="review-decision-probe"]')
+    await (decision?.props.onClick as (() => Promise<void>) | undefined)?.()
+    await page.settle()
+    expect(root.scrollTop).toBe(root.scrollHeight)
+    page.app.unmount()
+  })
+
+  test('AC-7: delayed flow strip follows only when previously near the bottom', async () => {
+    const page = mountPage()
+    const root = geometry(page, 200, 900, 700)
+    page.flowStatus.value = { kind: 'running' }
+    await Vue.nextTick()
+    root.scrollHeight = 1000
+    await page.settle()
+    expect(root.scrollTop).toBe(1000)
+    page.app.unmount()
+  })
+
+  test('AC-8: delayed flow strip preserves a reader more than 48px from bottom', async () => {
+    const page = mountPage()
+    const root = geometry(page, 100, 900, 700)
+    page.flowStatus.value = { kind: 'running' }
+    await Vue.nextTick()
+    root.scrollHeight = 1000
+    await page.settle()
+    expect(root.scrollTop).toBe(100)
+    page.app.unmount()
+  })
+})
 
 describe('US-011 composer placement and own-action following', () => {
   const isDescendant = (node: FakeNode | undefined, ancestor: FakeNode): boolean => {
@@ -793,12 +895,13 @@ describe('US-010 spec panel placement and Ask interactions', () => {
     } finally { withPanel.app.unmount() }
   })
 
-  test('AC-8: a collapsed wide panel uses the 44px rail width at the wide breakpoint', async () => {
+  test('US-003 AC-10: a collapsed wide panel uses the rail width at the wide breakpoint', async () => {
     const page = mountPage({ thread: withSpec(), specPanelMarker: true, panelCollapsed: true })
     await Vue.nextTick()
     try {
       const panel = page.app.one('[data-testid="thread-spec-panel-marker"]')
-      expect(panel?.props.class).toContain('lg:w-11')
+      expect(panel?.props.class).toContain('lg:w-24')
+      expect(panel?.props.class).not.toContain('lg:w-11')
       expect(panel?.props.class).not.toContain('lg:w-[32rem]')
     } finally { page.app.unmount() }
   })

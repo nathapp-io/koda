@@ -177,8 +177,8 @@ export function useThreadFlowStatusDriver(
   })
 
   function notifyFleetJob(): void {
-    const kind = status.value?.kind
-    if (kind === 'done' || kind === 'stopped') return
+    const current = status.value
+    if (current === null || current.kind === 'done' || current.kind === 'stopped') return
     schedule()
   }
 

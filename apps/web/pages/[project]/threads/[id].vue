@@ -68,6 +68,16 @@ const specTab = ref<SpecPanelTab>('spec')
 const specAllRepos = ref(false)
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
 const timelineHandle = ref<{ follow: () => void } | null>(null)
+const pageScroller = ref<HTMLElement | null>(null)
+const followPage = async (): Promise<void> => {
+  await nextTick()
+  if (pageScroller.value) pageScroller.value.scrollTop = pageScroller.value.scrollHeight
+}
+watch(controller.transcriptLoading, (loading, wasLoading) => {
+  if (!loading && wasLoading && controller.messages.value.length > 0 && pageScroller.value) {
+    pageScroller.value.scrollTop = pageScroller.value.scrollHeight
+  }
+}, { flush: 'post' })
 /** US-013: the mounted approval bar, whose exposed `focusStart()` start-again reaches once the Flow tab is shown. */
 const specApprovalBar = ref<{ focusStart: () => boolean } | null>(null)
 /**
@@ -103,6 +113,7 @@ const onFlowStarted = (): void => {
   specTab.value = 'flow'
   void flowStatusState.refresh()
   timelineHandle.value?.follow()
+  void followPage()
 }
 /**
  * US-013: reveal the Flow pane. A wide screen expands the side panel; a phone opens the spec sheet, whose panel
@@ -148,6 +159,13 @@ watch(specTab, (tab) => { if (tab !== 'flow') specAllRepos.value = false })
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
 const flowStatusState = useThreadFlowStatus(slug, threadId)
 const flowStatus = flowStatusState.status
+watch(flowStatus, async (status, previous) => {
+  if (previous !== null || status === null) return
+  const page = pageScroller.value
+  if (!page || page.scrollHeight - page.clientHeight - page.scrollTop > 48) return
+  await nextTick()
+  if (pageScroller.value) pageScroller.value.scrollTop = pageScroller.value.scrollHeight
+})
 const needsYou = computed(() => controller.thread.value === null ? [] : needsYouItems(controller.thread.value, flowStatus.value))
 const showNeedsYouInPanel = computed(() => specAvailable.value && specSideWide.value && !specPanelCollapsed.value && !specSheetOpen.value)
 const todoRail = computed(() => {
@@ -294,6 +312,7 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
     return result
   } finally {
     timelineHandle.value?.follow?.()
+    void followPage()
   }
 }
 const { startNow, freeingSlot } = useStartNow(controller, holder =>
@@ -322,6 +341,7 @@ const onAnswer = async (requestId: string, text: string): Promise<void> => {
     await runAction(() => controller.answer(requestId, text))
   } finally {
     timelineHandle.value?.follow()
+    void followPage()
   }
 }
 const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controller.changeMode(mode)
@@ -332,6 +352,7 @@ const onDecideApproval = async (requestId: string, decision: ThreadApprovalDecis
       : await controller.decideApproval(requestId, decision, webTrust)
   } finally {
     timelineHandle.value?.follow()
+    void followPage()
   }
 }
 /**
@@ -403,7 +424,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
 </script>
 
 <template>
-  <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:gap-4" data-testid="thread-page">
+  <div ref="pageScroller" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:gap-4" data-testid="thread-page">
     <div class="flex min-w-0 flex-1 flex-col space-y-4">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader
@@ -524,7 +545,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadPreApprovalCard v-if="!specAvailable" class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :flow-all-repos="specAllRepos" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-11' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :flow-all-repos="specAllRepos" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-24' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
       <template #pinned>
         <FleetThreadsThreadNeedsYou
           v-if="showNeedsYouInPanel"

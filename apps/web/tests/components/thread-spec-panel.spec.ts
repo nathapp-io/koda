@@ -171,7 +171,7 @@ interface PanelMount {
   markdown: Array<{ content: string; slug?: string }>
 }
 
-async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; realFlowsPanel?: boolean; flows?: FleetFlowDto[]; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean; flowSlot?: boolean } = {}): Promise<PanelMount> {
+async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<string, StoredSpec>; repoId?: string; tab?: string; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; realFlowsPanel?: boolean; flows?: FleetFlowDto[]; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | null }; shellSlots?: boolean; flowSlot?: boolean; focusSpies?: Map<string, jest.Mock>; noFocus?: boolean } = {}): Promise<PanelMount> {
   const api = fakeApi(options.specs ?? { r1: appSpec(), r2: libSpec() })
   const markdown: Array<{ content: string; slug?: string }> = []
   const realFlowsPanel = options.realFlowsPanel === true
@@ -203,6 +203,21 @@ async function mountPanel(options: { thread?: ThreadDetailDto; specs?: Record<st
     }, 
     components: {
       ...uiStubs,
+      ...(options.focusSpies === undefined ? {} : { Button: Vue.defineComponent({
+        inheritAttrs: false,
+        setup(_props, { attrs, slots }) {
+          Vue.onMounted(() => {
+            const id = String(attrs['data-testid'] ?? '')
+            if (id !== '' && options.noFocus !== true) {
+              const spy = jest.fn()
+              options.focusSpies?.set(id, spy)
+              const element = (Vue.getCurrentInstance()?.proxy as { $el?: { focus?: () => void } } | null)?.$el
+              if (element !== undefined) element.focus = spy
+            }
+          })
+          return () => Vue.h('button', attrs, slots.default?.())
+        },
+      }) }),
       FleetNativeSelect: loadSfc(selectFile),
       FleetThreadsThreadFlowsPanel: realFlowsPanel,
     },
@@ -402,6 +417,100 @@ describe('US-009 ThreadSpecPanel', () => {
     const english = locales[0].fleet.threads.panel
     const chinese = locales[1].fleet.threads.panel
     for (const key of Object.keys(english)) expect(chinese[key]?.trim()).not.toBe('')
+  })
+
+  test('US-003 AC-1: expanded toggle uses visible text as its accessible name', async () => {
+    const { app } = await mountPanel({ collapsible: true })
+    const toggle = app.one('[data-testid="thread-panel-toggle"]')
+    expect(toggle?.props['aria-label']).toBeUndefined()
+    expect(toggle?.props['aria-expanded']).toBe(true)
+    expect(app.textOf(toggle as FakeNode)).toBe('Collapse')
+    app.unmount()
+  })
+
+  test('US-003 AC-2: collapsed panel uses the wider rail', async () => {
+    const { app } = await mountPanel({ collapsible: true, collapsed: true })
+    const panel = app.one('[data-testid="thread-spec-panel"]')
+    expect(String(panel?.props.class)).toContain('w-24')
+    expect(String(panel?.props.class)).not.toContain('w-11')
+    app.unmount()
+  })
+
+  test('US-003 AC-3: all rail buttons wrap within full rail width', async () => {
+    const { app } = await mountPanel({ collapsible: true, collapsed: true, rail: { needsYou: 2, todo: { done: 1, total: 3 }, flowKind: 'stopped' } })
+    const rail = app.one('[data-testid="thread-panel-rail"]') as FakeNode
+    expect(rail).toBeDefined()
+    const controls = app.find('[data-testid="thread-panel-rail-expand"]')
+      .concat(app.find('[data-testid="thread-panel-needs-you"]'))
+      .concat(app.find(`[aria-label="${enI18n().t('fleet.threads.panel.todo')}"]`))
+      .concat(app.find(`[aria-label="${enI18n().t('fleet.threads.panel.flow')}"]`))
+    expect(controls).toHaveLength(4)
+    for (const control of controls) {
+      expect(String(control.props.class)).toContain('whitespace-normal')
+      expect(String(control.props.class)).toContain('w-full')
+    }
+    app.unmount()
+  })
+
+  test('US-003 AC-4: collapsing from the header focuses the rail expand control', async () => {
+    const focusSpies = new Map<string, jest.Mock>()
+    const { app } = await mountPanel({ collapsible: true, focusSpies })
+    const toggle = app.one('[data-testid="thread-panel-toggle"]')
+    ;(toggle?.props.onClick as () => void)()
+    app.setProps({ collapsed: true })
+    await settle()
+    expect(focusSpies.get('thread-panel-rail-expand')).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('US-003 AC-5: expanding from the rail focuses the header toggle', async () => {
+    const focusSpies = new Map<string, jest.Mock>()
+    const { app } = await mountPanel({ collapsible: true, collapsed: true, focusSpies })
+    ;(app.one('[data-testid="thread-panel-rail-expand"]')?.props.onClick as () => void)()
+    app.setProps({ collapsed: false })
+    await settle()
+    expect(focusSpies.get('thread-panel-toggle')).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('US-003 AC-6: expanding from needs-you focuses the header toggle', async () => {
+    const focusSpies = new Map<string, jest.Mock>()
+    const { app } = await mountPanel({ collapsible: true, collapsed: true, focusSpies, rail: { needsYou: 2, todo: null, flowKind: null } })
+    ;(app.one('[data-testid="thread-panel-needs-you"]')?.props.onClick as () => void)()
+    app.setProps({ collapsed: false })
+    await settle()
+    expect(focusSpies.get('thread-panel-toggle')).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('US-003 AC-7: external collapsed changes do not move focus', async () => {
+    const focusSpies = new Map<string, jest.Mock>()
+    const { app } = await mountPanel({ collapsible: true, focusSpies })
+    app.setProps({ collapsed: true })
+    await settle()
+    expect(focusSpies.get('thread-panel-rail-expand')).not.toHaveBeenCalled()
+    expect(focusSpies.get('thread-panel-toggle')).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('US-003 AC-8: a refused collapse cannot hand off focus on a later change', async () => {
+    const focusSpies = new Map<string, jest.Mock>()
+    const { app } = await mountPanel({ collapsible: true, focusSpies })
+    ;(app.one('[data-testid="thread-panel-toggle"]')?.props.onClick as () => void)()
+    await settle()
+    app.setProps({ collapsed: true })
+    await settle()
+    for (const spy of focusSpies.values()) expect(spy).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('US-003 AC-9: a rail element without focus is safely ignored', async () => {
+    const { app } = await mountPanel({ collapsible: true, noFocus: true })
+    ;(app.one('[data-testid="thread-panel-toggle"]')?.props.onClick as () => void)()
+    app.setProps({ collapsed: true })
+    await expect(settle()).resolves.toBeUndefined()
+    expect(app.one('[data-testid="thread-panel-rail"]')).toBeDefined()
+    app.unmount()
   })
 
   test('AC-5: collapsible panel has an expanded toggle and AC-6 clicking collapses it', async () => {

@@ -21,6 +21,8 @@ const status = (over: Partial<ThreadFlowStatus> = {}): ThreadFlowStatus => ({
 const mount = (value: ThreadFlowStatus | null, slug = 'acme') => mountSfc(file, {
   components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }, globals: { ...Vue, useI18n: () => enI18n() }, props: { slug, status: value },
 })
+const stageChips = (app: ReturnType<typeof mount>) => app.find('[data-testid="thread-flow-stage"]')
+const stageClass = (chip: { props: Record<string, unknown> }) => String(chip.props.class)
 
 afterEach(() => jest.useRealTimers())
 
@@ -86,6 +88,90 @@ describe('ThreadFlowStrip (US-004)', () => {
     const app = mount(status({ stepStartedAt: null }))
     expect(app.one('[data-testid="thread-flow-elapsed"]')).toBeUndefined()
     app.unmount()
+  })
+})
+
+describe('ThreadFlowStrip stage states (US-002)', () => {
+  test('AC-1: PLAN stages expose ordered states', () => {
+    const app = mount(status())
+    expect(app.find('[data-testid="thread-flow-stage"]').map(chip => chip.props['data-state'])).toEqual(['done', 'current', 'pending', 'pending'])
+    app.unmount()
+  })
+  test('AC-2: current stage uses primary filled styling', () => {
+    const app = mount(status())
+    const chip = stageChips(app).find(item => item.props['data-state'] === 'current')
+    expect(chip).toBeDefined()
+    if (chip !== undefined) {
+      expect(stageClass(chip)).toContain('bg-primary')
+      expect(stageClass(chip)).toContain('text-primary-foreground')
+    }
+    app.unmount()
+  })
+  test('AC-3: done stage uses muted background', () => {
+    const app = mount(status())
+    const chip = stageChips(app).find(item => item.props['data-state'] === 'done')
+    expect(chip).toBeDefined()
+    if (chip !== undefined) expect(stageClass(chip)).toContain('bg-muted')
+    app.unmount()
+  })
+  test('AC-4: pending stages use dashed borders', () => {
+    const app = mount(status())
+    const chips = stageChips(app).filter(chip => chip.props['data-state'] === 'pending')
+    expect(chips).toHaveLength(2)
+    expect(chips.every(chip => stageClass(chip).includes('border-dashed'))).toBe(true)
+    app.unmount()
+  })
+  test('AC-5: failed stage uses rejected status text', () => {
+    const app = mount(status({ kind: 'stopped', stages: [
+      { stage: 'SPEC_REVIEW', state: 'failed' }, { stage: 'PLAN', state: 'pending' },
+      { stage: 'RUN', state: 'pending' }, { stage: 'REVIEW', state: 'pending' },
+    ] }))
+    const chip = stageChips(app)[0]
+    expect(chip?.props['data-state']).toBe('failed')
+    if (chip !== undefined) expect(stageClass(chip)).toContain('text-status-rejected')
+    app.unmount()
+  })
+  test('AC-6: waiting stage uses outline link styling', () => {
+    const app = mount(status({ kind: 'waiting_merge', stages: [
+      { stage: 'SPEC_REVIEW', state: 'done' }, { stage: 'PLAN', state: 'done' },
+      { stage: 'RUN', state: 'done' }, { stage: 'REVIEW', state: 'waiting' },
+    ] }))
+    const chip = stageChips(app).find(item => item.props['data-state'] === 'waiting')
+    expect(chip).toBeDefined()
+    if (chip !== undefined) {
+      expect(stageClass(chip)).toContain('text-link')
+      expect(stageClass(chip)).not.toContain('bg-primary')
+    }
+    app.unmount()
+  })
+  test('AC-7: current stage includes localized screen-reader state', () => {
+    const app = mount(status())
+    const chip = stageChips(app).find(item => item.props['data-state'] === 'current')
+    const hiddenState = chip === undefined ? undefined : app.find('[class="sr-only"]', chip)[0]
+    expect(hiddenState).toBeDefined()
+    if (hiddenState !== undefined) expect(app.textOf(hiddenState)).toBe('current step')
+    app.unmount()
+  })
+  test('AC-8: stages are a list of listitems', () => {
+    const app = mount(status())
+    const row = app.find('div').find(node => node.props['aria-label'] === 'Flow stages')
+    expect(row?.props.role).toBe('list')
+    expect(app.find('[data-testid="thread-flow-stage"]').every(chip => chip.props.role === 'listitem')).toBe(true)
+    app.unmount()
+  })
+  test('AC-9: English stage state labels match the contract', () => {
+    type Locale = { fleet: { threads: { flowStrip: { stageState: Record<string, string> } } } }
+    const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as Locale
+    expect(en.fleet.threads.flowStrip.stageState).toEqual({ done: 'done', current: 'current step', pending: 'not started', failed: 'stopped here', waiting: 'waiting' })
+  })
+  test('AC-10: Chinese stage state labels are translated and non-empty', () => {
+    type Locale = { fleet: { threads: { flowStrip: { stageState: Record<string, string> } } } }
+    const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as Locale
+    const zh = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/zh.json'), 'utf8')) as Locale
+    for (const key of ['done', 'current', 'pending', 'failed', 'waiting']) {
+      expect(zh.fleet.threads.flowStrip.stageState[key]).toBeTruthy()
+      expect(zh.fleet.threads.flowStrip.stageState[key]).not.toBe(en.fleet.threads.flowStrip.stageState[key])
+    }
   })
 })
 
@@ -189,7 +275,9 @@ describe('ThreadFlowStrip (US-005)', () => {
     expect(stageLabels).toHaveLength(4)
     const current = stageLabels.find(stage => stage.props['aria-current'] === 'step')
     expect(current).toBeDefined()
-    expect(current === undefined ? '' : app.textOf(current)).toBe('Plan')
+    const currentLabel = current === undefined ? undefined : app.find('[data-testid="thread-flow-stage-label"]', current)[0]
+    expect(currentLabel).toBeDefined()
+    if (currentLabel !== undefined) expect(app.textOf(currentLabel)).toBe('Plan')
     app.unmount()
   })
   test('AC-16: flow cost renders spent and cap', () => {

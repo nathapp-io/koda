@@ -111,6 +111,12 @@ describe('US-004 — ThreadTimeline Latest', () => {
     const focus = jest.fn()
     viewport.focus = focus
 
+    // The harness's fake viewport starts at zero geometry, which reads as "at the bottom"; give the
+    // reader a scroll position more than 48 px above it so trackPosition records them as away.
+    viewport.scrollHeight = 1000
+    viewport.clientHeight = 500
+    viewport.scrollTop = 0
+
     // Scrolling up reveals the Latest control; clicking it is the deliberate return to the end.
     ;(viewport.props.onScroll as () => void)()
     await Vue.nextTick()
@@ -159,6 +165,9 @@ describe('US-004 — ThreadTimeline Latest', () => {
 
       // Control: the same spy does see the intentional return from Latest, so the guard above has teeth
       // and a reader's own scroll never moves focus either.
+      viewport.scrollHeight = 1000
+      viewport.clientHeight = 500
+      viewport.scrollTop = 0
       ;(viewport.props.onScroll as () => void)()
       await Vue.nextTick()
       const latest = app.one('[data-testid="thread-latest"]')
