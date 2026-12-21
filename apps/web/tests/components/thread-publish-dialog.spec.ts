@@ -47,26 +47,27 @@ describe('US-011 ThreadPublishDialog', () => {
   test('reopening the dialog resets the PR switch to its default, not the last choice', async () => {
     const app = mount(thread())
     const toggle = () => app.one('[data-testid="thread-publish-open-pr"]')
-    ;(toggle()?.props['onUpdate:checked'] as (value: boolean) => void)(false)
+    ;(toggle()?.props['onUpdate:checked'] as (value: boolean) => void)(true)
     await nextTick()
-    expect(toggle()?.props.checked).toBe(false)
+    expect(toggle()?.props.checked).toBe(true)
     app.setProps({ open: false })
     await nextTick()
     app.setProps({ open: true })
     await nextTick()
-    expect(toggle()?.props.checked).toBe(true)
+    expect(toggle()?.props.checked).toBe(false)
     app.unmount()
   })
-  test('AC-1 REPO full renders the enabled-by-default open PR switch', () => {
+  test('AC-1 REPO full renders the open PR switch, enabled and off', () => {
     const app = mount(thread())
     const toggle = app.one('[data-testid="thread-publish-open-pr"]')
     expect(toggle).toBeDefined()
-    expect(toggle?.props.checked).toBe(true)
+    expect(toggle?.props.checked).toBe(false)
+    expect(toggle?.props.disabled).toBe(false)
     app.unmount()
   })
-  test('AC-2 REPO ask renders the switch on', () => {
+  test('AC-2 REPO ask renders the switch off', () => {
     const app = mount(thread({ mode: 'ask' }))
-    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)
+    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(false)
     app.unmount()
   })
   test('AC-3 REPO read renders no switch', () => {
@@ -81,6 +82,11 @@ describe('US-011 ThreadPublishDialog', () => {
     expect(app.one('[data-testid="thread-publish-open-pr"]')).toBeUndefined()
     click(app.one('[data-testid="thread-publish-confirm"]'))
     expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
+    app.unmount()
+  })
+  test('AC-3 worktree with an existing PR starts the switch on', () => {
+    const app = mount(thread(), { prUrl: 'https://github.com/acme/app/pull/7' })
+    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)
     app.unmount()
   })
   test('AC-4 existing PR uses the existing PR label key', () => {
@@ -115,8 +121,17 @@ describe('US-011 ThreadPublishDialog', () => {
     withoutRowPr.unmount()
   })
 
-  test('AC-5 confirm emits openPr true by default', () => {
+  test('AC-2 confirm emits openPr false by default', () => {
     const app = mount(thread())
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
+    app.unmount()
+  })
+  test('AC-4 turning the switch on confirms openPr true', () => {
+    const app = mount(thread())
+    const update = app.one('[data-testid="thread-publish-open-pr"]')?.props['onUpdate:checked']
+    expect(typeof update).toBe('function')
+    if (typeof update === 'function') (update as (value: boolean) => void)(true)
     click(app.one('[data-testid="thread-publish-confirm"]'))
     expect(app.emitted('confirm')).toEqual([[{ openPr: true }]])
     app.unmount()
@@ -139,11 +154,11 @@ describe('US-011 ThreadPublishDialog', () => {
 
   // pr-commands US-017 (PUBLISH-ENH-3): the switch follows the pinned runner's `publishPrSupported`, so a thread on a
   // runner that cannot open a draft PR does not start on it — and the dialog says why instead of silently differing.
-  test('AC-11: a runner that supports PR publishing starts the switch on', () => {
+  test('AC-11: a runner that supports PR publishing starts the switch off', () => {
     const app = mount(thread({ publishPrSupported: true }))
     const toggle = app.one('[data-testid="thread-publish-open-pr"]')
     expect(toggle).toBeDefined()
-    expect(toggle?.props.checked).toBe(true)
+    expect(toggle?.props.checked).toBe(false)
     expect(toggle?.props.disabled).toBe(false)
     expect(app.one('[data-testid="thread-publish-open-pr-reason"]')).toBeUndefined()
     app.unmount()
@@ -187,8 +202,8 @@ describe('US-011 ThreadPublishDialog', () => {
     app.unmount()
   })
 
-  test('AC-12: the switch follows the thread when the capability changes under an open dialog', async () => {
-    const app = mount(thread({ publishPrSupported: true }))
+  test('AC-6: losing capability turns off and disables switch under an open dialog', async () => {
+    const app = mount(thread({ publishPrSupported: true }), { prUrl: 'https://github.com/acme/app/pull/7' })
     expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)
     app.setProps({ thread: thread({ publishPrSupported: false }) })
     await nextTick()
@@ -201,20 +216,25 @@ describe('US-011 ThreadPublishDialog', () => {
    * branch fix B6: a PROJECT worktree published from an `ask` or `full` turn opens a draft PR just as a REPO thread's
    * does, so the switch is offered for it too rather than confirming `openPr: false` for every PROJECT publish.
    */
-  test('B6: a PROJECT worktree in full mode renders the open PR switch on and confirms openPr true', () => {
+  test('B6: a PROJECT worktree in full mode can turn on the open PR switch and confirm openPr true', () => {
     const app = mount(thread({ kind: 'PROJECT', mode: 'full' }))
     const toggle = app.one('[data-testid="thread-publish-open-pr"]')
     expect(toggle).toBeDefined()
-    expect(toggle?.props.checked).toBe(true)
+    expect(toggle?.props.checked).toBe(false)
     expect(toggle?.props.disabled).toBe(false)
+    const update = toggle?.props['onUpdate:checked']
+    if (typeof update === 'function') (update as (value: boolean) => void)(true)
     click(app.one('[data-testid="thread-publish-confirm"]'))
     expect(app.emitted('confirm')).toEqual([[{ openPr: true }]])
     app.unmount()
   })
 
-  test('B6: a PROJECT worktree in ask mode renders the switch and confirms openPr true', () => {
+  test('B6: a PROJECT worktree in ask mode can turn on the switch and confirm openPr true', () => {
     const app = mount(thread({ kind: 'PROJECT', mode: 'ask' }))
-    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)
+    const toggle = app.one('[data-testid="thread-publish-open-pr"]')
+    expect(toggle?.props.checked).toBe(false)
+    const update = toggle?.props['onUpdate:checked']
+    if (typeof update === 'function') (update as (value: boolean) => void)(true)
     click(app.one('[data-testid="thread-publish-confirm"]'))
     expect(app.emitted('confirm')).toEqual([[{ openPr: true }]])
     app.unmount()

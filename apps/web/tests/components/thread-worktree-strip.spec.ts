@@ -332,7 +332,10 @@ describe('US-014 ThreadWorktreeStrip', () => {
     const appRow = m.row(0)
     click(m.app.one('[data-testid="thread-action-publish"]', appRow))
     await settle()
-    expect(m.app.one('[data-testid="thread-publish-open-pr"]', appRow)).toBeDefined()
+    const toggle = m.app.one('[data-testid="thread-publish-open-pr"]', appRow)
+    expect(toggle).toBeDefined()
+    const update = toggle?.props['onUpdate:checked']
+    if (typeof update === 'function') (update as (value: boolean) => void)(true)
     click(m.app.one('[data-testid="thread-publish-confirm"]', appRow))
     await settle()
     expect(m.post).toHaveBeenCalledWith(`${THREAD_PATH}/publish`, { repoId: 'r1', openPr: true })
