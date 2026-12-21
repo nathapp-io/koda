@@ -3,7 +3,7 @@
   "feature": "thread-flow-ux-fixes",
   "branchName": "feat/thread-flow-ux-fixes",
   "createdAt": "2026-12-21T03:50:38.028Z",
-  "updatedAt": "2026-12-21T03:50:38.028Z",
+  "updatedAt": "2026-12-21T04:46:19.668Z",
   "userStories": [
     {
       "id": "US-001",
@@ -22,21 +22,48 @@
         "refresh"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "One localized runtime guard with existing fake-timer tests; no interface, scheduler, authorization or data-model change."
+        "reasoning": "One localized runtime guard with existing fake-timer tests; no interface, scheduler, authorization or data-model change.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/composables/useThreadFlowStatus.ts",
         "apps/web/tests/composables/use-thread-flow-status.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.96,
+        "answers": {
+          "difficulty": 1.04,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.18,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.05
+        },
+        "decidedAt": "2026-12-21T04:43:16.134Z"
+      },
+      "storyGitRef": "a7a33af31f7e80bfdbe3f41f52f3cb45c60826e7"
     },
     {
       "id": "US-002",
@@ -85,7 +112,30 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.93,
+        "answers": {
+          "difficulty": 1.93,
+          "config_or_rename": 0,
+          "new_subsystem": 0.35,
+          "security_critical": 0.01,
+          "novel_algorithm": 0.01,
+          "convention_heavy": 0.86
+        },
+        "decidedAt": "2026-12-21T04:43:16.136Z"
+      }
     },
     {
       "id": "US-003",
@@ -134,7 +184,30 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 1.94,
+          "config_or_rename": 0,
+          "new_subsystem": 0.49,
+          "security_critical": 0.01,
+          "novel_algorithm": 0.06,
+          "convention_heavy": 0.3
+        },
+        "decidedAt": "2026-12-21T04:43:16.136Z"
+      }
     },
     {
       "id": "US-004",
@@ -182,7 +255,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "Refine-pass adversarial audit: re-read the committed spec at .nax/features/thread-flow-ux-fixes/spec.md:1-185 and rechecked the current driver, stage markup/contracts, panel handlers/rail, focusStart reference, page action hooks, timeline following and test harness. The spec still has exactly 32 ACs, all retained in their original stories and original order. No criterion was dropped, moved, converted to a quality gate or replaced with an unsupported interface. The following ledger numbers each spec AC and its matching same-numbered acceptanceCriteria entry. US-001: (1) empty-list/null status plus three job notifications and 2 seconds produces no request beyond the initial read; (2) null plus a system message after the window produces exactly one list request; (3) null plus resync after the window produces one request; (4) RUNNING/running plus a job event after the window produces one request. US-002: (1) four chips expose ordered done/current/pending/pending; (2) current has bg-primary and text-primary-foreground; (3) done has bg-muted; (4) every pending chip has border-dashed; (5) stopped SPEC_REVIEW exposes failed and text-destructive; (6) waiting_merge REVIEW exposes waiting and text-primary without bg-primary; (7) current has sr-only English current step; (8) Flow stages row is a list and all chips are listitems; (9) English maps all five exact specified values; (10) all five Chinese values are non-empty and different from English. US-003: (1) expanded toggle has no aria-label, expanded=true and Collapse text; (2) collapsed aside has w-24, not w-11; (3) all four specified rail controls, with the specified rail fixture and existing labels, have whitespace-normal and w-full; (4) synchronous click/prop collapse focuses rail-expand once through the mounted root spy; (5) synchronous rail-expand/prop expansion focuses header toggle once; (6) synchronous needs-you/prop expansion focuses header toggle once; (7) external collapse focuses neither control; (8) a refused update followed, after settle, by an unrelated collapse never focuses a panel control; (9) a rail root without focus does not throw and the rail renders; (10) saved collapsed state gives the wide panel lg:w-24, not lg:w-11. US-004: (1) true-to-false first load with one message assigns page scrollTop=scrollHeight; (2) a later assistant message leaves manually reset scrollTop=0; (3) send resolution follows the page; (4) panel started follows the page; (5) answer resolution follows the page; (6) approval decision resolution follows the page; (7) delayed first status with old geometry 900/700/200 and new height 1000 follows to 1000; (8) the same change with old scrollTop=100 preserves 100. Each assertion is directly observable through request counts, rendered props/classes/text, parsed locale content, focus-spy calls, thrown errors or scroll state. All timing qualifiers, initial-read exclusions, no-await intervals, root-element spy details, specific fixtures and existing accessible-label identifiers survive. The spec's separate modification anchors also remain in the descriptions: four stage chips with the current label Plan read from its label child; collapsed rail width excludes expanded lg:w-[32rem]; US-004 changes no existing assertions.\n\nAudit corrections: generalized US-002 AC-8 from an unnecessarily PLAN-only precondition to any non-null status in English, matching the spec's stage-row role requirement; clarified US-003 AC-8 so the parent refuses the click's update but may change the prop later, rather than saying it never changes while also requiring a later change; made the already-implied positive needs-you count explicit in US-003 AC-6 because the control is conditionally rendered at apps/web/components/fleet/threads/ThreadSpecPanel.vue:232. Negative/failure paths already exist in every story, so no invented mandatory criterion was added: US-001 AC-1 suppresses requests in the no-flow case; US-002 AC-5 displays the failed-stage state and AC-6 prohibits a filled active treatment for waiting; US-003 AC-7/8/9 cover external changes, refused updates and missing focus; US-004 AC-2/8 preserve a scrolled-up reader. Regression protection is present in US-001 AC-2/3/4 for unchanged independent refresh channels/running events, US-002 AC-1/8 for four-stage order and the existing translated group name, US-003 AC-1/3 for the existing expanded state/text and rail labels, and US-004 AC-2/8 for no background scroll theft. Existing timeline-follow assertions remain required and unchanged. All descriptions agree with these assertions; baseline snippets are explicitly historical locators, not target behavior.\n\nContext/dependency/routing audit: every spec-recommended context file is included (2/2 for US-001, 5/5 for US-002, 5/5 for US-003, 4/4 for US-004 plus the existing production useThread.ts); none is a new output. No invented helper is required: followPage is explicitly the new page-local function, and any fake geometry addition belongs to existing test nodes. Binding story ids, apps/web workdirs and dependency arrays are unchanged: [], [], [], [US-003]. US-003 precedes US-004 as required even though the shared page edits have no new callable seam. The simple driver guard and medium existing-component/page changes use the lightest realistic tdd-simple routing; no authentication or authorization behavior is changed. All ten top-level out-of-scope entries were compared to the spec and retained verbatim, including every deferred issue, grouped LOWs, rail labels, null-read recovery tradeoff, unused toggle key, phone-layout limit and API/runner/protocol/changeset ban. Scope remains web-only; read-only integration examples are not mutation targets.\n\nGoal and completion: deliver four narrowly scoped web UX corrections to the thread-flow experience shipped by #711 before 0.5.16. Done means no project-job-driven flow-list refresh while a thread's status is null, independently visible and accessible stage states, a readable collapsed rail with control-originated focus retention, and page-level initial/action following that preserves a scrolled-up reader's position. Preserve all 32 specified unit acceptance criteria across exactly US-001 through US-004. US-004 depends only on US-003; the other stories have no dependencies. No implementation or tests were run during this PRD drafting task. The 1440x900 and 390x844 live-check measurements are supplied spec evidence, not measurements repeated in this session.\n\nNavigation and architecture: codebase-memory MCP is unavailable in this session, so findings were verified using repository reads and text searches. Contrary to the supplied auto-detected Next.js label, this is an existing Nuxt 4/Vue 3 application: apps/web/package.json:6 uses nuxt build, apps/web/package.json:39 declares nuxt ^4.6.4, and apps/web/package.json:43 declares vue ^3.5.44. Web-specific guidance is .nax/mono/apps/web/context.md:5-33. Keep the existing root-level components/composables/pages layout, Nuxt auto-imports, Tailwind semantic tokens and separate English/Chinese locale files. This is a client presentation/refresh fix, not a backend workflow change. The redraw consumes existing ThreadFlowStatus data, the driver consumes existing project events, and the page retains its existing controller and timeline handles. No new dependency, public API, generated client, route, protocol, database migration or data conversion is needed. Existing permission checks, ownership rules, approval decisions, authentication, sanitization and action transport are not modified; mentioning approval controls here denotes post-action scrolling only, not authorization work.\n\nUS-001 source and blast radius: modify apps/web/composables/useThreadFlowStatus.ts:179-183 and its existing tests at apps/web/tests/composables/use-thread-flow-status.spec.ts. The driver receives messages and exposes notifyFleetJob()/notifyResync() at apps/web/composables/useThreadFlowStatus.ts:105-109. Its two-second coalescing and 20-second live-kind polling are already established at apps/web/composables/useThreadFlowStatus.ts:13-16,132-156. The system-message-count watcher is at apps/web/composables/useThreadFlowStatus.ts:167-169; it must remain capable of discovering a first flow despite null status. Add only the null-status early return before schedule(), retaining done/stopped suppression. Leave mount scheduling, poll kinds, resync, systemCount watcher, permission lifecycle and shared cache/generation machinery unchanged. The page forwards every project fleet-job event to the driver before applying its own handoff-job filter at apps/web/pages/[project]/threads/[id].vue:158-168, which explains the project-wide amplification. useThreadFlowStatus shares Nuxt state, reads the thread flow list and selected overview, and returns { status, refresh } at apps/web/composables/useThreadFlowStatus.ts:41-98. useThreadFlows loads all list pages and converts failed reads to an empty list at apps/web/composables/useThreadFlows.ts:15-53, so null legitimately covers empty lists and failed reads as well as startup. Accepted tradeoff: job events will not retry a failed initial read or discover a just-started flow before its first note; recovery remains the flow-start system note, notifyResync() or remount. Do not add an alternate retry channel. A null check in notifyFleetJob must not suppress any of those independent recovery paths. Tests already provide a real composable mount, isolated Nuxt state, listCalls(), fake timers and settle() at apps/web/tests/composables/use-thread-flow-status.spec.ts:78-125. Existing driver regression coverage starts at :398 and includes system notes, job coalescing, stopped/done, resync, polling, unmount and permission lifecycle. Add empty-list/null tests and the running-flow positive control using unique thread ids and unmount/real-timer cleanup.\n\nUS-002 source and blast radius: modify apps/web/components/fleet/threads/ThreadFlowStrip.vue:57-61, apps/web/tests/components/thread-flow-strip.spec.ts, and apps/web/i18n/locales/en.json:1854-1879 plus apps/web/i18n/locales/zh.json:1854-1879. The stage row is currently a div with mb-2 and a translated accessible name; its stage spans share border-border and only aria-current differentiates current/failed/waiting. Preserve the div, mb-2, name, ordered four stages and aria-current rule, while adding list/listitem roles, test ids, data-state, per-state semantic classes, a labelled child and sr-only localized state text. The five-state contract already exists in apps/web/lib/thread-flow-status.ts:9-17. Important naming reconciliation: the spec calls the read-only derivation function flowStatusFrom, but this checkout exports threadFlowStatus at apps/web/lib/thread-flow-status.ts:72; it derives stage states at :87-95 and :107. Do not invent, rename or replace a flowStatusFrom symbol, and do not re-derive stage states in the component. Pure derivation regression tests are in apps/web/tests/lib/thread-flow-status.spec.ts:94-110. Class literals may safely live in the Vue file or this helper because apps/web/tailwind.config.ts:5-10 includes components and lib/**/*.ts; this current config is more specific than the older context note about lib scanning for story graphs. Prefer a literal state-class map local to the strip to minimize changes to the read-only helper. Semantic colors primary/destructive/muted/border and their foregrounds already exist at apps/web/tailwind.config.ts:16-37. Add English stageState values exactly as specified and non-empty, different Chinese translations in the existing flowStrip objects; avoid duplicate JSON keys. The strip is rendered with page-owned flowStatus at apps/web/pages/[project]/threads/[id].vue:482; it must not acquire fetches, derive workflow rules, or change its other text/actions/timer. The tests already mount the real strip with an English translator and PLAN fixture at apps/web/tests/components/thread-flow-strip.spec.ts:10-23. Update the existing AC-15 assertion at :183-190 to read only the current chip's thread-flow-stage-label child, preserving four chips and the Plan label; whole-chip text now deliberately includes sr-only copy. Preserve the translated mb-2 stage-group regression at :198-220 and existing nested locale parity checks at :149-170.\n\nUS-003 source and blast radius: modify apps/web/components/fleet/threads/ThreadSpecPanel.vue, apps/web/pages/[project]/threads/[id].vue, apps/web/tests/components/thread-spec-panel.spec.ts and apps/web/tests/pages/threads-detail-page.spec.ts. Existing expandPanel/togglePanel only emit updates at apps/web/components/fleet/threads/ThreadSpecPanel.vue:67-68. The collapsed aside and hidden header toggle are at :99-104, and all four rail controls are at :230-234. Change panel width w-11 to w-24 and page collapsed width lg:w-11 to lg:w-24 at apps/web/pages/[project]/threads/[id].vue:527; retain expanded lg:w-[32rem] and the lg-only side panel. Every rail Button receives literal h-auto w-full whitespace-normal. The shared Button currently defaults to whitespace-nowrap and h-9 for size sm at apps/web/components/ui/button/Button.vue:19,33, so caller overrides are needed; do not change the global Button primitive. Remove only the header toggle aria-label and retain aria-expanded and visible translated Collapse/Expand. Retain every rail aria-label and the unused panel.toggle locale key. The prop is parent-controlled; focus must not move for storage restoration or programmatic parent changes. apps/web/composables/useThreadPanelState.ts:4-18 preserves the existing per-thread localStorage preference with optional-storage fallback; do not change its key or persistence format. Record control intent before emitting update:collapsed, schedule clearing of unconsumed intent only after emit so it runs behind the parent's update, consume/clear intent in a collapsed watcher with flush:'post', then focus after a further nextTick because v-show's display update shares the post-flush queue. The two ticks serve different purposes: a refused update cannot leave stale intent, and an accepted expansion must focus a now-visible header control. Use component-root $el.focus(), guarding absent/non-function focus. The existing robust reference implementation to read without editing is apps/web/components/fleet/threads/ThreadSpecApprovalBar.vue:174-199 (startElement/focusStart). Keep pinned/bar content mounted under v-show. Component tests already cover toggle/rail events and mounted bar content at apps/web/tests/components/thread-spec-panel.spec.ts:407-437. Its mountPanel helper uses uiStubs at :174-218 and its generic click helper awaits settle at :231-235; new focus tests must invoke onClick and setProps synchronously, without that await between them, with a Button stub assigning spies to its root onMounted. Include explicit refused-update, external-change and missing-focus cases. The page width regression at apps/web/tests/pages/threads-detail-page.spec.ts:796-804 must be renamed from '44px rail width' to 'rail width', expect lg:w-24 instead of lg:w-11, and still exclude lg:w-[32rem].\n\nUS-004 source and blast radius: modify apps/web/pages/[project]/threads/[id].vue and apps/web/tests/pages/threads-detail-page.spec.ts; apps/web/tests/helpers/mount-sfc.ts may need minimal additive fake-node geometry support. ThreadTimeline is a read-only integration dependency: apps/web/components/fleet/threads/ThreadTimeline.vue:65-100 has its own viewport, following flag, 48px proximity rule, ResizeObserver and exposed follow(); it cannot scroll the containing page. The page root is the overflow-y-auto container at apps/web/pages/[project]/threads/[id].vue:406 and the flow strip precedes the sticky composer at :482-485. Add a root element ref and null-safe followPage() without changing layout structure or the timeline's following/focus rules. Existing own-action timeline follows occur in onFlowStarted at :101-105, onSend finally at :290-297, onAnswer finally at :320-325, and onDecideApproval finally at :328-335. Add deferred page following alongside all four, preserving existing timeline calls, returned action results, toasts and refusal behavior. First-load follow is separate: watch the true-to-false controller.transcriptLoading transition with non-empty controller.messages once, flush:'post', and synchronously set the page scrollTop to its scrollHeight in that callback. Do not use an immediate mount check or a general messages watcher. Production starts transcriptLoading true and clears it after controller.load() at apps/web/composables/useThread.ts:59-81; retry also toggles it, so guard completion to avoid repeating the first-load follow. A later assistant arrival alone must leave an intentionally scrolled-up page unchanged. Delayed flow-status arrival needs a distinct default pre-flush watcher on flowStatus: only null-to-non-null, measure old DOM distance scrollHeight-clientHeight-scrollTop <= 48 before the strip renders, then await nextTick and scroll to the new height only if it was already near bottom. Measuring after the strip grows would incorrectly lose bottom-following. The page tests need to simulate old and new geometry across the render flush, not rely on browser layout in a node renderer. The existing mountPage helper at apps/web/tests/pages/threads-detail-page.spec.ts:309-574 already returns messages but creates transcriptLoading inline at :521 and flowStatus inline at :542; hoist both to retained refs, return them, and let tests set/read thread-page geometry without changing existing assertions. The helper exposes followProbe, answer/review probes, approval-bar started events and settle(), enabling observable event-driven assertions at :409-444,567-573. Existing timeline-follow tests at :623-673 and :2099-2107 are regression anchors, not replacements for page-scroll tests. The custom renderer has FakeNode and a node factory without scroll geometry at apps/web/tests/helpers/mount-sfc.ts:25-38,84-108; use a local typed geometry extension or minimal additive numeric fields/accessors if needed, with no broad renderer rewrite. That helper is shared by many page/component suites, so any change must preserve current node, selector and event behavior.\n\nConsumers, compatibility and sequencing: useThreadFlowStatus/Driver are production-used by the project thread detail page, with ThreadSpecApprovalBar only referring to refresh in its integration comments; ThreadFlowStrip and ThreadSpecPanel are Nuxt-auto-imported by that page (the panel mounts wide or in the narrow sheet). Other existing page suites supply status-driver doubles, including apps/web/tests/pages/project-permission-gates.spec.ts:167-169, apps/web/tests/pages/threads-detail-actions-page.spec.ts:248-250, apps/web/tests/pages/thread-todo-pages.spec.ts:31 and apps/web/tests/pages/thread-move-actions.spec.ts:276-278. Keep all existing prop/event/method shapes stable so they continue to mount; watch missing refs safely. No cross-story seam is introduced. US-001 and US-002 are independent; US-003 establishes the panel/page width and then US-004 changes the same page/test files, so preserve that ordering and do not overwrite the width assertion when adding scroll tests. All changes fit existing Vue patterns and are simple/medium localized work, not new architecture.\n\nTesting and review strategy: write failing Jest unit tests in the existing per-story files before source changes. From apps/web, target bunx jest tests/composables/use-thread-flow-status.spec.ts, bunx jest tests/components/thread-flow-strip.spec.ts, bunx jest tests/components/thread-spec-panel.spec.ts tests/pages/threads-detail-page.spec.ts, and retain tests/lib/thread-flow-status.spec.ts as read-only derivation regression coverage. apps/web/package.json:14-18 defines Jest plus existing sanitizer harnesses for bun run test, with separate Playwright scripts. Jest uses the node environment, ignores e2e and .nax, and maps ~/ to apps/web at apps/web/package.json:59-82; therefore component assertions use mountSfc rather than DOM/browser layout. Generated nax acceptance, when present, is run by Bun from apps/web and filtered to each story's AC ids using the acceptance-refined mapping; never edit/copy that generated file or change Jest ignores. Review should additionally inspect rail wrapping/focus/strip visibility at the supplied desktop and phone sizes without expanding the phone redesign scope. For optional browser checks use hydration helpers, not networkidle, because pages keep live connections open (.nax/mono/apps/web/context.md:193). Semantic state and keyboard-first constraints are reinforced by docs/ux/redesign/MASTER-PLAN.md:19-25, which was read before planning these layout changes. No new documentation-only story or validation-only story is needed. Migration is an ordinary web deployment using unchanged API contracts and saved panel-state values; rollback requires only reverting these presentation/driver changes. Main risks are overly broad event suppression, lost first-flow discovery, class collisions or untranslated hidden text, stale focus intent, attempting focus before v-show reveals the header, measuring page proximity after DOM growth, or accidentally auto-following background messages. The prescribed tests and scheduling boundaries specifically address these risks.",
