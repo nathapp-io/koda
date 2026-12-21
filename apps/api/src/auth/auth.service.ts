@@ -399,8 +399,10 @@ export class AuthService {
     // revokes next. A standalone liveness read could not give that guarantee.
     const role = await this.roleClaim(user.id);
     const nextTokenId = randomUUID();
-    const refreshToken = this.generateRefreshToken(user.id, user.tokenVersion, sessionId, nextTokenId);
-    const accessToken = this.generateAccessToken(user.id, user.email, role, user.tokenVersion, sessionId);
+    const [refreshToken, accessToken] = await Promise.all([
+      this.generateRefreshToken(user.id, user.tokenVersion, sessionId, nextTokenId),
+      this.generateAccessToken(user.id, user.email, role, user.tokenVersion, sessionId),
+    ]);
 
     const outcome = await this.authSessions.rotate({
       sessionId,
@@ -490,8 +492,10 @@ export class AuthService {
     const response = UserResponseDto.from(user, role);
     const sessionId = randomUUID();
     const tokenId = randomUUID();
-    const refreshToken = this.generateRefreshToken(user.id, user.tokenVersion, sessionId, tokenId);
-    const accessToken = this.generateAccessToken(user.id, user.email, role, user.tokenVersion, sessionId);
+    const [refreshToken, accessToken] = await Promise.all([
+      this.generateRefreshToken(user.id, user.tokenVersion, sessionId, tokenId),
+      this.generateAccessToken(user.id, user.email, role, user.tokenVersion, sessionId),
+    ]);
     const started = await this.authSessions.start({
       userId: user.id,
       sessionId,
@@ -695,12 +699,12 @@ export class AuthService {
     await this.cache.invalidate(userAuthStateCacheKey(userId));
   }
 
-  generateAccessToken(userId: string, email: string, role: string, tokenVersion: number, sessionId: string): string {
+  async generateAccessToken(userId: string, email: string, role: string, tokenVersion: number, sessionId: string): Promise<string> {
     const payload: JwtPayload = { sub: userId, email, role, tokenVersion, sid: sessionId };
-    return this.jwtStrategyProvider.sign(payload);
+    return this.jwtStrategyProvider.signAsync(payload);
   }
 
-  generateRefreshToken(userId: string, tokenVersion: number, sessionId: string, tokenId: string): string {
-    return this.jwtRefreshStrategyProvider.sign({ sub: userId, tokenVersion, sid: sessionId, jti: tokenId });
+  async generateRefreshToken(userId: string, tokenVersion: number, sessionId: string, tokenId: string): Promise<string> {
+    return this.jwtRefreshStrategyProvider.signAsync({ sub: userId, tokenVersion, sid: sessionId, jti: tokenId });
   }
 }

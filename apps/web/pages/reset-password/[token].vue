@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import { extractApiError, extractErrorStatus, extractFieldError } from '~/composables/useApi'
 import { usePasswordActions } from '~/composables/usePasswordActions'

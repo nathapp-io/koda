@@ -24,7 +24,7 @@ export interface FlowStartFormValues {
   costCapUsd: number | string
 }
 
-const costCap = (message: string) => z.coerce.number({ invalid_type_error: message })
+const costCap = (message: string) => z.coerce.number({ error: message })
   .gt(0, message)
   .max(FLOW_COST_CAP_MAX_USD, message)
   .refine(value => Number.isFinite(value) && Math.round(value * 10_000) / 10_000 === value, message)
@@ -71,9 +71,9 @@ export function buildPreApprovalSchema(t: Translate) {
   return z.object({ costCapUsd: costCap(t('fleet.flows.preapproval.validation')) })
 }
 
-/** The issue shape the ordering below needs; `z.ZodIssue` satisfies it. */
+/** The issue shape the ordering below needs; `z.ZodIssue` satisfies it (Zod 4 paths allow symbols). */
 export interface FlowIssueLike {
-  path: ReadonlyArray<string | number>
+  path: ReadonlyArray<PropertyKey>
   message: string
 }
 
@@ -81,7 +81,7 @@ const ROW_FIELDS = ['feature', 'specPath', 'dependsOn']
 const ROLES = ['reviewer', 'supervisor']
 
 /** Position of a path segment in a fixed order; an unknown segment sorts after every known one. */
-const ordinal = (order: string[], segment: string | number | undefined): number => {
+const ordinal = (order: string[], segment: PropertyKey | undefined): number => {
   const at = typeof segment === 'string' ? order.indexOf(segment) : -1
   return at < 0 ? order.length : at
 }

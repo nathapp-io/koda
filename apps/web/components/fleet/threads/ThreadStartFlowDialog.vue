@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { useForm } from 'vee-validate'
 import { computed, ref, watch } from 'vue'
 import { flowStartRows } from '~/lib/fleet-flow-start'

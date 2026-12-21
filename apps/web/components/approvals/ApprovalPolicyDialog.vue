@@ -163,7 +163,7 @@ import { nextTick } from 'vue'
  */
 import { computed, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { extractApiError } from '~/composables/useApi'
 import { useApprovalPolicies } from '~/composables/useApprovalPolicies'
 import {

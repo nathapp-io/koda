@@ -296,7 +296,7 @@ describeDb('account 2FA disable (PG)', () => {
   });
 
   it('AC-13: session-less user tokens are refused on disable and regeneration by CurrentPasswordGuard', async () => {
-    const legacy = app.get(JwtStrategyProvider).sign({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
+    const legacy = await app.get(JwtStrategyProvider).signAsync({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
     await request(server).post('/api/auth/2fa/disable').set('Authorization', `Bearer ${legacy}`)
       .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(401);
     await request(server).post('/api/auth/2fa/recovery-codes').set('Authorization', `Bearer ${legacy}`)

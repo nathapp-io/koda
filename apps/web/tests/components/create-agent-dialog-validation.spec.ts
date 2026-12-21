@@ -25,9 +25,9 @@ describe('US-002-1 AC1: CreateAgentDialog.vue uses vee-validate with toTypedSche
     expect(source).toContain("import { useForm } from 'vee-validate'")
   })
 
-  test('source imports toTypedSchema from @vee-validate/zod', () => {
+  test('source imports toTypedSchema from ~/lib/zod-vee-adapter', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    expect(source).toContain("import { toTypedSchema } from '@vee-validate/zod'")
+    expect(source).toContain("import { toTypedSchema } from '~/lib/zod-vee-adapter'")
   })
 
   test('source imports zod as * z', () => {

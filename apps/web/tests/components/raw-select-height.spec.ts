@@ -42,7 +42,7 @@ describe('remaining raw select heights', () => {
           isSubmitting: ref(false), resetForm: jest.fn(), errors: ref({}),
           defineField: (name: string) => [ref(name === 'onTimeout' ? 'reject' : name === 'mode' ? 'ASK' : '')],
         }) },
-        '@vee-validate/zod': { toTypedSchema: (schema: unknown) => schema },
+        '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema },
       },
       components: componentStubs(),
     })
@@ -101,7 +101,7 @@ describe('remaining raw select heights', () => {
       '~/composables/useApi': { extractApiError: String },
       '~/composables/useProjectInvites': { useProjectInvites: globals.useProjectInvites },
       'vee-validate': { useForm: () => ({ handleSubmit: (fn: (value: Record<string, unknown>) => unknown) => fn, isSubmitting: ref(false), resetForm: jest.fn(), errors: ref({}), defineField: () => [ref('')] }) },
-      '@vee-validate/zod': { toTypedSchema: (schema: unknown) => schema },
+      '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema },
     }
     const role = mountSfc(webFile('components', 'RoleEditorDialog.vue'), { props: { open: true, role: null, readOnly: false }, globals, alias, components: componentStubs() })
     expectHeightAndNoLegacy(role.one('[id="role-scope"]'), 'h-9'); role.unmount()

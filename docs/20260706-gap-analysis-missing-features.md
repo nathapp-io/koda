@@ -132,6 +132,11 @@ Existing-page gaps:
 
 **2026-11-21 (Bun 1.4.5):** Both `bun audit` and `bun audit --production` now report only the Zod 3 finding. Hono is locked at 4.13.16, Prisma config uses Effect 3.22.1, and removing the unused `@nuxt/eslint` module eliminated the vulnerable Nuxt schema 3 dependency. For Zod, prefer a stable 3.x release containing [the upstream backport](https://github.com/colinhacks/zod/pull/6699) when published. Until then, do not force Zod 4 into the web adapter or runner sandbox.
 
+**2026-12-21 (Bun 1.4.5):** Both `bun audit` and `bun audit --production` report **no vulnerabilities** (1716 / 1239 packages). The last two findings are gone:
+- **Zod 3.25.76 (high, GHSA-mrhx-c7xc-m3w5):** no 3.x backport was ever published (the 3.25 backport PR closed without a release), so the web moved to `zod ^4.6.7` and `@vee-validate/zod` was replaced by the local `toTypedSchema` adapter in `apps/web/lib/zod-vee-adapter.ts`. The root override `zod@^3: 4.6.7` also covers the runner's `@anthropic-ai/sandbox-runtime` dependency. Web form schemas were migrated to the Zod 4 error params (`error` instead of `errorMap` / `invalid_type_error` / `required_error`).
+- **glob 7.2.3 (moderate, GHSA-c6wh-w8c3-cv3g):** the fixed releases are only on the 14.x line, so the root override `glob@^7: 14.0.9` joins the existing `glob@^10`/`^13`/`^14` pins. The affected paths are jest/rimraf/replace-in-file/test-exclude dev tooling; the production `@fastify/static` path was already on 14.0.9.
+
+
 ## 4. Suggested priority order
 
 1. **Security/reliability defects** — CORS/Helmet ✅, token revocation + logout ✅, webhook→outbox unification (still open), outbox backoff fix ✅, LanceDB mutex ✅, GitLab provider ✅.

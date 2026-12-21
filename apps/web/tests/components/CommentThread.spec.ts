@@ -408,9 +408,9 @@ describe('US-005-3 AC6: body field shows a validation error if submitted empty',
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('US-002 AC1: Empty body field shows validation error without calling API', () => {
-  test('source imports toTypedSchema from @vee-validate/zod', () => {
+  test('source imports toTypedSchema from ~/lib/zod-vee-adapter', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    expect(source).toContain("import { toTypedSchema } from '@vee-validate/zod'")
+    expect(source).toContain("import { toTypedSchema } from '~/lib/zod-vee-adapter'")
   })
 
   test('source wraps commentSchema with toTypedSchema', () => {

@@ -53,9 +53,9 @@ describe('CreateAgentDialog: form validation with vee-validate', () => {
     expect(source).toContain("import { useForm } from 'vee-validate'")
   })
 
-  test('source imports toTypedSchema from @vee-validate/zod', () => {
+  test('source imports toTypedSchema from ~/lib/zod-vee-adapter', () => {
     const source = getSource()
-    expect(source).toContain("import { toTypedSchema } from '@vee-validate/zod'")
+    expect(source).toContain("import { toTypedSchema } from '~/lib/zod-vee-adapter'")
   })
 
   test('source imports zod', () => {

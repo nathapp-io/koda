@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import type { RepoImport } from '~/lib/fleet-types'
 
@@ -17,7 +17,7 @@ const { t } = useI18n()
 const MINUTES = 60_000
 const schema = toTypedSchema(z.object({
   interval: z.preprocess((value) => value === '' || value == null ? undefined : Number(value),
-    z.number({ invalid_type_error: t('vcs.repoImport.intervalRequired') })
+    z.number({ error: t('vcs.repoImport.intervalRequired') })
       .int(t('vcs.repoImport.intervalInteger'))
       .min(1, t('vcs.repoImport.intervalMin'))
       .max(1440, t('vcs.repoImport.intervalMax'))),

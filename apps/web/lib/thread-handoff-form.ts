@@ -20,7 +20,7 @@ export function buildThreadHandoffSchema(t: Translate) {
     profiles: boundedArray(z.string(), MAX_PROFILES, t('fleet.dispatch.validation.profilesMax'))
       .refine(list => list.every(p => PROFILE_NAME_RE.test(p) && !p.startsWith(RESERVED_PROFILE_PREFIX)), t('fleet.dispatch.validation.profileName'))
       .refine(list => new Set(list).size === list.length, t('fleet.dispatch.validation.profileDuplicate')),
-    maxCostUsd: z.coerce.number({ invalid_type_error: t('fleet.dispatch.validation.maxCost') })
+    maxCostUsd: z.coerce.number({ error: t('fleet.dispatch.validation.maxCost') })
       .gt(0, t('fleet.dispatch.validation.maxCost'))
       .max(MAX_COST_USD, t('fleet.dispatch.validation.maxCost'))
       .refine(n => Math.abs(n * 10_000 - Math.round(n * 10_000)) < 1e-6, t('fleet.dispatch.validation.maxCost')), // at most 4 decimals

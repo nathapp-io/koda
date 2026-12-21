@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { useForm } from 'vee-validate'
 import { ref, watch } from 'vue'
 import { buildThreadHandoffSchema, THREAD_HANDOFF_DEFAULTS, toThreadHandoffBody } from '~/lib/thread-handoff-form'

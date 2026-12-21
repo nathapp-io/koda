@@ -78,7 +78,7 @@
 
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import MarkdownEditor from '~/components/MarkdownEditor.vue'
@@ -117,7 +117,7 @@ const formSchema = toTypedSchema(
   z.object({
     title: z.string().min(3, t('tickets.validation.titleMin')),
     type: z.enum(['BUG', 'ENHANCEMENT', 'TASK', 'QUESTION'], {
-      errorMap: () => ({ message: t('tickets.validation.typeRequired') }),
+      error: t('tickets.validation.typeRequired'),
     }),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'),
     description: z.string().optional(),

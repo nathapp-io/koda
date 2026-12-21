@@ -154,7 +154,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import type { TypedSchema } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
 import { extractApiError, extractErrorStatus } from '~/composables/useApi'
 import { safeRedirectPath } from '~/lib/safe-redirect'

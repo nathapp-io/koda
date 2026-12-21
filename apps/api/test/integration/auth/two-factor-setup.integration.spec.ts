@@ -270,7 +270,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
   });
 
   it('AC-11: a user access token signed without a sid claim answers 401 on setup', async () => {
-    const legacy = app.get(JwtStrategyProvider).sign({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
+    const legacy = await app.get(JwtStrategyProvider).signAsync({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
 
     await setup({ password: TEST_PASSWORD }, legacy).expect(401);
     expect(await row()).toBeNull();

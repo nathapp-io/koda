@@ -40,7 +40,7 @@ function mountLogin(loginImpl: () => Promise<unknown> = async () => ({ status: '
     },
     alias: {
       'vee-validate': { useForm },
-      '@vee-validate/zod': { toTypedSchema: (s: unknown) => { schema.value = s; return s } },
+      '~/lib/zod-vee-adapter': { toTypedSchema: (s: unknown) => { schema.value = s; return s } },
       '~/composables/useApi': apiModule,
     },
     components: {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { ApiError, extractApiError } from '~/composables/useApi'
 import { useProviderCredentials } from '~/composables/useProviderCredentials'
 import { providerCredentialFormSchema, providerKeySchema } from '~/lib/provider-credentials'

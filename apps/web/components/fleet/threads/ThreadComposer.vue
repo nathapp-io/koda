@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useField } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { inboxHref } from '~/lib/approval-requests'
