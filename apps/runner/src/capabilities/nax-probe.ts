@@ -237,6 +237,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         this.scanProfiles(empty.dir), this.baseInteraction(empty.dir), this.sandbox(empty.dir), this.protocols(), this.tools(), this.botReview(empty.dir),
         this.agentsRun(empty.dir), this.acpAgents(), this.vault(),
       ]);
+      const builtinExplore = agentsRun && await this.builtinExplore(empty.dir);
       const botFix = botReview && await this.botFix(empty.dir);
       const botRulings = botReview && await this.botRulings(empty.dir);
       const nativeConfig = await readNativeModelConfig(this.deps.naxHome);
@@ -311,6 +312,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         ...(botRulings ? { botRulings: true as const } : {}),
         ...(botFix ? { botFix: true as const } : {}),
         // fleet-agent-job US-007: this machine's nax can run an unattended agent, so the API may place an AGENT job here.
+        ...(builtinExplore ? { builtinExplore: true as const } : {}),
         ...(agentsRun ? { agentsRun: true as const } : {}),
         ...(relaySupported(version) ? { approvals: { relay: true as const } } : {}),
         ...(base.check ? { interaction: base.check } : {}),
@@ -458,6 +460,28 @@ export class NaxCapabilityProbe implements CapabilityProbe {
   private async agentsRun(cwd: string): Promise<boolean> {
     const help = await this.deps.nax.run(['agents', 'run', '--help'], { cwd });
     return help.code === 0 && !help.timedOut && help.spawnError === undefined && help.stdout.includes('--task-file');
+  }
+
+  // nax resolves the agent before checking the task. Omit the task so this
+  // cannot run a model. Isolate both the trust entry and the agent catalog.
+  private async builtinExplore(cwd: string): Promise<boolean> {
+    const home = await makeEmptyDir();
+    try {
+      const options = { cwd, env: { HOME: home.dir, NAX_GLOBAL_CONFIG_DIR: join(home.dir, '.nax') } };
+      const trust = await this.deps.nax.run(['trust', 'add', cwd, '--yes'], options);
+      if (trust.code !== 0 || trust.timedOut || trust.spawnError) return false;
+      const result = await this.deps.nax.run(['agents', 'run', 'explore', '--json'], options);
+      if (result.code !== 2 || result.timedOut || result.spawnError
+        || result.stderr.trim() !== 'pass exactly one of --task or --task-file') return false;
+
+      // If nax ever validates the task before agent lookup, even an unknown
+      // name would reach the same error. Require evidence of lookup first.
+      const missing = await this.deps.nax.run(['agents', 'run', 'koda-probe-missing', '--json'], options);
+      return missing.code === 2 && !missing.timedOut && !missing.spawnError
+        && missing.stderr.trim() === 'agent koda-probe-missing not found; see nax agents';
+    } finally {
+      await home.remove();
+    }
   }
 
   private async protocols(): Promise<NaxProtocol[]> {

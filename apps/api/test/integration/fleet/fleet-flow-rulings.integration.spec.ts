@@ -8,7 +8,7 @@ import { NAX_ITEM_INDEX_MARKER } from '../../../src/fleet/rulings/fleet-pr-rulin
 import { FanOutPublisher } from '../../../src/outbox/fan-out-publisher';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
+import { FLOW_REVIEW_CAPS, insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
 import { outboxRecord } from '../../helpers/outbox-record';
 import { resetDb } from '../../helpers/reset-db';
@@ -58,7 +58,7 @@ integration('fleet flow PR-phase rulings against the database (PG)', () => {
     approverId = (await db.user.create({ data: { email: 'flow-rulings-approver@koda.test', passwordHash: 'x' } })).id;
     await grantBaseline(db, { type: 'USER', id: approverId });
     await grantRole(db, { type: 'USER', id: approverId }, 'admin', null);
-    runnerId = (await insertRunner(db, { createdById: creatorId })).id;
+    runnerId = (await insertRunner(db, { capabilities: FLOW_REVIEW_CAPS, createdById: creatorId })).id;
     const repo = await db.fleetRepo.findUniqueOrThrow({ where: { id: repoId } });
     repoName = repo.name;
     repoOwner = repo.owner;

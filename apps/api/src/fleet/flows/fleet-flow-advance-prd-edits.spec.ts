@@ -165,7 +165,7 @@ describe('FleetFlowAdvanceService PRD edit dispatch', () => {
     })).resolves.toBe('next-job');
 
     expect(dispatch).toHaveBeenCalledWith('user-1', 'project-1', buildStepDispatch({
-      flow: flowRecord, feature: featureRecord, step: 'PRD_REVIEW', remainingCapUsd: '10.0000', reviewAgent: 'Explore', plan, prdEdits: true,
+      flow: flowRecord, feature: featureRecord, step: 'PRD_REVIEW', remainingCapUsd: '10.0000', reviewAgent: 'explore', plan, prdEdits: true,
     }), expect.any(Object));
   });
 });

@@ -8,7 +8,7 @@ const baseInput = (step: FlowStep): BuildStepDispatchInput => ({
   feature: { feature: 'f', specPath: '.nax/features/f/spec.md' },
   step,
   remainingCapUsd: '6.7500',
-  reviewAgent: 'Explore',
+  reviewAgent: 'explore',
 });
 
 describe('remainingCapUsd', () => {
@@ -21,7 +21,7 @@ describe('remainingCapUsd', () => {
 describe('buildStepDispatch', () => {
   it('builds an exact SPEC_REVIEW AGENT body', () => {
     expect(buildStepDispatch(baseInput('SPEC_REVIEW'))).toEqual({ repoId: 'repo-1', command: 'AGENT', feature: 'f', ref: 's1', bashMode: 'raw', maxCostUsd: 6.75,
-      agent: { name: 'Explore', task: buildReviewTask('SPEC_REVIEW', '.nax/features/f/spec.md', 'f'), model: 'opus' } });
+      agent: { name: 'explore', task: buildReviewTask('SPEC_REVIEW', '.nax/features/f/spec.md', 'f'), model: 'opus' } });
   });
   it('builds a PLAN body from the flow branch and spec path', () => {
     expect(buildStepDispatch(baseInput('PLAN'))).toEqual({ repoId: 'repo-1', command: 'PLAN', ref: 'feat/f', feature: 'f', planFrom: '.nax/features/f/spec.md', profiles: [], maxCostUsd: 6.75 });
@@ -65,7 +65,7 @@ describe('buildStepDispatch', () => {
   it('builds PRD_REVIEW against the PLAN result sha', () => {
     const input = { ...baseInput('PRD_REVIEW'), plan: { resultSha: 'plan-sha', resultBranch: 'plan-branch' } };
     expect(buildStepDispatch(input)).toEqual({ repoId: 'repo-1', command: 'AGENT', feature: 'f', ref: 'plan-sha', bashMode: 'raw', maxCostUsd: 6.75,
-      agent: { name: 'Explore', task: buildReviewTask('PRD_REVIEW', '.nax/features/f/spec.md', 'f'), model: 'opus' } });
+      agent: { name: 'explore', task: buildReviewTask('PRD_REVIEW', '.nax/features/f/spec.md', 'f'), model: 'opus' } });
   });
   it('builds RUN against the PLAN result branch', () => {
     const input = { ...baseInput('RUN'), plan: { resultSha: 'plan-sha', resultBranch: 'plan-branch' } };
@@ -83,7 +83,7 @@ describe('buildStepDispatch', () => {
 
     expect(buildStepDispatch(input)).toEqual({
       repoId: 'repo-1', command: 'AGENT', feature: 'f', ref: 'feat/x', bashMode: 'raw', maxCostUsd: 6.75,
-      agent: { name: 'Explore', task: buildRuleTask({ prNumber: 7, items, guidance: null }), model: 'opus' },
+      agent: { name: 'explore', task: buildRuleTask({ prNumber: 7, items, guidance: null }), model: 'opus' },
     });
   });
   it('carries pinnedRunnerId on RULE dispatch', () => {

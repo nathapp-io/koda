@@ -137,6 +137,8 @@ export interface RunnerCapabilities {
    */
   providerVault?: true;
   agentsRun?: true;
+  /** agents run resolves explore without any installed agents. */
+  builtinExplore?: true;
 }
 
 export interface EnrollRequest {

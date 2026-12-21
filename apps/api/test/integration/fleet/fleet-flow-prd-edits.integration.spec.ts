@@ -7,7 +7,7 @@ import { FleetFlowTicker } from '../../../src/fleet/flows/fleet-flow.ticker';
 import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
+import { FLOW_REVIEW_CAPS, insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -53,7 +53,7 @@ integration('manual fleet flow loop through ticker and persistence (PG)', () => 
     approverId = (await db.user.create({ data: { email: 'flow-prd-edits-approver@koda.test', passwordHash: 'x' } })).id;
     await grantBaseline(db, { type: 'USER', id: approverId });
     await grantRole(db, { type: 'USER', id: approverId }, 'admin', null);
-    runnerId = (await insertRunner(db, { createdById: creatorId })).id;
+    runnerId = (await insertRunner(db, { capabilities: FLOW_REVIEW_CAPS, createdById: creatorId })).id;
     repoName = (await db.fleetRepo.findUniqueOrThrow({ where: { id: repoId } })).name;
     ticker = app.get(FleetFlowTicker);
     github = app.get(GitHubAppClient);
