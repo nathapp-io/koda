@@ -654,4 +654,91 @@ describe('useThreadFlowStatusDriver', () => {
     expect(status.value).toBeNull()
     unmount()
   })
+
+  test('AC-1: null status ignores fleet job events after the initial read', async () => {
+    jest.useFakeTimers()
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { driver, unmount } = mountDriver('acme', 't-null-jobs', messages)
+
+    await settle()
+    expect(listCalls(get)).toBe(1)
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    driver.notifyFleetJob()
+    driver.notifyFleetJob()
+    driver.notifyFleetJob()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(0)
+    unmount()
+  })
+
+  test('AC-2: a system message recovers a null status', async () => {
+    jest.useFakeTimers()
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { unmount } = mountDriver('acme', 't-null-note', messages)
+
+    await settle()
+    expect(listCalls(get)).toBe(1)
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    messages.value = [...messages.value, { role: 'system', content: 'Flow started.' } as ChatMessageDto]
+    await Vue.nextTick()
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
+  test('AC-3: resync recovers a null status', async () => {
+    jest.useFakeTimers()
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { driver, unmount } = mountDriver('acme', 't-null-resync', messages)
+
+    await settle()
+    expect(listCalls(get)).toBe(1)
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    driver.notifyResync()
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
+  test('AC-4: a running status refreshes on a fleet job event', async () => {
+    jest.useFakeTimers()
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([flow()]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { driver, unmount } = mountDriver('acme', 't-running-job', messages)
+
+    await settle()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    get.mockClear()
+
+    driver.notifyFleetJob()
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
 })
