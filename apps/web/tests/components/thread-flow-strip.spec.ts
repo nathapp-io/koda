@@ -84,6 +84,20 @@ describe('ThreadFlowStrip (US-004)', () => {
     expect(app.find('a').some(link => link.props.href === '/acme/flows/f1')).toBe(true)
     app.unmount()
   })
+  test('US-004 AC-4/AC-5/AC-6: approval status shows waiting copy and request-specific link', () => {
+    const app = mount(status({ kind: 'approval', approvalRequestId: 'ask1', currentStep: null, nextStage: null,
+      stages: [
+        { stage: 'SPEC_REVIEW', state: 'pending' }, { stage: 'PLAN', state: 'pending' },
+        { stage: 'RUN', state: 'pending' }, { stage: 'REVIEW', state: 'pending' },
+      ] }), 'web')
+    expect(app.text()).toContain('Waiting for approval to start')
+    expect(app.text()).not.toContain('nothing needed from you')
+    const link = app.find('[data-testid="thread-flow-open-approval"]')[0]
+    expect(link?.props.href).toBe('/web/approvals?id=ask1')
+    expect(link === undefined ? '' : app.textOf(link)).toBe('Open approval')
+    app.unmount()
+  })
+
   test('AC-16: missing step start renders no elapsed time', () => {
     const app = mount(status({ stepStartedAt: null }))
     expect(app.one('[data-testid="thread-flow-elapsed"]')).toBeUndefined()
@@ -252,6 +266,22 @@ describe('ThreadFlowStrip (US-005)', () => {
     }
     assertNonEmptyParity(en.fleet.threads.flowStrip, zh.fleet.threads.flowStrip)
   })
+  test('US-004 AC-11/AC-12: approval locale keys have exact English and distinct Chinese copy', () => {
+    type Tree = Record<string, unknown>
+    const root = join(__dirname, '../../i18n/locales')
+    const en = JSON.parse(readFileSync(join(root, 'en.json'), 'utf8')) as Tree
+    const zh = JSON.parse(readFileSync(join(root, 'zh.json'), 'utf8')) as Tree
+    const at = (tree: Tree, path: string): unknown => path.split('.').reduce<unknown>((node, part) => (node as Tree | undefined)?.[part], tree)
+    expect(at(en, 'fleet.threads.flowStrip.short.approval')).toBe('Flow waiting for approval')
+    for (const path of ['fleet.threads.flowStrip.approval', 'fleet.threads.flowStrip.openApproval', 'fleet.threads.flowStrip.short.approval', 'fleet.threads.needsYou.flowApproval']) {
+      const english = at(en, path)
+      const chinese = at(zh, path)
+      expect(typeof chinese).toBe('string')
+      expect(String(chinese).trim()).not.toBe('')
+      expect(chinese).not.toBe(english)
+    }
+  })
+
   test('AC-12: running status without a current step renders starting without next stage', () => {
     const app = mount(status({ currentStep: null, nextStage: 'RUN' }))
     expect(app.text()).toContain('Starting — nothing needed from you')

@@ -516,6 +516,29 @@ describe('useThreadFlowStatusDriver', () => {
     unmount()
   })
 
+  test('US-004 AC-10: an approval-waiting flow refreshes after 20 seconds', async () => {
+    jest.useFakeTimers()
+    const waiting = flow({ state: 'PENDING', approval: { mode: 'REQUEST', approverId: null, approvedAt: null, approvalRequestId: 'ask1' } })
+    const get = jest.fn(async (path: string): Promise<unknown> =>
+      path.endsWith('/overview') ? overview() : page([waiting]))
+    install({ get })
+    const messages = Vue.ref<ChatMessageDto[]>([])
+    const { status } = useThreadFlowStatus('web', 't-approval')
+    const { unmount } = mountDriver('web', 't-approval', messages)
+
+    await settle()
+    await jest.advanceTimersByTimeAsync(2_000)
+    await settle()
+    expect(status.value?.kind).toBe('approval')
+    get.mockClear()
+
+    await jest.advanceTimersByTimeAsync(20_000)
+    await settle()
+
+    expect(listCalls(get)).toBe(1)
+    unmount()
+  })
+
   test('AC-12: a done flow causes no refresh over 60 seconds', async () => {
     jest.useFakeTimers()
     const threadId = 't-ac12'

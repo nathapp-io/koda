@@ -481,6 +481,18 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.map(toJob);
   }
 
+  /**
+   * US-003: the flow's live jobs in job-id order — the candidate list a flow stop locks in that same order.
+   * RUNNER_HELD_STATES is not reused: it carries UPLOADING, which a stopped flow deliberately leaves alone.
+   */
+  async findFlowLiveJobs(flowId: string): Promise<FleetJobRecord[]> {
+    const rows = await this.db.fleetJob.findMany({
+      where: { flowId, state: { in: [FleetJobState.QUEUED, FleetJobState.ASSIGNED, FleetJobState.RUNNING] } },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map(toJob);
+  }
+
   async findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]> {
     const rows = await this.db.fleetJob.findMany({
       where: { state: { in: [...RUNNER_HELD_STATES] }, runner: { lastSeenAt: { lt: runnerSeenBefore } } },

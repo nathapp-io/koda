@@ -31,7 +31,7 @@ function jobRow(over: Partial<FlowJobRow> = {}): FlowJobRow {
 function setup(over: Partial<FleetFlowRecord> = {}) {
   const row = flowRecord(over);
   const flowRepo = { findById: vi.fn().mockResolvedValue(row), lockById: vi.fn().mockResolvedValue(row) };
-  const flows = new FleetFlowsService(flowRepo as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const flows = new FleetFlowsService(flowRepo as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
   const repos = { findIdentity: vi.fn(async (id: string) => (id === 'repo-1' ? { provider: 'github', owner: 'nathapp-io', name: 'sandbox' } : null)) };
   const tickets = { findRefsByIds: vi.fn(async () => new Map([['tk1', 'SB-7']])) };
   const steps = { listFlowJobs: vi.fn(async () => ({ jobs: [] as FlowJobRow[], truncated: false })) };

@@ -60,6 +60,23 @@ describe('threadFlowStatus', () => {
     expect(threadFlowStatus([flow('flow-1', state, created(20))], [])?.kind).toBe(kind)
   })
 
+  it('US-004 AC-1/AC-2: identifies a pending approval and preserves null approval id', () => {
+    const waiting = flow('waiting', 'PENDING', created(20), { approval: { mode: 'REQUEST', approverId: null, approvedAt: null, approvalRequestId: 'ask1' } })
+    const waitingStatus = threadFlowStatus([waiting], [])
+    expect(waitingStatus?.kind).toBe('approval')
+    expect(waitingStatus?.approvalRequestId).toBe('ask1')
+    const pending = threadFlowStatus([flow('pending', 'PENDING', created(20))], [])
+    expect(pending?.kind).toBe('running')
+    expect(pending?.approvalRequestId).toBeNull()
+  })
+
+  it('US-004 AC-3: pending approval has four pending stages', () => {
+    const waiting = flow('waiting', 'PENDING', created(20), { approval: { mode: 'REQUEST', approverId: null, approvedAt: null, approvalRequestId: 'ask1' } })
+    const stages = threadFlowStatus([waiting], [])?.stages
+    expect(stages).toHaveLength(4)
+    expect(stages?.every(stage => stage.state === 'pending')).toBe(true)
+  })
+
   it('AC-12: preserves the stop reason', () => {
     const result = threadFlowStatus([flow('stopped', 'STOPPED', created(20), { stopReason: 'step_failed' })], [])
     expect(result?.stopReason).toBe('step_failed')

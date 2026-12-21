@@ -28,6 +28,17 @@ describe('fleet misfit reason lists (US-005)', () => {
   });
 });
 
+describe('fleet misfit reason lists (US-001 built-in explore)', () => {
+  it('AC-6: dashboard misfit reasons include builtin_explore', () => {
+    expect(MISFIT_REASONS).toContain('builtin_explore');
+  });
+
+  it('AC-7: PlacementMisfitDto Swagger enum includes builtin_explore', () => {
+    expect(placementMisfitEnum()).toContain('capacity');
+    expect(placementMisfitEnum()).toContain('builtin_explore');
+  });
+});
+
 /** thread-images US-007: the image capability refusal has to reach the same two lists as every other misfit. */
 describe('fleet misfit reason lists (thread-images US-007)', () => {
   it("AC-7: the dashboard's misfit reason list includes thread_images", () => {

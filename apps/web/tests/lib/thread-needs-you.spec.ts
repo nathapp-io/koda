@@ -32,6 +32,11 @@ describe('needsYouItems', () => {
   test('AC-4: running flow and nothing pending returns empty list', () => {
     expect(needsYouItems(thread(), { ...needsFlow, kind: 'running' })).toEqual([])
   })
+  test('US-004 AC-7/AC-8: waiting approval adds the request item but running does not', () => {
+    const waiting = { ...needsFlow, kind: 'approval' as const, approvalRequestId: 'ask1' }
+    expect(needsYouItems(thread(), waiting)).toEqual([{ kind: 'flow_approval', flowId: 'flow-1', approvalRequestId: 'ask1' }])
+    expect(needsYouItems(thread(), { ...needsFlow, kind: 'running', approvalRequestId: null }).some(item => item.kind === 'flow_approval')).toBe(false)
+  })
   test('AC-14: null flow status does not add flow questions', () => {
     expect(needsYouItems(thread(), null).some(item => item.kind === 'flow_questions')).toBe(false)
   })

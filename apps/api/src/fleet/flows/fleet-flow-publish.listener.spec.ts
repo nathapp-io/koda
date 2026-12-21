@@ -4,6 +4,7 @@ import { currentContext, runWithActionContext } from '../../action-context/actio
 import { ApprovalAskService } from '../../approvals/approval-ask.service';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { FleetActivityService } from '../activity/fleet-activity.service';
+import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { ThreadsService } from '../threads/threads.service';
 import type { ChatThreadRecord } from '../threads/domain/chat-thread.domain';
@@ -42,7 +43,7 @@ function setup(state: FleetFlowRecord['state'] = 'PENDING') {
   const audit = createMock<AuditRecorder>();
   const activity = createMock<FleetActivityService>();
   const tx = createMock<ITransactionManager>({ run: vi.fn((fn) => fn()) });
-  const service = new FleetFlowsService(flows, threads, createMock<FleetReposService>(), asks, audit, activity, tx);
+  const service = new FleetFlowsService(flows, threads, createMock<FleetReposService>(), asks, audit, activity, tx, createMock<FleetJobsService>());
   return { service, flows, threads, asks, audit, activity, order, row: () => row };
 }
 

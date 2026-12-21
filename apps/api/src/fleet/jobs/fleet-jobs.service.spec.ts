@@ -347,9 +347,9 @@ describe('fleet jobs service dispatch open-PR guard (#231)', () => {
 
 describe('review decisions dispatch snapshot', () => {
   const decisions = [{ id: 'm1', statement: 'auth: tokens live in Redis', source: 'koda:memory/m1' }];
-  const setup = () => {
+  const setup = (runners: unknown[] = [{ id: 'a', enabled: true, labels: [], capabilities: { agentsRun: true } }]) => {
     const repo = {
-      findPlacementRunners: vi.fn().mockResolvedValue([{ enabled: true, capabilities: { agentsRun: true } }]),
+      findPlacementRunners: vi.fn().mockResolvedValue(runners),
       findRepo: vi.fn().mockResolvedValue({ id: 'r', projectId: 'p', provider: 'github', defaultBranch: 'main' }),
       lockLiveProject: vi.fn().mockResolvedValue(true),
       createJob: vi.fn().mockImplementation(async (input: NewFleetJob) => ({ ...input, id: 'j', state: 'QUEUED', queuedAt: new Date() })),
@@ -358,13 +358,14 @@ describe('review decisions dispatch snapshot', () => {
     const selector = { selectForReview: vi.fn().mockResolvedValue(decisions) };
     const rulings = { snapshotForFix: vi.fn().mockResolvedValue({ notSent: 'head-unreadable' }) };
     const tx = { run: vi.fn((fn: () => Promise<unknown>) => fn()) };
+    const placement = { placeJob: vi.fn().mockResolvedValue({ assigned: false, runnerId: null, misfits: [] }), evaluatePinned: vi.fn().mockResolvedValue(null) };
     const service = new FleetJobsService(repo as never,
-      { placeJob: vi.fn().mockResolvedValue({ assigned: false, runnerId: null, misfits: [] }) } as never,
+      placement as never,
       { record: vi.fn() } as never, { publish: vi.fn(), event: vi.fn() } as never,
       {} as never, {} as never, { assertNotPaused: vi.fn() } as never, tx as never,
       {} as never, { resolveForDispatch: vi.fn().mockResolvedValue([]), link: vi.fn() } as never,
       {} as never, {} as never, mockAuditRecorder, selector as never, rulings as never);
-    return { service, repo, selector, tx, rulings };
+    return { service, repo, selector, tx, rulings, placement };
   };
   const review = { repoId: 'r', command: 'REVIEW' as const, prNumber: 42, maxCostUsd: 1 };
   it('AC-7 selects once before insertion and stores the exact snapshot', async () => {
@@ -392,6 +393,62 @@ describe('review decisions dispatch snapshot', () => {
     expect(rulings.snapshotForFix).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'r', provider: 'github' }), 42);
     expect(selector.selectForReview.mock.invocationCallOrder[0]).toBeLessThan(rulings.snapshotForFix.mock.invocationCallOrder[0]);
     expect(rulings.snapshotForFix.mock.invocationCallOrder[0]).toBeLessThan(tx.run.mock.invocationCallOrder[0]);
+  });
+
+  const exploreDispatch = (name = 'explore', pinnedRunnerId?: string) => ({
+    repoId: 'r', command: 'AGENT' as const, feature: 'agent-task', maxCostUsd: 1,
+    selectorLabels: ['x'], ...(pinnedRunnerId ? { pinnedRunnerId } : {}), agent: { name, task: 'go' },
+  });
+  const runnerRow = (id: string, labels: string[], builtinExplore: boolean, enabled = true) => ({
+    id, enabled, labels, capabilities: { agentsRun: true, ...(builtinExplore ? { builtinExplore: true } : {}) },
+  });
+
+  it('AC-8/9: rejects if only a non-identity candidate supports explore, before insertion', async () => {
+    const { service, repo } = setup([runnerRow('a', ['x'], false), runnerRow('b', [], true)]);
+    await expect(service.dispatch('u', 'p', exploreDispatch() as never, { flowId: 'flow1' }))
+      .rejects.toMatchObject({ args: { reason: expect.stringContaining('runner nax too old for built-in explore') } });
+    expect(repo.createJob).not.toHaveBeenCalled();
+  });
+
+  it('AC-10: creates when the label-matching enabled runner supports explore', async () => {
+    const { service, repo } = setup([runnerRow('a', ['x'], true), runnerRow('b', [], false)]);
+    await service.dispatch('u', 'p', exploreDispatch() as never, { flowId: 'flow1' });
+    expect(repo.createJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-11/12: ignores disabled supporting candidates but checks enabled label matches', async () => {
+    const { service, repo } = setup([runnerRow('a', ['x'], true, false), runnerRow('c', ['x'], false)]);
+    await expect(service.dispatch('u', 'p', exploreDispatch() as never, { flowId: 'flow1' }))
+      .rejects.toMatchObject({ args: { reason: expect.stringContaining('runner nax too old for built-in explore') } });
+    expect(repo.createJob).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: queues when no enabled runner matches the selector labels, even if the available runner lacks support', async () => {
+    const { service, repo } = setup([runnerRow('b', [], false)]);
+    await service.dispatch('u', 'p', exploreDispatch() as never, { flowId: 'flow1' });
+    expect(repo.createJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('identity candidate regression: ignores a disabled label match and an enabled nonmatching runner', async () => {
+    const { service, repo } = setup([runnerRow('a', ['x'], true, false), runnerRow('c', [], false)]);
+    await service.dispatch('u', 'p', exploreDispatch() as never, { flowId: 'flow1' });
+    expect(repo.createJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-14/15: pinned explore dispatch judges only its pinned runner after a recoverable pinned verdict', async () => {
+    const { service, repo, placement } = setup([runnerRow('a', [], false), runnerRow('b', [], true)]);
+    placement.evaluatePinned.mockResolvedValue(null);
+    await expect(service.dispatch('u', 'p', exploreDispatch('explore', 'a') as never, { flowId: 'flow1' }))
+      .rejects.toMatchObject({ args: { reason: expect.stringContaining('runner nax too old for built-in explore') } });
+    expect(repo.findPlacementRunners).toHaveBeenCalledWith(['a']);
+    expect(repo.createJob).not.toHaveBeenCalled();
+  });
+
+  it('AC-16: custom flow agents bypass the explore-only gate', async () => {
+    const { service, repo } = setup([runnerRow('a', ['x'], false)]);
+    await service.dispatch('u', 'p', exploreDispatch('plugin:reviewer') as never, { flowId: 'flow1' });
+    expect(repo.findPlacementRunners).not.toHaveBeenCalled();
+    expect(repo.createJob).toHaveBeenCalledTimes(1);
   });
 
   it('refuses explore before queuing on old nax but allows a custom flow agent', async () => {

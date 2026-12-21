@@ -510,6 +510,11 @@ export interface IFleetJobRepository {
    */
   findProjectUnstartedIds(projectId: string, limit: number): Promise<string[]>;
   findRunnerHeld(runnerId: string): Promise<FleetJobRecord[]>;
+  /**
+   * US-003: the flow's live jobs — QUEUED, ASSIGNED and RUNNING, in job-id order. UPLOADING is deliberately
+   * excluded (a finished step's upload is left to complete), as is every terminal state.
+   */
+  findFlowLiveJobs(flowId: string): Promise<FleetJobRecord[]>;
   /** Jobs held by a runner whose lastSeenAt is before the cutoff. */
   findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]>;
   /**

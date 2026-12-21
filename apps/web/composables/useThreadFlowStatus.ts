@@ -13,7 +13,7 @@ const FLOW_READ = 'fleet.flow.read'
 const COALESCE_MS = 2_000
 /** A live flow polls its overview while it is still moving. */
 const POLL_MS = 20_000
-const POLLING_KINDS: readonly string[] = ['running', 'needs', 'waiting_merge']
+const POLLING_KINDS: readonly string[] = ['running', 'needs', 'waiting_merge', 'approval']
 
 /** A status read's shared list identity, so a refresh after a write does not join a read of the replaced list. */
 interface InflightRead {

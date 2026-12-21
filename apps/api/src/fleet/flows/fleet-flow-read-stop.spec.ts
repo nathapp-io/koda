@@ -18,6 +18,8 @@ function record(over: Partial<FleetFlowRecord> = {}): FleetFlowRecord {
 function setup(over: Partial<FleetFlowRecord> = {}) {
   const row = record(over);
   const calls: string[] = [];
+  const timeline: string[] = [];
+  const cancellation = { cancelled: [], requested: [], live: [], wake: [] };
   const flows = { findById: vi.fn().mockResolvedValue(row), lockById: vi.fn(async () => { calls.push('flow'); return row; }),
     findPage: vi.fn().mockResolvedValue({ records: [row], total: 1, current: 1, size: 20, hasNext: false, hasPrev: false }),
     stop: vi.fn(async (_id: string, reason: string, now: Date) => { calls.push('stop'); return { ...row, state: 'STOPPED', stopReason: reason, endedAt: now }; }) };
@@ -26,9 +28,18 @@ function setup(over: Partial<FleetFlowRecord> = {}) {
   const asks = { close: vi.fn(async () => { calls.push('close'); return null; }) };
   const audit = { record: vi.fn() };
   const activity = { record: vi.fn() };
-  const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => { calls.push('tx'); return fn(); }) };
-  const service = new FleetFlowsService(flows as never, threads as never, repos as never, asks as never, audit as never, activity as never, tx as never);
-  return { row, calls, flows, threads, repos, asks, audit, activity, tx, service };
+  const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => {
+    calls.push('tx'); timeline.push('tx:start');
+    try { return await fn(); } finally { timeline.push('tx:end'); }
+  }) };
+  // US-003: the jobs collaborator. `timeline` orders the cancellation against the transaction without
+  // changing the `calls` sequence the read/stop assertions pin.
+  const jobs = {
+    cancelForFlowStop: vi.fn(async () => { timeline.push('cancel'); return cancellation; }),
+    publishCancellation: vi.fn(() => { timeline.push('publish'); }),
+  };
+  const service = new FleetFlowsService(flows as never, threads as never, repos as never, asks as never, audit as never, activity as never, tx as never, jobs as never);
+  return { row, calls, timeline, cancellation, flows, threads, repos, asks, audit, activity, tx, jobs, service };
 }
 const creator = { type: 'AGENT', id: 'agent' } as const;
 const principal = { actorType: 'agent', id: 'agent' } as const;
@@ -164,5 +175,40 @@ describe('fleet flow read and stop (no database)', () => {
     const { controller, permissions } = globalController(setup().service);
     permissions.can.mockResolvedValue({ allowed: false });
     await expect(controller.get('flow', principal as never)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('AC-18: stop cancels the flow live step jobs after flows.stop and before the transaction resolves', async () => {
+    const { service, jobs, flows, timeline } = setup({ state: 'RUNNING' });
+    const now = new Date('2026-02-01');
+    await service.stop('project', 'flow', creator, now);
+    expect(jobs.cancelForFlowStop).toHaveBeenCalledTimes(1);
+    expect(jobs.cancelForFlowStop).toHaveBeenCalledWith('flow', creator, now);
+    expect(flows.stop).toHaveBeenCalledTimes(1);
+    expect(flows.stop.mock.invocationCallOrder[0]).toBeLessThan(jobs.cancelForFlowStop.mock.invocationCallOrder[0]);
+    expect(timeline).toEqual(['tx:start', 'cancel', 'tx:end', 'publish']);
+  });
+  it('AC-19: publishes the cancellation result once, after the transaction resolved', async () => {
+    const { service, jobs, cancellation, timeline } = setup({ state: 'RUNNING' });
+    await service.stop('project', 'flow', creator);
+    expect(jobs.publishCancellation).toHaveBeenCalledTimes(1);
+    expect(jobs.publishCancellation).toHaveBeenCalledWith(cancellation);
+    expect(timeline.slice(-2)).toEqual(['tx:end', 'publish']);
+  });
+  it('AC-20/21/22: a refused COMPLETED stop is 409 fleet.flows.notStoppable and cancels nothing', async () => {
+    const { service, flows, jobs } = setup({ state: 'COMPLETED' });
+    await expect(service.stop('project', 'flow', creator)).rejects.toMatchObject({ status: 409, response: { prefix: 'fleet.flows.notStoppable' } });
+    expect(flows.stop).not.toHaveBeenCalled();
+    expect(jobs.cancelForFlowStop).not.toHaveBeenCalled();
+    expect(jobs.publishCancellation).not.toHaveBeenCalled();
+  });
+  it('AC-31: a stoppable flow with no live step jobs still stops and answers the STOPPED flow', async () => {
+    const { service } = setup({ state: 'RUNNING' });
+    const now = new Date('2026-02-01');
+    expect(await service.stop('project', 'flow', creator, now)).toMatchObject({ id: 'flow', state: 'STOPPED', stopReason: 'human_stop', endedAt: now });
+  });
+  it('AC-32: a stop with no live step jobs publishes the empty cancellation result', async () => {
+    const { service, jobs } = setup({ state: 'RUNNING' });
+    await service.stop('project', 'flow', creator);
+    expect(jobs.publishCancellation).toHaveBeenCalledWith({ cancelled: [], requested: [], live: [], wake: [] });
   });
 });

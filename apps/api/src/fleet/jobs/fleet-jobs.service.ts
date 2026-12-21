@@ -28,7 +28,7 @@ import type { FlowStep } from '../flows/flow-steps';
 import { canTransition, isTerminal } from './job-state';
 import { JobTransitionsService, SYSTEM_ACTOR } from './job-transitions.service';
 import { RunnerNotifier } from './runner-notifier';
-import { PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
+import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import { PlacementService } from './placement.service';
 import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
 import { FleetApprovalAskStore } from '../approvals/fleet-approval-ask.store';
@@ -56,6 +56,8 @@ export const PROJECT_QUIESCE_LIMIT = 500;
 /** US-001: the `cancelReason` (and `stateReason`) of a job a project delete ended. */
 export const PROJECT_DELETED_REASON = 'project_deleted';
 export const RUNNER_DISABLED_REASON = 'runner_disabled';
+/** US-003: the cancelReason (and stateReason) of a step job a stopped flow asked to end. */
+export const FLOW_STOPPED_REASON = 'flow stopped';
 
 /** What a project-delete quiesce did: the ids it ended, and the live events to publish after the commit. */
 export interface ProjectQuiesceResult {
@@ -114,8 +116,7 @@ export class FleetJobsService {
     // Placement checks the same capability again on assignment and requeue.
     if (opts.flowId && input.agentInput?.name === 'explore') {
       const runners = await this.repo.findPlacementRunners(input.pinnedRunnerId ? [input.pinnedRunnerId] : undefined);
-      const enabled = runners.filter((runner) => runner.enabled);
-      if (enabled.length && !enabled.some((runner) => runner.capabilities.builtinExplore)) {
+      if (lacksBuiltinExplore(toPlacementJob(input, repo), runners)) {
         throw new ValidationAppException({ reason: 'runner nax too old for built-in explore. Upgrade nax and koda-runner or set FLEET_FLOW_REVIEW_AGENT to a custom agent.' }, 'fleet.dispatchInput');
       }
     }
@@ -425,6 +426,68 @@ export class FleetJobsService {
       result.wake.push(job.runnerId);
     }
     return result;
+  }
+
+  /**
+   * US-003: ends a stopped flow's live step jobs, in the caller's transaction — the flow stop calls this
+   * right after it moves the flow to STOPPED.
+   *
+   * QUEUED, and ASSIGNED whose ASSIGN the runner never acked, end on the server with `flow stopped` as the
+   * reason and the acting principal as who asked. An acked ASSIGNED or a RUNNING job gets a cancel request
+   * and one CANCEL command; the runner reports the job CANCELLED and keeps the reason. UPLOADING and terminal
+   * jobs are left alone: a finished step's upload completes and its result is ignored by the stopped flow.
+   * Every candidate is re-read under its row lock in job-id order, so a job that finished, was cancelled or
+   * left this flow in the meantime is skipped. The flow's own `fleet.flow.stop` audit entry records the stop;
+   * no per-job audit row is written. Publish the returned result with `publishCancellation` after commit.
+   */
+  async cancelForFlowStop(flowId: string, actor: { type: 'USER' | 'AGENT'; id: string }, now: Date): Promise<BudgetCancelResult> {
+    const reason = FLOW_STOPPED_REASON;
+    const result: BudgetCancelResult = { cancelled: [], requested: [], live: [], wake: [] };
+    const candidates = await this.repo.findFlowLiveJobs(flowId);
+    // B3: every distinct job row lock first, in the one global job-id order.
+    const locked = await this.lockJobs(candidates.map((candidate) => candidate.id));
+    for (const candidate of candidates) {
+      const job = locked.get(candidate.id) ?? null;
+      if (!job || job.flowId !== flowId || job.cancelRequestedAt) continue;
+      const unacked = job.state === FleetJobState.ASSIGNED
+        && (await this.repo.findPendingCommand({ jobId: job.id, type: FleetCommandType.ASSIGN, leaseEpoch: job.leaseEpoch })) !== null;
+      if (job.state === FleetJobState.QUEUED || unacked) {
+        const transition = await this.transitions.apply({
+          job, to: FleetJobState.CANCELLED, by: 'server', now, actor, reason,
+          extra: { cancelReason: reason, cancelRequestedById: actor.id, cancelRequestedByType: actor.type },
+        });
+        result.cancelled.push(job.id);
+        result.live.push(transition.live);
+        continue;
+      }
+      if ((job.state !== FleetJobState.ASSIGNED && job.state !== FleetJobState.RUNNING) || !job.runnerId) continue;
+      const updated = await this.repo.update(job.id, {
+        cancelRequestedAt: now, cancelReason: reason, cancelRequestedById: actor.id, cancelRequestedByType: actor.type,
+      });
+      await this.repo.createCommand({ runnerId: job.runnerId, jobId: job.id, type: FleetCommandType.CANCEL, leaseEpoch: job.leaseEpoch, payload: {} });
+      await this.repo.appendEvent(job.id, {
+        leaseEpoch: job.leaseEpoch, runnerSeq: null, type: 'lifecycle',
+        payload: { level: 'info', message: `cancel requested (${reason})` },
+      });
+      await this.activity.record({
+        actorType: actor.type, actorId: actor.id, action: 'job.cancel_requested', entityType: 'job', entityId: job.id, jobId: job.id,
+        projectId: job.projectId, responsibleUserId: responsibleUserOf(job), payload: { state: job.state, reason },
+      });
+      result.requested.push(job.id);
+      result.live.push(this.live.event(updated));
+      result.wake.push(job.runnerId);
+    }
+    return result;
+  }
+
+  /**
+   * US-003: the effects of a cancellation result, called after the caller's transaction committed. One live
+   * publish for the events, and one wake per distinct runner; both defer to the outermost commit themselves
+   * (`committedEffect`). An empty result calls neither.
+   */
+  publishCancellation(result: BudgetCancelResult): void {
+    if (result.live.length > 0) this.live.publish(result.live);
+    for (const runnerId of new Set(result.wake)) this.notifier.notify(runnerId);
   }
 
   /**

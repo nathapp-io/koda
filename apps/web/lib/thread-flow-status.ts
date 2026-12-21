@@ -1,7 +1,7 @@
 import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
 import { isLiveFlow, openQuestions } from '~/lib/fleet-flows'
 
-export type FlowStatusKind = 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done'
+export type FlowStatusKind = 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | 'approval'
 
 export function flowStatusShortKey(kind: FlowStatusKind): string {
   return `fleet.threads.flowStrip.short.${kind}`
@@ -14,6 +14,7 @@ export interface ThreadFlowStatus {
   repoId: string
   feature: string | null
   kind: FlowStatusKind
+  approvalRequestId?: string | null
   stages: FlowStageView[]
   nextStage: FlowStage | null
   currentStep: string | null
@@ -78,13 +79,17 @@ export function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly 
     createdAtMillis(candidate) > createdAtMillis(newest) ? candidate : newest,
   )
 
-  const kind = kindOf(selected.state)
+  const approvalRequestId = selected.approval?.approvalRequestId ?? null
+  const kind = selected.state === 'PENDING' && typeof approvalRequestId === 'string' && approvalRequestId.length > 0
+    ? 'approval'
+    : kindOf(selected.state)
   const activeFeature = selected.features.find(({ state }) => !FINISHED_FEATURE_STATES.has(state))
     ?? selected.features[selected.features.length - 1]
   const currentStep = activeFeature?.currentStep ?? null
   const currentStage = flowStageOf(currentStep)
   const currentStageIndex = currentStage === null ? -1 : FLOW_STAGES.indexOf(currentStage)
   const stageState = (stageIndex: number): FlowStageView['state'] => {
+    if (kind === 'approval') return 'pending'
     if (kind === 'done') return 'done'
     if (kind === 'waiting_merge') return stageIndex === FLOW_STAGES.indexOf('REVIEW') ? 'waiting' : 'done'
     if (currentStageIndex < 0 || stageIndex > currentStageIndex) return 'pending'
@@ -104,6 +109,7 @@ export function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly 
     repoId: selected.repoId,
     feature: activeFeature?.feature ?? null,
     kind,
+    approvalRequestId,
     stages: FLOW_STAGES.map((stage, index) => ({ stage, state: stageState(index) })),
     nextStage,
     currentStep,

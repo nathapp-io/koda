@@ -14,22 +14,23 @@ const { t } = useI18n()
 const prHref = computed(() => safePrUrl(props.worktree.prUrl))
 /**
  * pr-commands US-017 (PUBLISH-ENH-3): only a runner that reports `threadPublishPr` can open a draft PR, and the thread
- * detail says so through `publishPrSupported` (`null` when no runner is pinned). The switch starts on only for `true`:
- * a capability the page does not have is not defaulted to "yes", so publishing never promises a PR the runner cannot
- * create. A reloaded thread can change the answer under the open dialog, so the switch follows it.
+ * detail says so through `publishPrSupported` (`null` when no runner is pinned). The switch starts on only when the
+ * runner supports PR publishing and this specific worktree already has a PR, so a new worktree is not published as a
+ * draft PR by default. A reloaded thread can change the capability under the open dialog, so the switch follows it.
  */
 const supportsPr = computed(() => props.thread.publishPrSupported === true)
-const openPr = ref(supportsPr.value)
+const defaultOpenPr = () => supportsPr.value && Boolean(props.worktree.prUrl)
+const openPr = ref(defaultOpenPr())
 /**
  * branch fix B6: a PROJECT worktree published from an `ask` or `full` turn opens a draft PR exactly as a REPO
  * thread's does, so the switch is offered for both kinds. Mode and runner capability still gate it below, and a
  * WORKSPACE thread has no worktree to publish.
  */
 const showOpenPr = computed(() => props.thread.kind !== 'WORKSPACE' && (props.thread.mode === 'ask' || props.thread.mode === 'full'))
-watch(supportsPr, (supported) => { openPr.value = supported })
+watch(supportsPr, () => { openPr.value = defaultOpenPr() })
 // Each opening starts from the default: the dialog stays mounted between opens, so without this it would offer the
-// previous publish's choice instead of the runner's answer.
-watch(() => props.open, (open) => { if (open) openPr.value = supportsPr.value })
+// previous publish's choice instead of the worktree's current PR state and runner capability.
+watch(() => props.open, (open) => { if (open) openPr.value = defaultOpenPr() })
 /**
  * branch fix B8: the switch is locked off for two different reasons, and they are not the same answer. `false` means
  * the pinned runner reported no `threadPublishPr` capability (it is outdated); `null` means no runner is pinned at all
