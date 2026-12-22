@@ -155,7 +155,7 @@ const onSubmit = handleSubmit(async values => {
         <AccountTwoFactor />
       </TabsContent>
       <TabsContent value="passkeys" :force-mount="true">
-        <AccountPasskeys />
+        <AccountPasskeys :active="accountSection === 'passkeys'" />
       </TabsContent>
       <TabsContent value="sessions" :force-mount="true">
         <AccountSessions ref="sessionsSection" />

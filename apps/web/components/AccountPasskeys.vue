@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
@@ -44,6 +44,7 @@ interface TwoFactorStatus {
 
 const PASSKEY_NAME_MAX = 100
 
+const props = defineProps<{ active?: boolean }>()
 const { t, ...i18n } = useI18n()
 const { $api } = useApi()
 const toast = useAppToast()
@@ -72,6 +73,8 @@ const twoFactorEnabled = ref(false)
 let twoFactorRead: Promise<void> | null = null
 /** The last status read failed: the proof forms cannot know whether a code is needed. */
 const twoFactorUnknown = ref(false)
+/** A status read is outstanding: neither proof form may submit on an unconfirmed status. */
+const twoFactorLoading = ref(false)
 
 const adding = ref(false)
 const addError = ref<string | null>(null)
@@ -86,8 +89,14 @@ const busy = ref(false)
  * flight starts a second one, and only the newest answer may paint the list.
  */
 let loadGeneration = 0
+let loadPromise: Promise<void> = Promise.resolve()
 
-async function loadPasskeys(): Promise<void> {
+function loadPasskeys(): Promise<void> {
+  loadPromise = runLoad()
+  return loadPromise
+}
+
+async function runLoad(): Promise<void> {
   const generation = ++loadGeneration
   loadFailed.value = false
   loading.value = true
@@ -138,6 +147,7 @@ function proofBody(password: string, factor: string, recoveryMode: boolean): Rec
 function readTwoFactorStatus(): Promise<void> {
   const pending = twoFactorRead
   if (pending !== null) return pending
+  twoFactorLoading.value = true
   twoFactorRead = (async () => {
     try {
       const status = await $api.get<TwoFactorStatus>('/auth/2fa')
@@ -148,10 +158,16 @@ function readTwoFactorStatus(): Promise<void> {
       twoFactorUnknown.value = true
     } finally {
       twoFactorRead = null
+      twoFactorLoading.value = false
     }
   })()
   return twoFactorRead
 }
+
+// Returning to the tab with a proof form open: 2FA may have changed meanwhile, so read it again.
+watch(() => props.active, (active) => {
+  if (active && (adding.value || removing.value !== null)) void readTwoFactorStatus()
+})
 
 const addSchema = computed(() => toTypedSchema(z.object({
   name: z.string().trim()
@@ -238,7 +254,7 @@ function showRemoveError(message: string): void {
 }
 
 const submitAdd = handleAddSubmit(async (values) => {
-  if (busy.value || twoFactorUnknown.value) return
+  if (busy.value || twoFactorUnknown.value || twoFactorLoading.value) return
   busy.value = true
   addError.value = null
   try {
@@ -262,10 +278,10 @@ const submitAdd = handleAddSubmit(async (values) => {
       name: values.name.trim(),
       credential,
     })
-    loadGeneration++ // an older list read must not paint over the row just stored
-    loading.value = false
-    loadFailed.value = false
-    passkeys.value = [...passkeys.value, stored]
+    // Let an outstanding list read finish first, so the stored row joins the real list, not an empty one.
+    if (loading.value) await loadPromise
+    if (loadFailed.value) await loadPasskeys()
+    else if (!passkeys.value.some(passkey => passkey.id === stored.id)) passkeys.value = [...passkeys.value, stored]
     closeAddForm()
     toast.success(t('auth.account.passkeys.added'))
   } catch (err: unknown) {
@@ -277,7 +293,7 @@ const submitAdd = handleAddSubmit(async (values) => {
 
 const submitRemove = handleRemoveSubmit(async (values) => {
   const id = removing.value
-  if (id === null || busy.value || twoFactorUnknown.value) return
+  if (id === null || busy.value || twoFactorUnknown.value || twoFactorLoading.value) return
   busy.value = true
   removeError.value = null
   try {
@@ -350,7 +366,7 @@ onMounted(async () => {
       </p>
       <p v-if="addError" role="alert" data-testid="account-passkey-add-error" class="text-sm text-status-rejected">{{ addError }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" data-testid="account-passkey-add-submit" :disabled="addSubmitting || busy">{{ t('auth.account.passkeys.add') }}</Button>
+        <Button type="submit" data-testid="account-passkey-add-submit" :disabled="addSubmitting || busy || twoFactorLoading">{{ t('auth.account.passkeys.add') }}</Button>
         <Button type="button" data-testid="account-passkey-add-cancel" @click="closeAddForm">{{ t('common.cancel') }}</Button>
       </div>
     </form>
@@ -391,7 +407,7 @@ onMounted(async () => {
             </p>
             <p v-if="removeError" role="alert" data-testid="account-passkey-remove-error" class="text-sm text-status-rejected">{{ removeError }}</p>
             <div class="flex flex-wrap gap-2">
-              <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy">{{ t('auth.account.passkeys.remove') }}</Button>
+              <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy || twoFactorLoading">{{ t('auth.account.passkeys.remove') }}</Button>
               <Button type="button" data-testid="account-passkey-remove-cancel" @click="closeRemoveForm">{{ t('common.cancel') }}</Button>
             </div>
           </form>

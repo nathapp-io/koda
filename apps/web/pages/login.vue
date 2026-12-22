@@ -69,7 +69,7 @@
 
     <PasskeySignIn
       v-if="step === 'password'"
-      :password-pending="passwordPending"
+      :password-pending="passwordPending || !!auth.sessionIssuing?.value"
       @pending="passkeyPending = $event"
       @signed-in="onPasskeySignedIn"
       @error="showError"
@@ -263,7 +263,7 @@ function onPasskeySignedIn(): void {
 
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
   if (step.value === 'password') {
-    if (passkeyPending.value) return
+    if (passkeyPending.value || auth.sessionIssuing?.value) return
     passwordPending.value = true
     try {
       await signIn(values)

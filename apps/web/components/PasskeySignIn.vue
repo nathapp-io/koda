@@ -5,7 +5,7 @@
       variant="outline"
       class="w-full"
       data-testid="passkey-sign-in"
-      :disabled="passwordPending || busy"
+      :disabled="passwordPending || busy || preparing"
       @click="onPress"
     >
       {{ t('auth.passkeys.signIn') }}
@@ -45,6 +45,8 @@ const auth = useAuth()
 
 const visible = ref(false)
 const busy = ref(false)
+/** An explicit attempt is fetching options or showing its prompt: no session is being issued yet. */
+const preparing = ref(false)
 
 let autofillAllowed = false
 let disposed = false
@@ -59,7 +61,7 @@ function stopAutofill(): void {
 }
 
 function resumeAutofill(): void {
-  if (disposed || !autofillAllowed || busy.value || props.passwordPending) return
+  if (disposed || !autofillAllowed || busy.value || preparing.value || props.passwordPending) return
   void startAutofill()
 }
 
@@ -135,30 +137,29 @@ onBeforeUnmount(() => {
 })
 
 async function onPress(): Promise<void> {
-  if (busy.value) return
-  busy.value = true
+  if (busy.value || preparing.value) return
+  preparing.value = true
   stopAutofill()
   const mine = generation
   try {
     const started = await $api.post<{ challengeId: string; options: PasskeyOptions }>('/auth/login/passkey/options')
-    if (mine !== generation || disposed) {
-      busy.value = false
-      return
-    }
+    if (mine !== generation || disposed) return
     const credential = await signInPasskey(started.options)
-    if (mine !== generation || disposed) {
-      busy.value = false
-      return
-    }
+    if (mine !== generation || disposed) return
+    // Only now does a session get issued: from here the password form must wait (`pending`).
+    preparing.value = false
+    busy.value = true
     await auth.signInWithPasskey({ challengeId: started.challengeId, credential })
+    busy.value = false
     emit('signed-in')
   } catch (err: unknown) {
     busy.value = false
     if (mine !== generation || disposed) return
     if (!isPasskeyCancelled(err)) emit('error', t('auth.passkeys.failed'))
+    preparing.value = false
     resumeAutofill()
-    return
+  } finally {
+    preparing.value = false
   }
-  busy.value = false
 }
 </script>

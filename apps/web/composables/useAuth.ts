@@ -136,6 +136,21 @@ export function useAuth() {
   const user = useState<AuthUser | null>('koda_user', () => null)
   const sessionUnavailable = useState<boolean>('koda_session_unavailable', () => false)
 
+  /**
+   * Shared across page remounts: true while a request that issues a session (cookies + user) is
+   * outstanding, so leaving and returning to /login cannot start a competing sign-in.
+   */
+  const sessionIssuing = useState<boolean>('koda_session_issuing', () => false)
+  async function issuing<T>(run: () => Promise<T>): Promise<T> {
+    if (sessionIssuing.value) throw new ApiError(-1, 'A sign-in is already in progress')
+    sessionIssuing.value = true
+    try {
+      return await run()
+    } finally {
+      sessionIssuing.value = false
+    }
+  }
+
   const isAuthenticated = computed(() => !!user.value)
 
   /**
@@ -146,6 +161,7 @@ export function useAuth() {
    * the auth middleware route an unverified visitor into the app.
    */
   async function login(credentials: LoginCredentials): Promise<LoginOutcome> {
+    return issuing(async () => {
     const response = await $fetch<LoginResponse>('/api/auth/login', {
       method: 'POST',
       body: credentials,
@@ -159,7 +175,8 @@ export function useAuth() {
     }
     user.value = response.user ?? null
     sessionUnavailable.value = false
-    return { status: 'signedIn' }
+    return { status: 'signedIn' } as LoginOutcome
+    })
   }
 
   /**
@@ -171,6 +188,7 @@ export function useAuth() {
    * expired challenge (401) sends the user back to the password step or a wrong code (403) keeps it.
    */
   async function verifyTwoFactor(challengeToken: string, proof: TwoFactorProof): Promise<void> {
+    return issuing(async () => {
     const body = 'recoveryCode' in proof
       ? { challengeToken, recoveryCode: proof.recoveryCode }
       : { challengeToken, '2fa': proof.code }
@@ -180,16 +198,19 @@ export function useAuth() {
     })
     user.value = response.user ?? null
     sessionUnavailable.value = false
+    })
   }
 
   /** account-passkeys US-009: finish a passkey sign-in; the BFF route sets the cookies and returns the user. */
   async function signInWithPasskey(input: { challengeId: string; credential: unknown }): Promise<void> {
+    return issuing(async () => {
     const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/passkey', {
       method: 'POST',
       body: input,
     })
     user.value = response.user ?? null
     sessionUnavailable.value = false
+    })
   }
 
   /**
@@ -209,6 +230,7 @@ export function useAuth() {
 
   /** Complete enforced enrollment, establish the session and return one-time recovery codes. */
   async function enrollTwoFactor(challengeToken: string, code: string): Promise<string[]> {
+    return issuing(async () => {
     const response = await $fetch<{ user?: AuthUser; recoveryCodes: string[] }>('/api/auth/login/2fa/enroll', {
       method: 'POST',
       body: { challengeToken, '2fa': code },
@@ -216,6 +238,7 @@ export function useAuth() {
     user.value = response.user ?? null
     sessionUnavailable.value = false
     return response.recoveryCodes
+    })
   }
 
   async function register(credentials: RegisterCredentials): Promise<void> {
@@ -317,5 +340,5 @@ export function useAuth() {
     return (await refreshSession()) === 'ok'
   }
 
-  return { user, sessionUnavailable, isAuthenticated, login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
+  return { user, sessionUnavailable, sessionIssuing, isAuthenticated, login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
 }
