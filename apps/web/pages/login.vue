@@ -7,7 +7,14 @@
       </p>
     </div>
 
-    <p v-if="route.query.reset === '1'" role="status" class="text-sm text-muted-foreground">{{ t('auth.reset.loginNotice') }}</p>
+    <!--
+      account-passkeys US-013: the reset notice, plus the sentence that says a reset password does not
+      take the account's passkeys away. That second sentence is only for /login?reset=1&passkeys=1.
+    -->
+    <div v-if="route.query.reset === '1'" role="status" class="space-y-1 text-sm text-muted-foreground">
+      <p>{{ t('auth.reset.loginNotice') }}</p>
+      <p v-if="route.query.passkeys === '1'" data-testid="login-passkeys-reset-notice">{{ t('auth.passkeys.resetNotice') }}</p>
+    </div>
 
     <!--
       Reserved line shared by both steps: a wrong password, an expired challenge or a refused code is

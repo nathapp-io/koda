@@ -11,6 +11,8 @@ export interface AdminUser {
   disabled: boolean
   /** account-2fa US-009/US-015: whether an enabled `UserTwoFactor` row exists. */
   twoFactorEnabled: boolean
+  /** account-passkeys US-008/US-013: how many passkeys the account holds (0 = no row to offer removing). */
+  passkeyCount: number
   createdAt: string
 }
 
@@ -89,11 +91,25 @@ export function useAdminUsers() {
    * request would be claiming a change nothing has made yet.
    */
   async function resetTwoFactor(id: string): Promise<ResetTwoFactorOutcome> {
-    const data = await $api.post<AdminUser | ApprovalRequestSummary>(apiPath`/admin/users/${id}/2fa/reset`)
+    return postUserAction(apiPath`/admin/users/${id}/2fa/reset`)
+  }
+
+  /**
+   * account-passkeys US-013: an admin removes every passkey of another user. Same approval-gated
+   * route shape as Reset 2FA — the API answers either the updated row or the queued request — so it
+   * goes through the same discrimination and never replaces a row the change has not reached.
+   */
+  async function removePasskeys(id: string): Promise<ResetTwoFactorOutcome> {
+    return postUserAction(apiPath`/admin/users/${id}/remove-passkeys`)
+  }
+
+  /** One approval-gated user write: the updated row replaces the listed one, a queued request does not. */
+  async function postUserAction(path: string): Promise<ResetTwoFactorOutcome> {
+    const data = await $api.post<AdminUser | ApprovalRequestSummary>(path)
     if (pendingApproval(data, 'user.update')) return { kind: 'pending', request: data }
     replace(data)
     return { kind: 'saved', user: data }
   }
 
-  return { users, total, page, hasNext, pending, load, createUser, setDisabled, resetTwoFactor }
+  return { users, total, page, hasNext, pending, load, createUser, setDisabled, resetTwoFactor, removePasskeys }
 }

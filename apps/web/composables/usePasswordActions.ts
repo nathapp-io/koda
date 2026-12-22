@@ -23,8 +23,13 @@ export function usePasswordActions() {
     $api.post('/auth/password', { currentPassword: input.currentPassword, newPassword: input.newPassword })
 
   const requestReset = (email: string) => $api.post('/auth/password-reset', { email })
+  /**
+   * account-passkeys US-005/US-013: a confirmed reset answers `{ hasPasskeys }`, which says whether
+   * the account still holds passkeys. A reset changes the password only — it removes none of them —
+   * so the login page has to tell the person their passkey still signs in.
+   */
   const confirmReset = (token: string, newPassword: string) =>
-    $api.post('/auth/password-reset/confirm', { token, newPassword })
+    $api.post<{ hasPasskeys: boolean }>('/auth/password-reset/confirm', { token, newPassword })
 
   return { changePassword, requestReset, confirmReset }
 }

@@ -109,7 +109,8 @@
       "unavailable": "This server has no address that passkeys can use.",
       "otherAddress": "Passkeys work only at this address:",
       "unsupported": "This browser does not support passkeys.",
-      "alreadyOnDevice": "This device already has a passkey for your account."
+      "alreadyOnDevice": "This device already has a passkey for your account.",
+      "resetNotice": "Passkeys on this account still work. Remove any you do not recognise in Account > Passkeys."
     },
     "forgot": {
       "title": "Forgot password?",
@@ -534,7 +535,8 @@
         "name": "Name",
         "role": "Role",
         "status": "Status",
-        "twoFactor": "2FA"
+        "twoFactor": "2FA",
+        "passkeys": "Passkeys"
       },
       "status": {
         "active": "Active",
@@ -542,10 +544,15 @@
       },
       "twoFactorOn": "On",
       "twoFactorOff": "Off",
+      "passkeyCount": "{count} passkey(s)",
       "resetTwoFactor": "Reset 2FA",
       "resetTwoFactorTitle": "Reset this user's two-factor authentication?",
       "resetTwoFactorBody": "Their authenticator app and recovery codes stop working, and they are signed out everywhere. They set it up again at their next sign-in.",
       "twoFactorResetPending": "Reset 2FA for {name} is waiting for approval. Nothing has changed yet.",
+      "removePasskeys": "Remove passkeys",
+      "removePasskeysTitle": "Remove this user's passkeys?",
+      "removePasskeysBody": "Every passkey on the account stops working, and they are signed out everywhere. They can add new passkeys after signing in with their password.",
+      "removePasskeysPending": "Removing the passkeys of {name} is waiting for approval. Nothing has changed yet.",
       "roles": {
         "MEMBER": "Member",
         "ADMIN": "Admin"
@@ -555,7 +562,8 @@
         "disabled": "User disabled",
         "enabled": "User enabled",
         "roleChanged": "Role updated",
-        "twoFactorReset": "Two-factor authentication reset"
+        "twoFactorReset": "Two-factor authentication reset",
+        "passkeysRemoved": "Passkeys removed"
       },
       "form": {
         "title": "New user",
