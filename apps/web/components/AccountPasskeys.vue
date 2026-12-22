@@ -70,6 +70,8 @@ const twoFactorEnabled = ref(false)
  * section: a person who only looks at the list makes no request they do not need.
  */
 let twoFactorRead: Promise<void> | null = null
+/** The last status read failed: the proof forms cannot know whether a code is needed. */
+const twoFactorUnknown = ref(false)
 
 const adding = ref(false)
 const addError = ref<string | null>(null)
@@ -140,10 +142,12 @@ function readTwoFactorStatus(): Promise<void> {
     try {
       const status = await $api.get<TwoFactorStatus>('/auth/2fa')
       twoFactorEnabled.value = status?.enabled === true
+      twoFactorUnknown.value = false
     } catch {
-      // A failed read is not an answer that 2FA is on: the person is asked for the password alone,
-      // and an account that does have 2FA is refused by the API with its own message.
-      twoFactorEnabled.value = false
+      // A failed read is not an answer: submission waits for a retry (Re-check) that succeeds.
+      twoFactorUnknown.value = true
+    } finally {
+      twoFactorRead = null
     }
   })()
   return twoFactorRead
@@ -234,7 +238,7 @@ function showRemoveError(message: string): void {
 }
 
 const submitAdd = handleAddSubmit(async (values) => {
-  if (busy.value) return
+  if (busy.value || twoFactorUnknown.value) return
   busy.value = true
   addError.value = null
   try {
@@ -258,6 +262,9 @@ const submitAdd = handleAddSubmit(async (values) => {
       name: values.name.trim(),
       credential,
     })
+    loadGeneration++ // an older list read must not paint over the row just stored
+    loading.value = false
+    loadFailed.value = false
     passkeys.value = [...passkeys.value, stored]
     closeAddForm()
     toast.success(t('auth.account.passkeys.added'))
@@ -270,7 +277,7 @@ const submitAdd = handleAddSubmit(async (values) => {
 
 const submitRemove = handleRemoveSubmit(async (values) => {
   const id = removing.value
-  if (id === null || busy.value) return
+  if (id === null || busy.value || twoFactorUnknown.value) return
   busy.value = true
   removeError.value = null
   try {
@@ -278,6 +285,9 @@ const submitRemove = handleRemoveSubmit(async (values) => {
       `/auth/passkeys/${encodeURIComponent(id)}/remove`,
       proofBody(values.password, values.factor, removeRecoveryMode.value),
     )
+    loadGeneration++
+    loading.value = false
+    loadFailed.value = false
     passkeys.value = passkeys.value.filter(passkey => passkey.id !== id)
     closeRemoveForm()
     toast.success(t('auth.account.passkeys.removed'))
@@ -334,6 +344,10 @@ onMounted(async () => {
         <input id="account-passkey-factor" :value="addFactor" :inputmode="addRecoveryMode ? undefined : 'numeric'" :autocomplete="addRecoveryMode ? 'off' : 'one-time-code'" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="addFactor = ($event.target as HTMLInputElement).value">
         <p v-if="addErrors.factor" class="text-sm text-status-rejected">{{ addErrors.factor }}</p>
       </template>
+      <p v-if="twoFactorUnknown" role="alert" data-testid="account-passkey-2fa-unknown" class="text-sm text-status-rejected">
+        {{ t('auth.account.passkeys.twoFactorUnknown') }}
+        <Button type="button" data-testid="account-passkey-2fa-retry" @click="readTwoFactorStatus">{{ t('common.retry') }}</Button>
+      </p>
       <p v-if="addError" role="alert" data-testid="account-passkey-add-error" class="text-sm text-status-rejected">{{ addError }}</p>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" data-testid="account-passkey-add-submit" :disabled="addSubmitting || busy">{{ t('auth.account.passkeys.add') }}</Button>
@@ -371,6 +385,10 @@ onMounted(async () => {
               <input id="account-passkey-remove-factor" :value="removeFactor" :inputmode="removeRecoveryMode ? undefined : 'numeric'" :autocomplete="removeRecoveryMode ? 'off' : 'one-time-code'" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="removeFactor = ($event.target as HTMLInputElement).value">
               <p v-if="removeErrors.factor" class="text-sm text-status-rejected">{{ removeErrors.factor }}</p>
             </template>
+            <p v-if="twoFactorUnknown" role="alert" data-testid="account-passkey-2fa-unknown" class="text-sm text-status-rejected">
+              {{ t('auth.account.passkeys.twoFactorUnknown') }}
+              <Button type="button" data-testid="account-passkey-2fa-retry" @click="readTwoFactorStatus">{{ t('common.retry') }}</Button>
+            </p>
             <p v-if="removeError" role="alert" data-testid="account-passkey-remove-error" class="text-sm text-status-rejected">{{ removeError }}</p>
             <div class="flex flex-wrap gap-2">
               <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy">{{ t('auth.account.passkeys.remove') }}</Button>

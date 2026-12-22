@@ -1,6 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsObject, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsObject, IsString, Matches, MaxLength } from 'class-validator';
+
+/** No NUL and no lone surrogate: PostgreSQL TEXT cannot store either. */
+const STORABLE_TEXT = /^(?:[^\u0000\uD800-\uDFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF])*$/;
 
 export const PASSKEY_NAME_MAX = 100;
 
@@ -16,6 +19,7 @@ export class RegisterPasskeyDto {
   @IsString({ message: 'common.validation.isString' })
   @IsNotEmpty({ message: 'common.validation.isNotEmpty' })
   @MaxLength(PASSKEY_NAME_MAX, { message: `common.validation.maxLength|{"max":${PASSKEY_NAME_MAX}}` })
+  @Matches(STORABLE_TEXT, { message: 'common.validation.storableText' })
   declare name: string;
 
   @ApiProperty({ type: Object, description: 'The browser\'s registration answer (PublicKeyCredential JSON)' })

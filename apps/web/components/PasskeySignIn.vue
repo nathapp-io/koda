@@ -35,7 +35,7 @@ import type { PasskeyOptions } from '~/lib/passkey-browser'
  * that answers late does nothing. The prompt is renewed every 4 minutes (the options live 5).
  */
 const props = defineProps<{ passwordPending?: boolean }>()
-const emit = defineEmits<{ 'signed-in': []; error: [message: string] }>()
+const emit = defineEmits<{ 'signed-in': []; error: [message: string]; pending: [value: boolean] }>()
 
 const RENEW_MS = 4 * 60 * 1000
 
@@ -87,11 +87,16 @@ async function startAutofill(): Promise<void> {
   // Keep this start's identity while the API answers: the button, a submit or unmount bump it.
   if (timer !== undefined) clearTimeout(timer)
   timer = undefined
+  // Once a credential is submitted, nothing else may start a login until it settles (busy blocks the
+  // button here and, through `pending`, the password form), so a late answer cannot replace a session.
+  busy.value = true
   try {
     await auth.signInWithPasskey({ challengeId: started.challengeId, credential })
+    busy.value = false
     if (mine !== generation) return
     emit('signed-in')
   } catch {
+    busy.value = false
     if (mine !== generation) return
     emit('error', t('auth.passkeys.failed'))
     resumeAutofill()
@@ -114,6 +119,8 @@ onMounted(async () => {
   if (!disposed) resumeAutofill()
 })
 
+watch(busy, (value) => emit('pending', value))
+
 watch(
   () => props.passwordPending,
   (pending) => {
@@ -131,14 +138,24 @@ async function onPress(): Promise<void> {
   if (busy.value) return
   busy.value = true
   stopAutofill()
+  const mine = generation
   try {
     const started = await $api.post<{ challengeId: string; options: PasskeyOptions }>('/auth/login/passkey/options')
+    if (mine !== generation || disposed) {
+      busy.value = false
+      return
+    }
     const credential = await signInPasskey(started.options)
+    if (mine !== generation || disposed) {
+      busy.value = false
+      return
+    }
     await auth.signInWithPasskey({ challengeId: started.challengeId, credential })
     emit('signed-in')
   } catch (err: unknown) {
-    if (!isPasskeyCancelled(err)) emit('error', t('auth.passkeys.failed'))
     busy.value = false
+    if (mine !== generation || disposed) return
+    if (!isPasskeyCancelled(err)) emit('error', t('auth.passkeys.failed'))
     resumeAutofill()
     return
   }

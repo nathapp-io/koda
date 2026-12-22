@@ -205,33 +205,32 @@ describe('login page passkey autofill', () => {
     expect(signInPasskey).toHaveBeenLastCalledWith({ challenge: 'c2' })
   })
 
-  test('AC-6 (late API answer): an autofill sign-in answered after the button took over navigates nowhere', async () => {
+  test('AC-6 (B1): while an autofill sign-in awaits the API, a button press starts no second login', async () => {
     const late = deferred<void>()
     let calls = 0
-    const { press, navigateTo, signInWithPasskey, alertText } = await mountLogin({
+    const { press, navigateTo, signInWithPasskey } = await mountLogin({
       prompt: async (a) => (a ? { id: 'cred' } : new Promise(() => undefined)),
       signIn: () => (++calls === 1 ? late.promise : new Promise(() => undefined)),
     })
     expect(signInWithPasskey).toHaveBeenCalledTimes(1)
     await press()
+    expect(signInWithPasskey).toHaveBeenCalledTimes(1)
     late.resolve()
     await flush()
-    expect(navigateTo).not.toHaveBeenCalled()
-    late.promise.catch(() => undefined)
-    expect(alertText()).toBe('')
+    expect(navigateTo).toHaveBeenCalledTimes(1)
   })
 
-  test('AC-6 (late API refusal): a refusal of a superseded autofill sign-in shows no error', async () => {
+  test('AC-6 (B1): a refusal of the one outstanding autofill sign-in is shown and nothing else ran', async () => {
     const late = deferred<void>()
     let calls = 0
-    const { press, alertText } = await mountLogin({
+    const { press, alertText, signInWithPasskey } = await mountLogin({
       prompt: async (a) => (a ? { id: 'cred' } : new Promise(() => undefined)),
       signIn: () => (++calls === 1 ? late.promise : new Promise(() => undefined)),
     })
     await press()
     late.reject(Object.assign(new Error('no'), { statusCode: 401 }))
     await flush()
-    expect(alertText()).toBe('')
+    expect(alertText()).not.toBe('')
   })
 
   test('AC-13: a failed autofill options request shows no error and retries after four minutes', async () => {

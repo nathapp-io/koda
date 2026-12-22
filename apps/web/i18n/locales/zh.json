@@ -192,6 +192,7 @@
         "passwordRequired": "请输入当前密码",
         "code": "验证器验证码",
         "codeRequired": "请输入验证码",
+        "twoFactorUnknown": "无法确认是否启用两步验证，请重试后再继续。",
         "recoveryCode": "恢复码",
         "useRecovery": "使用恢复码",
         "useCode": "使用验证器验证码",

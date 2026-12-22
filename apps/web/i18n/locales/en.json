@@ -192,6 +192,7 @@
         "passwordRequired": "Enter your current password",
         "code": "Authenticator code",
         "codeRequired": "Enter a code",
+        "twoFactorUnknown": "Could not check whether two-factor is on. Retry before continuing.",
         "recoveryCode": "Recovery code",
         "useRecovery": "Use a recovery code",
         "useCode": "Use an authenticator code",

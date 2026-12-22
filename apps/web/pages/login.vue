@@ -70,6 +70,7 @@
     <PasskeySignIn
       v-if="step === 'password'"
       :password-pending="passwordPending"
+      @pending="passkeyPending = $event"
       @signed-in="onPasskeySignedIn"
       @error="showError"
     />
@@ -252,6 +253,8 @@ onMounted(loadRegistrationStatus)
 
 /** True while a password submit is in progress (the passkey button waits for it). */
 const passwordPending = ref(false)
+/** True while a passkey sign-in is outstanding (the password form waits for it). */
+const passkeyPending = ref(false)
 
 function onPasskeySignedIn(): void {
   toast.success(t('toast.loggedIn'))
@@ -260,6 +263,7 @@ function onPasskeySignedIn(): void {
 
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
   if (step.value === 'password') {
+    if (passkeyPending.value) return
     passwordPending.value = true
     try {
       await signIn(values)

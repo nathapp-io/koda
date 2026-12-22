@@ -13,6 +13,18 @@ const RP_NAME = 'Koda';
 type RegistrationResponse = Parameters<typeof verifyRegistrationResponse>[0]['response'];
 type AuthenticationResponse = Parameters<typeof verifyAuthenticationResponse>[0]['response'];
 
+const KNOWN_TRANSPORTS = new Set(['ble', 'cable', 'hybrid', 'internal', 'nfc', 'smart-card', 'usb']);
+
+/** The optional transports of a registration: a bounded array of known names, or null when malformed. */
+function readTransports(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 16) return null;
+  for (const item of value) {
+    if (typeof item !== 'string' || !KNOWN_TRANSPORTS.has(item)) return null;
+  }
+  return [...(value as string[])];
+}
+
 @Injectable()
 export class SimpleWebAuthnCeremony implements PasskeyCeremony {
   async registrationOptions(
@@ -44,11 +56,13 @@ export class SimpleWebAuthnCeremony implements PasskeyCeremony {
       });
       if (!result.verified || !result.registrationInfo) return null;
       const { credential, aaguid } = result.registrationInfo;
+      const transports = readTransports(credential.transports);
+      if (transports === null) return null;
       return {
         credentialId: credential.id,
         publicKey: Buffer.from(credential.publicKey).toString('base64url'),
         counter: credential.counter,
-        transports: credential.transports ? [...credential.transports] : [],
+        transports,
         aaguid: aaguid ?? null,
       };
     } catch {
