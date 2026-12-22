@@ -88,10 +88,10 @@ export class EmailScheduleRepository {
 
   async claimDue(now: Date, limit: number): Promise<EmailScheduleRow[]> {
     const lockedUntil = new Date(now.getTime() + LOCK_MS);
+    // The CTE picks the rows once; an `IN (SELECT ... LIMIT)` subquery can be re-run per outer row and
+    // claim more than the limit (see PrismaOutboxStore.claimBatch).
     const rows = await this.prisma.client.$queryRaw<EmailScheduleModel[]>(Prisma.sql`
-      UPDATE "EmailSchedule"
-      SET "status" = 'SENDING', "lockedUntil" = ${lockedUntil}, "attempts" = "attempts" + 1, "updatedAt" = ${now}
-      WHERE "id" IN (
+      WITH due AS MATERIALIZED (
         SELECT "id" FROM "EmailSchedule"
         WHERE "kind" IN ('NOTIFICATION', 'MEMBER_ADDED')
           AND (("status" = 'PENDING' AND "dueAt" <= ${now})
@@ -100,7 +100,11 @@ export class EmailScheduleRepository {
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )
-      RETURNING *`);
+      UPDATE "EmailSchedule" AS e
+      SET "status" = 'SENDING', "lockedUntil" = ${lockedUntil}, "attempts" = e."attempts" + 1, "updatedAt" = ${now}
+      FROM due
+      WHERE e."id" = due."id"
+      RETURNING e.*`);
     // RETURNING order is unspecified.
     return [...rows]
       .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())
