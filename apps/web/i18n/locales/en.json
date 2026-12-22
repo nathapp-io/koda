@@ -103,6 +103,10 @@
     "clearFilters": "Clear filters"
   },
   "auth": {
+    "passkeys": {
+      "signIn": "Sign in with a passkey",
+      "failed": "That passkey did not work. Try again or use your password."
+    },
     "forgot": {
       "title": "Forgot password?",
       "email": "Email",

@@ -182,6 +182,16 @@ export function useAuth() {
     sessionUnavailable.value = false
   }
 
+  /** account-passkeys US-009: finish a passkey sign-in; the BFF route sets the cookies and returns the user. */
+  async function signInWithPasskey(input: { challengeId: string; credential: unknown }): Promise<void> {
+    const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/passkey', {
+      method: 'POST',
+      body: input,
+    })
+    user.value = response.user ?? null
+    sessionUnavailable.value = false
+  }
+
   /**
    * Start the enforced sign-in enrollment by requesting its pending TOTP secret.
    *
@@ -307,5 +317,5 @@ export function useAuth() {
     return (await refreshSession()) === 'ok'
   }
 
-  return { user, sessionUnavailable, isAuthenticated, login, verifyTwoFactor, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
+  return { user, sessionUnavailable, isAuthenticated, login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
 }

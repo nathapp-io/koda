@@ -18,7 +18,7 @@ test('AC-2 real login mount renders the English subtitle', () => {
       useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
       useRoute: () => ({ query: {} }),
     },
-    components: { FormField: { template: '<div><slot :componentField="{}" /></div>' }, FormItem: { template: '<div><slot /></div>' }, FormLabel: { template: '<label><slot /></label>' }, FormControl: { template: '<div><slot /></div>' }, FormMessage: { template: '<div />' }, Input: { template: '<input />' }, Button: { template: '<button><slot /></button>' }, NuxtLink: { template: '<a><slot /></a>' } },
+    components: { FormField: { template: '<div><slot :componentField="{}" /></div>' }, FormItem: { template: '<div><slot /></div>' }, FormLabel: { template: '<label><slot /></label>' }, FormControl: { template: '<div><slot /></div>' }, FormMessage: { template: '<div />' }, Input: { template: '<input />' }, Button: { template: '<button><slot /></button>' }, PasskeySignIn: { template: '<div />' }, NuxtLink: { template: '<a><slot /></a>' } },
   })
   expect(mounted.text()).toContain('Tickets, threads and agent runs')
   mounted.unmount()

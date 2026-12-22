@@ -103,6 +103,10 @@
     "clearFilters": "清除筛选"
   },
   "auth": {
+    "passkeys": {
+      "signIn": "使用通行密钥登录",
+      "failed": "该通行密钥无法使用。请重试或使用密码登录。"
+    },
     "forgot": {
       "title": "忘记密码？",
       "email": "电子邮箱",

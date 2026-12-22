@@ -24,7 +24,7 @@
             <Input
               id="login-email"
               type="email"
-              autocomplete="username"
+              autocomplete="username webauthn"
               :placeholder="t('auth.login.emailPlaceholder')"
               v-bind="componentField"
               :aria-invalid="errorMessage ? 'true' : undefined"
@@ -59,6 +59,13 @@
         {{ t('auth.login.signIn') }}
       </Button>
     </form>
+
+    <PasskeySignIn
+      v-if="step === 'password'"
+      :password-pending="passwordPending"
+      @signed-in="onPasskeySignedIn"
+      @error="showError"
+    />
 
     <!--
       account-2fa US-011: the code step. The password was right but no session exists yet, so this form
@@ -236,9 +243,23 @@ const subtitle = computed(() => (step.value === 'password' ? t('auth.login.subti
 const { open: registrationOpen, load: loadRegistrationStatus } = useRegistrationStatus()
 onMounted(loadRegistrationStatus)
 
+/** True while a password submit is in progress (the passkey button waits for it). */
+const passwordPending = ref(false)
+
+function onPasskeySignedIn(): void {
+  toast.success(t('toast.loggedIn'))
+  navigateTo(safeRedirectPath(route.query.redirect))
+}
+
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
-  if (step.value === 'password') await signIn(values)
-  else await verifyStep(values)
+  if (step.value === 'password') {
+    passwordPending.value = true
+    try {
+      await signIn(values)
+    } finally {
+      passwordPending.value = false
+    }
+  } else await verifyStep(values)
 }, async () => {
   await nextTick()
   globalThis.document?.querySelector<HTMLInputElement>('input[id^="login-"][aria-invalid="true"]')?.focus()
