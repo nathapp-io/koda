@@ -5,8 +5,9 @@ import { accessibleProjectIds } from '../permissions/membership.queries';
 import { visibleRequestWhere } from '../approvals/approval-visibility';
 import { readPrincipalNames, readTicketLabels } from '../common/utils/event-labels';
 import { fleetTypeOfKey } from '../fleet/approvals/domain/approval.domain';
+import { findAttentionFailureIds } from '../fleet/jobs/attention-failures.query';
 import {
-  ACTIVE_JOB_STATES, FAILED_JOB_STATES, OPEN_TICKET_STATUSES, type HomeActivityRow, type HomeApprovalRow, type HomeApprovalScope,
+  ACTIVE_JOB_STATES, OPEN_TICKET_STATUSES, type HomeActivityRow, type HomeApprovalRow, type HomeApprovalScope,
   type HomeCaller, type HomeJobRow, type HomeProjectRow, type HomeTicketRow,
 } from './home.types';
 
@@ -87,14 +88,6 @@ export class PrismaHomeRepository {
     return this.prisma.client.approvalRequest.count({ where: visibleRequestWhere(scope.visibility, { status: 'pending' }) });
   }
 
-  private static failedWhere(projectIds: string[], since: Date): Record<string, unknown> {
-    return {
-      projectId: { in: projectIds },
-      state: { in: [...FAILED_JOB_STATES] },
-      OR: [{ finishedAt: { gte: since } }, { finishedAt: null }],
-    };
-  }
-
   private static toJobRow = (r: {
     id: string; projectId: string; feature: string; command: string; state: string; stateReason: string | null;
     costSpentUsd: { toString(): string }; resultPrUrl: string | null; queuedAt: Date; finishedAt: Date | null;
@@ -105,8 +98,10 @@ export class PrismaHomeRepository {
   };
 
   async findFailedJobs(projectIds: string[], since: Date, take: number): Promise<HomeJobRow[]> {
+    const failureIds = await findAttentionFailureIds(this.prisma.client, { projectIds, finishedSince: since });
+    if (!failureIds.length) return [];
     const rows = await this.prisma.client.fleetJob.findMany({
-      where: PrismaHomeRepository.failedWhere(projectIds, since),
+      where: { id: { in: failureIds } },
       select: {
         id: true, projectId: true, feature: true, command: true, state: true, stateReason: true, costSpentUsd: true,
         resultPrUrl: true, queuedAt: true, finishedAt: true,
@@ -120,7 +115,9 @@ export class PrismaHomeRepository {
   }
 
   async countFailedJobs(projectIds: string[], since: Date): Promise<number> {
-    return this.prisma.client.fleetJob.count({ where: PrismaHomeRepository.failedWhere(projectIds, since) });
+    const failureIds = await findAttentionFailureIds(this.prisma.client, { projectIds, finishedSince: since });
+    if (!failureIds.length) return 0;
+    return this.prisma.client.fleetJob.count({ where: { id: { in: failureIds } } });
   }
 
   async findBlockedJobs(jobIds: string[], take: number): Promise<HomeJobRow[]> {
@@ -159,10 +156,11 @@ export class PrismaHomeRepository {
   /** Attention jobs per project: recent failures plus jobs still waiting on a pending approval. */
   async countAttentionJobsByProject(projectIds: string[], since: Date, blockedJobIds: string[]): Promise<Map<string, number>> {
     if (!projectIds.length) return new Map();
-    const or: Array<Record<string, unknown>> = [
-      { state: { in: [...FAILED_JOB_STATES] }, OR: [{ finishedAt: { gte: since } }, { finishedAt: null }] },
-    ];
+    const failureIds = await findAttentionFailureIds(this.prisma.client, { projectIds, finishedSince: since });
+    const or: Array<Record<string, unknown>> = [];
+    if (failureIds.length) or.push({ id: { in: failureIds } });
     if (blockedJobIds.length) or.push({ id: { in: blockedJobIds }, state: { in: [...ACTIVE_JOB_STATES] } });
+    if (!or.length) return new Map();
     const rows = await this.prisma.client.fleetJob.groupBy({
       by: ['projectId'],
       where: { projectId: { in: projectIds }, OR: or },

@@ -44,7 +44,7 @@ export class HomeJobDto implements HomeJobView {
   @ApiProperty(NULLABLE_STRING) resultPrUrl: string | null;
   @ApiProperty(DATE) queuedAt: Date;
   @ApiProperty(NULLABLE_DATE) finishedAt: Date | null;
-  @ApiProperty({ enum: ['failed', 'blocked'], description: 'failed = finished FAILED/ESCALATED/CRASHED within the window; blocked = waiting on a pending approval' })
+  @ApiProperty({ enum: ['failed', 'blocked'], description: 'failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval' })
   reason: 'failed' | 'blocked';
 }
 
@@ -55,7 +55,7 @@ export class HomeProjectDto implements HomeProjectView {
   @ApiProperty() slug: string;
   @ApiProperty(NULLABLE_STRING) description: string | null;
   @ApiProperty({ description: 'Tickets in CREATED/VERIFIED/IN_PROGRESS/VERIFY_FIX' }) openTickets: number;
-  @ApiProperty({ description: 'Recent failed jobs plus jobs waiting on a pending approval (7-day window)' }) attentionJobs: number;
+  @ApiProperty({ description: 'Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval' }) attentionJobs: number;
 }
 
 export class HomeActivityDto implements HomeActivityView {

@@ -334,6 +334,58 @@ describeIntegration('home dashboard API (PG)', () => {
     }
   });
 
+  it('AC-1: home attentionJobs excludes a failure superseded by a completed attempt', async () => {
+    const feature = `home-resolved-count-${randomUUID()}`;
+    const failed = await job(webId, world.repoId, { feature, state: 'FAILED', finishedAt: new Date() });
+    const completed = await job(webId, world.repoId, { feature, state: 'COMPLETED', finishedAt: new Date(Date.now() + 1_000) });
+    try {
+      expect((await home('dev')).projects.find((project) => project.id === webId)?.attentionJobs).toBe(2);
+    } finally {
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [failed.id, completed.id] } } });
+    }
+  });
+
+  it('AC-2: home jobsTotal excludes a failure superseded by a completed attempt', async () => {
+    const feature = `home-resolved-total-${randomUUID()}`;
+    const failed = await job(webId, world.repoId, { feature, state: 'FAILED', finishedAt: new Date() });
+    const completed = await job(webId, world.repoId, { feature, state: 'COMPLETED', finishedAt: new Date(Date.now() + 1_000) });
+    try {
+      expect((await home('dev')).needsYou.jobsTotal).toBe(2);
+    } finally {
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [failed.id, completed.id] } } });
+    }
+  });
+
+  it('AC-3: home jobs list excludes a failure superseded by a completed attempt', async () => {
+    const feature = `home-resolved-list-${randomUUID()}`;
+    const failed = await job(webId, world.repoId, { feature, state: 'FAILED', finishedAt: new Date() });
+    const completed = await job(webId, world.repoId, { feature, state: 'COMPLETED', finishedAt: new Date(Date.now() + 1_000) });
+    try {
+      expect((await home('dev')).needsYou.jobs.some((row) => row.id === failed.id)).toBe(false);
+    } finally {
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [failed.id, completed.id] } } });
+    }
+  });
+
+  it('AC-7: home counts both an unresolved failure and a job with a pending approval', async () => {
+    const feature = `home-pending-count-${randomUUID()}`;
+    const failed = await job(webId, world.repoId, { feature: `${feature}-failed`, state: 'FAILED', finishedAt: new Date() });
+    const blocked = await job(webId, world.repoId, { feature: `${feature}-blocked`, state: 'QUEUED', requestedById: world.ids.dev });
+    const superseded = await job(webId, world.repoId, { feature: `${feature}-superseded`, state: 'FAILED', finishedAt: new Date() });
+    const completion = await job(webId, world.repoId, { feature: `${feature}-superseded`, state: 'COMPLETED', finishedAt: new Date(Date.now() + 1_000) });
+    const ask = await seedFleetAsk(prisma, {
+      kind: 'bash', projectId: webId, onBehalfOf: { type: 'USER', id: world.ids.dev },
+      input: { jobId: blocked.id, leaseEpoch: 1, naxAskId: feature, payload: {} },
+      link: { jobId: blocked.id, leaseEpoch: 1, naxAskId: feature },
+    });
+    try {
+      expect((await home('dev')).projects.find((project) => project.id === webId)?.attentionJobs).toBe(4);
+    } finally {
+      await prisma.approvalRequest.delete({ where: { id: ask.requestId } });
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [failed.id, blocked.id, superseded.id, completion.id] } } });
+    }
+  });
+
   it('403s an agent key', async () => {
     const agentKey = (await import('../../helpers/fleet-fixtures')).seedFleetHttpAgent;
     const agent = await agentKey(server, world.tokens.root);

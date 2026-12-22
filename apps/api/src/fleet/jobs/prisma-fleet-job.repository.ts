@@ -10,6 +10,7 @@ import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } 
 import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
+import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
@@ -389,8 +390,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
           request: { status: 'pending', permissionKey: { in: [...FLEET_ASK_KEYS] } },
         },
       });
+      const failureIds = await findAttentionFailureIds(this.db, { projectIds: [f.projectId] });
       where.OR = [
-        { state: { in: ['FAILED', 'CRASHED', 'ESCALATED'] } },
+        { id: { in: failureIds } },
         { id: { in: pending.flatMap(({ jobId }) => jobId ? [jobId] : []) } },
       ];
     }

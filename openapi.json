@@ -34366,7 +34366,7 @@
               "blocked"
             ],
             "type": "string",
-            "description": "failed = finished FAILED/ESCALATED/CRASHED within the window; blocked = waiting on a pending approval"
+            "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
           }
         },
         "required": [
@@ -34456,7 +34456,7 @@
           },
           "attentionJobs": {
             "type": "number",
-            "description": "Recent failed jobs plus jobs waiting on a pending approval (7-day window)"
+            "description": "Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval"
           }
         },
         "required": [
