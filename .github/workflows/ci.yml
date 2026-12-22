@@ -148,6 +148,11 @@ jobs:
         if: steps.setup.outcome == 'success'
         run: bun run build --filter=@nathapp/koda-web
 
+      # No image is built before a release tag, so check here that both can install their dependencies.
+      - name: Check image lockfiles
+        if: steps.setup.outcome == 'success'
+        run: ./scripts/check-image-lockfiles.sh
+
       - name: Run policy gates
         if: steps.setup.outcome == 'success'
         run: cd apps/api && bun run policy:gates -- --project=test-project
