@@ -26,6 +26,7 @@ const EXPECTED_REASON_IDS = [
   'fleet.placement',
   'fleet.pr-link-job',
   'fleet.worktree-pr-refresh',
+  'fleet.job-pr-refresh',
   'fleet.ticket-comment-claim',
   'fleet.pr-attribution-claim',
   'fleet.log-chunk',

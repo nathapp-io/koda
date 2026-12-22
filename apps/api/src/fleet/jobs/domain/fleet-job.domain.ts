@@ -455,7 +455,27 @@ export interface ProjectMcpForAssign {
   privateHosts: string[];
 }
 
+export interface RefreshableJobPr {
+  id: string;
+  prNumber: number;
+  prState: string | null;
+  repo: {
+    id: string;
+    projectId: string;
+    provider: 'github' | 'gitlab';
+    owner: string;
+    name: string;
+    githubInstallationId: bigint | null;
+    host: string;
+  };
+}
+
 export interface IFleetJobRepository {
+  findRefreshableJobPrs(limit: number): Promise<RefreshableJobPr[]>;
+  /** Stores PR state and attempt time only while the job remains failed. */
+  setJobPrState(ids: readonly string[], prState: string): Promise<number>;
+  /** Stores an attempt time only while the job remains failed. */
+  touchJobPrRefresh(ids: readonly string[]): Promise<void>;
   findRepo(repoId: string): Promise<FleetRepoRef | null>;
   findProjectWeb(projectId: string): Promise<ProjectWebSettings | null>;
   /** Enabled project MCP servers and the instance host allowlist, read only for eligible native SESSION turns. */

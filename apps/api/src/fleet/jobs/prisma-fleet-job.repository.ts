@@ -14,7 +14,9 @@ import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
-import { reviewFeature } from '../common/review-jobs';
+import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
+import { prNumberFor } from '../sync/pr-attribution.service';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { DELIVERABLE_STATUSES, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
 import { THREAD_QUEUED_INPUT_LIMIT } from '../threads/thread-send-rules';
@@ -143,6 +145,52 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   /** Transaction-scoped inside txManager.run (nestjs-prisma ALS proxy). */
   private get db() {
     return this.prisma.client;
+  }
+
+  /**
+   * attention-resolved-failures US-003: select only unresolved failures with a possible PR attribution, then
+   * resolve numbers before limiting so malformed/foreign URLs do not consume the refresh batch.
+   */
+  async findRefreshableJobPrs(limit: number) {
+    if (limit <= 0) return [];
+    const ids = await findAttentionFailureIds(this.db, {});
+    if (ids.length === 0) return [];
+    const rows = await this.db.fleetJob.findMany({
+      where: {
+        id: { in: ids }, project: { deletedAt: null },
+        OR: [{ resultPrUrl: { not: null } }, { feature: { startsWith: 'review-pr-' } }],
+      },
+      select: {
+        id: true, feature: true, resultPrUrl: true, prState: true, prRefreshedAt: true,
+        repo: { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } },
+      },
+    });
+    return rows.flatMap(({ feature, resultPrUrl, repo, ...row }) => {
+      const prNumber = prNumberOfReviewFeature(feature) ?? (resultPrUrl ? prNumberFor(repo as FleetRepoRef, resultPrUrl) : null);
+      return prNumber === null ? [] : [{ ...row, prNumber, repo: { ...repo, provider: repo.provider as 'github' | 'gitlab' } }];
+    }).sort((a, b) => {
+      const time = (a.prRefreshedAt?.getTime() ?? Number.NEGATIVE_INFINITY) - (b.prRefreshedAt?.getTime() ?? Number.NEGATIVE_INFINITY);
+      return time || a.id.localeCompare(b.id);
+    }).slice(0, limit).map(({ prRefreshedAt: _prRefreshedAt, ...row }) => row);
+  }
+
+  /** The conditional update fences a refresh read from a concurrent requeue. */
+  async setJobPrState(ids: readonly string[], prState: string): Promise<number> {
+    if (ids.length === 0) return 0;
+    const { count } = await bookkeeping('fleet.job-pr-refresh', () => this.db.fleetJob.updateMany({
+      where: { id: { in: [...ids] }, state: { in: ['FAILED', 'ESCALATED', 'CRASHED'] } },
+      data: { prState, prRefreshedAt: new Date() },
+    }));
+    return count;
+  }
+
+  /** A failed forge read still advances the attempt timestamp, unless the job was requeued. */
+  async touchJobPrRefresh(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await bookkeeping('fleet.job-pr-refresh', () => this.db.fleetJob.updateMany({
+      where: { id: { in: [...ids] }, state: { in: ['FAILED', 'ESCALATED', 'CRASHED'] } },
+      data: { prRefreshedAt: new Date() },
+    }));
   }
 
   async findProjectWeb(projectId: string): Promise<ProjectWebSettings | null> {
