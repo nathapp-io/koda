@@ -226,6 +226,36 @@ describeIntegration('API Integration Tests', () => {
   // 1. User Auth
   // ─────────────────────────────────────────────────────────────────
 
+  describe('Passkey availability', () => {
+    const bootWith = async (url: string | undefined): Promise<NathApplication> => {
+      const previous = process.env.WEB_PUBLIC_URL;
+      if (url === undefined) delete process.env.WEB_PUBLIC_URL;
+      else process.env.WEB_PUBLIC_URL = url;
+      try {
+        return await bootHttpApp({ registrationEnabled: false });
+      } finally {
+        if (previous === undefined) delete process.env.WEB_PUBLIC_URL;
+        else process.env.WEB_PUBLIC_URL = previous;
+      }
+    };
+
+    it('AC-8: GET /api/auth/passkeys/availability — available with WEB_PUBLIC_URL, no credentials', async () => {
+      const local = await bootWith('https://koda.example.test');
+      try {
+        const res = await request(local.getHttpServer()).get('/api/auth/passkeys/availability').expect(200);
+        expect(data(res)).toEqual({ available: true, origin: 'https://koda.example.test' });
+      } finally { await local.close(); }
+    });
+
+    it('AC-9: GET /api/auth/passkeys/availability — unavailable without WEB_PUBLIC_URL', async () => {
+      const local = await bootWith(undefined);
+      try {
+        const res = await request(local.getHttpServer()).get('/api/auth/passkeys/availability').expect(200);
+        expect(data(res)).toEqual({ available: false, origin: null });
+      } finally { await local.close(); }
+    });
+  });
+
   describe('Health endpoints', () => {
     it('GET /api/health and GET /api/health/live — 200 without a token', async () => {
       for (const path of ['/api/health', '/api/health/live']) {

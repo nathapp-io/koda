@@ -46,6 +46,8 @@ model User {
   twoFactor                       UserTwoFactor?
   twoFactorRecoveryCodes          TwoFactorRecoveryCode[]
   twoFactorChallenges             TwoFactorChallenge[]
+  passkeys                        Passkey[]
+  passkeyChallenges               PasskeyChallenge[]
 }
 
 // account-2fa US-001: one TOTP enrollment per user. `enabledAt` null is a pending setup;
@@ -2523,4 +2525,36 @@ model ProviderCredentialIssue {
   createdAt    DateTime @default(now())
 
   @@unique([jobId, credentialId, fingerprint])
+}
+
+// account-passkeys US-001: a registered WebAuthn credential. credentialId and publicKey are base64url text.
+model Passkey {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialId String    @unique
+  publicKey    String
+  counter      BigInt    @default(0)
+  transports   Json      @default("[]")
+  aaguid       String?
+  name         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  @@index([userId])
+}
+
+// account-passkeys US-001: a short-lived ceremony challenge (signIn | registration).
+model PasskeyChallenge {
+  id        String   @id @default(cuid())
+  kind      String
+  challenge String
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }

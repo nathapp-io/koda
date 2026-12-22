@@ -1,0 +1,93 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import {
+  AbstractPrismaRepository,
+  PrismaClientLike,
+  PrismaModelDelegate,
+  PrismaService,
+} from '@nathapp/nestjs-prisma';
+import { PasskeyChallenge as PasskeyChallengeModel, PrismaClient } from '../../generated/prisma/client';
+
+export type ChallengeOwner =
+  | { kind: 'signIn' }
+  | { kind: 'registration'; userId: string; sessionId: string };
+
+export interface PasskeyChallengeDomain {
+  id: string;
+  kind: string;
+  challenge: string;
+  userId: string | null;
+  sessionId: string | null;
+  expiresAt: Date;
+}
+
+/** Module-private: the only place that touches the passkey tables. */
+@Injectable()
+export class PrismaPasskeyRepository extends AbstractPrismaRepository<
+  PasskeyChallengeDomain,
+  PasskeyChallengeModel,
+  string
+> {
+  constructor(
+    @Inject(TRANSACTION_MANAGER) tx: ITransactionManager,
+    private readonly prisma: PrismaService<PrismaClient>,
+  ) {
+    super(tx);
+  }
+
+  private get db() {
+    return this.prisma.client;
+  }
+
+  protected modelDelegate(client: PrismaClientLike): PrismaModelDelegate<PasskeyChallengeModel, string> {
+    return (client as unknown as Record<string, PrismaModelDelegate<PasskeyChallengeModel, string>>)['passkeyChallenge'];
+  }
+
+  protected toDomain(m: PasskeyChallengeModel): PasskeyChallengeDomain {
+    return { id: m.id, kind: m.kind, challenge: m.challenge, userId: m.userId, sessionId: m.sessionId, expiresAt: m.expiresAt };
+  }
+
+  protected toPersistenceCreate(d: PasskeyChallengeDomain) {
+    return { kind: d.kind, challenge: d.challenge, userId: d.userId, sessionId: d.sessionId, expiresAt: d.expiresAt };
+  }
+
+  protected toPersistenceUpdate(p: Partial<PasskeyChallengeDomain>) {
+    return { ...p };
+  }
+
+  async deleteExpiredChallenges(now: Date): Promise<number> {
+    const { count } = await this.db.passkeyChallenge.deleteMany({ where: { expiresAt: { lt: now } } });
+    return count;
+  }
+
+  async insertChallenge(owner: ChallengeOwner, challenge: string, expiresAt: Date): Promise<{ id: string; expiresAt: Date }> {
+    const row = await this.db.passkeyChallenge.create({
+      data: {
+        kind: owner.kind,
+        challenge,
+        userId: owner.kind === 'registration' ? owner.userId : null,
+        sessionId: owner.kind === 'registration' ? owner.sessionId : null,
+        expiresAt,
+      },
+      select: { id: true, expiresAt: true },
+    });
+    return row;
+  }
+
+  /**
+   * Deletes the matching live challenge and answers its value. The conditional delete is the single-use
+   * guarantee: only the caller whose delete removed the row gets the value.
+   */
+  async deleteChallenge(id: string, owner: ChallengeOwner, now: Date): Promise<string | null> {
+    const where = {
+      id,
+      kind: owner.kind,
+      expiresAt: { gt: now },
+      ...(owner.kind === 'registration' ? { userId: owner.userId, sessionId: owner.sessionId } : {}),
+    };
+    const row = await this.db.passkeyChallenge.findFirst({ where, select: { challenge: true } });
+    if (row === null) return null;
+    const { count } = await this.db.passkeyChallenge.deleteMany({ where });
+    return count > 0 ? row.challenge : null;
+  }
+}

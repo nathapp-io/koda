@@ -1347,6 +1347,28 @@
         ]
       }
     },
+    "/api/auth/passkeys/availability": {
+      "get": {
+        "operationId": "PasskeysController_availability",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyAvailabilityDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Whether passkeys can be used at this installation address",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",
@@ -22010,6 +22032,24 @@
         "required": [
           "watching",
           "count"
+        ]
+      },
+      "PasskeyAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "True when passkeys can work at this installation address"
+          },
+          "origin": {
+            "type": "string",
+            "nullable": true,
+            "description": "The web origin passkeys are bound to, or null"
+          }
+        },
+        "required": [
+          "available",
+          "origin"
         ]
       },
       "CreateUserDto": {
