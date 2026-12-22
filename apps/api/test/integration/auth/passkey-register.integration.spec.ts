@@ -115,6 +115,7 @@ suite('passkey registration store and list (PG)', ORIGIN, (a) => {
 
   it('AC-2: the list answers exactly the caller\'s passkeys, oldest first', async () => {
     const other = await a().db.user.create({ data: { email: `${randomUUID()}@example.test`, name: 'Other', passwordHash: 'x' } });
+    await grantBaseline(a().db, { type: 'USER', id: other.id });
     await a().db.passkey.create({ data: { userId: other.id, credentialId: `o-${randomUUID()}`, publicKey: 'pk', name: 'theirs' } });
     await a().db.passkey.create({ data: { userId: a().userId, credentialId: `b-${randomUUID()}`, publicKey: 'pk', name: 'second', createdAt: new Date('2027-02-01') } });
     await a().db.passkey.create({ data: { userId: a().userId, credentialId: `a-${randomUUID()}`, publicKey: 'pk', name: 'first', createdAt: new Date('2027-01-01') } });

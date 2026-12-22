@@ -11,6 +11,7 @@ import { grantBaseline } from '../../../src/permissions/test-helpers/permission-
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 import { fixtureDb } from '../../helpers/action-context';
 
 /**
@@ -89,6 +90,20 @@ describeDb('passkey removal and reset answer (PG)', () => {
     expect(rows.map((r) => r.id)).toEqual([keep.id]);
   });
 
+  it('refuses removal if the session is revoked while waiting for the user lock', async () => {
+    const key = await seed(userId, 'Laptop');
+    let pending!: Promise<number>;
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      const pid = await backendPid(tx);
+      pending = remove(key.id, { password: TEST_PASSWORD }).then((res) => res.status);
+      await waitForBlockedWrite(tx, pid, pending, 'passkey removal');
+      await tx.authSession.updateMany({ where: { userId }, data: { revokedAt: new Date(), revokedReason: 'password-change' } });
+    }, { timeout: TIMEOUT });
+    expect(await pending).toBe(401);
+    expect(await db.passkey.count({ where: { id: key.id } })).toBe(1);
+  }, TIMEOUT);
+
   it('AC-2: a wrong password keeps the passkey', async () => {
     const k = await seed(userId, 'k');
     await remove(k.id, { password: 'nope' }).expect(403);
@@ -105,6 +120,7 @@ describeDb('passkey removal and reset answer (PG)', () => {
 
   it('AC-4: another user\'s passkey answers 404 passkeyNotFound', async () => {
     const other = await db.user.create({ data: { email: `${randomUUID()}@example.test`, name: 'O', passwordHash: 'x' } });
+    await grantBaseline(db, { type: 'USER', id: other.id });
     const theirs = await seed(other.id, 'theirs');
     const res = await remove(theirs.id, { password: TEST_PASSWORD }).expect(404);
     expect(res.body.message).toBe('Passkey not found');

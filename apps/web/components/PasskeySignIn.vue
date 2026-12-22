@@ -55,6 +55,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 function stopAutofill(): void {
   generation++
+  preparing.value = false
   if (timer !== undefined) clearTimeout(timer)
   timer = undefined
   cancelPasskeyPrompt()
@@ -121,7 +122,8 @@ onMounted(async () => {
   if (!disposed) resumeAutofill()
 })
 
-watch(busy, (value) => emit('pending', value))
+// Tell the parent who owns the shared issuance lock before useAuth acquires it.
+watch(busy, (value) => emit('pending', value), { flush: 'sync' })
 
 watch(
   () => props.passwordPending,
@@ -137,9 +139,9 @@ onBeforeUnmount(() => {
 })
 
 async function onPress(): Promise<void> {
-  if (busy.value || preparing.value) return
-  preparing.value = true
+  if (props.passwordPending || busy.value || preparing.value) return
   stopAutofill()
+  preparing.value = true
   const mine = generation
   try {
     const started = await $api.post<{ challengeId: string; options: PasskeyOptions }>('/auth/login/passkey/options')
@@ -150,16 +152,15 @@ async function onPress(): Promise<void> {
     preparing.value = false
     busy.value = true
     await auth.signInWithPasskey({ challengeId: started.challengeId, credential })
+    if (mine !== generation) return
     busy.value = false
     emit('signed-in')
   } catch (err: unknown) {
+    if (mine !== generation) return
     busy.value = false
-    if (mine !== generation || disposed) return
     if (!isPasskeyCancelled(err)) emit('error', t('auth.passkeys.failed'))
     preparing.value = false
     resumeAutofill()
-  } finally {
-    preparing.value = false
   }
 }
 </script>

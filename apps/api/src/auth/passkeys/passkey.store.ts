@@ -6,10 +6,10 @@ import { type ChallengeOwner, type NewPasskey, type PasskeyRow, PrismaPasskeyRep
 
 export type { ChallengeOwner, NewPasskey, PasskeyRow, StoredPasskey } from './prisma-passkey.repository';
 
-/** How long a passkey challenge lives. */
 /** The most passkeys one account holds. */
 export const MAX_PASSKEYS_PER_USER = 20;
 
+/** How long a passkey challenge lives. */
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60_000;
 
 @Injectable()

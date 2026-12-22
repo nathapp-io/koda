@@ -103,6 +103,7 @@
     "clearFilters": "Clear filters"
   },
   "auth": {
+    "sessionInProgress": "A sign-in is already in progress. Please wait and try again.",
     "passkeys": {
       "signIn": "Sign in with a passkey",
       "failed": "That passkey did not work. Try again or use your password.",

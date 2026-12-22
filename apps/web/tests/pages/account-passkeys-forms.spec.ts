@@ -6,7 +6,9 @@
  * the real `~/lib/session-device` helper, so AC-1 proves the section uses it rather than a copy.
  */
 import { jest, test, expect, beforeEach, afterEach } from '@jest/globals'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { reactive } from 'vue'
+import { uiStubs } from '../helpers/fleet-harness'
+import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 
 interface Passkey {
   id: string
@@ -53,7 +55,8 @@ const registerPasskey = jest.fn<(...args: [unknown]) => Promise<unknown>>()
 const isPasskeyCancelled = jest.fn<(error: unknown) => boolean>(() => false)
 const isPasskeyAlreadyRegistered = jest.fn<(error: unknown) => boolean>(() => false)
 
-const browser = () => ({ pageOrigin, passkeysSupported, registerPasskey, isPasskeyCancelled, isPasskeyAlreadyRegistered })
+const cancelPasskeyPrompt = jest.fn()
+const browser = () => ({ cancelPasskeyPrompt, pageOrigin, passkeysSupported, registerPasskey, isPasskeyCancelled, isPasskeyAlreadyRegistered })
 const childGlobals = () => ({
   useApi: () => ({ $api: { get, post } }),
   useI18n: () => ({ t }),
@@ -63,6 +66,7 @@ const childGlobals = () => ({
 })
 
 const mountPasskeys = () => mountSfc(webFile('components', 'AccountPasskeys.vue'), {
+  props: { active: true },
   globals: childGlobals(),
   alias: {
     '~/lib/local-dates': { useLocalDates: () => ({ dateTime }) },
@@ -97,6 +101,7 @@ beforeEach(() => {
     if (path.endsWith('/remove')) return {}
     throw new Error(`unexpected POST ${path}`)
   })
+  cancelPasskeyPrompt.mockClear()
   toastSuccess.mockClear()
   toastError.mockClear()
   t.mockClear()
@@ -427,5 +432,133 @@ test('an unsupported browser still offers removal', async () => {
 
   expect(m.one('[data-testid="account-passkey-add"]')).toBeUndefined()
   expect(m.find('[data-testid="account-passkey-remove"]')).toHaveLength(1)
+  m.unmount()
+})
+
+function deferred() {
+  let resolve!: (answer: unknown) => void
+  const promise = new Promise<unknown>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+test.each(['cancel', 'unmount'])('%s during options prevents a late registration prompt', async action => {
+  const options = deferred()
+  post.mockReturnValueOnce(options.promise)
+  const m = mountPasskeys(); await settle()
+  await openAddForm(m)
+  await fillAddForm(m, { password: 'pw' })
+  submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
+  expect(post).toHaveBeenCalledTimes(1)
+  if (action === 'cancel') {
+    fire(m.one('[data-testid="account-passkey-add-cancel"]')); await settle()
+    await openAddForm(m)
+  } else m.unmount()
+  options.resolve({ challengeId: 'late', options: registrationOptions }); await settle()
+  expect(registerPasskey).not.toHaveBeenCalled()
+  expect(post).toHaveBeenCalledTimes(1)
+  if (action === 'cancel') {
+    expect(m.one('[data-testid="account-passkey-add-form"]')).toBeDefined()
+    m.unmount()
+  }
+})
+
+test('cancelling a registration prompt ignores even a late successful credential', async () => {
+  const prompt = deferred()
+  registerPasskey.mockReturnValueOnce(prompt.promise)
+  const m = mountPasskeys(); await settle()
+  await openAddForm(m)
+  await fillAddForm(m, { password: 'pw' })
+  submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
+  expect(registerPasskey).toHaveBeenCalledTimes(1)
+  fire(m.one('[data-testid="account-passkey-add-cancel"]')); await settle()
+  expect(cancelPasskeyPrompt).toHaveBeenCalledTimes(1)
+  prompt.resolve(credentialAnswer); await settle()
+  expect(bodiesFor('/auth/passkeys')).toEqual([])
+  m.unmount()
+})
+
+test('a registration already sent for storage cannot be cancelled', async () => {
+  const write = deferred()
+  post.mockResolvedValueOnce({ challengeId: 'ch', options: registrationOptions }).mockReturnValueOnce(write.promise)
+  const m = mountPasskeys(); await settle()
+  await openAddForm(m)
+  await fillAddForm(m, { password: 'pw' })
+  submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
+  expect(bodiesFor('/auth/passkeys')).toHaveLength(1)
+  expect(m.one('[data-testid="account-passkey-add-cancel"]')?.props.disabled).toBe(true)
+  write.resolve(created); await settle()
+  expect(m.text()).toContain(created.name)
+  m.unmount()
+})
+
+test.each([true, false])('reactivation waits for a fresh 2FA read (now enabled=%s)', async enabled => {
+  const m = mountPasskeys(); await settle()
+  const stale = deferred()
+  const current = deferred()
+  get.mockReturnValueOnce(stale.promise).mockReturnValueOnce(current.promise)
+  await openAddForm(m)
+  await fillAddForm(m, { password: 'pw' })
+  m.setProps({ active: false }); await settle()
+  m.setProps({ active: true }); await settle()
+  stale.resolve({ enabled: !enabled }); await settle()
+  expect(m.one('[data-testid="account-passkey-add-submit"]')?.props.disabled).toBe(true)
+  submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
+  expect(post).not.toHaveBeenCalled()
+  current.resolve({ enabled }); await settle()
+  expect(!!m.one('[id="account-passkey-factor"]')).toBe(enabled)
+  if (enabled) typeInto(m, 'account-passkey-factor', '123456')
+  submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
+  expect(bodiesFor('/auth/passkeys/options')).toEqual([enabled ? { password: 'pw', '2fa': '123456' } : { password: 'pw' }])
+  m.unmount()
+})
+
+test('stale success cannot unblock a failed status refresh; retry must succeed', async () => {
+  const m = mountPasskeys(); await settle()
+  const stale = deferred()
+  const retry = deferred()
+  get.mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(retry.promise)
+  await openRemoveForm(m)
+  m.setProps({ active: false }); await settle()
+  m.setProps({ active: true }); await settle()
+  stale.resolve({ enabled: false }); await settle()
+  typeInto(m, 'account-passkey-remove-password', 'pw')
+  submit(m.one('[data-testid="account-passkey-remove-form"]')); await settle()
+  expect(post).not.toHaveBeenCalled()
+  fire(m.one('[data-testid="account-passkey-2fa-retry"]')); await settle()
+  expect(m.one('[data-testid="account-passkey-remove-submit"]')?.props.disabled).toBe(true)
+  retry.resolve({ enabled: false }); await settle()
+  submit(m.one('[data-testid="account-passkey-remove-form"]')); await settle()
+  expect(post).toHaveBeenCalledTimes(1)
+  m.unmount()
+})
+
+test('returning to 2FA shows a spent recovery code even when the registration prompt was cancelled', async () => {
+  twoFactorAnswer = { enabled: true, available: true, recoveryCodesRemaining: 1 }
+  const route = reactive({ query: { section: 'passkeys' } })
+  const globals = childGlobals()
+  const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
+    globals: { ...globals, useRoute: () => route, useRouter: () => ({}), useHead: jest.fn(), useAuth: () => ({ user: { value: null } }) },
+    components: {
+      ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountSessions: { template: '<div />' },
+      AccountTwoFactor: loadSfc(webFile('components', 'AccountTwoFactor.vue'), globals),
+      AccountPasskeys: loadSfc(webFile('components', 'AccountPasskeys.vue'), globals, { '~/lib/passkey-browser': browser(), '~/lib/local-dates': { useLocalDates: () => ({ dateTime }) } }),
+    },
+    alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
+  })
+  await settle()
+  expect(t).toHaveBeenCalledWith('auth.twoFactor.codesRemaining', { count: 1 })
+  await openAddForm(m)
+  fire(m.one('[data-testid="account-passkey-recovery-toggle"]'), 'onChange', { target: { checked: true } })
+  await fillAddForm(m, { password: 'pw', factor: 'ABCDE-FGHIJ' })
+  post.mockImplementationOnce(async () => {
+    twoFactorAnswer = { ...twoFactorAnswer, recoveryCodesRemaining: 0 }
+    return { challengeId: 'ch', options: registrationOptions }
+  })
+  registerPasskey.mockRejectedValueOnce(new Error('cancelled'))
+  isPasskeyCancelled.mockReturnValueOnce(true)
+  submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
+  expect(bodiesFor('/auth/passkeys/options')).toEqual([{ password: 'pw', recoveryCode: 'ABCDE-FGHIJ' }])
+  route.query.section = 'two-factor'; await settle()
+  expect(t).toHaveBeenCalledWith('auth.twoFactor.codesRemaining', { count: 0 })
   m.unmount()
 })

@@ -72,6 +72,7 @@ describeDb('admin remove passkeys (PG/HTTP)', () => {
     const token = `agent-${randomUUID()}`;
     const config = app.get<{ apiKeySecret: string }>(AUTH_CFG);
     const agent = await db.agent.create({ data: { name: 'Passkey agent', slug: randomUUID(), status: 'ACTIVE', apiKeyHash: createHmac('sha256', config.apiKeySecret).update(token).digest('hex') } });
+    await grantBaseline(db, { type: 'AGENT', id: agent.id });
     await grantKeys(db, { type: 'AGENT', id: agent.id }, ['user.update'], null);
     await app.get(MembershipService).invalidatePermissions();
     await seedWaitPolicy(db, 'user.update', null);

@@ -279,7 +279,7 @@ describeIntegration('API Integration Tests', () => {
       } finally { await local.close(); }
     });
 
-    it('POST /api/auth/passkeys + GET /api/auth/passkeys — store with the software authenticator, list it, refuse a spent challenge', async () => {
+    it('POST /api/auth/passkeys + GET /api/auth/passkeys — store, list, refuse a spent challenge and POST /api/auth/passkeys/:id/remove', async () => {
       const local = await bootWith('http://localhost:3000', true);
       try {
         const server = local.getHttpServer();
@@ -297,6 +297,12 @@ describeIntegration('API Integration Tests', () => {
         expect(data<{ name: string }[]>(list).map((p) => p.name)).toEqual(['Laptop']);
         await request(server).post('/api/auth/passkeys').set(auth)
           .send({ challengeId: issued.challengeId, name: 'Laptop', credential }).expect(401);
+
+        const path = `/api/auth/passkeys/${data<{ id: string }>(created).id}/remove`;
+        await request(server).post(path).set(auth).send({ password: 'wrong' }).expect(403);
+        expect(data(await request(server).get('/api/auth/passkeys').set(auth).expect(200))).toEqual([data(created)]);
+        await request(server).post(path).set(auth).send({ password: 'Password123!' }).expect(200);
+        expect(data(await request(server).get('/api/auth/passkeys').set(auth).expect(200))).toEqual([]);
       } finally { await local.close(); }
     });
 
@@ -331,9 +337,10 @@ describeIntegration('API Integration Tests', () => {
       } finally { await local.close(); }
     });
 
-    it('POST /api/auth/login/passkey — 503 without WEB_PUBLIC_URL', async () => {
+    it('POST /api/auth/login/passkey/options and POST /api/auth/login/passkey — 503 without WEB_PUBLIC_URL', async () => {
       const local = await bootWith(undefined);
       try {
+        await request(local.getHttpServer()).post('/api/auth/login/passkey/options').expect(503);
         await request(local.getHttpServer()).post('/api/auth/login/passkey')
           .send({ challengeId: 'x', credential: {} }).expect(503);
       } finally { await local.close(); }

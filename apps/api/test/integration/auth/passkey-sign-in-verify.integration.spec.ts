@@ -6,6 +6,7 @@ import { PrismaClient } from '../../../src/generated/prisma/client';
 import { PasskeySignInService } from '../../../src/auth/passkeys/passkey-sign-in.service';
 import { passkeyRelyingParty } from '../../../src/auth/passkeys/passkey-relying-party';
 import { SoftwareAuthenticator } from '../../../src/auth/passkeys/test-helpers/software-authenticator';
+import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
@@ -60,6 +61,7 @@ describeDb('passkey sign-in options and verify (PG)', () => {
 
   async function seed(counter = 0) {
     const user = await db.user.create({ data: { email: `${randomUUID()}@example.test`, name: 'PK', passwordHash: 'x' } });
+    await grantBaseline(db, { type: 'USER', id: user.id });
     const auth = new SoftwareAuthenticator(ORIGIN);
     const stored = await registerStored(user.id, auth, counter);
     return { user, auth, stored };

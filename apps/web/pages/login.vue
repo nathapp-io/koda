@@ -69,7 +69,7 @@
 
     <PasskeySignIn
       v-if="step === 'password'"
-      :password-pending="passwordPending || !!auth.sessionIssuing?.value"
+      :password-pending="passwordPending || (!passkeyPending && !!auth.sessionIssuing?.value)"
       @pending="passkeyPending = $event"
       @signed-in="onPasskeySignedIn"
       @error="showError"
@@ -263,13 +263,11 @@ function onPasskeySignedIn(): void {
 
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
   if (step.value === 'password') {
-    if (passkeyPending.value || auth.sessionIssuing?.value) return
+    if (passwordPending.value || passkeyPending.value || auth.sessionIssuing?.value) return
     passwordPending.value = true
-    try {
-      await signIn(values)
-    } finally {
-      passwordPending.value = false
-    }
+    // Let the child cancel its browser prompt before starting the password request.
+    await nextTick()
+    await signIn(values)
   } else await verifyStep(values)
 }, async () => {
   await nextTick()
@@ -283,11 +281,14 @@ async function signIn(values: LoginFormValues): Promise<void> {
     const outcome = await auth.login({ email: values.email, password: values.password })
     if (outcome.status === 'twoFactor') {
       startChallenge(outcome.challengeToken, outcome.enrollmentRequired)
+      passwordPending.value = false
       return
     }
+    // Keep the password step suspended through redirect; only a refusal resumes autofill.
     toast.success(t('toast.loggedIn'))
     navigateTo(safeRedirectPath(route.query.redirect))
   } catch (err: unknown) {
+    passwordPending.value = false
     showError(extractApiError(err))
   }
 }

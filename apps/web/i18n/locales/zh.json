@@ -103,6 +103,7 @@
     "clearFilters": "清除筛选"
   },
   "auth": {
+    "sessionInProgress": "正在登录，请稍候再试。",
     "passkeys": {
       "signIn": "使用通行密钥登录",
       "failed": "该通行密钥无法使用。请重试或使用密码登录。",

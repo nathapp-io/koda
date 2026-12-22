@@ -1,10 +1,12 @@
 /**
  * account-passkeys US-010 — passkey autofill on the login page: the real page with the real
- * PasskeySignIn; the browser wrapper, the API and useAuth are mocked, and late answers are
- * completed by hand.
+ * PasskeySignIn. The browser wrapper and API are mocked. Session-lock tests use real useAuth
+ * instances with shared state and a deferred BFF response.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import { computed, ref } from 'vue'
+import { useAuth } from '../../composables/useAuth'
 import en from '../../i18n/locales/en.json'
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 8; i++) await Promise.resolve() }
@@ -22,6 +24,7 @@ function deferred<T>(): Deferred<T> {
 const cancelErr = () => Object.assign(new Error('x'), { name: 'NotAllowedError' })
 
 interface Setup {
+  fetch?: () => Promise<unknown>
   autofill?: boolean
   postImpl?: (n: number) => Promise<unknown>
   prompt?: (autofill: boolean, n: number) => Promise<unknown>
@@ -45,10 +48,20 @@ async function mountLogin(setup: Setup = {}) {
   const signInWithPasskey = jest.fn(setup.signIn ?? (async () => undefined))
   const login = jest.fn(setup.login ?? (async () => ({ status: 'ok' })))
   const navigateTo = jest.fn()
+  if (setup.fetch) {
+    const states = new Map<string, { value: unknown }>()
+    Object.assign(globalThis, {
+      computed, $fetch: setup.fetch,
+      useState(key: string, init: () => unknown) {
+        if (!states.has(key)) states.set(key, ref(init()))
+        return states.get(key)
+      },
+    })
+  }
   const globals = {
     useI18n: () => ({ t: translate }),
     useApi: () => ({ $api: { get, post } }),
-    useAuth: () => ({ login, signInWithPasskey }),
+    useAuth: setup.fetch ? useAuth : () => ({ login, signInWithPasskey }),
     useRegistrationStatus: () => ({ open: false, load: jest.fn() }),
     useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
     useRoute: () => ({ query: { redirect: '/demo/fleet' } }),
@@ -142,6 +155,7 @@ describe('login page passkey autofill', () => {
 
   test('AC-6: pressing the button cancels autofill before the normal prompt with fresh options', async () => {
     const { press, cancelPasskeyPrompt, post, signInPasskey } = await mountLogin()
+    cancelPasskeyPrompt.mockClear()
     await press()
     expect(cancelPasskeyPrompt).toHaveBeenCalled()
     expect(cancelPasskeyPrompt.mock.invocationCallOrder[0]).toBeLessThan(post.mock.invocationCallOrder[1])
@@ -170,9 +184,11 @@ describe('login page passkey autofill', () => {
 
   test('AC-9: submitting the password form cancels the autofill prompt', async () => {
     const pending = deferred<unknown>()
-    const { submit, cancelPasskeyPrompt, post, advance } = await mountLogin({ login: () => pending.promise })
+    const { submit, cancelPasskeyPrompt, post, advance, login } = await mountLogin({ login: () => pending.promise })
+    cancelPasskeyPrompt.mockClear()
     await submit()
-    expect(cancelPasskeyPrompt).toHaveBeenCalled()
+    expect(cancelPasskeyPrompt).toHaveBeenCalledTimes(1)
+    expect(cancelPasskeyPrompt.mock.invocationCallOrder[0]).toBeLessThan(login.mock.invocationCallOrder[0])
     await advance(MIN4 * 2)
     expect(post).toHaveBeenCalledTimes(1)
   })
@@ -223,14 +239,76 @@ describe('login page passkey autofill', () => {
   test('AC-6 (B1): a refusal of the one outstanding autofill sign-in is shown and nothing else ran', async () => {
     const late = deferred<void>()
     let calls = 0
-    const { press, alertText } = await mountLogin({
+    const { press, alertText, signInWithPasskey } = await mountLogin({
       prompt: async (a) => (a ? { id: 'cred' } : new Promise(() => undefined)),
       signIn: () => (++calls === 1 ? late.promise : new Promise(() => undefined)),
     })
     await press()
+    expect(signInWithPasskey).toHaveBeenCalledTimes(1)
     late.reject(Object.assign(new Error('no'), { statusCode: 401 }))
     await flush()
     expect(alertText()).not.toBe('')
+  })
+
+  test('password success leaves autofill stopped during slow navigation', async () => {
+    const navigation = deferred<void>()
+    const { navigateTo, post, submit, advance } = await mountLogin({ login: async () => ({ status: 'signedIn' }) })
+    navigateTo.mockReturnValue(navigation.promise)
+    await submit()
+    expect(navigateTo).toHaveBeenCalledWith('/demo/fleet')
+    await advance(MIN4 * 2)
+    expect(post).toHaveBeenCalledTimes(1)
+    navigation.resolve()
+  })
+
+  test.each(['pending', 'refused', 'unmounted'])('late explicit options are ignored after password takeover or unmount (%s)', async state => {
+    const options = deferred<unknown>()
+    const password = deferred<unknown>()
+    const { mounted, press, submit, post, signInPasskey, advance } = await mountLogin({
+      postImpl: async n => n === 2 ? options.promise : { options: { challenge: `c${n}` } },
+      login: () => password.promise,
+    })
+    await press()
+    if (state === 'unmounted') mounted.unmount()
+    else await submit()
+    if (state === 'refused') {
+      password.reject(new Error('bad password'))
+      await flush()
+      expect(signInPasskey).toHaveBeenLastCalledWith({ challenge: 'c3' }, true)
+    }
+    options.resolve({ options: { challenge: 'stale' } })
+    await flush()
+    expect(signInPasskey).toHaveBeenCalledTimes(state === 'refused' ? 2 : 1)
+    await advance(MIN4)
+    expect(post).toHaveBeenCalledTimes(state === 'refused' ? 4 : 2)
+  })
+
+  test.each([true, false])('real useAuth session lock preserves verification (autofill=%s)', async autofill => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise)
+    const { press, navigateTo, post, submit } = await mountLogin({ autofill, fetch, prompt: async () => ({ id: 'cred' }) })
+    if (!autofill) await press()
+    await submit()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('/api/auth/login/passkey', expect.anything())
+    answer.resolve({ user: { id: 'user' } })
+    await flush()
+    expect(navigateTo).toHaveBeenCalledWith('/demo/fleet')
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([true, false])('real useAuth session lock preserves refusal (autofill=%s)', async autofill => {
+    const answer = deferred<unknown>()
+    const { press, alertText, post, navigateTo } = await mountLogin({
+      autofill, fetch: () => answer.promise,
+      prompt: async (_, n) => n === 1 ? { id: 'cred' } : new Promise(() => undefined),
+    })
+    if (!autofill) await press()
+    answer.reject(new Error('refused'))
+    await flush()
+    expect(alertText()).toBe(en.auth.passkeys.failed)
+    expect(navigateTo).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledTimes(autofill ? 2 : 1)
   })
 
   test('AC-13: a failed autofill options request shows no error and retries after four minutes', async () => {

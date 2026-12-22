@@ -121,7 +121,7 @@ export class PasskeysController {
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
   async remove(@Principal() principal: KodaPrincipal, @Param('id') id: string, @Body() _dto: TwoFactorRecoveryCodesRequestDto) {
     if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
-    await this.registration.remove(principal.id, id);
+    await this.registration.remove(principal.id, principal.sessionId, id);
     return JsonResponse.Ok({});
   }
 

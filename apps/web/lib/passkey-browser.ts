@@ -1,5 +1,4 @@
 import {
-  WebAuthnAbortService,
   WebAuthnError,
   browserSupportsWebAuthn,
   browserSupportsWebAuthnAutofill,
@@ -23,17 +22,43 @@ export async function passkeyAutofillSupported(): Promise<boolean> {
   return passkeysSupported() && (await browserSupportsWebAuthnAutofill())
 }
 
+// SimpleWebAuthn allocates its shared abort signal *after* awaiting conditional mediation.
+// Own the signal before starting instead. A late library start can then only abort an unused
+// library signal, never the one we passed to navigator.credentials for a newer prompt.
+let prompt: AbortController | undefined
+
+function beginPrompt(): AbortSignal {
+  cancelPasskeyPrompt()
+  prompt = new AbortController()
+  return prompt.signal
+}
+
 export function registerPasskey(optionsJSON: PasskeyRegistrationOptions): Promise<unknown> {
-  return startRegistration({ optionsJSON })
+  const signal = beginPrompt()
+  return startRegistration({
+    optionsJSON,
+    overrideCreateOptions(options) {
+      signal.throwIfAborted()
+      return { ...options, signal }
+    },
+  })
 }
 
 export function signInPasskey(optionsJSON: PasskeyOptions, useBrowserAutofill = false): Promise<unknown> {
-  return startAuthentication({ optionsJSON, useBrowserAutofill })
+  const signal = beginPrompt()
+  return startAuthentication({
+    optionsJSON, useBrowserAutofill,
+    overrideGetOptions(options) {
+      signal.throwIfAborted()
+      return { ...options, signal }
+    },
+  })
 }
 
-/** Cancel whichever prompt is open. */
+/** Cancel the open prompt or a start still waiting for browser support. */
 export function cancelPasskeyPrompt(): void {
-  WebAuthnAbortService.cancelCeremony()
+  prompt?.abort()
+  prompt = undefined
 }
 
 /** The person cancelled, or a newer prompt replaced this one. */

@@ -1,28 +1,37 @@
 import { test, expect, jest } from '@jest/globals'
 import { ref, computed } from 'vue'
-import { join } from 'path'
+import { useAuth } from '../../composables/useAuth'
 
-test('B1: a second sign-in is refused while the first is outstanding, across useAuth instances', async () => {
+const credentials = { name: 'B', email: 'x@y.z', password: 'p' }
+const attempts = {
+  login: (auth: ReturnType<typeof useAuth>) => auth.login(credentials),
+  register: (auth: ReturnType<typeof useAuth>) => auth.register(credentials),
+  invite: (auth: ReturnType<typeof useAuth>) => auth.acceptInvite('token', credentials),
+  passkey: (auth: ReturnType<typeof useAuth>) => auth.signInWithPasskey({ challengeId: 'a', credential: {} }),
+}
+
+test.each([
+  ['passkey', 'login'], ['passkey', 'register'], ['passkey', 'invite'],
+  ['register', 'passkey'], ['invite', 'passkey'],
+] as const)('across instances, pending %s prevents %s from replacing the session', async (first, second) => {
   const states = new Map<string, { value: unknown }>()
   const g = globalThis as Record<string, unknown>
-  g.useState = (key: string, init?: () => unknown) => {
-    if (!states.has(key)) states.set(key, ref(typeof init === 'function' ? init() : null))
+  g.useState = (key: string, init: () => unknown) => {
+    if (!states.has(key)) states.set(key, ref(init()))
     return states.get(key)
   }
   g.computed = computed
-  g.navigateTo = jest.fn()
-  let release: (v: unknown) => void = () => {}
-  const fetchMock = jest.fn()
-  fetchMock.mockImplementationOnce(() => new Promise((r) => { release = r }))
+  g.useNuxtApp = () => ({ $i18n: { t: (key: string) => `translated:${key}` } })
+  let release!: (v: unknown) => void
+  const fetchMock = jest.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
   g.$fetch = fetchMock
-  const { useAuth } = await import(join(__dirname, '..', '..', 'composables', 'useAuth.ts')) as { useAuth: () => Record<string, (...a: unknown[]) => Promise<unknown>> }
-  const first = useAuth()
-  const pending = first.signInWithPasskey({ challengeId: 'a', credential: {} })
-  const remounted = useAuth() // a remounted page builds a new instance
-  await expect(remounted.login({ email: 'x@y.z', password: 'p' })).rejects.toBeTruthy()
+  const pending = attempts[first](useAuth())
+  const remounted = useAuth()
+  await expect(attempts[second](remounted)).rejects.toThrow('translated:auth.sessionInProgress')
   expect(fetchMock).toHaveBeenCalledTimes(1)
-  release({ user: { id: '1', email: 'a@b.com' } })
+  const user = { id: first, email: 'a@b.com' }
+  release({ user })
   await pending
-  expect(remounted.user.value).toEqual({ id: '1', email: 'a@b.com' })
+  expect(remounted.user.value).toEqual(user)
   expect(remounted.sessionIssuing.value).toBe(false)
 })

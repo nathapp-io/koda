@@ -378,11 +378,9 @@ describe('US-004 idle wake through the daemon', () => {
   }
 
   /**
-   * The daemon's fetch seam. A request that carries work (event reports, command acks, credential requests, a
-   * housekeeping report — the same condition `SyncLoop` uses for `inflightIdle`, because a request it will not
-   * abort must not be held) or a queued command is answered at once; an idle one is held open, exactly as the
-   * API's long poll is, and rejects with an abort when the loop's signal fires — which is how the real transport
-   * reports a woken poll.
+   * Controlled transport: hold only polls SyncLoop considers abortable (`inflightIdle`), and
+   * reject on abort to simulate a wake. Unlike the API, answer housekeeping-only requests
+   * immediately so the test never waits on a poll the loop cannot wake.
    */
   function controlledFleet() {
     const syncs: SyncRequest[] = [];

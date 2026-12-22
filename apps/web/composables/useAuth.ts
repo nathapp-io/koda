@@ -142,7 +142,10 @@ export function useAuth() {
    */
   const sessionIssuing = useState<boolean>('koda_session_issuing', () => false)
   async function issuing<T>(run: () => Promise<T>): Promise<T> {
-    if (sessionIssuing.value) throw new ApiError(-1, 'A sign-in is already in progress')
+    if (sessionIssuing.value) {
+      const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
+      throw new ApiError(-1, i18n.t('auth.sessionInProgress'))
+    }
     sessionIssuing.value = true
     try {
       return await run()
@@ -242,12 +245,14 @@ export function useAuth() {
   }
 
   async function register(credentials: RegisterCredentials): Promise<void> {
-    const response = await $fetch<{ user: AuthUser }>('/api/auth/register', {
-      method: 'POST',
-      body: credentials,
+    return issuing(async () => {
+      const response = await $fetch<{ user: AuthUser }>('/api/auth/register', {
+        method: 'POST',
+        body: credentials,
+      })
+      user.value = response.user
+      sessionUnavailable.value = false
     })
-    user.value = response.user
-    sessionUnavailable.value = false
   }
 
   /**
@@ -256,12 +261,14 @@ export function useAuth() {
    * the httpOnly cookies and returning the new user so client state matches.
    */
   async function acceptInvite(token: string, body: { name: string; password: string }): Promise<void> {
-    const response = await $fetch<{ user: AuthUser }>(apiPath`/api/invites/${token}/accept`, {
-      method: 'POST',
-      body,
+    return issuing(async () => {
+      const response = await $fetch<{ user: AuthUser }>(apiPath`/api/invites/${token}/accept`, {
+        method: 'POST',
+        body,
+      })
+      user.value = response.user
+      sessionUnavailable.value = false
     })
-    user.value = response.user
-    sessionUnavailable.value = false
   }
 
   async function logout(): Promise<void> {

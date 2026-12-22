@@ -6,6 +6,7 @@ import { AppModule } from '../../../src/app.module';
 import { PasskeyStoreModule } from '../../../src/auth/passkeys/passkey-store.module';
 import { PasskeyStore } from '../../../src/auth/passkeys/passkey.store';
 import { PrismaClient } from '../../../src/generated/prisma/client';
+import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { fixtureDb, asTestActor } from '../../helpers/action-context';
@@ -26,6 +27,7 @@ describeDb('passkey store on PostgreSQL', () => {
   afterAll(async () => { await app?.close(); });
   beforeEach(async () => {
     userId = (await db.user.create({ data: { email: `${randomUUID()}@k.t`, passwordHash: 'x' } })).id;
+    await grantBaseline(db, { type: 'USER', id: userId });
   });
 
   it('AC-10: issueChallenge deletes expired challenges', async () => {

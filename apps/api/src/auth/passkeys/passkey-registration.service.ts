@@ -20,10 +20,7 @@ export class PasskeyRegistrationService {
   async register(userId: string, sessionId: string, name: string, registration: PasskeyRegistration): Promise<PasskeyRow> {
     return this.audit.audited(
       async () => {
-        // User row first, like changePassword: the account and session are re-read under the lock.
-        const locked = await this.authRepo.lockUser(userId);
-        if (!locked || locked.disabled) throw new AuthException({}, 'auth');
-        if (!(await this.sessions.isActive(sessionId, new Date()))) throw new AuthException({}, 'auth');
+        await this.lockActiveAccount(userId, sessionId);
         if ((await this.store.countByUser(userId)) >= MAX_PASSKEYS_PER_USER) {
           throw new ConflictAppException({}, 'auth.passkeyLimit');
         }
@@ -42,11 +39,10 @@ export class PasskeyRegistrationService {
   }
 
   /** Removes the caller's own passkey; the user row lock, the delete and the audit entry commit together. */
-  async remove(userId: string, id: string): Promise<void> {
+  async remove(userId: string, sessionId: string, id: string): Promise<void> {
     await this.audit.audited(
       async () => {
-        const locked = await this.authRepo.lockUser(userId);
-        if (!locked || locked.disabled) throw new AuthException({}, 'auth');
+        await this.lockActiveAccount(userId, sessionId);
         const row = await this.store.findOwned(userId, id);
         if (row === null) throw new NotFoundAppException({}, 'auth.passkeyNotFound');
         if ((await this.store.deleteOwned(userId, id)) === 0) throw new NotFoundAppException({}, 'auth.passkeyNotFound');
@@ -54,5 +50,12 @@ export class PasskeyRegistrationService {
       },
       (row) => ({ key: 'auth.passkey.manage', resourceType: 'user', resourceId: userId, projectId: null, summary: `passkey removed: ${row.name}` }),
     );
+  }
+
+  private async lockActiveAccount(userId: string, sessionId: string): Promise<void> {
+    // User row first, like changePassword: the account and session are re-read under the lock.
+    const locked = await this.authRepo.lockUser(userId);
+    if (!locked || locked.disabled) throw new AuthException({}, 'auth');
+    if (!(await this.sessions.isActive(sessionId, new Date()))) throw new AuthException({}, 'auth');
   }
 }

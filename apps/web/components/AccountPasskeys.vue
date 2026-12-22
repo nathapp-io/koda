@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { useLocalDates } from '~/lib/local-dates'
 import {
+  cancelPasskeyPrompt,
   isPasskeyAlreadyRegistered,
   isPasskeyCancelled,
   pageOrigin,
@@ -45,6 +46,7 @@ interface TwoFactorStatus {
 const PASSKEY_NAME_MAX = 100
 
 const props = defineProps<{ active?: boolean }>()
+const emit = defineEmits<{ 'recovery-attempt': [] }>()
 const { t, ...i18n } = useI18n()
 const { $api } = useApi()
 const toast = useAppToast()
@@ -70,7 +72,7 @@ const twoFactorEnabled = ref(false)
  * The one 2FA read both forms share. It starts when the first proof form opens, not with the
  * section: a person who only looks at the list makes no request they do not need.
  */
-let twoFactorRead: Promise<void> | null = null
+let statusGeneration = 0
 /** The last status read failed: the proof forms cannot know whether a code is needed. */
 const twoFactorUnknown = ref(false)
 /** A status read is outstanding: neither proof form may submit on an unconfirmed status. */
@@ -82,7 +84,10 @@ const addRecoveryMode = ref(false)
 const removing = ref<string | null>(null)
 const removeError = ref<string | null>(null)
 const removeRecoveryMode = ref(false)
-const busy = ref(false)
+const removeBusy = ref(false)
+let addGeneration = 0
+const addPhase = ref<'options' | 'prompt' | 'saving' | null>(null)
+const busy = computed(() => removeBusy.value || addPhase.value !== null)
 
 /**
  * Bumped by every list load, as in AccountSessions: a retry clicked while the first request is in
@@ -144,29 +149,35 @@ function proofBody(password: string, factor: string, recoveryMode: boolean): Rec
     : { password, '2fa': factor }
 }
 
-function readTwoFactorStatus(): Promise<void> {
-  const pending = twoFactorRead
-  if (pending !== null) return pending
-  twoFactorLoading.value = true
-  twoFactorRead = (async () => {
-    try {
-      const status = await $api.get<TwoFactorStatus>('/auth/2fa')
-      twoFactorEnabled.value = status?.enabled === true
-      twoFactorUnknown.value = false
-    } catch {
-      // A failed read is not an answer: submission waits for a retry (Re-check) that succeeds.
-      twoFactorUnknown.value = true
-    } finally {
-      twoFactorRead = null
-      twoFactorLoading.value = false
-    }
-  })()
-  return twoFactorRead
+async function postProof<T>(path: string, body: Record<string, string>): Promise<T> {
+  try {
+    return await $api.post<T>(path, body)
+  } finally {
+    // The guard can spend a code even if a later step fails or the user cancels the prompt.
+    if (body.recoveryCode) emit('recovery-attempt')
+  }
 }
 
-// Returning to the tab with a proof form open: 2FA may have changed meanwhile, so read it again.
+async function readTwoFactorStatus(): Promise<void> {
+  const mine = ++statusGeneration
+  twoFactorLoading.value = true
+  try {
+    const status = await $api.get<TwoFactorStatus>('/auth/2fa')
+    if (mine !== statusGeneration) return
+    twoFactorUnknown.value = typeof status?.enabled !== 'boolean'
+    if (!twoFactorUnknown.value) twoFactorEnabled.value = status.enabled
+  } catch {
+    if (mine === statusGeneration) twoFactorUnknown.value = true
+  } finally {
+    if (mine === statusGeneration) twoFactorLoading.value = false
+  }
+}
+
+// Returning with a form open must start a new read even if the previous one is still pending.
 watch(() => props.active, (active) => {
-  if (active && (adding.value || removing.value !== null)) void readTwoFactorStatus()
+  if (!active) {
+    if (addPhase.value !== 'saving') invalidateAdd()
+  } else if (adding.value || removing.value !== null) void readTwoFactorStatus()
 })
 
 const addSchema = computed(() => toTypedSchema(z.object({
@@ -181,7 +192,6 @@ const {
   errors: addErrors,
   handleSubmit: handleAddSubmit,
   resetForm: resetAddForm,
-  isSubmitting: addSubmitting,
 } = useForm({
   validationSchema: addSchema,
   initialValues: { name: '', password: '', factor: '' },
@@ -222,7 +232,15 @@ async function openAddForm(): Promise<void> {
   clearAddProof()
   await readTwoFactorStatus()
 }
+function invalidateAdd(): void {
+  addGeneration++
+  if (addPhase.value === 'prompt') cancelPasskeyPrompt()
+  addPhase.value = null
+}
+onBeforeUnmount(invalidateAdd)
+
 function closeAddForm(): void {
+  invalidateAdd()
   adding.value = false
   addError.value = null
   clearAddProof()
@@ -253,51 +271,57 @@ function showRemoveError(message: string): void {
   toast.error(message)
 }
 
-const submitAdd = handleAddSubmit(async (values) => {
-  if (busy.value || twoFactorUnknown.value || twoFactorLoading.value) return
-  busy.value = true
-  addError.value = null
-  try {
-    const started = await $api.post<PasskeyOptionsAnswer>(
-      '/auth/passkeys/options',
-      proofBody(values.password, values.factor, addRecoveryMode.value),
-    )
-    let credential: unknown
+function submitAdd(event: Event): void {
+  if (!adding.value || busy.value || twoFactorUnknown.value || twoFactorLoading.value) return
+  const mine = ++addGeneration
+  // Capture ownership before asynchronous form validation, not just before the options call.
+  void handleAddSubmit(async values => {
+    if (mine !== addGeneration || busy.value || twoFactorUnknown.value || twoFactorLoading.value) return
+    addPhase.value = 'options'
+    addError.value = null
     try {
-      credential = await registerPasskey(started.options)
+      const started = await postProof<PasskeyOptionsAnswer>(
+        '/auth/passkeys/options',
+        proofBody(values.password, values.factor, addRecoveryMode.value),
+      )
+      if (mine !== addGeneration) return
+      addPhase.value = 'prompt'
+      const credential = await registerPasskey(started.options)
+      if (mine !== addGeneration) return
+      // A write already sent cannot be cancelled. Wait for its outcome before closing the form.
+      addPhase.value = 'saving'
+      const stored = await $api.post<PasskeyDto>('/auth/passkeys', {
+        challengeId: started.challengeId,
+        name: values.name.trim(),
+        credential,
+      })
+      if (mine !== addGeneration) return
+      if (loading.value) await loadPromise
+      if (mine !== addGeneration) return
+      if (loadFailed.value) await loadPasskeys()
+      else if (!passkeys.value.some(passkey => passkey.id === stored.id)) passkeys.value = [...passkeys.value, stored]
+      if (mine !== addGeneration) return
+      closeAddForm()
+      toast.success(t('auth.account.passkeys.added'))
     } catch (err: unknown) {
-      // The person closed the prompt: no message, and the form stays open and usable.
-      if (isPasskeyCancelled(err)) return
-      showAddError(isPasskeyAlreadyRegistered(err)
+      if (mine !== addGeneration) return
+      if (addPhase.value === 'prompt' && isPasskeyCancelled(err)) return
+      showAddError(addPhase.value === 'prompt' && isPasskeyAlreadyRegistered(err)
         ? t('auth.passkeys.alreadyOnDevice')
         : extractApiError(err))
-      return
+    } finally {
+      if (mine === addGeneration) addPhase.value = null
     }
-    const stored = await $api.post<PasskeyDto>('/auth/passkeys', {
-      challengeId: started.challengeId,
-      name: values.name.trim(),
-      credential,
-    })
-    // Let an outstanding list read finish first, so the stored row joins the real list, not an empty one.
-    if (loading.value) await loadPromise
-    if (loadFailed.value) await loadPasskeys()
-    else if (!passkeys.value.some(passkey => passkey.id === stored.id)) passkeys.value = [...passkeys.value, stored]
-    closeAddForm()
-    toast.success(t('auth.account.passkeys.added'))
-  } catch (err: unknown) {
-    showAddError(extractApiError(err))
-  } finally {
-    busy.value = false
-  }
-})
+  })(event)
+}
 
 const submitRemove = handleRemoveSubmit(async (values) => {
   const id = removing.value
   if (id === null || busy.value || twoFactorUnknown.value || twoFactorLoading.value) return
-  busy.value = true
+  removeBusy.value = true
   removeError.value = null
   try {
-    await $api.post(
+    await postProof(
       `/auth/passkeys/${encodeURIComponent(id)}/remove`,
       proofBody(values.password, values.factor, removeRecoveryMode.value),
     )
@@ -311,7 +335,7 @@ const submitRemove = handleRemoveSubmit(async (values) => {
     // The passkey stays listed: the API refused the proof or the removal, nothing was deleted.
     showRemoveError(extractApiError(err))
   } finally {
-    busy.value = false
+    removeBusy.value = false
   }
 })
 
@@ -366,8 +390,8 @@ onMounted(async () => {
       </p>
       <p v-if="addError" role="alert" data-testid="account-passkey-add-error" class="text-sm text-status-rejected">{{ addError }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" data-testid="account-passkey-add-submit" :disabled="addSubmitting || busy || twoFactorLoading">{{ t('auth.account.passkeys.add') }}</Button>
-        <Button type="button" data-testid="account-passkey-add-cancel" @click="closeAddForm">{{ t('common.cancel') }}</Button>
+        <Button type="submit" data-testid="account-passkey-add-submit" :disabled="busy || twoFactorLoading || twoFactorUnknown">{{ t('auth.account.passkeys.add') }}</Button>
+        <Button type="button" data-testid="account-passkey-add-cancel" :disabled="addPhase === 'saving'" @click="closeAddForm">{{ t('common.cancel') }}</Button>
       </div>
     </form>
     <div v-if="loadFailed" role="alert" class="space-y-2 text-sm text-status-rejected">
@@ -381,7 +405,7 @@ onMounted(async () => {
         <li v-for="passkey in passkeys" :key="passkey.id" data-testid="account-passkey-row" class="space-y-4 rounded-md border border-border p-4">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div class="min-w-0 space-y-1">
-              <p class="font-medium">{{ passkey.name }}</p>
+              <p class="break-words font-medium">{{ passkey.name }}</p>
               <p class="text-sm text-muted-foreground">{{ lastUsedLabel(passkey) }}</p>
               <p class="text-sm text-muted-foreground">{{ t('auth.account.passkeys.created', { time: dateTime(passkey.createdAt) }) }}</p>
             </div>
@@ -407,7 +431,7 @@ onMounted(async () => {
             </p>
             <p v-if="removeError" role="alert" data-testid="account-passkey-remove-error" class="text-sm text-status-rejected">{{ removeError }}</p>
             <div class="flex flex-wrap gap-2">
-              <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy || twoFactorLoading">{{ t('auth.account.passkeys.remove') }}</Button>
+              <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy || twoFactorLoading || twoFactorUnknown">{{ t('auth.account.passkeys.remove') }}</Button>
               <Button type="button" data-testid="account-passkey-remove-cancel" @click="closeRemoveForm">{{ t('common.cancel') }}</Button>
             </div>
           </form>
