@@ -1,0 +1,574 @@
+{
+  "project": "koda",
+  "feature": "attention-resolved-failures",
+  "branchName": "feat/attention-resolved-failures",
+  "createdAt": "2026-12-22T06:44:13.834Z",
+  "updatedAt": "2026-12-22T06:44:13.834Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Find unresolved failures",
+      "description": "**Goal** — Add persistent attention metadata and the shared SQL query for unresolved failures, without wiring callers yet.\n\n**Motivation** — A project with nothing left to do can say \"5 need attention\" for a week (#736).\n\n**Approach** — The rule:\n\nA job is an **unresolved failure** when all of these hold:\n\n1. Its `state` is `FAILED`, `ESCALATED` or `CRASHED`.\n2. `attentionDismissedAt` is null.\n3. `prState` is neither `merged` nor `closed`.\n4. No other job of the same **attempt key** is newer.\n\nThe **attempt key** is `(repoId, command, feature)`. For the `AGENT` command only, it also includes the agent step: `flowStep` when it is set, else the `name` in `agentInput`. Other commands ignore `flowStep`, so a RUN started by hand supersedes a failed RUN of a flow. A review step and a ruling step of one flow share a command and a feature, so without the step one would hide the other.\n\nJob `n` is **newer** than failed job `j` when they share the attempt key, `n.id` differs from `j.id`, and one of these holds:\n\n- `n` is active: `QUEUED`, `ASSIGNED`, `RUNNING` or `UPLOADING`.\n- `n` is `COMPLETED`, `FAILED`, `ESCALATED` or `CRASHED`, and ended later. The end is `finishedAt`, or `queuedAt` when `finishedAt` is null. When two ends are equal, the greater `id` is newer.\n\nA `CANCELLED` job is never newer. The comparison uses the end time because a requeue keeps the job's original `queuedAt`.\n\nConditions 2 and 3 apply to the job itself and never to the comparison. Dismissing the newest failure therefore does not bring an older one back.\n\nThe four conditions are independent filters joined by AND, so their order does not matter. A caller's time window is one more such filter on the failed job; it never limits which jobs count as newer.\n\nOne query:\n\nNew file `apps/api/src/fleet/jobs/attention-failures.query.ts`. It is one SQL statement with a `NOT EXISTS` subquery, because Prisma cannot express the comparison. It returns at most one id per attempt key, so callers pass the ids to an ordinary Prisma filter. `finishedSince` is bound the way `casAssign` in `prisma-fleet-job.repository.ts` binds its time, so the session time zone cannot shift it.\n\n`FleetJob` in `apps/api/prisma/schema.prisma` adds `prState String?`, `prRefreshedAt DateTime?`, `attentionDismissedAt DateTime?`, `attentionDismissedById String?`, `attentionDismissedByType String?` and the index `[repoId, command, feature]`. Map these columns on FleetJobRecord and the Mutable columns of FleetJobPatch. Read, not changed: `ACTIVE_STATES` and `TERMINAL_STATES` in `apps/api/src/fleet/jobs/job-state.ts`.\n\n**Scope** — In: schema, additive migration, domain/row mapping, single-statement helper, Postgres rule tests. Out: home/list wiring (US-002), PR refresh (US-003/004), mutations and DTOs (US-005 onward). Clearing a failure when a job of a different command succeeds, for example a completed RUN clearing a failed PLAN. Backfilling `prState` in the migration: the refresher fills it on its next passes.\n\n**Interface** —\n```ts\nexport interface AttentionFailureScope {\n  /** Absent means every project. An empty list answers no ids. */\n  projectIds?: readonly string[];\n  /** Keeps jobs that ended at or after this time, and jobs whose finishedAt is null. */\n  finishedSince?: Date;\n}\n\n/** Ids of the unresolved failures in scope, in no particular order. */\nexport function findAttentionFailureIds(\n  db: Pick<PrismaClient, '$queryRaw'>, scope: AttentionFailureScope,\n): Promise<string[]>;\n```",
+      "acceptanceCriteria": [
+        "[integration] With one FAILED, one ESCALATED, one CRASHED, one COMPLETED and one CANCELLED job of five different features, findAttentionFailureIds(db, { projectIds: [projectId] }) answers exactly the ids of the first three.",
+        "[integration] For a FAILED job and a COMPLETED job of the same repo, command and feature that finished later, findAttentionFailureIds answers no ids.",
+        "[integration] For two FAILED jobs of the same attempt key, one with a finishedAt and one with finishedAt null and a queuedAt later than that, findAttentionFailureIds answers only the id of the second.",
+        "[integration] For two FAILED jobs of the same attempt key with equal finishedAt, findAttentionFailureIds answers only the greater id.",
+        "[integration] For a FAILED job and a QUEUED job of the same attempt key, findAttentionFailureIds answers no ids.",
+        "[integration] For a FAILED job and a CANCELLED job of the same attempt key that finished later, findAttentionFailureIds answers the FAILED job's id.",
+        "[integration] For a FAILED PLAN with a later COMPLETED RUN of the same repo and feature, and a second FAILED PLAN with a later COMPLETED PLAN of the same feature in another repo, findAttentionFailureIds answers exactly the two FAILED ids.",
+        "[integration] For two FAILED AGENT jobs of one feature with flowStep SPEC_REVIEW and PRD_REVIEW, and a later COMPLETED AGENT job of that feature with flowStep PRD_REVIEW, findAttentionFailureIds answers exactly the id of the SPEC_REVIEW job.",
+        "[integration] For a FAILED AGENT job without flowStep whose agentInput name is explore, and a later COMPLETED AGENT job of the same feature without flowStep whose name is general, findAttentionFailureIds answers the FAILED job's id.",
+        "[integration] For a FAILED RUN with a flowStep and a later COMPLETED RUN of the same repo and feature without one, findAttentionFailureIds answers no ids.",
+        "[integration] For job A queued first, job B queued second and FAILED, both of one attempt key, and A requeued and COMPLETED after B finished, findAttentionFailureIds answers no ids.",
+        "[integration] For four FAILED jobs of different features with prState merged, closed, open and null, findAttentionFailureIds answers exactly the last two.",
+        "[integration] For two features with two FAILED jobs each, where the newer job of the first has attentionDismissedAt set and the newer job of the second has prState merged, findAttentionFailureIds answers no ids.",
+        "[integration] With finishedSince set and three FAILED jobs of different features, one finished after it, one finished before it and one with finishedAt null, findAttentionFailureIds answers exactly the first and the third.",
+        "[integration] findAttentionFailureIds(db, { projectIds: [] }) answers an empty list while a FAILED job exists."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "prisma",
+        "sql"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "A shared SQL abstraction and additive persistence changes encode subtle temporal, null and AGENT attempt-key semantics; use real Postgres TDD."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/jobs/job-state.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/test/integration/fleet/fleet-job-repository.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/jobs/attention-failures.query.ts",
+        "apps/api/test/integration/fleet/attention-failures.integration.spec.ts",
+        "apps/api/prisma/migrations/20270128090000_fleet_job_attention/migration.sql"
+      ],
+      "suggestedCriteria": [
+        "findAttentionFailureIds(db, {}) returns unresolved ids from multiple projects when projectIds is absent.",
+        "findAttentionFailureIds excludes a failed job when an ASSIGNED, RUNNING or UPLOADING job shares its attempt key, regardless of either job's queuedAt.",
+        "findAttentionFailureIds excludes an in-window failure when its superseding comparison job falls outside the caller's finishedSince window.",
+        "findAttentionFailureIds returns the same ids under UTC and a non-UTC PostgreSQL session time zone for the same finishedSince instant.",
+        "findAttentionFailureIds treats two AGENT jobs with null flowStep and absent agentInput names as the same attempt key."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Use unresolved failures on home and Jobs",
+      "description": "**Goal** — Wire the shared unresolved-failure ids into home counts/lists and the Jobs attention group.\n\n**Motivation** — Because the list is mostly noise, a new failure is easy to miss, and the only way to clear one is to wait 7 days.\n\n**Approach** — `PrismaHomeRepository.findFailedJobs`, `countFailedJobs` and `countAttentionJobsByProject` in `apps/api/src/home/prisma-home.repository.ts`: same signatures; the failed jobs are the ids `findAttentionFailureIds` answers for the given projects and window. Jobs blocked on an approval are added as today.\n\nThe `group === 'attention'` branch of the job list in `apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts`: the unresolved failures of the project with no time limit, plus jobs with a pending ask.\n\nThe four conditions are independent filters joined by AND, so their order does not matter. A caller's time window is one more such filter on the failed job; it never limits which jobs count as newer.\n\nMake the home counts, the home list and the Jobs page \"Needs attention\" group read their failed jobs from `findAttentionFailureIds`. Jobs waiting on an approval keep counting as they do today. The state filter still finds every failed job. The API descriptions of `attentionJobs` and `reason` in `home-dashboard.dto.ts` say the new rule; regenerate the root `openapi.json` with `bun run api:export-spec`. Retain current project visibility, exact-state intersection, pagination/count predicates, list caps and ordering.\n\n**Scope** — In: the three home reads, Jobs attention-group predicate, API descriptions and integration seams. Out: changing the helper's rule or schema (US-001), refreshing PRs (US-003/004), dismissal writes and permission projection (US-005/006/007), UI changes (US-008/009). Any change to the 7-day window of the home page, or adding a window to the Jobs page filter. Any change to the fleet dashboard's own attention list in `apps/api/src/fleet/dashboard`, which reports runners and active jobs.\n\n**Interface** — Consume the upstream helper without changing the existing repository method signatures:\n```ts\nexport function findAttentionFailureIds(\n  db: Pick<PrismaClient, '$queryRaw'>, scope: AttentionFailureScope,\n): Promise<string[]>;\n```\nHome passes projectIds and finishedSince; Jobs attention passes projectIds without finishedSince.",
+      "acceptanceCriteria": [
+        "[integration] When a project's only failed job was followed by a COMPLETED job of the same attempt key, GET /api/home reports attentionJobs 0 for that project.",
+        "[integration] When a project's only failed job was followed by a COMPLETED job of the same attempt key, GET /api/home reports needsYou.jobsTotal 0.",
+        "[integration] When a project's only failed job was followed by a COMPLETED job of the same attempt key, GET /api/home reports an empty needsYou.jobs.",
+        "[integration] GET /api/projects/:slug/fleet/jobs?group=attention leaves out a FAILED job that a later COMPLETED job of the same attempt key followed.",
+        "[integration] GET /api/projects/:slug/fleet/jobs?state=FAILED still returns that job.",
+        "[integration] GET /api/projects/:slug/fleet/jobs?group=attention returns an unresolved failure that finished 30 days ago.",
+        "[integration] When a project has one unresolved failure and one QUEUED job of a different feature with a pending approval, GET /api/home reports attentionJobs 2 for that project."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "home",
+        "fleet"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Two existing repositories replace only their failure predicates with the upstream helper; existing approval unions, pagination and historical state filters remain in place."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/attention-failures.query.ts",
+        "apps/api/src/home/prisma-home.repository.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/test/integration/home/home-api.integration.spec.ts",
+        "apps/api/test/integration/fleet/fleet-jobs.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "GET /api/projects/:slug/fleet/jobs?group=attention&state=QUEUED returns only pending-ask QUEUED jobs and reports a matching total before pagination.",
+        "GET /api/home excludes a resolved failure from needsYou.jobs even when another project's unrelated unresolved failure remains visible."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Read and store failed-job PR state",
+      "description": "**Goal** — Add the repository contract for selecting unresolved jobs with attributable PRs and safely recording refresh attempts.\n\n**Motivation** — On a real project with six failures in its history, only one still needed a person: the others had been retried successfully.\n\n**Approach** — A job's pull request number is `prNumberOfReviewFeature(feature)` when that is not null, else `prNumberFor(repo, resultPrUrl)`. A job with neither has no pull request.\n\n`findRefreshableJobPrs` works out the pull request numbers before it applies `limit`, so jobs without one never use up the batch. It sorts by `prRefreshedAt`, never-refreshed first, then by `id`. It leaves out jobs of soft-deleted projects.\n\nIt reads the candidate rows without `take`, which `.nax/rules/api-data.md` asks for on unbounded tables. This read is bounded another way: it selects by the ids of `findAttentionFailureIds`, at most one per attempt key, and only rows that have a `resultPrUrl` or a `review-pr-` feature.\n\nThe writes are derived refresh state, so they run as bookkeeping under the new reason `fleet.job-pr-refresh`. Mirror `findRefreshableWorktreePrs`, `setWorktreePrState` and `touchWorktreePrRefresh` in the thread repository while preserving the different job eligibility, ordering and batch semantics above. Both write methods restrict updates to jobs still in FAILED, ESCALATED or CRASHED, so a job requeued while its pull request is being read receives no write. Add `fleet.job-pr-refresh` to `audit-coverage.reasons.ts` and to `EXPECTED_REASON_IDS` in `audit-coverage.bookkeeping.spec.ts`; every other reason expectation stays as it is. Read, not changed: `prNumberFor(repo, url): number | null` in `apps/api/src/fleet/sync/pr-attribution.service.ts`, and `prNumberOfReviewFeature(feature): number | null` in `apps/api/src/fleet/common/review-jobs.ts`.\n\n**Scope** — In: repository interface/projection, candidate selection, state/timestamp updates, bookkeeping reason and Postgres tests. Out: refresher orchestration and DI (US-004), read-consumer wiring (US-002), dismissal routes (US-005/006). Showing a failure again when a closed pull request is reopened: once `prState` is `merged` or `closed` the job is no longer refreshed.\n\n**Interface** — New methods on `IFleetJobRepository`:\n```ts\nexport interface RefreshableJobPr {\n  id: string;\n  prNumber: number;\n  prState: string | null;\n  repo: RefreshableWorktreeRepo;\n}\n\nfindRefreshableJobPrs(limit: number): Promise<RefreshableJobPr[]>;\n/** Stores the state and stamps prRefreshedAt, for jobs still in a failed state. Answers how many rows it wrote. */\nsetJobPrState(ids: readonly string[], prState: string): Promise<number>;\n/** Stamps prRefreshedAt alone, for jobs still in a failed state. */\ntouchJobPrRefresh(ids: readonly string[]): Promise<void>;\n```",
+      "acceptanceCriteria": [
+        "[integration] findRefreshableJobPrs(10) answers an ESCALATED RUN whose resultPrUrl names pull request 12 of its repo, with prNumber 12.",
+        "[integration] findRefreshableJobPrs(10) answers a FAILED FIX of feature review-pr-8 without resultPrUrl, with prNumber 8.",
+        "[integration] findRefreshableJobPrs(1) answers the FAILED job whose resultPrUrl names a pull request of its repo when an older FAILED job has a resultPrUrl of another repo.",
+        "[integration] findRefreshableJobPrs(10) leaves out a FAILED FIX that a COMPLETED FIX of the same pull request followed.",
+        "[integration] With three candidates, findRefreshableJobPrs(2) answers the one never refreshed first, then the one with the oldest prRefreshedAt.",
+        "[integration] findRefreshableJobPrs(10) leaves out a FAILED job with a pull request whose project is soft-deleted.",
+        "[integration] setJobPrState([id], 'open') on a FAILED job stores prState open together with a non-null prRefreshedAt.",
+        "[integration] setJobPrState([id], 'merged') answers 0 and leaves prState null when the job is QUEUED again.",
+        "[integration] touchJobPrRefresh([id]) on a FAILED job stores a non-null prRefreshedAt and leaves prState null.",
+        "[integration] touchJobPrRefresh([id]) leaves prRefreshedAt null when the job is QUEUED again."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "prisma",
+        "pull-requests"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Three repository methods mirror established worktree selection/bookkeeping patterns and reuse existing PR parsers; the new eligibility helper is supplied by US-001."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/sync/pr-attribution.service.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/job-pr-repository.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "findRefreshableJobPrs uses the review-pr-8 feature's PR number 8 even when resultPrUrl names a different PR of the same repo.",
+        "findRefreshableJobPrs returns equal-prRefreshedAt candidates in ascending id order.",
+        "setJobPrState returns the number of still-failed rows updated when its ids include both failed and requeued jobs.",
+        "findRefreshableJobPrs excludes a dismissed failed job even when it has a valid resultPrUrl."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "it compares the keys of `BOOKKEEPING_REASONS` with the closed list `EXPECTED_REASON_IDS`. The list gains `fleet.job-pr-refresh`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Refresh unresolved-job PRs in the background",
+      "description": "**Goal** — Extend the existing PR refresher with a third phase that resolves failures when their PRs merge or close.\n\n**Motivation** — A project with nothing left to do can say \"5 need attention\" for a week (#736).\n\n**Approach** — `FleetPrStateRefresher` in `apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts`: a third phase for unresolved failures, after the other two, in the same pass and with the same per-repository readers. It takes the job repository through `FLEET_JOB_REPOSITORY` as its last constructor argument.\n\nThe phase groups jobs by repository and pull request number and reads each pull request once. In the summary, `checked` counts the pull requests read. `changed` counts the pull requests whose new state differs from the stored state of at least one of their jobs and for which `setJobPrState` wrote at least one row. The writes are derived refresh state, so they run as bookkeeping under the new reason `fleet.job-pr-refresh`. Every successful read is written, even when the state did not change, so an open pull request moves behind the others. Like the worktree phase, this phase emits no events. It injects `FLEET_JOB_REPOSITORY` across modules, as `PrAttributionService` already does.\n\nRead, not changed: `mapPrState`, already used by `FleetPrStateRefresher`. Add the third phase to `FleetPrStateRefresher`, and import `FleetJobsModule`, which provides `FLEET_JOB_REPOSITORY`, in its module.\n\nFailure handling:\n- The forge cannot find the pull request (404): The state is unknown, not closed. Only the attempt time is stored.\n- Reading one pull request throws: Its jobs get the attempt time; the next pull request is still read.\n- No reader can be built for a repository: Its jobs get the attempt time; the repository counts once in `failedRepos`.\n- A job is requeued while its pull request is being read: Nothing is written for that job.\n\n`fleet-pr-state.refresher.spec.ts` builds `FleetPrStateRefresher` with ten positional arguments. The class takes the job repository as an eleventh. Every construction passes a stub whose `findRefreshableJobPrs` answers an empty list, and the existing expectations stay as they are. Isolate job-phase failure tests from existing ticket/worktree phases so their summaries remain unchanged. Keep any DI compilation tests unit-level with mocked collaborators and no database.\n\n**Scope** — In: third phase, shared reader reuse, grouping/counters/error continuation, explicit module import, existing stub maintenance and refresh-to-home integration. Out: repository implementation (US-003), dismissal mutations (US-005/006), changing existing ticket/worktree semantics or forge credentials. Showing a failure again when a closed pull request is reopened: once `prState` is `merged` or `closed` the job is no longer refreshed. Any change to notifications about failed jobs.\n\n**Interface** — Consume the upstream repository methods as the eleventh injected dependency:\n```ts\nfindRefreshableJobPrs(limit: number): Promise<RefreshableJobPr[]>;\nsetJobPrState(ids: readonly string[], prState: string): Promise<number>;\ntouchJobPrRefresh(ids: readonly string[]): Promise<void>;\n```\nThe existing refresh() returns RefreshSummary with skipped, checked, changed and failedRepos; no new public response shape is needed.",
+      "acceptanceCriteria": [
+        "[unit] When two jobs of one repo name the same pull request, refresh() calls setJobPrState exactly once, with both ids.",
+        "[unit] When two jobs of one repo name the same pull request, refresh() reads the pull request from the forge exactly once.",
+        "[unit] When the forge answers that a job's pull request does not exist, refresh() calls touchJobPrRefresh with the job's id, recording only the attempt time rather than closing the PR.",
+        "[unit] When the forge answers that a job's pull request does not exist, refresh() never calls setJobPrState.",
+        "[unit] When reading the first of two pull requests throws, refresh() calls touchJobPrRefresh for the first job.",
+        "[unit] When reading the first of two pull requests throws, refresh() still calls setJobPrState for the second job.",
+        "[unit] When no reader can be built for a repo with two jobs, refresh() calls touchJobPrRefresh with both ids.",
+        "[unit] When no reader can be built for a repo with two jobs, refresh() answers failedRepos 1.",
+        "[integration] With the forge stubbed to report a job's pull request as merged, after FleetPrStateRefresher.refresh() the route GET /api/home reports attentionJobs 0 for the job's project.",
+        "[unit] For one job with prState null whose pull request is open, refresh() answers checked 1, changed 1 and failedRepos 0.",
+        "[unit] For one job with prState open whose pull request is still open, refresh() answers changed 0.",
+        "[unit] For one job with prState open whose pull request is still open, refresh() calls setJobPrState with the job's id and open.",
+        "[integration] When a failed job is requeued while its pull request is being read, the job PR phase writes neither prState nor prRefreshedAt for that job.",
+        "[unit] Given an open ticket link whose PR read returns null and an open worktree PR with unchanged headSha that is still open, when findRefreshableJobPrs returns [], refresh() returns { skipped: false, checked: 2, changed: 1, failedRepos: 0 }, preserving the existing ticket-link and worktree refresh results."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "background",
+        "pull-requests"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "A third cross-module phase adds grouped PR reads, summary accounting and failure isolation to the existing refresher; it reuses readers unchanged and introduces no credential or authorization behavior."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts",
+        "apps/api/src/fleet/tickets/fleet-pr-state.module.ts",
+        "apps/api/src/fleet/tickets/fleet-pr-state.refresher.spec.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/job-pr-refresh.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "refresh() answers changed 0 when a PR state differs but setJobPrState returns 0.",
+        "refresh() counts a repository only once in failedRepos when its shared reader construction fails across ticket, worktree and job phases.",
+        "refresh() emits no events when only the failed-job PR phase changes a stored PR state."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/tickets/fleet-pr-state.refresher.spec.ts",
+          "reason": "it builds `FleetPrStateRefresher` with ten positional arguments. The class takes the job repository as an eleventh. Every construction passes a stub whose `findRefreshableJobPrs` answers an empty list, and the existing expectations stay as they are."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Dismiss a failed job",
+      "description": "**Goal** — Add the permission-gated, audited and idempotent dismiss mutation and its timestamp response.\n\n**Motivation** — Because the list is mostly noise, a new failure is easy to miss, and the only way to clear one is to wait 7 days.\n\n**Approach** — `POST /api/projects/:slug/fleet/jobs/:id/dismiss` answers 200 with `FleetJobDto`.\n\nBoth use the new project permission key `fleet.job.dismiss` and are approval-gated like requeue, with the variants `rest:fleet-jobs.dismiss` and `rest:fleet-jobs.undismiss`. The Developer role already holds `fleet.job.*`, so it gets the key. The service methods are `dismiss` and `undismiss` on `FleetJobsService`, each taking the actor id, the project id and the job id. Each locks the job row and refuses a job that is not in a failed state. When dismissal metadata changes, it writes that change and records an audit entry in one transaction, then publishes the job's live event after commit so other open pages reload. An idempotent request returns the unchanged job without a write, audit entry or live event. Both routes answer the job as cancel does, with its tickets and pending approvals.\n\nA dismissal is for everyone and does not change the job's state.\n\nThe shared paragraph above specifies the route family; this story implements dismiss only. Undismiss and its execution path belong to US-006; resolved dismisser names belong to US-007. Add the permission key, the gated dismiss route, its route command and `FleetJobsService.dismiss`. `FleetJobDto` gains `attentionDismissedAt`. Regenerate the root `openapi.json` with `bun run api:export-spec`. Read, not changed: `ApprovalRouteGate.run`, `routeCommand` and `parseRouteInput`, as the job requeue route uses them.\n\nFailure handling: Dismiss or undismiss on a job that is not FAILED, ESCALATED or CRASHED answers 409 `fleet.jobState`. Dismiss on a dismissed job, or undo on one that is not dismissed answers 200 with the job unchanged, and no audit entry. For dismiss, a repeated request also publishes no live job event. Store attentionDismissedAt, the actor's id and actor type in the already-created columns under the row lock; audit key is fleet.job.dismiss.\n\nMaintain closed inventories: `catalog.spec.ts` gains `'fleet.job.dismiss': 'project'` in its own NEW_KEY_SCOPES, and every other expectation stays as it is. `permissions/__snapshots__/role-matrix.json` gains fleet.job.dismiss with the same values fleet.job.requeue has in each block. `role-matrix.spec.ts` changes catalog columns 269 to 270, and every other expectation stays as it is. The new dismiss POST joins `gatedOperations` in `approval-openapi.contract.spec.ts`, changing 167 to 168; the booted-app gated-route count in `permission-contract.integration.spec.ts` changes 167 to 168. Preserve every other route expectation.\n\n**Scope** — In: catalog/key inventories, dismiss controller/route-command/service path, DTO timestamp, audit/concurrency/live semantics and dismiss-to-home integration. Out: undismiss and requeue reset (US-006), name/canDismiss projection (US-007), UI (US-008/009). Dismissing for one person only: a dismissal applies to everyone in the project. Dismissing several jobs at once. `koda` CLI commands and assistant tools for dismiss and undismiss. Activity feed rows for dismiss and undismiss; the audit log records them.\n\n**Interface** — Route: `POST /api/projects/:slug/fleet/jobs/:id/dismiss`; service: `FleetJobsService.dismiss`, taking the actor id, the project id and the job id; success: FleetJobDto with `attentionDismissedAt: string | null`; gated pending response: approval request carrying permissionKey fleet.job.dismiss.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/fleet/jobs/:id/dismiss on a FAILED job as a developer answers 200 with a non-null attentionDismissedAt.",
+        "[integration] That dismiss request leaves the job's state at FAILED.",
+        "[integration] That dismiss request stores the developer's id and USER in attentionDismissedById and attentionDismissedByType.",
+        "[integration] That dismiss request records exactly one audit entry with key fleet.job.dismiss for the job.",
+        "[integration] A second dismiss answers 200 with the attentionDismissedAt of the first, leaving the job unchanged.",
+        "[integration] Two dismiss requests sent at the same time for one FAILED job leave exactly one audit entry with key fleet.job.dismiss.",
+        "[integration] Dismiss on a job outside FAILED, ESCALATED or CRASHED, including a COMPLETED job, answers 409 fleet.jobState.",
+        "[integration] Dismiss as a project viewer answers 403.",
+        "[integration] Dismiss through a project the job does not belong to answers 404.",
+        "[integration] After a developer dismisses a project's only unresolved failure, GET /api/home reports attentionJobs 0 for that project to another member.",
+        "[unit] dismiss publishes one live job event for the job after its transaction.",
+        "[unit] dismiss on a job that is already dismissed publishes no live job event.",
+        "[integration] A second dismiss of an already dismissed failed job records no additional audit entry."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "security",
+        "approvals",
+        "audit"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New access-controlled approval-gated mutation spans permission inventories, transaction locks, actor attribution, audit atomicity and post-commit events."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/fleet-jobs.controller.ts",
+        "apps/api/src/fleet/jobs/fleet-job-route.commands.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/test/integration/permissions/enforce-fleet-jobs.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/fleet-job-dismiss.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "Dismiss on an ESCALATED or CRASHED job answers 200 with attentionDismissedAt set and the original state unchanged.",
+        "An agent holding fleet.job.dismiss dismisses a failed job with its id and AGENT stored as the dismissal identity.",
+        "When the audit insert fails, dismiss leaves attentionDismissedAt null and publishes no live event."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "it keeps its own `NEW_KEY_SCOPES` and asserts that the catalog holds exactly those keys and the inventory keys, with an exact length. Its `NEW_KEY_SCOPES` gains `'fleet.job.dismiss': 'project'`, and every other expectation stays as it is."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot lists every key for every role. It gains `fleet.job.dismiss`, with the same values `fleet.job.requeue` has in each block."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "it pins the number of catalog columns at 269. The number becomes 270, and every other expectation stays as it is."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "it compares the operations with a 202 response with the closed list `gatedOperations` and pins its length at 167. The list gains the POST operation of the new dismiss route and the length becomes 168."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "it pins the number of gated routes of the booted app at 167. The number becomes 168."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Undo dismissal and reset attention on requeue",
+      "description": "**Goal** — Add gated undismiss execution, prove approval settlement for both actions, and clear attempt metadata on requeue.\n\n**Motivation** — A project with nothing left to do can say \"5 need attention\" for a week (#736).\n\n**Approach** — `POST /api/projects/:slug/fleet/jobs/:id/undismiss` answers 200 with `FleetJobDto`.\n\nBoth use the new project permission key `fleet.job.dismiss` and are approval-gated like requeue, with the variants `rest:fleet-jobs.dismiss` and `rest:fleet-jobs.undismiss`. The Developer role already holds `fleet.job.*`, so it gets the key. The service methods are `dismiss` and `undismiss` on `FleetJobsService`, each taking the actor id, the project id and the job id. Each locks the job row and refuses a job that is not in a failed state. When dismissal metadata changes, it writes that change and records an audit entry in one transaction, then publishes the job's live event after commit so other open pages reload. An idempotent request returns the unchanged job without a write, audit entry or live event. Both routes answer the job as cancel does, with its tickets and pending approvals.\n\nA dismissal is for everyone and does not change the job's state.\n\nA requeue starts a new attempt, so it clears `prState`, `prRefreshedAt` and the three dismissal columns together with the result fields it already clears.\n\nAdd the gated undismiss route, its route command and `FleetJobsService.undismiss`. A requeue clears the two pull request columns and the three dismissal columns. Regenerate the root `openapi.json` with `bun run api:export-spec`. Reuse ApprovalRouteGate.run, routeCommand and parseRouteInput as requeue does, without a new permission key. Undo clears attentionDismissedAt, attentionDismissedById and attentionDismissedByType, auditing fleet.job.dismiss with a summary distinct from dismiss. An approval-gated request must not mutate the job until the approved command executes.\n\nFailure handling: Dismiss or undismiss on a job that is not FAILED, ESCALATED or CRASHED answers 409 `fleet.jobState`. Dismiss on a dismissed job, or undo on one that is not dismissed answers 200 with the job unchanged, and no audit entry. Repeated undismiss is a no-op under the same row lock.\n\n`approval-openapi.contract.spec.ts` gains the POST operation of the new undismiss route in `gatedOperations`, changing the length from 168 after US-005 to 169. `permission-contract.integration.spec.ts` changes the booted app's gated-route count from 168 after US-005 to 169. Preserve the other contract expectations.\n\n**Scope** — In: undismiss controller/command/service path, approval execution for both variants, requeue's five-column reset, atomic audits and live events. Out: permission/name projection (US-007), UI controls and held requests (US-008/009), repository PR refresh methods (US-003). Dismissing for one person only: a dismissal applies to everyone in the project. `koda` CLI commands and assistant tools for dismiss and undismiss. Activity feed rows for dismiss and undismiss; the audit log records them.\n\n**Interface** — Route: `POST /api/projects/:slug/fleet/jobs/:id/undismiss`; service: `FleetJobsService.undismiss`, taking the actor id, the project id and the job id; success: FleetJobDto with attentionDismissedAt null. Both variants' pending answers carry permissionKey fleet.job.dismiss, not fleet.job.undismiss.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/fleet/jobs/:id/undismiss on a dismissed FAILED job answers 200 with attentionDismissedAt null.",
+        "[integration] That undismiss request records exactly one audit entry with key fleet.job.dismiss whose summary differs from the one dismissing recorded.",
+        "[integration] After that undismiss request, GET /api/home reports attentionJobs 1 for the project again.",
+        "[integration] Undismiss on a FAILED job that is not dismissed answers 200 with the job unchanged.",
+        "[integration] Undismiss on a FAILED job that is not dismissed records no audit entry.",
+        "[integration] Undismiss on a job outside FAILED, ESCALATED or CRASHED, including a COMPLETED job, answers 409 fleet.jobState.",
+        "[integration] Undismiss as a project viewer answers 403.",
+        "[integration] Undismiss through a project the job does not belong to answers 404.",
+        "[unit] undismiss publishes one live job event for the job after its transaction.",
+        "[integration] With an approval policy that asks for fleet.job.dismiss, dismiss answers 202 with a pending request.",
+        "[integration] While that dismiss request is pending, the job's attentionDismissedAt is null.",
+        "[integration] When an approver approves that dismiss request, the job has a non-null attentionDismissedAt.",
+        "[integration] With the same policy, when an approver approves an undismiss request, the job has attentionDismissedAt null.",
+        "[integration] After POST /api/projects/:slug/fleet/jobs/:id/requeue on a dismissed FAILED job with prState open, the columns prState, prRefreshedAt, attentionDismissedAt, attentionDismissedById and attentionDismissedByType are all null, alongside the existing resultBranch, resultSha and resultPrUrl reset to null.",
+        "[integration] Two undismiss requests sent at the same time for one dismissed job leave exactly one audit entry for undoing."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "security",
+        "approvals",
+        "audit"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Authorization and deferred approval execution interact with concurrent idempotent writes, rollback and resetting an existing attempt."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/fleet-jobs.controller.ts",
+        "apps/api/src/fleet/jobs/fleet-job-route.commands.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/test/integration/fleet/gated-fleet-job-routes.integration.spec.ts",
+        "apps/api/src/approvals/approval-openapi.contract.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/fleet-job-undismiss.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "undismiss on a failed job that is not dismissed publishes no live job event.",
+        "An undismiss request awaiting approval carries permissionKey fleet.job.dismiss and leaves the job dismissed until execution.",
+        "Approval of a dismiss request stores the requester's identity rather than the approver's identity as the dismisser.",
+        "Approval execution of a pending dismiss fails with fleet.jobState when the job completed before approval."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "it compares the operations with a 202 response with the closed list `gatedOperations` and pins its length, 168 after US-005. The list gains the POST operation of the new undismiss route and the length becomes 169."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "it pins the number of gated routes of the booted app, 168 after US-005. The number becomes 169."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Expose dismisser names and dismissal rights",
+      "description": "**Goal** — Return dismisser display names on job detail/mutation answers and per-project canDismiss flags on home rows.\n\n**Motivation** — Because the list is mostly noise, a new failure is easy to miss, and the only way to clear one is to wait 7 days.\n\n**Approach** — `HomeJobView` in `apps/api/src/home/home.types.ts` adds `canDismiss: boolean`. `buildHomeView` takes an optional `dismissableProjectIds`, a set of project ids; when it is absent, `canDismiss` is false on every row. `HomeService` fills it with `PermissionService.canHoldKey`, which accepts the `{ type, id }` principal the service already builds. `HomeCaller` does not change.\n\n`FleetJobDto` in `apps/api/src/fleet/jobs/dto/fleet-job.dto.ts` adds `attentionDismissedAt: string | null` and `attentionDismissedByName: string | null`. The timestamp was introduced by US-005; this story adds and resolves the name.\n\nBoth answers carry `attentionDismissedByName`, resolved like `requesterName`, so the page can show the name at once; list responses keep it null.\n\nFill `attentionDismissedByName` on the job detail and on the dismiss answer, and `canDismiss` on each home job row from the caller's `fleet.job.dismiss` permission in that row's project. Regenerate the root `openapi.json` with `bun run api:export-spec`. Resolve users and agents through the existing label/name path; a missing dismisser yields null. The shared answer requirement applies to undismiss too, whose cleared dismissal yields a null name. Keep canDismiss false for blocked-reason rows, and check canHoldKey once per distinct failed-row project rather than once per row. The optional project-id set belongs to the builder input; it is not a new HomeCaller property.\n\n`home.service.spec.ts` has a permissions stub with only `approvalDecideScopes`. The stub gains `canHoldKey`, and the existing expectations stay as they are.\n\n**Scope** — In: DTO/name projection on detail and dismiss/undismiss answers, home builder/service/DTO permission projection and OpenAPI export. Out: route and mutation logic (US-005/006), browser visibility/calls (US-008/009), enriching every job-list row with the dismisser name.\n\n**Interface** —\n```ts\ncanDismiss: boolean;\nattentionDismissedAt: string | null;\nattentionDismissedByName: string | null;\n```\n`buildHomeView` takes an optional `dismissableProjectIds`, a set of project ids. `PermissionService.canHoldKey` receives the existing `{ type, id }` principal, key fleet.job.dismiss and the row's project scope.",
+      "acceptanceCriteria": [
+        "[integration] GET /api/projects/:slug/fleet/jobs/:id for a job a user dismissed reports that user's display name in attentionDismissedByName.",
+        "[integration] For a job an agent dismissed, GET /api/projects/:slug/fleet/jobs/:id reports the agent's name in attentionDismissedByName.",
+        "[integration] GET /api/projects/:slug/fleet/jobs/:id reports attentionDismissedByName null for a dismissed job whose dismisser no longer exists.",
+        "[integration] The answer of POST /api/projects/:slug/fleet/jobs/:id/dismiss reports the dismisser's display name in attentionDismissedByName.",
+        "[integration] GET /api/home as a developer reports canDismiss true on a failed job row.",
+        "[integration] GET /api/home as a project viewer reports canDismiss false on the same row.",
+        "[integration] GET /api/home as a developer reports canDismiss false on a row whose reason is blocked.",
+        "[unit] With three failed rows of one project, HomeService.snapshot calls PermissionService.canHoldKey for fleet.job.dismiss once.",
+        "[unit] buildHomeView sets canDismiss false on all job rows when dismissableProjectIds is absent, preserving calls using the existing HomeSnapshotInput fields alone."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "api",
+        "security",
+        "home",
+        "dto"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Existing name resolution and home-builder patterns cover the additive projections; per-project canHoldKey access checks require strict isolated TDD despite the bounded implementation."
+      },
+      "contextFiles": [
+        "apps/api/src/home/home.service.ts",
+        "apps/api/src/home/home.types.ts",
+        "apps/api/src/home/dto/home-dashboard.dto.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/permissions/permission.service.ts"
+      ],
+      "suggestedCriteria": [
+        "GET /api/home sets canDismiss true only in projects where the caller holds fleet.job.dismiss when the caller has different grants in two projects.",
+        "GET /api/projects/:slug/fleet/jobs keeps attentionDismissedByName null on list rows.",
+        "POST /api/projects/:slug/fleet/jobs/:id/undismiss returns attentionDismissedByName null after clearing the dismissal."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/home/home.service.spec.ts",
+          "reason": "its `permissions` stub has only `approvalDecideScopes`. The stub gains `canHoldKey`, and the existing expectations stay as they are."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Dismiss failures from home",
+      "description": "**Goal** — Let authorized home-row viewers dismiss failures without losing the list or mishandling pending approvals.\n\n**Motivation** — Because the list is mostly noise, a new failure is easy to miss, and the only way to clear one is to wait 7 days.\n\n**Approach** — The home page row of a failed job gets a Dismiss button when `canDismiss` is true. `HomeNeedsYou` owns the button, the call and its messages, and emits `dismissed` after a success; `pages/index.vue` answers that event with its `refresh`. The page shows its loading state only while it has no data yet, so a reload keeps the list on screen. The page itself gains no new composable.\n\nBoth places call the routes through `useFleetJobs(slug)`. A pending approval is kept in `useHeldRequests` under `fleet.job.dismiss:<jobId>` (Undo uses `fleet.job.undismiss:<jobId>`), and its button stays disabled while the hold lasts. Both routes share one permission key, so the pending answer of either one carries `permissionKey` `fleet.job.dismiss`; only the hold keys differ.\n\n`HomeNeedsYou` re-reads each held request of its rows when it mounts and when its rows change, and releases a hold whose request is no longer pending.\n\nAdd `dismiss` to `useFleetJobs`, the Dismiss button to the job rows of `HomeNeedsYou`, the `dismissed` event the page reloads on, and the English and Chinese texts, including the label of `fleet.job.dismiss` under `approvals.keys`. Add canDismiss to the hand-maintained HomeJob type and the API dismissal fields to FleetJobDto where consumed. A row's button is outside the row's link, with an accessible name containing that row's job label. Pending responses show the pending-approval message, hold the button, and do not emit dismissed. Errors show the text extractApiError returns. Hold reconciliation runs client-side on mount/row changes and does not equate a failed request lookup with a settled approval.\n\n`home-needs-you.spec.ts` mounts `HomeNeedsYou` with a fixed list of globals. The list gains the composables the component now uses, the job fixture gains `canDismiss: false`, and the existing expectations stay as they are. `board-layout.spec.ts` mounts `HomeNeedsYou` with a fixed list of globals. That list gains the composables the component now uses, and the existing expectations stay as they are. Extend existing component, home-page and composable Jest tests using their mount harnesses.\n\n**Scope** — In: dismiss API composable method, shared web DTO updates, home-row button/messages/holds/event, index refresh retention and both locales. Out: undismiss method and detail page (US-009), API permissions/rule/name projection (US-001 through US-007). Dismissing several jobs at once.\n\n**Interface** — `useFleetJobs(slug).dismiss(id)` posts to `/projects/:slug/fleet/jobs/:id/dismiss` and returns FleetJobDto or ApprovalRequestSummary. `HomeNeedsYou` emits `dismissed` only after a completed dismiss, consumed by pages/index.vue's existing refresh. Pending permissionKey is fleet.job.dismiss and hold key is fleet.job.dismiss:<jobId>.",
+      "acceptanceCriteria": [
+        "[unit] HomeNeedsYou shows a Dismiss button on a job row whose canDismiss is true.",
+        "[unit] HomeNeedsYou shows no Dismiss button on a job row whose canDismiss is false.",
+        "[unit] The Dismiss button of a row has an accessible name that contains the row's job label.",
+        "[unit] The Dismiss button of a row is not inside the row's link.",
+        "[unit] Clicking Dismiss in HomeNeedsYou calls dismiss of useFleetJobs for the row's project slug with the row's job id.",
+        "[unit] dismiss('j1') of useFleetJobs('web') posts to /projects/web/fleet/jobs/j1/dismiss.",
+        "[unit] After a successful dismiss, HomeNeedsYou emits dismissed once.",
+        "[unit] When HomeNeedsYou emits dismissed, the home page requests /home a second time.",
+        "[unit] When the dismiss call answers a pending approval with permissionKey fleet.job.dismiss, HomeNeedsYou disables that row's Dismiss button.",
+        "[unit] When the dismiss call answers a pending approval with permissionKey fleet.job.dismiss, HomeNeedsYou shows the pending-approval message.",
+        "[unit] When the dismiss call answers a pending approval with permissionKey fleet.job.dismiss, HomeNeedsYou does not emit dismissed.",
+        "[unit] When HomeNeedsYou mounts with a held dismiss request that has been rejected, that row's Dismiss button is enabled.",
+        "[unit] When the dismiss call is refused, HomeNeedsYou shows the text extractApiError returns.",
+        "[unit] When the rows of HomeNeedsYou change after a held dismiss request was rejected, that row's Dismiss button is enabled again.",
+        "[unit] While the home page reloads after dismissed, it keeps showing the job rows."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "web",
+        "home",
+        "security",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The home component reuses existing job calls, held-request storage and approval inbox reads; permission-driven action visibility retains the strict security strategy."
+      },
+      "contextFiles": [
+        "apps/web/components/home/HomeNeedsYou.vue",
+        "apps/web/pages/index.vue",
+        "apps/web/composables/useFleetJobs.ts",
+        "apps/web/composables/useHeldRequests.ts",
+        "apps/web/pages/[project]/fleet/jobs/[id]/index.vue"
+      ],
+      "suggestedCriteria": [
+        "HomeNeedsYou keeps a Dismiss button disabled when reading its held approval request fails.",
+        "HomeNeedsYou leaves another row's Dismiss button enabled while one row waits on a pending dismissal approval.",
+        "HomeNeedsYou does not issue a second dismiss request when a user clicks an already busy row's button again."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/home-needs-you.spec.ts",
+          "reason": "it mounts `HomeNeedsYou` with a fixed list of globals. The list gains the composables the component now uses, the job fixture gains `canDismiss: false`, and the existing expectations stay as they are."
+        },
+        {
+          "path": "apps/web/tests/components/board-layout.spec.ts",
+          "reason": "it mounts `HomeNeedsYou` with a fixed list of globals. That list gains the composables the component now uses, and the existing expectations stay as they are."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Dismiss and undo on job detail",
+      "description": "**Goal** — Add permitted dismiss/undo controls and dismissal attribution on job detail, and clarify the Jobs attention filter.\n\n**Motivation** — Because the list is mostly noise, a new failure is easy to miss, and the only way to clear one is to wait 7 days.\n\n**Approach** — The job page gets a Dismiss button for a failed job, and a note once the job is dismissed. The note has an Undo button for a viewer who holds `fleet.job.dismiss`.\n\nBoth places call the routes through `useFleetJobs(slug)`. A pending approval is kept in `useHeldRequests` under `fleet.job.dismiss:<jobId>` (Undo uses `fleet.job.undismiss:<jobId>`), and its button stays disabled while the hold lasts. Both routes share one permission key, so the pending answer of either one carries `permissionKey` `fleet.job.dismiss`; only the hold keys differ. The job page releases the hold where it releases the cancel and requeue holds.\n\nAdd `undismiss` to `useFleetJobs`, the Dismiss button and the dismissed note with Undo to the job page, and the English and Chinese texts. The hint of the \"Needs attention\" filter on the Jobs page says that only the newest attempt counts.\n\nDerive the action rights from the actual fleet.job.dismiss permission, extending JobViewer and pure button rules in lib/fleet-jobs.ts, not from a role label. Dismiss is shown only for an undismissed FAILED, ESCALATED or CRASHED job whose viewer has the key. A dismissal note uses attentionDismissedByName when present and localized nameless text when null; viewers without the key still see the note but no Undo. A successful undismiss answer clears the note. Keep applying job responses through preserveJobLabels so existing requester/thread labels remain; do not preserve a cleared dismissal identity. A pending answer is an approval request, never the job: retain the job or note and disable the relevant button, with distinct hold keys but the same pending permission key. Extend releaseSettledHolds/live reload reconciliation with both hold keys, including rejection and the existing newest-response fence, without toggling page loading on live events.\n\nThe real Jobs list is pages/[project]/fleet/index.vue and already renders fleet.jobs.history.attentionHint; update English and Chinese hint copy to say that only the newest attempt of each run counts. Use the existing fleet-job-detail.spec.ts mount harness and composable tests, preserving current cancel/requeue behavior.\n\n**Scope** — In: undismiss composable method, job detail action/note/rights/holds/response handling, both locales and Jobs hint. Out: home-row dismissal integration (US-008), API routes/permissions/names (US-005 through US-007). Any change to the 7-day window of the home page, or adding a window to the Jobs page filter. Any change to the fleet dashboard's own attention list in `apps/api/src/fleet/dashboard`, which reports runners and active jobs.\n\n**Interface** — `useFleetJobs(slug).undismiss(id)` posts to `/projects/:slug/fleet/jobs/:id/undismiss` and returns FleetJobDto or ApprovalRequestSummary. Display reads `attentionDismissedAt: string | null` and `attentionDismissedByName: string | null`; both dismiss and undismiss pending answers carry permissionKey fleet.job.dismiss.",
+      "acceptanceCriteria": [
+        "[unit] The job page shows a Dismiss button for each of a FAILED, an ESCALATED and a CRASHED job that is not dismissed when the viewer has fleet.job.dismiss.",
+        "[unit] The job page shows no Dismiss button when the viewer lacks fleet.job.dismiss.",
+        "[unit] The job page shows no Dismiss button for a COMPLETED job.",
+        "[unit] After a successful dismiss, the job page shows the dismissed note with the name from attentionDismissedByName.",
+        "[unit] The dismissed note shows a text without a name when attentionDismissedByName is null.",
+        "[unit] The dismissed note has no Undo button when the viewer lacks fleet.job.dismiss.",
+        "[unit] Clicking Undo calls undismiss of useFleetJobs with the job id.",
+        "[unit] undismiss('j1') of useFleetJobs('web') posts to /projects/web/fleet/jobs/j1/undismiss.",
+        "[unit] The dismissed note is gone once the undismiss answer has attentionDismissedAt null.",
+        "[unit] When the dismiss call answers a pending approval, the job page still shows the job and disables its Dismiss button.",
+        "[unit] When the undismiss call answers a pending approval with permissionKey fleet.job.dismiss, the job page still shows the dismissed note and disables its Undo button.",
+        "[unit] When a live update arrives after the held dismiss request was rejected, the job page enables the Dismiss button again.",
+        "[unit] The hint of the Needs attention filter on the Jobs page says in English that only the newest attempt of each run counts.",
+        "[unit] The Chinese hint of the Needs attention filter on the Jobs page says that only the newest attempt of each run counts.",
+        "[unit] Applying a dismiss response preserves the job's previously resolved requesterName and threadTitle when the response leaves those labels null, matching the existing preserveJobLabels behavior for same-job mutation answers."
+      ],
+      "tags": [
+        "attention-resolved-failures",
+        "web",
+        "fleet",
+        "security",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Permission-gated reversible actions interact with live updates, distinct approval holds, stale response fencing and existing mutation label preservation."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+        "apps/web/composables/useFleetJobs.ts",
+        "apps/web/lib/fleet-jobs.ts",
+        "apps/web/lib/fleet-job-labels.ts",
+        "apps/web/tests/pages/fleet-job-detail.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a live update arrives after a held undismiss request was rejected, the job page enables Undo again while retaining the dismissal note.",
+        "A stale live reload response does not restore Dismiss after a newer response has shown the job as dismissed.",
+        "When undismiss is refused, the job page retains the dismissal note and shows extractApiError's message."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Goal and completion: close #736 by making home and the project Jobs attention group share one unresolved-failure predicate, refreshing failed jobs' PR state, and allowing project-wide dismissal and undo through the existing permission/approval system. Historical state filters remain historical. Completion is the nine prescribed stories and their behavioral criteria, including end-to-end seams from refreshed/dismissed jobs to GET /api/home and from API permission/name fields to the web controls. This is an enhancement of existing modules, not a new application.\n\nDiscovery and architecture: codebase-memory MCP was unavailable in this session, so navigation used direct reads and searches. The web stack detection in the supplied context is inaccurate: .nax/mono/apps/web/context.md:17 specifies Nuxt 4 SSR, and apps/web/pages/index.vue:45 uses Nuxt useAsyncData. Use existing Vue SFCs, Nuxt composables, proxying and hand-maintained types, never a Next.js implementation or generated web client. API conventions are NestJS/Fastify, generated Prisma 7 client, transaction-manager ALS and Vitest; see .nax/mono/apps/api/context.md:19 and :191. Nathapp package guidance is in .nax/rules/nathapp-packages.md:9; consult its docs MCP when available before adding NestJS platform behavior. No runtime dependency is needed.\n\nUS-001 persistence/query: apps/api/prisma/schema.prisma:1427 defines FleetJob with String state/command, non-null repoId/feature, nullable finishedAt/resultPrUrl/agentInput/flowStep and no attention columns. Existing indexes at :1525 include state/finishedAt and repoId/command/createdAt, not the required repoId/command/feature index. Add the five nullable columns and the specified additive migration, without a data backfill or principal foreign keys. Regenerate the gitignored Prisma client before using the new columns. FleetJobRecord begins at apps/api/src/fleet/jobs/domain/fleet-job.domain.ts:180; its Mutable union at :323 is an explicit whitelist and must admit the new refresh/dismissal fields. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:115 maps database rows with a spread plus normalized fields; :417 maps FleetJobPatch updates. Review new field null/default handling against the numerous handwritten job fixtures. ACTIVE_STATES and TERMINAL_STATES at apps/api/src/fleet/jobs/job-state.ts:8-11 are read-only integration anchors; CANCELLED is terminal there but is deliberately excluded from newer-attempt comparisons. Implement the new helper with parameterized Prisma SQL and one NOT EXISTS statement, retaining explicit SQL-null semantics for prState, null-safe AGENT step equality, active supersession regardless of times, COALESCE(finishedAt, queuedAt) for ended jobs and id tie-breaks. Non-AGENT commands ignore flowStep. Only candidate jobs, not comparison rows, receive dismissal, PR-state, project/time scope filters. An omitted projectIds is global; an empty list must never become global. Bind finishedSince as an ISO string cast to timestamp(3), matching casAssign at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:404-414, not a timezone-sensitive Date binding. Caller windows must not constrain comparison jobs.\n\nUS-002 read consumers: apps/api/src/home/prisma-home.repository.ts:89-95 currently centralizes a failed-state/recent-finish filter; :106 and :122 implement failed list/count and :161 implements per-project attention aggregation. Replace their failure branches with ids from the helper while retaining signatures, sorting/caps, visibility and active blocked-job behavior. HomeService at apps/api/src/home/home.service.ts:17-40 derives the unchanged seven-day window and makes two waves of reads; no need to move business logic to the web or change HomeCaller. Apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:365-401 implements paginated Jobs reads: group filters intersect exact state filters, pending ask ids are read before pagination, and attention currently ORs all failed states with pending jobs. Replace only its failed branch with project-scoped helper ids, with no time limit, leaving normal state=FAILED behavior intact. Pagination totals and row predicates must agree. OpenAPI descriptions currently describe all recent failures in apps/api/src/home/dto/home-dashboard.dto.ts:47-58; correct those descriptions and export root openapi.json. Existing coverage lives in apps/api/test/integration/home/home-api.integration.spec.ts:20-75 and apps/api/test/integration/fleet/fleet-jobs.integration.spec.ts:139-150. Revisit fixtures that seed several identical attempt keys: their former multiplicity may no longer represent intended unresolved jobs.\n\nUS-003 repository refresh contract: IFleetJobRepository is in apps/api/src/fleet/jobs/domain/fleet-job.domain.ts, and its implementation uses the transaction-aware db getter at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:150. Mirror refresh bookkeeping, not worktree eligibility details, from apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:431-480. Worktrees order by prRefreshedAt then updatedAt/id, whereas this feature requires prRefreshedAt then id only. Obtain unresolved ids without a window, restrict candidates to live projects and resultPrUrl/review-pr- features, derive a usable PR number before applying limit, and document the explicit bound for the no-take candidate read. Read prNumberOfReviewFeature at apps/api/src/fleet/common/review-jobs.ts:7 and prNumberFor at apps/api/src/fleet/sync/pr-attribution.service.ts:27 unchanged, in that precedence order. The latter checks repo owner/name and GitLab host path prefixes, so malformed/foreign result URLs must not spend batch capacity. Refresh writes use updateMany restricted to the failed states, return affected row counts and stamp every attempt; this is the supplied protection against an in-flight read racing requeue. Add fleet.job-pr-refresh to apps/api/src/action-context/audit-coverage.reasons.ts and the closed EXPECTED_REASON_IDS list in apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts:14-28, preserving all other reasons.\n\nUS-004 refresh orchestration/DI: apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts:49-61 currently has ten positional dependencies, ends with CHAT_THREAD_REPOSITORY and wraps refresh in a system-writer context at :76. Its pass at :86-108 runs ticket links then thread worktrees using the same cached readers. readersFor at :120 caches one reader-construction promise per repo and increments failedRepos once; refreshWorktreeRepo at :161-193 rotates failed or missing PR reads by timestamp alone. Add a third, failure-job phase after both existing phases with FLEET_JOB_REPOSITORY as argument eleven. Reuse readersFor and mapPrState; group job rows by repo and PR and issue one read/write group per PR in this phase. An unavailable reader touches all that repo's candidate jobs; a null/404 result or thrown read touches only affected job ids and continues. A successful unchanged state is still written for fair rotation. changed requires a stored-state difference in at least one grouped job and a positive update count; checked counts PR reads, not job rows. Do not change ticket-link 404 behavior: its existing apply at :229 maps null to closed, while job/worktree 404 remains unknown. No new job-phase events, knowledge hooks, audit entries or transactions held over forge I/O. Apps/api/src/fleet/tickets/fleet-pr-state.module.ts:18 currently imports ticket, VCS, broker and thread store modules; add FleetJobsModule explicitly. Its existing export at apps/api/src/fleet/jobs/fleet-jobs.module.ts:55 already includes FLEET_JOB_REPOSITORY, so the spec's cross-module injection follows existing architecture rather than introducing an unrelated repository/service refactor. Keep module wiring tests DB-free and colocated. Apps/api/src/fleet/tickets/fleet-pr-state.refresher.spec.ts:43 constructs the class positionally and must pass an empty job stub in every existing construction, preserving previous expectations. No real forge or credential changes are needed; reuse established readers.\n\nUS-005/006 mutations, authorization and audits: apps/api/src/fleet/jobs/fleet-jobs.controller.ts:82-101 is the requeue route template with membership before key checks, @ApprovalGated, ApprovalRouteGate.run, a pending ApprovalPending response and JsonResponse.Ok success. Apps/api/src/fleet/jobs/fleet-job-route.commands.ts:12-16 declares route variants and :49 registers parsed/rechecked requeue execution through routeCommand and ActorPrincipalLoader. Add distinct dismiss/undismiss variants sharing fleet.job.dismiss, not separate permission keys and not cancel's requester exception. Extend NEW_KEY_SCOPES at apps/api/src/permissions/catalog.ts:137 and matching catalog.spec.ts list; Developer's fleet.job.* grant supplies the key. Update role-matrix.json with the same per-role cells as requeue and change role-matrix.spec.ts:224 column count 269 to 270 only once. Approval OpenAPI closed list at apps/api/src/approvals/approval-openapi.contract.spec.ts:16,:334 and booted route count at apps/api/test/integration/permissions/permission-contract.integration.spec.ts:83 go 167->168 in US-005 and 168->169 in US-006, preserving other expectations. Service cancel at apps/api/src/fleet/jobs/fleet-jobs.service.ts:244-286 demonstrates lockById, project fence, same-transaction audit and after-transaction live publishing. Implement dismiss/undismiss with row locking and state validation before idempotency; no state transition, activity feed row or runner wake is necessary. Store actor identity/type using existing actorTypeFor conventions; approved executions must attribute the requester, not the approver. A no-op preserves data, emits no audit, and should not publish a live event. withDetail at apps/api/src/fleet/jobs/fleet-jobs.service.ts:322 fills tickets, approvals and configEdit; reuse it for both responses. Extend FleetJobDto conversion at apps/api/src/fleet/jobs/dto/fleet-job.dto.ts:137 with attentionDismissedAt ISO/null in US-005; US-007 adds resolved name. Requeue at apps/api/src/fleet/jobs/fleet-jobs.service.ts:555-618 locks the same row, keeps original queuedAt, clears result fields, bumps epoch and places after commit; extend its existing extra patch to clear all five new columns without changing requeueable states, budgets, costs or flow behavior.\n\nUS-007 names and permission projection: GET detail at apps/api/src/fleet/jobs/fleet-jobs.service.ts:630-640 already resolves requester/thread labels through an optional labels repository. Apps/api/src/fleet/jobs/prisma-fleet-job-labels.repository.ts:11-16 delegates principal name resolution to readPrincipalNames, supporting users, agents and missing principals. Reuse that behavior to resolve attentionDismissedByName on detail and both dismissal mutation responses; keep it null on lists and clear it with undismiss. HomeJobView and HomeSnapshotInput at apps/api/src/home/home.types.ts:120,:190 feed the pure buildHomeView at :202; add canDismiss and optional dismissableProjectIds without changing HomeCaller. Set true only for failed-reason rows in allowed projects, false for blocked rows and missing optional input. HomeService already builds { type: 'USER', id } at apps/api/src/home/home.service.ts:21; PermissionService.canHoldKey at apps/api/src/permissions/permission.service.ts:59 accepts that principal and { projectId }, unlike can's richer principal. Deduplicate permission reads per failed-row project to avoid N+1. The HomeService unit stub at apps/api/src/home/home.service.spec.ts:9 currently has only approvalDecideScopes; add canHoldKey while retaining regression assertions. Expose canDismiss in HomeJobDto and export the spec.\n\nUS-008 home UI: apps/web/components/home/HomeNeedsYou.vue:14 currently takes needsYou/now only and its job rows at :95-108 are full-row NuxtLinks; introduce a sibling Dismiss button, never a button inside the link, with an accessible name containing jobFeatureLabel. The component owns API calls, per-row busy/held state, success/pending/error copy and dismissed emission; pages/index.vue must not acquire another composable. Apps/web/pages/index.vue:11 currently hides all rows whenever pending is true, :27 mounts HomeNeedsYou without an event, and :58 owns refresh through useAsyncData; show LoadingState only with no data and bind dismissed to existing refresh. Apps/web/composables/useFleetJobs.ts:44-85 centralizes safe apiPath requests; add typed dismiss returning FleetJobDto | ApprovalRequestSummary. Update apps/web/lib/home-types.ts:31 for canDismiss and apps/web/lib/fleet-types.ts:479 for dismissal DTO fields. Apps/web/composables/useHeldRequests.ts:41-82 is module-scoped tab state, mutated from client handlers rather than SSR setup. Use fleet.job.dismiss:<jobId> plus requestFingerprint({}); inspect pending responses with permissionKey fleet.job.dismiss. Re-read held requests through the existing approval inbox when mounted and rows change, releasing only known non-pending holds, not on a failed request lookup. Update both en.json and zh.json, including approvals.keys.fleet.job.dismiss. Existing fixed-global mounts in apps/web/tests/components/home-needs-you.spec.ts:38-52 and apps/web/tests/components/board-layout.spec.ts:83-90 need all new composable/lifecycle stubs, and the former's job fixture needs canDismiss:false; preserve existing expectations. Test home refresh retention in tests/pages/home-dashboard.spec.ts.\n\nUS-009 detail UI: apps/web/pages/[project]/fleet/jobs/[id]/index.vue:68-79 defines cancel/requeue holds; :102-108 projects real permission keys into JobViewer, :257-275 releases settled holds, :278 reloads silently with a newest-request counter, and :329-370 handles pending-vs-job mutation answers. Add distinct dismiss and undismiss hold keys, both testing pendingApproval against fleet.job.dismiss, and release them in the same live reload path. Show Dismiss for FAILED/ESCALATED/CRASHED only when undismissed and permitted; dismissed notes are readable by all viewers, with Undo only for key holders and unnamed copy when name is null. Apps/web/lib/fleet-jobs.ts:19-53 is the pure JobViewer/action-rule home. Apps/web/lib/fleet-job-labels.ts:40 preserves requester/thread labels across mutation responses; extend integration carefully without resurrecting a cleared dismissal name. Add undismiss to useFleetJobs and preserve job rendering during 202 answers. The Jobs list is actually apps/web/pages/[project]/fleet/index.vue, not a jobs/index.vue file: search locates attention selection at :110,:229 and localized attentionHint at :279. Update the corresponding English and Chinese strings, not the dashboard's unrelated attention system. Tests/pages/fleet-job-detail.spec.ts:1-95 uses the existing custom mountSfc harness, permission stubs and captured live handlers; extend these rather than adding a different mounting framework. Tests/pages/fleet-jobs-list.spec.ts covers the list.\n\nValidation and migration: use real PostgreSQL integration tests, shared createTestPrismaClient, resetDb, fixtureDb/action-context fixtures and canRunDbTests as illustrated at apps/api/test/integration/fleet/fleet-job-repository.integration.spec.ts:16-35 and home/home-api.integration.spec.ts:69-75. New SQL criteria require Postgres, not a mock engine. Approval fixtures and actual decision execution are shown in apps/api/test/integration/fleet/gated-fleet-job-routes.integration.spec.ts:19-38. Follow host testScoped for DB specs; sandbox skips are not passes and database infrastructure failures must be reported, never bypassed. Unit tests remain DB-free with vi mocks on API and Jest mountSfc on web. Generated acceptance files, if supplied later, are never edited/copied. No tests were run for this PRD-only task. Apply the additive migration before deploying API reads/writes; existing null PR state keeps jobs visible until background refresh discovers resolution. No PR-state migration backfill. Regenerate root openapi.json with bun run api:export-spec at the prescribed story boundaries, never hand-edit generated clients. Root guidance also requires generated CLI contract refresh when affected: coordinate existing generation only, without adding CLI commands or assistant tools, and never hand-edit generated code. Story workdirs/dependencies remain exactly the binding table despite root OpenAPI output. US-002 and US-003 both modify the job repository, so concurrent implementation needs careful merge coordination; later stories also share service/DTO/controller/OpenAPI files.\n\nPrincipal risks: SQL null semantics accidentally excluding never-refreshed PRs or AGENT jobs; temporal filtering of comparison rows reviving an obsolete failure; using immutable queuedAt after requeue; limiting invalid PR URLs before attribution; refresh starvation if successful unchanged/failed reads do not stamp time; stale refresh overwriting requeued jobs; duplicate audit/live emissions under simultaneous mutations; approval execution attributing the approver or bypassing key rechecks; leaking actions across projects via a cached permission decision; treating a 202 request as a FleetJobDto; disabling UI forever after rejection; clearing existing requester/thread labels on mutation answers; stale reloads restoring dismissed controls; and broadening this feature into dashboard attention, notifications or state-machine changes. The query returns at most one failure per attempt key; no application-side history scan or duplicate implementation in web is intended. Preserve all feature exclusions exactly as listed below.\n\nSecond-pass adversarial audit: re-read the complete on-disk spec and every draft criterion, then checked current refresher, query consumers, builder, requeue reset, hold storage and label preservation against source. All 108 numbered spec ACs remain in their original story and ordinal position. Preservation ledger (spec ordinal -> PRD ordinal): US-001 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15]; US-002 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7]; US-003 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10]; US-004 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12]; US-005 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12]; US-006 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15]; US-007 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8]; US-008 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15]; US-009 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14]. Qualifiers retained include state-filter still returns the job, requeued jobs' untouched refresh columns, unchanged repeated dismissals, cross-project 404s, another member seeing the cleared home count, the same approval policy, blocked-row permission denial, same-row viewer comparisons and rows retained during reload. No deprecated file-content tags were present.\n\nAll six failure-table rows are covered: missing PR by US-004:3/4; thrown PR read and continuation by US-004:5/6; unavailable reader by US-004:7/8; requeue during a read by US-003:8/10 and US-004:13; invalid mutation states by US-005:7 and US-006:6; idempotent unchanged/no-audit results by US-005:5/13 and US-006:4/5. Every story already has negative-path ACs: US-001:2/5/15, US-002:4, US-003:3/6/8/10, US-004:3-8, US-005:7-9, US-006:6-8, US-007:3/6/7, US-008:13 and US-009:2/3/6/12. No unrelated failure scenario was invented merely to pad a story. All ACs assert calls, HTTP outcomes, DTO/SQL state, events or visible UI/copy.\n\nAudit corrections: qualified dismiss/undismiss write/audit/live behavior to metadata changes only, removing the description's apparent contradiction with no-op criteria. Added explicit regression criteria for unchanged earlier refresh-phase results (US-004:14), the builder's absent optional input (US-007:9), and existing mutation label preservation (US-009:15). US-006:14 also retains the existing result-field-reset regression alongside the five new null columns. These supplement rather than replace the 108 required ACs; the two earlier failure-table additions remain. US-002 retains its historical-state and approval-count regression ACs; US-005 retains unchanged job state and repeated-dismissal anchors; US-008 retains on-screen rows during refresh. The new helper/repository methods do not replace existing PR parsers or state constants.\n\nContext/dependency audit: all spec-recommended context files are included for their story, with US-004 and US-006 using their spare fifth slot for existing module/OpenAPI wiring; only the upstream US-001 helper appears as a not-yet-existing context file. Each new file is listed only in its creating story's expectedFiles. All nine binding workdirs and dependencies are unchanged and reference existing story ids. All ten feature out-of-scope items remain verbatim and separate; there are no story-local exclusions hoisted into that list. Routing was reduced for routine existing-pattern work: US-002 and US-003 are medium/tdd-simple, US-007 and US-008 are medium with strict access-control TDD, and US-004 retains complex orchestration but uses three-session-tdd-lite because the credential readers are unchanged. Strict security TDD remains on permission checks and gated mutations/UI. This audit changed only the PRD; no runtime implementation or test execution was performed.",
+  "outOfScope": [
+    "Dismissing for one person only: a dismissal applies to everyone in the project.",
+    "Dismissing several jobs at once.",
+    "`koda` CLI commands and assistant tools for dismiss and undismiss.",
+    "Clearing a failure when a job of a different command succeeds, for example a completed RUN clearing a failed PLAN.",
+    "Showing a failure again when a closed pull request is reopened: once `prState` is `merged` or `closed` the job is no longer refreshed.",
+    "Any change to the 7-day window of the home page, or adding a window to the Jobs page filter.",
+    "Any change to the fleet dashboard's own attention list in `apps/api/src/fleet/dashboard`, which reports runners and active jobs.",
+    "Any change to notifications about failed jobs.",
+    "Activity feed rows for dismiss and undismiss; the audit log records them.",
+    "Backfilling `prState` in the migration: the refresher fills it on its next passes."
+  ],
+  "routingProfile": "native-codex-ds"
+}
