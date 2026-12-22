@@ -116,6 +116,23 @@ describeIntegration('outbox relay end to end', () => {
     expect(row).toMatchObject({ status: 'dead', attempts: 8 });
   });
 
+  it('marks an event dead without publishing once crashed attempts have used up maxAttempts', async () => {
+    const handler = vi.fn();
+    publisher.register('relay_crash', handler);
+    const crashed = { status: 'processing', owner: 'crashed-relay', leaseUntil: new Date(0), nextAttemptAt: new Date(0) };
+    const last = await outbox.record({ type: 'relay_crash', payload: { n: 'last' }, metadata: { projectId, eventId: 'crash-last' } });
+    const spent = await outbox.record({ type: 'relay_crash', payload: { n: 'spent' }, metadata: { projectId, eventId: 'crash-spent' } });
+    await prisma.client.outboxEvent.update({ where: { id: last.id }, data: { ...crashed, attempts: 7 } });
+    await prisma.client.outboxEvent.update({ where: { id: spent.id }, data: { ...crashed, attempts: 8 } });
+
+    await relay.dispatchPendingBatch();
+
+    expect(handler.mock.calls).toEqual([[{ n: 'last' }]]);
+    const statusOf = async (id: string) => (await prisma.client.outboxEvent.findUniqueOrThrow({ where: { id } })).status;
+    expect(await statusOf(last.id)).toBe('published');
+    expect(await statusOf(spent.id)).toBe('dead');
+  });
+
   it('admin retry resets a dead event so the relay delivers it again', async () => {
     const admin = new OutboxAdminService(module.get(PrismaOutboxRepository), mockAuditRecorder);
     const handler = vi.fn();
@@ -128,6 +145,6 @@ describeIntegration('outbox relay end to end', () => {
 
     expect(handler).toHaveBeenCalledTimes(1);
     const row = await prisma.client.outboxEvent.findUniqueOrThrow({ where: { id: record.id } });
-    expect(row).toMatchObject({ status: 'published', attempts: 0, lastError: null });
+    expect(row).toMatchObject({ status: 'published', attempts: 1, lastError: null });
   });
 });

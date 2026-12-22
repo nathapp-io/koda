@@ -23,12 +23,20 @@ describe('outboxConfig', () => {
     const cfg: IOutboxConfig = outboxConfig();
     expect(cfg.relay).toMatchObject({
       pollIntervalMs: 1000,
-      batchSize: 20,
+      batchSize: 16,
       leaseMs: 30000,
       maxAttempts: 8,
       backoffBaseMs: 2000,
       backoffCapMs: 300000,
     });
+  });
+
+  // A claim counts an attempt for every row it takes, but a cycle whose publishes all time out reaches only
+  // the first few. The batch must be small enough that every claimed row is tried before its attempts run out.
+  it('keeps the batch small enough that hanging handlers cannot exhaust an untried event', () => {
+    const { relay } = outboxConfig();
+    const triedPerCycle = Math.floor((relay.leaseMs - relay.publishTimeoutMs) / relay.publishTimeoutMs);
+    expect(relay.batchSize).toBeLessThanOrEqual(triedPerCycle * relay.maxAttempts);
   });
 
   // nestjs-outbox 4.8 bounds each publish and stops a cycle once elapsed + publishTimeoutMs would

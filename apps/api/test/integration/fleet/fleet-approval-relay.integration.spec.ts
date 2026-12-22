@@ -488,9 +488,10 @@ describeIntegration('fleet approval relay (S1.5 2a, PG)', () => {
     const claimed = await store.claimBatch(50, 1, new Date(Date.now() - 1_000), 'legacy-claim');
     expect(claimed.map((r) => r.id)).toContain(legacy.id);
 
-    // Publishing it finds no handler: the relay records success and the row is done.
+    // Publishing it finds no handler: the relay records success and the row is done. Two attempts: the claim above,
+    // whose 1 ms lease has expired, and the relay's own claim (#726).
     await app.get(OutboxRelay, { strict: false }).dispatchPendingBatch();
-    expect(await prisma.outboxEvent.findUniqueOrThrow({ where: { id: legacy.id } })).toMatchObject({ status: 'published', attempts: 0 });
+    expect(await prisma.outboxEvent.findUniqueOrThrow({ where: { id: legacy.id } })).toMatchObject({ status: 'published', attempts: 2 });
     expect(await prisma.notification.count({ where: { sourceId: requestId } })).toBe(0);
   });
 

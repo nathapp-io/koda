@@ -19,7 +19,9 @@ import { createRequire } from 'node:module'
 import { sanitizeHtmlFragment } from '../../lib/markdown'
 import { renderThreadMarkdown } from '../../lib/thread-markdown'
 import {
+  B1_QUOTED_ATTRIBUTE_ESCAPED_HTML,
   B1_QUOTED_ATTRIBUTE_HTML,
+  B1_QUOTED_ATTRIBUTE_TEXT_NODE_ESCAPED_HTML,
   B1_QUOTED_ATTRIBUTE_TEXT_NODE_HTML,
 } from '../fixtures/b1-quoted-attribute'
 
@@ -53,14 +55,14 @@ check('assistant replies preserve single newlines and fenced code in both thread
 
 // ── the fixture the jest double stands in for ────────────────────────────────────────────────
 
-for (const [label, html] of [
-  ['quoted attribute', B1_QUOTED_ATTRIBUTE_HTML],
-  ['text node', B1_QUOTED_ATTRIBUTE_TEXT_NODE_HTML],
+for (const [label, html, escaped] of [
+  ['quoted attribute', B1_QUOTED_ATTRIBUTE_HTML, B1_QUOTED_ATTRIBUTE_ESCAPED_HTML],
+  ['text node', B1_QUOTED_ATTRIBUTE_TEXT_NODE_HTML, B1_QUOTED_ATTRIBUTE_TEXT_NODE_ESCAPED_HTML],
 ] as const) {
-  check(`the production sanitizer returns the ${label} B1 fixture byte for byte`, () => {
+  check(`the production sanitizer returns the escaped ${label} B1 fixture byte for byte`, () => {
     assert.equal(
       sanitizeHtmlFragment(html),
-      html,
+      escaped,
       'isomorphic-dompurify changed these bytes — tests/lib/thread-markdown.spec.ts doubles a sanitizer that no longer behaves like the real one',
     )
   })

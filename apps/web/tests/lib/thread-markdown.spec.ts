@@ -81,7 +81,9 @@ jest.mock('isomorphic-dompurify', () => {
 
 import { renderThreadMarkdown } from '../../lib/thread-markdown'
 import {
+  B1_QUOTED_ATTRIBUTE_ESCAPED_HTML,
   B1_QUOTED_ATTRIBUTE_HTML,
+  B1_QUOTED_ATTRIBUTE_TEXT_NODE_ESCAPED_HTML,
   B1_QUOTED_ATTRIBUTE_TEXT_NODE_HTML,
 } from '../fixtures/b1-quoted-attribute'
 import DOMPurify from 'isomorphic-dompurify'
@@ -274,11 +276,9 @@ describe('US-006 AC1-AC8: renderThreadMarkdown links koda ticket and job paths',
 // ── B1 (branch review): the linkifier must not re-open markup it only meant to read ───────────
 //
 // The linkifier runs on the sanitizer's output string. `>` inside a *quoted attribute value* is
-// data, never the end of the tag, and isomorphic-dompurify 2.36.0 (the production sanitizer)
-// hands those bytes back unchanged — it escapes `&` and `"` in an attribute value, never `<`/`>`:
-//
-//   $ node -e "const DP = require('isomorphic-dompurify'); console.log(DP.sanitize('<span title=\"> /sandbox/tickets/SB-3 <svg onload=alert(1)>\">hello</span>'))"
-//   <span title="> /sandbox/tickets/SB-3 <svg onload=alert(1)>">hello</span>
+// data, never the end of the tag. A browser without the 2025 HTML serialization change hands those
+// characters back raw; the server-side sanitizer (parse5 8.1.1 and later) and newer browsers escape
+// them as `&lt;`/`&gt;`. The cases below run on both forms.
 //
 // Splitting the string at the first `>` after `<` therefore read that attribute value as text,
 // re-linked the path inside it and turned `<svg onload=alert(1)>` into a real element. jest
@@ -286,28 +286,26 @@ describe('US-006 AC1-AC8: renderThreadMarkdown links koda ticket and job paths',
 // does not transform — every spec here replaces it, as tests/lib/markdown.spec.ts explains), so
 // the double answers these inputs with exactly the bytes the real sanitizer returns.
 //
-// The two byte strings are the shared fixture `tests/fixtures/b1-quoted-attribute.ts`: the cases
-// below drive the linkifier with the double, and `bun run test` additionally runs
-// `tests/harness/thread-markdown-real-sanitizer.ts`, which feeds those same bytes to the real
-// marked + isomorphic-dompurify stack, asserts the sanitizer really returns them, and parses the
-// result with a real HTML parser. That harness is where the equivalence claimed here is verified;
-// jest cannot execute the production sanitizer at all.
-const REAL_SANITIZER_ATTACK_OUTPUT = B1_QUOTED_ATTRIBUTE_HTML
-const REAL_SANITIZER_TEXT_NODE_OUTPUT = B1_QUOTED_ATTRIBUTE_TEXT_NODE_HTML
-
-describe('B1: a `>` inside a quoted attribute value is not a tag boundary', () => {
+// The byte strings are the shared fixture `tests/fixtures/b1-quoted-attribute.ts`. `bun run test`
+// additionally runs `tests/harness/thread-markdown-real-sanitizer.ts`, which feeds the raw form to the
+// real marked + isomorphic-dompurify stack, asserts the sanitizer returns the escaped form, and parses
+// the result with a real HTML parser; jest cannot execute the production sanitizer at all.
+describe.each([
+  ['raw', B1_QUOTED_ATTRIBUTE_HTML, B1_QUOTED_ATTRIBUTE_TEXT_NODE_HTML],
+  ['escaped', B1_QUOTED_ATTRIBUTE_ESCAPED_HTML, B1_QUOTED_ATTRIBUTE_TEXT_NODE_ESCAPED_HTML],
+])('B1: a `>` inside a quoted attribute value is not a tag boundary (%s)', (_form, attackOutput, textNodeOutput) => {
   test('the sanitizer double hands the linkifier exactly what the real sanitizer returns', () => {
     // No slug: the output is `renderMarkdownOrEscape`'s, byte for byte — the linkifier's input.
-    expect(renderThreadMarkdown(REAL_SANITIZER_ATTACK_OUTPUT)).toBe(REAL_SANITIZER_ATTACK_OUTPUT)
-    expect(renderThreadMarkdown(REAL_SANITIZER_TEXT_NODE_OUTPUT)).toBe(REAL_SANITIZER_TEXT_NODE_OUTPUT)
+    expect(renderThreadMarkdown(attackOutput)).toBe(attackOutput)
+    expect(renderThreadMarkdown(textNodeOutput)).toBe(textNodeOutput)
   })
 
   test('an attribute value holding a `>` and a tag-like string stays an attribute value', () => {
-    const html = renderThreadMarkdown(REAL_SANITIZER_ATTACK_OUTPUT, 'sandbox')
+    const html = renderThreadMarkdown(attackOutput, 'sandbox')
 
     // The path in this input sits in an attribute, not a text node, so nothing is linked and the
     // output is the sanitizer's own bytes.
-    expect(html).toBe(REAL_SANITIZER_ATTACK_OUTPUT)
+    expect(html).toBe(attackOutput)
 
     const tree = treeOf(html)
 
@@ -321,7 +319,7 @@ describe('B1: a `>` inside a quoted attribute value is not a tag boundary', () =
   })
 
   test('a path in a real text node is still linked when an earlier attribute holds a `>`', () => {
-    const html = renderThreadMarkdown(REAL_SANITIZER_TEXT_NODE_OUTPUT, 'sandbox')
+    const html = renderThreadMarkdown(textNodeOutput, 'sandbox')
     const tree = treeOf(html)
 
     expect(elementsOfTree(tree, 'svg')).toEqual([])
