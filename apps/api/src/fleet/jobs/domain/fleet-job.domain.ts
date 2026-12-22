@@ -240,6 +240,15 @@ export interface FleetJobRecord {
   resultBranch: string | null;
   resultSha: string | null;
   resultPrUrl: string | null;
+  /** attention-resolved-failures US-001: the pull request state the refresher last read (open | merged | closed); null when never read. */
+  prState?: string | null;
+  /** US-001: when the refresher last read this job's pull request. */
+  prRefreshedAt?: Date | null;
+  /** US-001: when someone dismissed this failure; null while it still needs attention. */
+  attentionDismissedAt?: Date | null;
+  /** US-001: who dismissed it — a User or an Agent id, and which. */
+  attentionDismissedById?: string | null;
+  attentionDismissedByType?: string | null;
   wipPush: string | null;
   stories: FleetJobStory[] | null;
   storiesTruncated: boolean;
@@ -326,6 +335,8 @@ type Mutable =
   | 'currentPhase' | 'costSpentUsd' | 'costCarriedUsd' | 'firstStartedAt' | 'cancelReason' | 'lastHeartbeatAt'
   | 'finishResult' | 'escalationReason' | 'exitCode' | 'workflow'
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'
+  // attention-resolved-failures US-001: the PR state the refresher writes, and the dismissal US-005/US-006 write and undo.
+  | 'prState' | 'prRefreshedAt' | 'attentionDismissedAt' | 'attentionDismissedById' | 'attentionDismissedByType'
   | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId';
 
 /** Columns a transition, snapshot or requeue may change. `bumpEpoch` adds one to leaseEpoch (plan D4). */

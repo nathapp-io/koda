@@ -124,6 +124,21 @@ describeIntegration('PrismaFleetJobRepository (PG)', () => {
     expect((await repo.update(job.id, { workflow: null })).workflow).toBeNull();
   });
 
+  it('US-001: stores the pull request and dismissal columns through the job patch', async () => {
+    const job = await repo.createJob({ ...base, feature: 'attention-columns' });
+    expect(job).toEqual(expect.objectContaining({
+      prState: null, prRefreshedAt: null, attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
+    }));
+    const at = new Date('2026-10-01T12:00:00.000Z');
+    const patched = await repo.update(job.id, {
+      prState: 'open', prRefreshedAt: at, attentionDismissedAt: at, attentionDismissedById: userId, attentionDismissedByType: 'USER',
+    });
+    expect(patched).toEqual(expect.objectContaining({
+      prState: 'open', prRefreshedAt: at, attentionDismissedAt: at, attentionDismissedById: userId, attentionDismissedByType: 'USER',
+    }));
+    expect(await repo.findById(job.id)).toEqual(expect.objectContaining({ prState: 'open', attentionDismissedAt: at }));
+  });
+
   it('US-003 AC-9: stores the handoff record on a job and reads it back', async () => {
     const job = await repo.createJob({ ...base, feature: 'handoff-job', handoff: handoffRecord });
     expect((await repo.findById(job.id))?.handoff).toEqual(handoffRecord);
