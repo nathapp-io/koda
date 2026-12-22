@@ -3,7 +3,7 @@
   "feature": "attention-resolved-failures",
   "branchName": "feat/attention-resolved-failures",
   "createdAt": "2026-12-22T06:44:13.834Z",
-  "updatedAt": "2026-12-22T07:21:45.933Z",
+  "updatedAt": "2026-12-22T07:34:24.939Z",
   "userStories": [
     {
       "id": "US-001",
@@ -457,14 +457,17 @@
         "US-001",
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New access-controlled approval-gated mutation spans permission inventories, transaction locks, actor attribution, audit atomicity and post-commit events."
+        "reasoning": "New access-controlled approval-gated mutation spans permission inventories, transaction locks, actor attribution, audit atomicity and post-commit events.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/fleet-jobs.controller.ts",
@@ -549,7 +552,8 @@
         },
         "costUsd": 0.000064764,
         "decidedAt": "2026-12-22T06:47:04.832Z"
-      }
+      },
+      "storyGitRef": "fcef680b36f55954ae0a266f0ec6d7cdffc55c71"
     },
     {
       "id": "US-006",
