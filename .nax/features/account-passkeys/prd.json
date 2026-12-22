@@ -3,7 +3,7 @@
   "feature": "account-passkeys",
   "branchName": "feat/account-passkeys",
   "createdAt": "2026-12-22T11:53:37.441Z",
-  "updatedAt": "2026-12-22T12:35:17.320Z",
+  "updatedAt": "2026-12-22T12:44:51.845Z",
   "userStories": [
     {
       "id": "US-001",
@@ -396,14 +396,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Registration joins challenge ownership, library verification, per-user capacity locking, session revalidation and transactional audit."
+        "reasoning": "Registration joins challenge ownership, library verification, per-user capacity locking, session revalidation and transactional audit.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/auth.service.ts",
@@ -473,7 +476,8 @@
         },
         "costUsd": 0.000069132,
         "decidedAt": "2026-12-22T12:11:27.642Z"
-      }
+      },
+      "storyGitRef": "db6ec629e604bdfa6c469d14df71d6c4b2947904"
     },
     {
       "id": "US-005",
