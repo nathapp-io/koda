@@ -8,13 +8,15 @@ import { PasskeyStoreModule } from './passkey-store.module';
 import { AuthSessionsModule } from '../sessions/auth-sessions.module';
 import { PasskeyRegistrationService } from './passkey-registration.service';
 import { PASSKEY_CEREMONY } from './passkey-ceremony';
+import { PasskeyLoginController } from './passkey-login.controller';
+import { PasskeySignInService } from './passkey-sign-in.service';
 import { PasskeysController } from './passkeys.controller';
 import { SimpleWebAuthnCeremony } from './simple-webauthn.ceremony';
 
 @Module({
   imports: [PasskeyStoreModule, TwoFactorModule, TwoFactorStoreModule, AuthRepositoryModule, AuthSessionsModule],
-  controllers: [PasskeysController],
-  providers: [PasskeyRegistrationService, PasskeysAvailableGuard, TwoFactorWhenEnabledGuard, { provide: PASSKEY_CEREMONY, useClass: SimpleWebAuthnCeremony }],
-  exports: [PASSKEY_CEREMONY],
+  controllers: [PasskeysController, PasskeyLoginController],
+  providers: [PasskeyRegistrationService, PasskeySignInService, PasskeysAvailableGuard, TwoFactorWhenEnabledGuard, { provide: PASSKEY_CEREMONY, useClass: SimpleWebAuthnCeremony }],
+  exports: [PASSKEY_CEREMONY, PasskeySignInService],
 })
 export class PasskeysModule {}

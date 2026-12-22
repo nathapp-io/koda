@@ -9,6 +9,8 @@ import { SimpleWebAuthnCeremony } from './simple-webauthn.ceremony';
 import { PasskeysAvailableGuard } from './passkeys-available.guard';
 import { TwoFactorWhenEnabledGuard } from './two-factor-when-enabled.guard';
 import { PasskeysController } from './passkeys.controller';
+import { PasskeyLoginController } from './passkey-login.controller';
+import { PasskeySignInService } from './passkey-sign-in.service';
 import { PasskeysModule } from './passkeys.module';
 
 describe('passkey modules wiring', () => {
@@ -33,6 +35,8 @@ describe('passkey modules wiring', () => {
     expect(mod.get(PasskeysAvailableGuard)).toBeInstanceOf(PasskeysAvailableGuard);
     expect(mod.get(TwoFactorWhenEnabledGuard)).toBeInstanceOf(TwoFactorWhenEnabledGuard);
     expect(mod.get(PASSKEY_CEREMONY)).toBeInstanceOf(SimpleWebAuthnCeremony);
+    expect(mod.get(PasskeyLoginController)).toBeInstanceOf(PasskeyLoginController);
+    expect(mod.get(PasskeySignInService)).toBeInstanceOf(PasskeySignInService);
     await mod.close();
   });
 

@@ -20,6 +20,14 @@ export interface PasskeyRow {
   lastUsedAt: Date | null;
 }
 
+/** A passkey as the sign-in check reads it; `counter` is the snapshot US-007 conditions its update on. */
+export interface StoredPasskey {
+  id: string;
+  userId: string;
+  publicKey: string;
+  counter: number;
+}
+
 export interface NewPasskey {
   userId: string;
   credentialId: string;
@@ -112,6 +120,14 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
   async credentialIdsOf(userId: string): Promise<string[]> {
     const rows = await this.db.passkey.findMany({ where: { userId }, select: { credentialId: true }, orderBy: { createdAt: 'asc' } });
     return rows.map((r) => r.credentialId);
+  }
+
+  async findByCredentialId(credentialId: string): Promise<StoredPasskey | null> {
+    const row = await this.db.passkey.findUnique({
+      where: { credentialId },
+      select: { id: true, userId: true, publicKey: true, counter: true },
+    });
+    return row === null ? null : { id: row.id, userId: row.userId, publicKey: row.publicKey, counter: Number(row.counter) };
   }
 
   countByUser(userId: string): Promise<number> {

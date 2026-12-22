@@ -1519,6 +1519,24 @@
         ]
       }
     },
+    "/api/auth/login/passkey/options": {
+      "post": {
+        "operationId": "PasskeyLoginController_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The challenge id and the WebAuthn request options"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Start a passkey sign-in (no account named)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",

@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
-import { type ChallengeOwner, type NewPasskey, type PasskeyRow, PrismaPasskeyRepository } from './prisma-passkey.repository';
+import { type ChallengeOwner, type NewPasskey, type PasskeyRow, PrismaPasskeyRepository, type StoredPasskey } from './prisma-passkey.repository';
 
-export type { ChallengeOwner, NewPasskey, PasskeyRow } from './prisma-passkey.repository';
+export type { ChallengeOwner, NewPasskey, PasskeyRow, StoredPasskey } from './prisma-passkey.repository';
 
 /** How long a passkey challenge lives. */
 /** The most passkeys one account holds. */
@@ -32,6 +32,11 @@ export class PasskeyStore {
   /** Credential ids of the account's passkeys, oldest first (the registration exclusion list). */
   credentialIdsOf(userId: string): Promise<string[]> {
     return this.repo.credentialIdsOf(userId);
+  }
+
+  /** The passkey with this credential id, or null. */
+  findByCredentialId(credentialId: string): Promise<StoredPasskey | null> {
+    return this.repo.findByCredentialId(credentialId);
   }
 
   countByUser(userId: string): Promise<number> {

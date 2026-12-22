@@ -300,6 +300,16 @@ describeIntegration('API Integration Tests', () => {
       } finally { await local.close(); }
     });
 
+    it('POST /api/auth/login/passkey/options — public, 200 with challengeId and options', async () => {
+      const local = await bootWith('https://koda.example.test');
+      try {
+        const res = await request(local.getHttpServer()).post('/api/auth/login/passkey/options').expect(200);
+        const body = data<{ challengeId: string; options: { challenge: string } }>(res);
+        expect(typeof body.challengeId).toBe('string');
+        expect(body.options.challenge).toBeTruthy();
+      } finally { await local.close(); }
+    });
+
     it('POST /api/auth/passkeys/options — 503 without WEB_PUBLIC_URL', async () => {
       const local = await bootWith(undefined, true);
       try {
