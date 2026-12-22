@@ -3,7 +3,7 @@
   "feature": "account-passkeys",
   "branchName": "feat/account-passkeys",
   "createdAt": "2026-12-22T11:53:37.441Z",
-  "updatedAt": "2026-12-22T13:28:55.104Z",
+  "updatedAt": "2026-12-22T13:40:54.170Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1229,14 +1229,17 @@
       "dependencies": [
         "US-010"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard settings/list composition, but credential-management visibility and origin gating require the security override."
+        "reasoning": "Standard settings/list composition, but credential-management visibility and origin gating require the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/settings/account.vue",
@@ -1325,7 +1328,8 @@
         },
         "costUsd": 0.000056070000000000004,
         "decidedAt": "2026-12-22T12:11:27.642Z"
-      }
+      },
+      "storyGitRef": "86c2b03bff9b9618fc14845c1b36d0ad887ccacb"
     },
     {
       "id": "US-012",
