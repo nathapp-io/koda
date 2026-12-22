@@ -3,7 +3,7 @@
   "feature": "attention-resolved-failures",
   "branchName": "feat/attention-resolved-failures",
   "createdAt": "2026-12-22T06:44:13.834Z",
-  "updatedAt": "2026-12-22T06:58:46.483Z",
+  "updatedAt": "2026-12-22T07:07:24.388Z",
   "userStories": [
     {
       "id": "US-001",
@@ -135,14 +135,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Two existing repositories replace only their failure predicates with the upstream helper; existing approval unions, pagination and historical state filters remain in place."
+        "reasoning": "Two existing repositories replace only their failure predicates with the upstream helper; existing approval unions, pagination and historical state filters remain in place.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/attention-failures.query.ts",
@@ -201,7 +204,8 @@
         },
         "costUsd": 0.000049812000000000004,
         "decidedAt": "2026-12-22T06:47:04.832Z"
-      }
+      },
+      "storyGitRef": "e02c4af0a075b84f15ef5a5eff4284103fb43587"
     },
     {
       "id": "US-003",
