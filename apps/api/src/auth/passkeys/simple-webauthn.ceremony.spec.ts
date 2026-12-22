@@ -71,7 +71,8 @@ describe('SimpleWebAuthnCeremony sign-in', () => {
   async function registered() {
     const auth = new SoftwareAuthenticator(rp.origin);
     const { result } = await register(auth);
-    return { auth, publicKey: result!.publicKey };
+    if (result === null) throw new Error('registration did not verify');
+    return { auth, publicKey: result.publicKey };
   }
 
   it('AC-8: reports the answer counter with the registered public key', async () => {
