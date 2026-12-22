@@ -5,6 +5,30 @@
  * and declares a `zod ^3.24.0` peer. This keeps the same vee-validate `TypedSchema` contract against
  * the Zod 4 API: `parse` turns issues into vee-validate paths, `cast` merges the schema's defaults and
  * `describe` reports whether a path is optional.
+ *
+ * Adapted from `@vee-validate/zod` 4.15.1 (https://github.com/logaretm/vee-validate), under this license:
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) Abdelrahman Awad <logaretm1@gmail.com>
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
  */
 import * as z from 'zod'
 import type { TypedSchema, TypedSchemaError } from 'vee-validate'
@@ -94,7 +118,8 @@ function processIssues(issues: readonly z.core.$ZodIssue[], errors: Record<strin
   issues.forEach((issue) => {
     const path = normalizeFormPath(issue.path.map(String).join('.'))
     if (issue.code === 'invalid_union') {
-      processIssues(issue.errors.flat(), errors)
+      // Zod 4 reports a union's own issues relative to the union, so they need its path in front.
+      processIssues(issue.errors.flat().map(inner => ({ ...inner, path: [...issue.path, ...inner.path] })), errors)
       if (!path) return
     }
     const bucket = errors[path] ?? (errors[path] = { errors: [], path })
