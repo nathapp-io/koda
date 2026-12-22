@@ -96,5 +96,17 @@ export class FleetFlowTicker implements OnModuleInit, OnModuleDestroy {
     if (!reachedShortPage) {
       this.logger.warn(`Flow tick reached its ${PAGE_SIZE * MAX_PAGES}-flow limit; remaining flows wait for the next tick`);
     }
+    await this.cancelOrphanedJobs(now);
+  }
+
+  /** #730: one bounded page per tick; a cancelled job leaves the list, so the next tick takes the rest. */
+  private async cancelOrphanedJobs(now: Date): Promise<void> {
+    for (const job of await this.steps.listOrphanedJobs(PAGE_SIZE)) {
+      try {
+        await runAsSystem('flow', () => this.engine.cancelOrphanedJob(job, now));
+      } catch (error) {
+        this.logger.error(`Job ${job.id} of stopped flow ${job.flowId} failed to cancel: ${messageOf(error)}`);
+      }
+    }
   }
 }

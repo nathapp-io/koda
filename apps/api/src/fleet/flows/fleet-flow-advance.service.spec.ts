@@ -1124,6 +1124,24 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     expect(h.wrote()).toBe(false);
   });
 
+  it('#730: cancels an orphaned job in a transaction and publishes after the commit', async () => {
+    const h = build();
+    await h.service.cancelOrphanedJob({ id: 'j1', flowId: 'flow-1', projectId: 'project-1' }, NOW);
+    // The mocks assert the transaction themselves: cancel inside it, publish outside it.
+    expect(h.jobs.cancelDispatchedForFlowStop).toHaveBeenCalledExactlyOnceWith('flow-1', 'j1', NOW);
+    expect(h.audit.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      key: 'system.flow.advance', resourceType: 'fleet-job', resourceId: 'j1', projectId: 'project-1',
+    }));
+    expect(h.jobs.publishCancellation).toHaveBeenCalledExactlyOnceWith(CANCELLED_J1);
+  });
+
+  it('#730: records nothing when the job ended before its lock was taken', async () => {
+    const h = build();
+    h.jobs.cancelDispatchedForFlowStop.mockResolvedValue({ cancelled: [], requested: [], live: [], wake: [] });
+    await h.service.cancelOrphanedJob({ id: 'j1', flowId: 'flow-1', projectId: 'project-1' }, NOW);
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
   it('#721: records the step and cancels nothing when the flow is still live', async () => {
     const h = build();
     await h.service.advance('flow-1', NOW);

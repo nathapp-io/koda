@@ -45,6 +45,13 @@ export interface MarkFlowStepData {
   prNumber?: number;
 }
 
+/** #730: a live step job whose flow has already stopped. */
+export interface OrphanedFlowJob {
+  id: string;
+  flowId: string;
+  projectId: string;
+}
+
 export interface IFleetFlowStepRepository {
   setSpent(flowId: string, spentUsd: string): Promise<void>;
   creatorAccess(ref: PrincipalRef): Promise<CreatorAccess>;
@@ -54,6 +61,8 @@ export interface IFleetFlowStepRepository {
   markFeatureState(featureId: string, state: string): Promise<void>;
   setFlowState(flowId: string, state: string): Promise<void>;
   listAdvanceable(limit: number, afterId: string | null): Promise<AdvanceableFlow[]>;
+  /** #730: live jobs of stopped flows that nobody asked to cancel yet. UPLOADING is left alone, as a flow stop does. */
+  listOrphanedJobs(limit: number): Promise<OrphanedFlowJob[]>;
   latestJob(flowId: string): Promise<FleetJobRecord | null>;
   listFlowJobs(flowId: string, limit: number): Promise<{ jobs: FlowJobRow[]; truncated: boolean }>;
   /**

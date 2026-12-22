@@ -4,9 +4,11 @@ import { Prisma, PrismaClient, type FleetJob as FleetJobRow } from '../../genera
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { agentInputOf, agentResultOf, fixOutcomeOf, type FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import type { PrincipalRef } from '../../permissions/permissions.types';
+import { FleetJobState } from '../../common/enums';
+import { FleetFlowState } from './flow-states';
 import type { FlowStep } from './flow-steps';
 import type { FlowQuestion } from './flow-calls';
-import type { AdvanceableFlow, CreatorAccess, FlowJobRow, IFleetFlowStepRepository, LatestFlowJob, MarkFlowStepData } from './domain/fleet-flow-step.domain';
+import type { AdvanceableFlow, CreatorAccess, FlowJobRow, IFleetFlowStepRepository, LatestFlowJob, MarkFlowStepData, OrphanedFlowJob } from './domain/fleet-flow-step.domain';
 
 @Injectable()
 export class PrismaFleetFlowStepRepository implements IFleetFlowStepRepository {
@@ -72,6 +74,20 @@ export class PrismaFleetFlowStepRepository implements IFleetFlowStepRepository {
        LIMIT ${limit}
     `);
     return rows.map((row) => ({ ...row, createdByType: row.createdByType as AdvanceableFlow['createdByType'] }));
+  }
+
+  async listOrphanedJobs(limit: number): Promise<OrphanedFlowJob[]> {
+    const rows = await this.db.fleetJob.findMany({
+      where: {
+        state: { in: [FleetJobState.QUEUED, FleetJobState.ASSIGNED, FleetJobState.RUNNING] },
+        cancelRequestedAt: null,
+        flow: { is: { state: FleetFlowState.STOPPED } },
+      },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true, flowId: true, projectId: true },
+    });
+    return rows.flatMap(({ id, flowId, projectId }) => (flowId === null ? [] : [{ id, flowId, projectId }]));
   }
 
   async latestJob(flowId: string): Promise<FleetJobRecord | null> {

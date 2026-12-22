@@ -19,7 +19,7 @@ import { ThreadsService } from '../threads/threads.service';
 import { FLEET_FLOW_REPOSITORY, type FleetFlowFeatureRecord, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
 import { groupFindingsByFeature, nextFlowFeature } from './flow-features';
 import {
-  FLEET_FLOW_STEP_REPOSITORY, type IFleetFlowStepRepository, type LatestFlowJob,
+  FLEET_FLOW_STEP_REPOSITORY, type IFleetFlowStepRepository, type LatestFlowJob, type OrphanedFlowJob,
 } from './domain/fleet-flow-step.domain';
 import { decideFlowStep, type ApplyCallsAction, type ApplyPrdEditsAction, type ApplyRulingsAction, type FlowJobView, type FlowStepAction, type FlowStopReason, type FlowStepInput } from './flow-step-decision';
 import { FleetFlowCallsService, type FleetFlowCallsTarget } from './fleet-flow-calls.service';
@@ -188,6 +188,26 @@ export class FleetFlowAdvanceService {
       return this.jobs.cancelDispatchedForFlowStop(flow.id, jobId, now);
     });
     if (cancellation) this.jobs.publishCancellation(cancellation);
+  }
+
+  /**
+   * #730: ends a live job whose flow has stopped. It is left behind when the process dies, or the record
+   * transaction fails, between a dispatch and its record. STOPPED is final, so the flow needs no lock; the job is
+   * read again under its own lock, so one that finished or was cancelled meanwhile is skipped. No other entry
+   * covers this write, unlike a flow stop, so a cancelled job gets its own.
+   */
+  async cancelOrphanedJob(job: OrphanedFlowJob, now: Date): Promise<void> {
+    const cancellation = await this.txManager.run(async () => {
+      const result = await this.jobs.cancelDispatchedForFlowStop(job.flowId, job.id, now);
+      if (result.cancelled.length + result.requested.length > 0) {
+        await this.audit.record({
+          key: 'system.flow.advance', resourceType: 'fleet-job', resourceId: job.id, projectId: job.projectId,
+          summary: `cancelled a job left by stopped flow ${job.flowId}`,
+        });
+      }
+      return result;
+    });
+    this.jobs.publishCancellation(cancellation);
   }
 
   /**

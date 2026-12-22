@@ -16,16 +16,22 @@ describe('FleetFlowTicker', () => {
   let ticker: FleetFlowTicker;
   let Ticker: typeof FleetFlowTicker;
   const cfg = testFleetConfig({ flowTickMs: 1234 });
-  const steps = { listAdvanceable: vi.fn<IFleetFlowStepRepository['listAdvanceable']>() };
+  const steps = {
+    listAdvanceable: vi.fn<IFleetFlowStepRepository['listAdvanceable']>(),
+    listOrphanedJobs: vi.fn<IFleetFlowStepRepository['listOrphanedJobs']>(),
+  };
   const engine = {
     advance: vi.fn<FleetFlowAdvanceService['advance']>(),
     stopFailedFlow: vi.fn<FleetFlowAdvanceService['stopFailedFlow']>(),
+    cancelOrphanedJob: vi.fn<FleetFlowAdvanceService['cancelOrphanedJob']>(),
   };
 
   beforeEach(async () => {
     vi.useFakeTimers();
     steps.listAdvanceable.mockReset().mockResolvedValue([]);
+    steps.listOrphanedJobs.mockReset().mockResolvedValue([]);
     engine.advance.mockReset().mockResolvedValue(undefined);
+    engine.cancelOrphanedJob.mockReset().mockResolvedValue(undefined);
     engine.stopFailedFlow.mockReset().mockResolvedValue(true);
     cfg.sweepEnabled = false;
     Ticker = (await import('./fleet-flow.ticker')).FleetFlowTicker;
@@ -118,6 +124,22 @@ describe('FleetFlowTicker', () => {
     expect(engine.advance.mock.calls).toEqual([['bad-flow', NOW], ['next-flow', NOW]]);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('bad-flow'));
     expect(error).toHaveBeenCalledWith(expect.stringContaining('broken'));
+  });
+
+  it('#730: cancels each orphaned job as SYSTEM flow, and one failure does not stop the rest', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockClear();
+    const orphans = [{ id: 'j1', flowId: 'f1', projectId: 'p1' }, { id: 'j2', flowId: 'f2', projectId: 'p1' }];
+    steps.listOrphanedJobs.mockResolvedValue(orphans);
+    const actors: unknown[] = [];
+    engine.cancelOrphanedJob.mockImplementation(async (job) => {
+      actors.push(currentContext()?.actor);
+      if (job.id === 'j1') throw new Error('locked');
+    });
+    await ticker.tick(NOW);
+    expect(steps.listOrphanedJobs.mock.calls).toEqual([[50]]);
+    expect(engine.cancelOrphanedJob.mock.calls).toEqual(orphans.map((job) => [job, NOW]));
+    expect(actors).toEqual([{ type: 'SYSTEM', id: 'flow' }, { type: 'SYSTEM', id: 'flow' }]);
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/j1.*f1.*locked/));
   });
 
   it('AC-12: a concurrent poll returns immediately; a later poll runs again', async () => {
