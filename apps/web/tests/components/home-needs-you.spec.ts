@@ -185,21 +185,34 @@ describe('HomeNeedsYou', () => {
     app.unmount()
   })
 
-  test('AC-12/14: a rejected hold is released on mount and row changes', async () => {
+  test('AC-12/14: rejected held requests release on mount and on a later rows change', async () => {
     const request = ref<{ requestId: string; fingerprint: string } | null>({ requestId: 'req-old', fingerprint: '{}' })
     const held = { held: () => request.value, hold: jest.fn(), release: () => { request.value = null } }
+    let lookup: Promise<{ id: string; status: string }> = Promise.resolve({ id: 'req-old', status: 'pending' })
+    const get = jest.fn(() => lookup)
     const data = fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true }] })
     const app = mount(data, {
       useFleetJobs: () => ({ dismiss: async () => ({}) }),
       useHeldRequests: () => held,
-      useApprovalInbox: () => ({ get: async () => ({ id: 'req-old', status: 'rejected' }) }),
+      useApprovalInbox: () => ({ get }),
     })
     await new Promise(resolve => setImmediate(resolve))
     await Vue.nextTick()
-    const button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
-    expect(button?.props.disabled).toBe(false)
+    let button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
+    expect(button?.props.disabled).toBe(true)
+    expect(get).toHaveBeenCalledTimes(1)
+
+    let resolveRejected!: (value: { id: string; status: string }) => void
+    lookup = new Promise(resolve => { resolveRejected = resolve })
     app.setProps({ needsYou: fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true, feature: 'new-feature' }] }) })
+    await Vue.nextTick()
+    expect(get).toHaveBeenCalledTimes(2)
+    button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
+    expect(button?.props.disabled).toBe(true)
+    resolveRejected({ id: 'req-old', status: 'rejected' })
     await new Promise(resolve => setImmediate(resolve))
+    await Vue.nextTick()
+    button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
     expect(button?.props.disabled).toBe(false)
     app.unmount()
   })

@@ -57,9 +57,15 @@ const snapshot: HomeSnapshot = {
   activity: [],
 }
 
-function mountPage(getResult: Promise<HomeSnapshot>, canCreate = true) {
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => { resolve = res })
+  return { promise, resolve }
+}
+
+function mountPage(getResult: Promise<HomeSnapshot> | (() => Promise<HomeSnapshot>), canCreate = true) {
   const seen: Array<Record<string, unknown>> = []
-  const get = jest.fn(async () => getResult)
+  const get = jest.fn(async () => typeof getResult === 'function' ? getResult() : getResult)
   const navigateTo = jest.fn()
   const app = mountSfc(indexPage, {
     components: {
@@ -99,14 +105,34 @@ describe('home dashboard page', () => {
     app.unmount()
   })
 
-  test('AC-8/15: dismissed refreshes /home and retains the visible row sections during reload', async () => {
-    const { app, seen, get } = mountPage(Promise.resolve(snapshot))
+  test('AC-8/15: dismissed refreshes /home and preserves existing job rows while reload is pending', async () => {
+    const rowSnapshot: HomeSnapshot = {
+      ...snapshot,
+      needsYou: {
+        ...snapshot.needsYou,
+        jobs: [{
+          id: 'job-retained', projectId: 'p1', projectSlug: 'acme', feature: 'feat-row', threadTitle: null,
+          command: 'RUN', state: 'FAILED', stateReason: null, pendingApprovals: 0, costSpentUsd: '0',
+          resultPrUrl: null, queuedAt: '2026-10-06T09:00:00Z', finishedAt: '2026-10-06T10:00:00Z',
+          reason: 'failed', canDismiss: true,
+        }],
+        jobsTotal: 1,
+      },
+    }
+    const reloading = deferred<HomeSnapshot>()
+    let requestCount = 0
+    const { app, seen, get } = mountPage(() => ++requestCount === 1 ? Promise.resolve(rowSnapshot) : reloading.promise)
     await settle()
     const homeSection = seen.find(item => item.stub === 'home-needs-you')
     ;(homeSection?.dismiss as (() => void) | undefined)?.()
     expect(get).toHaveBeenCalledTimes(2)
+    await Vue.nextTick()
     expect(app.one('[data-stub="home-needs-you"]')).toBeDefined()
     expect(app.one('[data-stub="loading-state"]')).toBeUndefined()
+    const latestHomeSection = seen.filter(item => item.stub === 'home-needs-you').at(-1)
+    expect((latestHomeSection?.needsYou as HomeSnapshot['needsYou']).jobs.map(job => job.id)).toEqual(['job-retained'])
+    reloading.resolve(rowSnapshot)
+    await settle()
     app.unmount()
   })
 
