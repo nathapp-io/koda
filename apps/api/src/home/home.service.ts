@@ -41,6 +41,11 @@ export class HomeService {
       this.repo.countAttentionJobsByProject(projectIds, since, blockedJobIds),
     ]);
 
+    const failedProjectIds = [...new Set(failedJobs.map((job) => job.projectId))];
+    const dismissable = await Promise.all(failedProjectIds.map(async (projectId) => (
+      await this.permissions.canHoldKey(principal, 'fleet.job.dismiss', { projectId }) ? projectId : null
+    )));
+
     return buildHomeView({
       now,
       projects,
@@ -55,6 +60,7 @@ export class HomeService {
       openTicketsByProject,
       attentionJobsByProject,
       activity,
+      dismissableProjectIds: new Set(dismissable.filter((id): id is string => id !== null)),
     });
   }
 }

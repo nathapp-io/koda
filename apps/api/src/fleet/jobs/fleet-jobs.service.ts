@@ -328,7 +328,12 @@ export class FleetJobsService {
 
   /** C9 D460: single-job responses (detail, cancel, requeue) carry the linked tickets; lists keep null. S3 §4.3 adds configEdit. */
   private async withDetail(r: FleetJobRecord): Promise<FleetJobDto> {
-    return Object.assign(await this.withPending(r), { tickets: await this.fleetTickets.forJob(r.id), configEdit: await this.configEditFor(r) });
+    const dto = Object.assign(await this.withPending(r), { tickets: await this.fleetTickets.forJob(r.id), configEdit: await this.configEditFor(r) });
+    if (this.labels && r.attentionDismissedById) {
+      const labels = await this.labels.read([{ requestedById: r.requestedById, threadId: null, attentionDismissedById: r.attentionDismissedById }]);
+      dto.attentionDismissedByName = labels.names.get(r.attentionDismissedById) ?? null;
+    }
+    return dto;
   }
 
   /** S3 §4.3: the stored result once the job is terminal (copied in the terminal transition), else the live mirror. */

@@ -151,6 +151,14 @@ describe('buildHomeView', () => {
     expect(v.activity[0]).toMatchObject({ actorName: null, ticketRef: null, ticketTitle: null });
   });
 
+  it('AC-9: defaults canDismiss to false when no dismissable project set is supplied', () => {
+    const v = buildHomeView(input({
+      failedJobs: [job(), job({ id: 'j2' })],
+      blockedJobs: [job({ id: 'blocked', state: 'QUEUED', finishedAt: null })],
+    }));
+    expect(v.needsYou.jobs.map(({ canDismiss }) => canDismiss)).toEqual([false, false, false]);
+  });
+
   it('stamps generatedAt with the server clock used for the attention window', () => {
     const v = buildHomeView(input({}));
     expect(v.generatedAt).toBe(NOW);

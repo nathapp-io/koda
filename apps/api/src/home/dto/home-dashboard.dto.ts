@@ -46,6 +46,7 @@ export class HomeJobDto implements HomeJobView {
   @ApiProperty(NULLABLE_DATE) finishedAt: Date | null;
   @ApiProperty({ enum: ['failed', 'blocked'], description: 'failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval' })
   reason: 'failed' | 'blocked';
+  @ApiProperty({ description: 'Whether the caller can dismiss this failed job in its project; always false for blocked jobs' }) canDismiss: boolean;
 }
 
 export class HomeProjectDto implements HomeProjectView {

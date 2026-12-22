@@ -8,6 +8,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
  *
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/fleet-job-dismiss.integration.spec.ts
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import request from 'supertest';
@@ -29,6 +30,7 @@ interface JobDto {
   id: string;
   state: string;
   attentionDismissedAt: string | null;
+  attentionDismissedByName: string | null;
 }
 
 /** A refusal sentence exactly as `src/i18n/en/<namespace>.json` declares it, with its `{args}` filled in. */
@@ -98,6 +100,48 @@ describeIntegration('dismiss a failed fleet job (US-005)', () => {
     expect(dto.id).toBe(job.id);
     expect(dto.attentionDismissedAt).toEqual(expect.any(String));
     expect(Number.isNaN(Date.parse(dto.attentionDismissedAt as string))).toBe(false);
+  });
+
+  it('US-007 AC-1: job detail includes the user dismisser display name', async () => {
+    const job = await createJob();
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: world.ids.dev }, select: { name: true, email: true } });
+    const expectedName = user.name?.trim() || user.email.split('@')[0];
+    await dismiss(job.id).expect(200);
+
+    const dto = data<JobDto>(await request(server).get(`/api/projects/web/fleet/jobs/${job.id}`).set(auth('viewer')).expect(200));
+
+    expect(dto.attentionDismissedByName).toBe(expectedName);
+  });
+
+  it('US-007 AC-2: job detail resolves an agent dismisser display name', async () => {
+    const job = await createJob();
+    const agent = await prisma.agent.create({ data: { name: 'Job Agent', slug: `job-agent-${++seq}`, apiKeyHash: `hash-${randomUUID()}` } });
+    await dismiss(job.id);
+    await prisma.fleetJob.update({ where: { id: job.id }, data: { attentionDismissedById: agent.id, attentionDismissedByType: 'AGENT' } });
+
+    const dto = data<JobDto>(await request(server).get(`/api/projects/web/fleet/jobs/${job.id}`).set(auth('viewer')).expect(200));
+
+    expect(dto.attentionDismissedByName).toBe(agent.name);
+  });
+
+  it('US-007 AC-3: job detail uses null when the dismisser no longer exists', async () => {
+    const job = await createJob();
+    await dismiss(job.id);
+    await prisma.fleetJob.update({ where: { id: job.id }, data: { attentionDismissedById: 'deleted-dismisser', attentionDismissedByType: 'USER' } });
+
+    const dto = data<JobDto>(await request(server).get(`/api/projects/web/fleet/jobs/${job.id}`).set(auth('viewer')).expect(200));
+
+    expect(dto.attentionDismissedByName).toBeNull();
+  });
+
+  it('US-007 AC-4: the dismiss answer includes the dismisser display name', async () => {
+    const job = await createJob();
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: world.ids.dev }, select: { name: true, email: true } });
+    const expectedName = user.name?.trim() || user.email.split('@')[0];
+
+    const dto = data<JobDto>(await dismiss(job.id).expect(200));
+
+    expect(dto.attentionDismissedByName).toBe(expectedName);
   });
 
   it('AC-2: the dismiss request leaves the job state at FAILED', async () => {

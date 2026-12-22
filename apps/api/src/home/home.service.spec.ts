@@ -6,7 +6,10 @@ import { HOME_LIMITS, type HomeApprovalRow, type HomeJobRow, type HomeProjectRow
 const NOW = new Date('2026-10-06T12:00:00Z');
 const SINCE = new Date(NOW.getTime() - 7 * 86_400_000);
 const scopes = { everywhere: false, global: [], projects: [] };
-const permissions = { approvalDecideScopes: vi.fn().mockResolvedValue(scopes) } as never;
+const permissions = {
+  approvalDecideScopes: vi.fn().mockResolvedValue(scopes),
+  canHoldKey: vi.fn().mockResolvedValue(true),
+} as never;
 const approvalScope = (id: string) => ({ visibility: { principal: { type: 'USER', id }, scopes } });
 
 const project = (over: Partial<HomeProjectRow> = {}): HomeProjectRow => ({
@@ -66,6 +69,20 @@ describe('HomeService', () => {
     expect(repo.countBlockedJobs).toHaveBeenCalledWith(['j1']);
     expect(repo.countAttentionJobsByProject).toHaveBeenCalledWith(['p1'], SINCE, ['j1']);
     expect(v.needsYou.jobs).toEqual([expect.objectContaining({ id: 'j1', reason: 'blocked', pendingApprovals: 2 })]);
+  });
+
+  it('checks fleet.job.dismiss once per distinct project containing failed rows', async () => {
+    const repo = fakeRepo({
+      findFailedJobs: vi.fn().mockResolvedValue([job(), job({ id: 'j2' }), job({ id: 'j3' })]),
+    });
+    const canHoldKey = vi.fn().mockResolvedValue(true);
+    const service = new HomeService(repo, { approvalDecideScopes: vi.fn().mockResolvedValue(scopes), canHoldKey } as never);
+
+    const view = await service.snapshot({ id: 'u1', globalAdmin: false }, NOW);
+
+    expect(canHoldKey).toHaveBeenCalledTimes(1);
+    expect(canHoldKey).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'fleet.job.dismiss', { projectId: 'p1' });
+    expect(view.needsYou.jobs.map(({ canDismiss }) => canDismiss)).toEqual([true, true, true]);
   });
 
   it('never issues a blocked-jobs read when nothing is pending', async () => {

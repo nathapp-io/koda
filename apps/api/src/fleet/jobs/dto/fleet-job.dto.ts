@@ -95,6 +95,8 @@ export class FleetJobDto {
   @ApiPropertyOptional({ type: String, nullable: true }) declare cancelRequestedAt: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'When a person dismissed this failure from the attention list; null while it still needs attention (attention-resolved-failures US-005)' })
   declare attentionDismissedAt: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Display name of the user or agent who dismissed this failure; null when not dismissed or the dismisser no longer exists' })
+  declare attentionDismissedByName: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare naxRunId: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare naxLogRunId: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare naxCostRunId: string | null;
@@ -145,7 +147,7 @@ export class FleetJobDto {
       selectorLabels: r.selectorLabels, pinnedRunnerId: r.pinnedRunnerId, runnerId: r.runnerId, leaseEpoch: r.leaseEpoch,
       state: r.state, stateReason: r.stateReason, requestedById: r.requestedById, requesterName: null, threadId: null, threadTitle: null, queuedAt: r.queuedAt.toISOString(),
       assignedAt: iso(r.assignedAt), startedAt: iso(r.startedAt), finishedAt: iso(r.finishedAt),
-      cancelRequestedAt: iso(r.cancelRequestedAt), attentionDismissedAt: iso(r.attentionDismissedAt ?? null),
+      cancelRequestedAt: iso(r.cancelRequestedAt), attentionDismissedAt: iso(r.attentionDismissedAt ?? null), attentionDismissedByName: null,
       naxRunId: r.naxRunId, naxLogRunId: r.naxLogRunId,
       naxCostRunId: r.naxCostRunId, progress: r.progress ?? null, currentStoryId: r.currentStoryId,
       currentPhase: r.currentPhase, costSpentUsd: r.costSpentUsd, lastHeartbeatAt: iso(r.lastHeartbeatAt),

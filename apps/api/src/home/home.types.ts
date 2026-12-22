@@ -133,6 +133,7 @@ export interface HomeJobView {
   finishedAt: Date | null;
   /** Why the job needs you: a pending decision blocks it, or it finished failed. */
   reason: 'failed' | 'blocked';
+  canDismiss: boolean;
 }
 
 export interface HomeProjectView extends HomeProjectRow {
@@ -196,6 +197,7 @@ export interface HomeSnapshotInput {
     decisionEvents: HomeActivityRow[];
   };
   limits?: Partial<typeof HOME_LIMITS>;
+  dismissableProjectIds?: ReadonlySet<string>;
 }
 
 /** Pure assembly: capping, ordering and the attention-first project sort. Kept side-effect free for tests. */
@@ -257,6 +259,7 @@ export function buildHomeView(input: HomeSnapshotInput): HomeView {
       queuedAt: j.queuedAt,
       finishedAt: j.finishedAt,
       reason,
+      canDismiss: reason === 'failed' && (input.dismissableProjectIds?.has(j.projectId) ?? false),
     });
   }
 

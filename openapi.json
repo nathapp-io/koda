@@ -25315,6 +25315,11 @@
             "nullable": true,
             "description": "When a person dismissed this failure from the attention list; null while it still needs attention (attention-resolved-failures US-005)"
           },
+          "attentionDismissedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the user or agent who dismissed this failure; null when not dismissed or the dismisser no longer exists"
+          },
           "naxRunId": {
             "type": "string",
             "nullable": true
@@ -34514,6 +34519,10 @@
             ],
             "type": "string",
             "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
+          },
+          "canDismiss": {
+            "type": "boolean",
+            "description": "Whether the caller can dismiss this failed job in its project; always false for blocked jobs"
           }
         },
         "required": [
@@ -34530,7 +34539,8 @@
           "resultPrUrl",
           "queuedAt",
           "finishedAt",
-          "reason"
+          "reason",
+          "canDismiss"
         ]
       },
       "HomeNeedsYouDto": {

@@ -26,7 +26,7 @@ interface HomeSnapshot {
     ticketsTotal: number;
     approvals: Array<{ id: string; permissionKey: string; type: string | null; projectId: string | null; projectSlug: string | null; jobId: string | null; requestedAt: string }>;
     approvalsTotal: number;
-    jobs: Array<{ id: string; state: string; reason: string; pendingApprovals: number; threadTitle: string | null }>;
+    jobs: Array<{ id: string; state: string; reason: string; pendingApprovals: number; threadTitle: string | null; canDismiss: boolean }>;
     jobsTotal: number;
   };
   projects: Array<{ slug: string; openTickets: number; attentionJobs: number }>;
@@ -178,9 +178,16 @@ describeIntegration('home dashboard API (PG)', () => {
     expect(v.needsYou.approvals.some((a) => a.id === budgetAskWithoutDelegate.requestId)).toBe(false);
     expect(v.needsYou.approvals.some((a) => a.id === opsBashAsk.requestId)).toBe(false);
     expect(v.needsYou.jobs.map((j) => [j.reason, j.state]).sort()).toEqual([['blocked', 'QUEUED'], ['failed', 'FAILED']]);
+    expect(v.needsYou.jobs.find((j) => j.reason === 'failed')?.canDismiss).toBe(true);
+    expect(v.needsYou.jobs.find((j) => j.reason === 'blocked')?.canDismiss).toBe(false);
     expect(v.needsYou.jobsTotal).toBe(2); // ops failure and the 8-day-old failure are out of scope
     expect(v.activity.every((e) => e.projectSlug === 'web')).toBe(true);
     expect(v.activity.map((e) => e.eventType).sort()).toEqual(['agent_event', 'decision_event', 'ticket_event']);
+  });
+
+  it('US-007 AC-6: a project viewer cannot dismiss the failed home row', async () => {
+    const v = await home('viewer');
+    expect(v.needsYou.jobs.find((j) => j.reason === 'failed')?.canDismiss).toBe(false);
   });
 
   it("US-011 AC-9: the job requester's home lists the pending ask with its request id and the link's job", async () => {
