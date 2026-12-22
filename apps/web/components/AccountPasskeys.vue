@@ -432,7 +432,7 @@ onMounted(async () => {
             <p v-if="removeError" role="alert" data-testid="account-passkey-remove-error" class="text-sm text-status-rejected">{{ removeError }}</p>
             <div class="flex flex-wrap gap-2">
               <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy || twoFactorLoading || twoFactorUnknown">{{ t('auth.account.passkeys.remove') }}</Button>
-              <Button type="button" data-testid="account-passkey-remove-cancel" @click="closeRemoveForm">{{ t('common.cancel') }}</Button>
+              <Button type="button" data-testid="account-passkey-remove-cancel" :disabled="removeBusy" @click="closeRemoveForm">{{ t('common.cancel') }}</Button>
             </div>
           </form>
         </li>

@@ -71,7 +71,7 @@
       v-if="step === 'password'"
       :password-pending="passwordPending || (!passkeyPending && !!auth.sessionIssuing?.value)"
       @pending="passkeyPending = $event"
-      @signed-in="onPasskeySignedIn"
+      @signed-in="onSignedIn"
       @error="showError"
     />
 
@@ -166,7 +166,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import type { TypedSchema } from 'vee-validate'
 import { toTypedSchema } from '~/lib/zod-vee-adapter'
@@ -251,12 +251,25 @@ const subtitle = computed(() => (step.value === 'password' ? t('auth.login.subti
 const { open: registrationOpen, load: loadRegistrationStatus } = useRegistrationStatus()
 onMounted(loadRegistrationStatus)
 
-/** True while a password submit is in progress (the passkey button waits for it). */
+/** Suspend both forms during a password submit and through successful navigation. */
 const passwordPending = ref(false)
 /** True while a passkey sign-in is outstanding (the password form waits for it). */
 const passkeyPending = ref(false)
 
-function onPasskeySignedIn(): void {
+// A previous mount owns this request and can no longer emit signed-in. Only follow
+// that issuance: subsequent attempts on this page handle their own results.
+if (auth.sessionIssuing?.value) {
+  watch(auth.sessionIssuing, () => {
+    if (auth.isAuthenticated.value) onSignedIn()
+  }, { once: true })
+}
+
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
+
+function onSignedIn(): void {
+  if (disposed) return
+  passwordPending.value = true
   toast.success(t('toast.loggedIn'))
   navigateTo(safeRedirectPath(route.query.redirect))
 }
@@ -284,9 +297,7 @@ async function signIn(values: LoginFormValues): Promise<void> {
       passwordPending.value = false
       return
     }
-    // Keep the password step suspended through redirect; only a refusal resumes autofill.
-    toast.success(t('toast.loggedIn'))
-    navigateTo(safeRedirectPath(route.query.redirect))
+    onSignedIn()
   } catch (err: unknown) {
     passwordPending.value = false
     showError(extractApiError(err))
@@ -305,8 +316,7 @@ async function verifyStep(values: LoginFormValues): Promise<void> {
       challengeToken.value,
       recoveryMode.value ? { recoveryCode: values.code } : { code: values.code },
     )
-    toast.success(t('toast.loggedIn'))
-    navigateTo(safeRedirectPath(route.query.redirect))
+    onSignedIn()
   } catch (err: unknown) {
     if (extractErrorStatus(err) === 401) {
       backToPassword()

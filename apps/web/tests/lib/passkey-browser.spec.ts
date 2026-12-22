@@ -5,12 +5,17 @@ import {
 
 // Exercise the installed browser library. Only the platform credentials API is fake.
 const get = jest.fn<(_options: CredentialRequestOptions) => Promise<never>>()
-const create = jest.fn<() => Promise<never>>()
+const create = jest.fn<(_options: CredentialCreationOptions) => Promise<never>>()
 const supported = jest.fn<() => Promise<boolean>>()
 const originals = Object.getOwnPropertyDescriptors(globalThis)
 const options = { challenge: 'YQ' }
+const registrationOptions = {
+  ...options, rp: { name: 'Koda' }, user: { id: 'YQ', name: 'Ada', displayName: 'Ada' },
+  pubKeyCredParams: [{ type: 'public-key' as const, alg: -7 }],
+}
 
 beforeEach(() => {
+  create.mockReset().mockImplementation(() => new Promise(() => undefined))
   get.mockReset().mockImplementation(() => new Promise(() => undefined))
   supported.mockReset().mockResolvedValue(true)
   Object.defineProperties(globalThis, {
@@ -61,12 +66,18 @@ test('a late conditional support check cannot open a prompt or abort its explici
   await expect(old).resolves.toBe(true)
 })
 
+test('cancelling registration aborts the pending navigator.credentials.create request', async () => {
+  void registerPasskey(registrationOptions)
+  expect(create).toHaveBeenCalledTimes(1)
+  const { signal } = create.mock.calls[0][0]
+  expect(signal?.aborted).toBe(false)
+  cancelPasskeyPrompt()
+  expect(signal?.aborted).toBe(true)
+})
+
 test.each(['InvalidStateError', 'NotAllowedError', 'AbortError'])('classifies registration %s', async name => {
   create.mockRejectedValueOnce(Object.assign(new Error(), { name }))
-  const error = await registerPasskey({
-    ...options, rp: { name: 'Koda' }, user: { id: 'YQ', name: 'Ada', displayName: 'Ada' },
-    pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-  }).catch((err: unknown) => err)
+  const error = await registerPasskey(registrationOptions).catch((err: unknown) => err)
   expect(isPasskeyAlreadyRegistered(error)).toBe(name === 'InvalidStateError')
   expect(isPasskeyCancelled(error)).toBe(name !== 'InvalidStateError')
   expect(isPasskeyCancelled(new Error())).toBe(false)

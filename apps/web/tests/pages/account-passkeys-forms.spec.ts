@@ -400,6 +400,22 @@ test('AC-12: after a removal, the section no longer lists that passkey', async (
   m.unmount()
 })
 
+test('a removal cannot be cancelled once sent and the row disappears only on success', async () => {
+  const write = deferred()
+  post.mockReturnValueOnce(write.promise)
+  const m = mountPasskeys(); await settle()
+  await openRemoveForm(m)
+  typeInto(m, 'account-passkey-remove-password', 'pw')
+  submit(m.one('[data-testid="account-passkey-remove-form"]')); await settle()
+  expect(bodiesFor('/auth/passkeys/pk-1/remove')).toHaveLength(1)
+  expect(m.one('[data-testid="account-passkey-remove-cancel"]')?.props.disabled).toBe(true)
+  expect(m.text()).toContain(existing.name)
+  write.resolve({}); await settle()
+  expect(m.text()).not.toContain(existing.name)
+  expect(m.one('[data-testid="account-passkeys-empty"]')).toBeDefined()
+  m.unmount()
+})
+
 test('AC-13: when the API refuses a removal, the section shows the API message and keeps the passkey listed', async () => {
   post.mockRejectedValue(new Error('Passkey not found'))
   const m = mountPasskeys(); await settle()
@@ -462,7 +478,7 @@ test.each(['cancel', 'unmount'])('%s during options prevents a late registration
   }
 })
 
-test('cancelling a registration prompt ignores even a late successful credential', async () => {
+test.each(['cancel', 'deactivate'])('%s aborts the registration prompt and ignores a late successful credential', async action => {
   const prompt = deferred()
   registerPasskey.mockReturnValueOnce(prompt.promise)
   const m = mountPasskeys(); await settle()
@@ -470,7 +486,9 @@ test('cancelling a registration prompt ignores even a late successful credential
   await fillAddForm(m, { password: 'pw' })
   submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
   expect(registerPasskey).toHaveBeenCalledTimes(1)
-  fire(m.one('[data-testid="account-passkey-add-cancel"]')); await settle()
+  if (action === 'cancel') fire(m.one('[data-testid="account-passkey-add-cancel"]'))
+  else m.setProps({ active: false })
+  await settle()
   expect(cancelPasskeyPrompt).toHaveBeenCalledTimes(1)
   prompt.resolve(credentialAnswer); await settle()
   expect(bodiesFor('/auth/passkeys')).toEqual([])
@@ -532,10 +550,16 @@ test('stale success cannot unblock a failed status refresh; retry must succeed',
   m.unmount()
 })
 
-test('returning to 2FA shows a spent recovery code even when the registration prompt was cancelled', async () => {
+async function mountAccountWithRecoveryCode() {
   twoFactorAnswer = { enabled: true, available: true, recoveryCodesRemaining: 1 }
   const route = reactive({ query: { section: 'passkeys' } })
-  const globals = childGlobals()
+  const globals = {
+    ...childGlobals(),
+    useI18n: () => ({
+      t: (key: string, params?: Record<string, unknown>) =>
+        key === 'auth.twoFactor.codesRemaining' ? `Codes remaining: ${params?.count}` : t(key, params),
+    }),
+  }
   const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { ...globals, useRoute: () => route, useRouter: () => ({}), useHead: jest.fn(), useAuth: () => ({ user: { value: null } }) },
     components: {
@@ -546,7 +570,31 @@ test('returning to 2FA shows a spent recovery code even when the registration pr
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
   await settle()
-  expect(t).toHaveBeenCalledWith('auth.twoFactor.codesRemaining', { count: 1 })
+  expect(m.text()).toContain('Codes remaining: 1')
+  return { m, route }
+}
+
+test.each(['accepted', 'refused'])('returning to 2FA shows the code spent on removal (%s)', async result => {
+  const { m, route } = await mountAccountWithRecoveryCode()
+  await openRemoveForm(m)
+  fire(m.one('[data-testid="account-passkey-remove-recovery-toggle"]'), 'onChange', { target: { checked: true } })
+  typeInto(m, 'account-passkey-remove-password', 'pw')
+  typeInto(m, 'account-passkey-remove-factor', 'ABCDE-FGHIJ')
+  post.mockImplementationOnce(async () => {
+    twoFactorAnswer = { ...twoFactorAnswer, recoveryCodesRemaining: 0 }
+    if (result === 'refused') throw new Error('Passkey not found')
+    return {}
+  })
+  submit(m.one('[data-testid="account-passkey-remove-form"]')); await settle()
+  expect(bodiesFor('/auth/passkeys/pk-1/remove')).toEqual([{ password: 'pw', recoveryCode: 'ABCDE-FGHIJ' }])
+  expect(m.find('[data-testid="account-passkey-row"]')).toHaveLength(result === 'refused' ? 1 : 0)
+  route.query.section = 'two-factor'; await settle()
+  expect(m.text()).toContain('Codes remaining: 0')
+  m.unmount()
+})
+
+test('returning to 2FA shows a spent recovery code even when the registration prompt was cancelled', async () => {
+  const { m, route } = await mountAccountWithRecoveryCode()
   await openAddForm(m)
   fire(m.one('[data-testid="account-passkey-recovery-toggle"]'), 'onChange', { target: { checked: true } })
   await fillAddForm(m, { password: 'pw', factor: 'ABCDE-FGHIJ' })
@@ -559,6 +607,6 @@ test('returning to 2FA shows a spent recovery code even when the registration pr
   submit(m.one('[data-testid="account-passkey-add-form"]')); await settle()
   expect(bodiesFor('/auth/passkeys/options')).toEqual([{ password: 'pw', recoveryCode: 'ABCDE-FGHIJ' }])
   route.query.section = 'two-factor'; await settle()
-  expect(t).toHaveBeenCalledWith('auth.twoFactor.codesRemaining', { count: 0 })
+  expect(m.text()).toContain('Codes remaining: 0')
   m.unmount()
 })

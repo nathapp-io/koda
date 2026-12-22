@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
+import { nuxtUseState } from '../helpers/nuxt-use-state'
 import { useAuth } from '../../composables/useAuth'
 import en from '../../i18n/locales/en.json'
 
@@ -32,6 +33,8 @@ interface Setup {
   login?: () => Promise<unknown>
 }
 
+let useState: ReturnType<typeof nuxtUseState>
+
 async function mountLogin(setup: Setup = {}) {
   let postCount = 0
   const get = jest.fn(async () => ({ available: true, origin: 'https://koda.test' }))
@@ -48,16 +51,7 @@ async function mountLogin(setup: Setup = {}) {
   const signInWithPasskey = jest.fn(setup.signIn ?? (async () => undefined))
   const login = jest.fn(setup.login ?? (async () => ({ status: 'ok' })))
   const navigateTo = jest.fn()
-  if (setup.fetch) {
-    const states = new Map<string, { value: unknown }>()
-    Object.assign(globalThis, {
-      computed, $fetch: setup.fetch,
-      useState(key: string, init: () => unknown) {
-        if (!states.has(key)) states.set(key, ref(init()))
-        return states.get(key)
-      },
-    })
-  }
+  if (setup.fetch) Object.assign(globalThis, { computed, $fetch: setup.fetch, useState })
   const globals = {
     useI18n: () => ({ t: translate }),
     useApi: () => ({ $api: { get, post } }),
@@ -114,8 +108,19 @@ async function mountLogin(setup: Setup = {}) {
 }
 
 describe('login page passkey autofill', () => {
-  beforeEach(() => jest.useFakeTimers())
-  afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
+  beforeEach(() => {
+    jest.useFakeTimers()
+    useState = nuxtUseState()
+  })
+  const originals = Object.getOwnPropertyDescriptors(globalThis)
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+    for (const key of ['computed', '$fetch', 'useState']) {
+      if (originals[key]) Object.defineProperty(globalThis, key, originals[key])
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  })
 
   test('AC-1: mounting starts one autofill prompt', async () => {
     const { signInPasskey, post } = await mountLogin()
@@ -295,6 +300,50 @@ describe('login page passkey autofill', () => {
     await flush()
     expect(navigateTo).toHaveBeenCalledWith('/demo/fleet')
     expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  test('only the remounted page redirects after a pending password login succeeds', async () => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise)
+    const first = await mountLogin({ fetch })
+    await first.submit()
+    expect(fetch).toHaveBeenCalledWith('/api/auth/login', expect.anything())
+    first.mounted.unmount()
+    const current = await mountLogin({ fetch })
+    answer.resolve({ user: { id: 'user' } })
+    await flush()
+    expect(first.navigateTo).not.toHaveBeenCalled()
+    expect(current.navigateTo).toHaveBeenCalledTimes(1)
+    expect(current.post).not.toHaveBeenCalled()
+    current.mounted.unmount()
+  })
+
+  test.each(['accepted', 'refused'])('remounted login follows the outstanding passkey result (%s)', async result => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise)
+    const first = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
+    expect(fetch).toHaveBeenCalledWith('/api/auth/login/passkey', expect.anything())
+    first.mounted.unmount()
+    const current = await mountLogin({ fetch })
+    expect(current.post).not.toHaveBeenCalled()
+    if (result === 'accepted') {
+      answer.resolve({ user: { id: 'user' } })
+      await flush()
+      expect(current.navigateTo).toHaveBeenCalledTimes(1)
+      expect(current.navigateTo).toHaveBeenCalledWith('/demo/fleet')
+      await current.press()
+      await current.submit()
+      await current.advance(MIN4)
+      expect(current.post).not.toHaveBeenCalled()
+    } else {
+      answer.reject(new Error('refused'))
+      await flush()
+      expect(current.navigateTo).not.toHaveBeenCalled()
+      expect(current.signInPasskey).toHaveBeenCalledWith({ challenge: 'c1' }, true)
+    }
+    expect(first.navigateTo).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    current.mounted.unmount()
   })
 
   test.each([true, false])('real useAuth session lock preserves refusal (autofill=%s)', async autofill => {
