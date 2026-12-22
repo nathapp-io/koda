@@ -3,7 +3,7 @@
   "feature": "attention-resolved-failures",
   "branchName": "feat/attention-resolved-failures",
   "createdAt": "2026-12-22T06:44:13.834Z",
-  "updatedAt": "2026-12-22T07:07:24.388Z",
+  "updatedAt": "2026-12-22T07:13:30.570Z",
   "userStories": [
     {
       "id": "US-001",
@@ -232,14 +232,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Three repository methods mirror established worktree selection/bookkeeping patterns and reuse existing PR parsers; the new eligibility helper is supplied by US-001."
+        "reasoning": "Three repository methods mirror established worktree selection/bookkeeping patterns and reuse existing PR parsers; the new eligibility helper is supplied by US-001.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
@@ -309,7 +312,8 @@
         },
         "costUsd": 0.000056364000000000004,
         "decidedAt": "2026-12-22T06:47:04.832Z"
-      }
+      },
+      "storyGitRef": "c6f024025200afbe880672f782d5b1f571a064ac"
     },
     {
       "id": "US-004",
