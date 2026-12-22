@@ -50,6 +50,8 @@ async function mountLogin(setup: Setup = {}) {
     '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema },
     '~/lib/passkey-browser': {
       signInPasskey,
+      passkeyAutofillSupported: async () => false,
+      cancelPasskeyPrompt: jest.fn(),
       passkeysSupported: () => setup.supported !== false,
       pageOrigin: () => 'https://koda.test',
       isPasskeyCancelled: cancelled,
