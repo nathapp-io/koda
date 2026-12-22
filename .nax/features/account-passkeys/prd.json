@@ -3,7 +3,7 @@
   "feature": "account-passkeys",
   "branchName": "feat/account-passkeys",
   "createdAt": "2026-12-22T11:53:37.441Z",
-  "updatedAt": "2026-12-22T13:10:27.417Z",
+  "updatedAt": "2026-12-22T13:18:36.794Z",
   "userStories": [
     {
       "id": "US-001",
@@ -860,14 +860,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Administrative credential recovery combines permission/owner checks, deferred approval execution, auth revocation and transaction-aware cache eviction."
+        "reasoning": "Administrative credential recovery combines permission/owner checks, deferred approval execution, auth revocation and transaction-aware cache eviction.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/users/users-admin.service.ts",
@@ -956,7 +959,8 @@
         },
         "costUsd": 0.000066528,
         "decidedAt": "2026-12-22T12:11:27.642Z"
-      }
+      },
+      "storyGitRef": "d685d40bbeeef8c75e4997abee037e18c9e55ca4"
     },
     {
       "id": "US-009",
