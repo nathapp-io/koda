@@ -1644,7 +1644,10 @@
     },
     "jobs": {
       "title": "Attention jobs",
-      "empty": "No failed or blocked jobs in the last 7 days"
+      "empty": "No failed or blocked jobs in the last 7 days",
+      "dismiss": "Dismiss",
+      "dismissLabel": "Dismiss {job}",
+      "dismissPending": "Dismissal request {id} is waiting for approval."
     },
     "projects": {
       "title": "Projects",
@@ -4502,7 +4505,8 @@
   "approvals": {
     "keys": {
       "fleet_job_shell_escalate": "Shell command in a fleet job",
-      "fleet_budget_override": "Fleet budget override"
+      "fleet_budget_override": "Fleet budget override",
+      "fleet_job_dismiss": "Dismiss a fleet job failure"
     },
     "comment": {
       "tooLong": "The comment is too long (2000 characters at most)"

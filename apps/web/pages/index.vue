@@ -8,8 +8,8 @@
       </template>
     </PageHeader>
 
-    <LoadingState v-if="pending" />
-    <ErrorState v-else-if="error" @retry="refresh()" />
+    <LoadingState v-if="pending && !home" />
+    <ErrorState v-else-if="error && !home" @retry="refresh()" />
     <template v-else>
       <EmptyState
         v-if="!home || home.projects.length === 0"
@@ -24,7 +24,7 @@
       <template v-else>
         <section class="space-y-3" data-testid="home-needs-you">
           <h2 class="text-lg font-semibold">{{ t('home.needsYou') }}</h2>
-          <HomeNeedsYou :needs-you="home.needsYou" :now="now" />
+          <HomeNeedsYou :needs-you="home.needsYou" :now="now" @dismissed="refresh()" />
         </section>
 
         <section class="space-y-3" data-testid="home-projects">

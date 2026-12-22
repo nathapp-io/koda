@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals'
+import { describe, test, expect, jest } from '@jest/globals'
 import * as Vue from 'vue'
 import { ref, computed } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
@@ -23,7 +23,7 @@ const fixture = (over: Partial<HomeNeedsYou> = {}): HomeNeedsYou => ({
   jobs: [{
     id: 'j1', projectId: 'p1', projectSlug: 'acme', feature: 'feat-a', threadTitle: null, command: 'RUN', state: 'FAILED',
     stateReason: null, pendingApprovals: 0, costSpentUsd: '1.5', resultPrUrl: null,
-    queuedAt: '2026-10-06T09:00:00Z', finishedAt: '2026-10-06T10:30:00Z', reason: 'failed',
+    queuedAt: '2026-10-06T09:00:00Z', finishedAt: '2026-10-06T10:30:00Z', reason: 'failed', canDismiss: false,
   }],
   jobsTotal: 1,
   ...over,
@@ -49,7 +49,15 @@ function mount(data: HomeNeedsYou, globals: Record<string, unknown> = {}) {
       },
     },
     props: { needsYou: data, now: NOW },
-    globals: { ref, computed, useI18n: () => enI18n(), ...globals },
+    globals: {
+      ref, computed, useI18n: () => enI18n(),
+      useHeldRequests: () => ({ held: () => null, hold: jest.fn(), release: jest.fn() }),
+      useApprovalInbox: () => ({ get: jest.fn(async () => null) }),
+      useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
+      useApi: () => ({ $api: { get: jest.fn(async () => null) } }),
+      useFleetJobs: () => ({ dismiss: async () => ({}) }),
+      ...globals,
+    },
   })
 }
 
@@ -138,6 +146,79 @@ describe('HomeNeedsYou', () => {
     }))
     expect(app.text()).toContain('Needs approval (2)')
     expect(app.text()).not.toContain('$')
+    app.unmount()
+  })
+
+  test('AC-1–AC-5/7: dismiss is accessible, outside the row link, calls the scoped job and emits on success', async () => {
+    const dismiss = jest.fn(async () => ({ id: 'j1' }))
+    const app = mount(fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true }] }), {
+      useFleetJobs: (slug: string) => ({ dismiss: (id: string) => { expect(slug).toBe('acme'); return dismiss(id) } }),
+      useHeldRequests: () => ({ held: () => null, hold: jest.fn(), release: jest.fn() }),
+      useApprovalInbox: () => ({ get: jest.fn() }),
+      useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
+    })
+    const button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
+    expect(button).toBeDefined()
+    expect(String(button?.props['aria-label'] ?? (button ? app.textOf(button) : ''))).toContain('feat-a')
+    expect(button?.parent?.tag).not.toBe('nuxt-link')
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    await new Promise(resolve => setImmediate(resolve))
+    expect(dismiss).toHaveBeenCalledWith('j1')
+    expect(app.emitted('dismissed')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('AC-9–AC-11: pending approval holds the row disabled and does not emit dismissed', async () => {
+    const held = new Map<string, { requestId: string; fingerprint: string }>()
+    const app = mount(fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true }] }), {
+      useFleetJobs: () => ({ dismiss: async () => ({ id: 'req-1', permissionKey: 'fleet.job.dismiss', status: 'pending' }) }),
+      useHeldRequests: () => ({ held: (key: string) => held.get(key) ?? null, hold: (key: string, value: { requestId: string; fingerprint: string }) => held.set(key, value), release: (key: string) => held.delete(key) }),
+      useApprovalInbox: () => ({ get: async () => ({ id: 'req-1', status: 'pending' }) }),
+    })
+    const button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    await new Promise(resolve => setImmediate(resolve))
+    await Vue.nextTick()
+    expect(button?.props.disabled).toBe(true)
+    expect(app.text()).toContain('Dismissal request req-1 is waiting for approval.')
+    expect(app.emitted('dismissed')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('AC-12/14: a rejected hold is released on mount and row changes', async () => {
+    const request = ref<{ requestId: string; fingerprint: string } | null>({ requestId: 'req-old', fingerprint: '{}' })
+    const held = { held: () => request.value, hold: jest.fn(), release: () => { request.value = null } }
+    const data = fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true }] })
+    const app = mount(data, {
+      useFleetJobs: () => ({ dismiss: async () => ({}) }),
+      useHeldRequests: () => held,
+      useApprovalInbox: () => ({ get: async () => ({ id: 'req-old', status: 'rejected' }) }),
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    await Vue.nextTick()
+    const button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
+    expect(button?.props.disabled).toBe(false)
+    app.setProps({ needsYou: fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true, feature: 'new-feature' }] }) })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(button?.props.disabled).toBe(false)
+    app.unmount()
+  })
+
+  test('AC-13: a refused dismiss displays the extracted API error', async () => {
+    const app = mount(fixture({ jobs: [{ ...fixture().jobs[0], canDismiss: true }] }), {
+      useFleetJobs: () => ({ dismiss: async () => { throw new Error('Permission denied') } }),
+    })
+    const button = app.find('[data-stub="button"]').find(node => app.textOf(node).includes('Dismiss'))
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    await new Promise(resolve => setImmediate(resolve))
+    await Vue.nextTick()
+    expect(app.text()).toContain('Permission denied')
+    app.unmount()
+  })
+
+  test('AC-2: does not offer dismissal when the home row cannot dismiss', () => {
+    const app = mount(fixture())
+    expect(app.find('button').some(node => app.textOf(node).includes('Dismiss'))).toBe(false)
     app.unmount()
   })
 

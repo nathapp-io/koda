@@ -1644,7 +1644,10 @@
     },
     "jobs": {
       "title": "异常任务",
-      "empty": "近 7 天没有失败或受阻的任务"
+      "empty": "近 7 天没有失败或受阻的任务",
+      "dismiss": "忽略",
+      "dismissLabel": "忽略 {job}",
+      "dismissPending": "忽略请求 {id} 正在等待审批。"
     },
     "projects": {
       "title": "项目",
@@ -4502,7 +4505,8 @@
   "approvals": {
     "keys": {
       "fleet_job_shell_escalate": "集群任务中的 Shell 命令",
-      "fleet_budget_override": "集群预算超额"
+      "fleet_budget_override": "集群预算超额",
+      "fleet_job_dismiss": "忽略集群任务失败"
     },
     "comment": {
       "tooLong": "备注过长（最多 2000 个字符）"

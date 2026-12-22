@@ -43,6 +43,7 @@ export interface HomeJob {
   queuedAt: string
   finishedAt: string | null
   reason: 'failed' | 'blocked'
+  canDismiss: boolean
 }
 
 export interface HomeProject {

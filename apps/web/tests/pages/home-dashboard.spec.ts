@@ -29,8 +29,9 @@ function sectionStub(tag: string, prop: string, seen: Array<Record<string, unkno
   return {
     name: `Stub${tag}`,
     props: [prop, 'now'],
-    setup(props: Record<string, unknown>) {
-      seen.push({ stub: tag, ...props })
+    emits: ['dismissed'],
+    setup(props: Record<string, unknown>, { emit }: { emit: (event: string) => void }) {
+      seen.push({ stub: tag, ...props, dismiss: () => emit('dismissed') })
       return () => Vue.h('x-stub-stub', { 'data-stub': tag })
     },
   }
@@ -95,6 +96,17 @@ describe('home dashboard page', () => {
     expect(byStub.get('home-needs-you')?.now).toBeInstanceOf(Date)
     const buttons = app.find('[data-stub="button"]')
     expect(buttons.some((b) => app.textOf(b).includes('New Project'))).toBe(true)
+    app.unmount()
+  })
+
+  test('AC-8/15: dismissed refreshes /home and retains the visible row sections during reload', async () => {
+    const { app, seen, get } = mountPage(Promise.resolve(snapshot))
+    await settle()
+    const homeSection = seen.find(item => item.stub === 'home-needs-you')
+    ;(homeSection?.dismiss as (() => void) | undefined)?.()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(app.one('[data-stub="home-needs-you"]')).toBeDefined()
+    expect(app.one('[data-stub="loading-state"]')).toBeUndefined()
     app.unmount()
   })
 
