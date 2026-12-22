@@ -7929,6 +7929,18 @@ describeIntegration('admin write approval lifecycle', () => {
     const unknown = await request(server()).post(`/api/admin/users/${randomUUID()}/2fa/reset`).set(auth(world.tokens.root)).send({}).expect(404);
     refusal(unknown, 'users.404');
   });
+  it('admin passkey removal returns passkeyCount 0 and refuses a user without passkeys and an unknown user', async () => {
+    const user = await db.user.create({ data: { email: `${randomUUID()}@passkeys.test`, name: 'Passkey endpoint', passwordHash: 'unused' } });
+    await grantBaseline(db, { type: 'USER', id: user.id });
+    await db.passkey.create({ data: { userId: user.id, credentialId: randomUUID(), publicKey: 'pk', name: 'Key' } });
+    const removed = data<{ id: string; passkeyCount: number }>(await request(server()).post(`/api/admin/users/${user.id}/remove-passkeys`)
+      .set(auth(world.tokens.root)).send({}).expect(200));
+    expect(removed).toMatchObject({ id: user.id, passkeyCount: 0 });
+    expect(await db.passkey.count({ where: { userId: user.id } })).toBe(0);
+    const none = await request(server()).post(`/api/admin/users/${user.id}/remove-passkeys`).set(auth(world.tokens.root)).send({}).expect(409);
+    refusal(none, 'users.noPasskeys.409');
+    await request(server()).post(`/api/admin/users/${randomUUID()}/remove-passkeys`).set(auth(world.tokens.root)).send({}).expect(404);
+  });
   it('outbox retry executes with empty 200 for root but rejects agent keys', async () => {
     await seedWaitPolicy(db, 'outbox.retry', null);
     const event = await db.outboxEvent.create({ data: { projectId: world.projectId, type: 'ticket_event', eventId: 'retry-smoke', status: 'dead' } });

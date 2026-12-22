@@ -22,7 +22,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
 const describeDb = canRunDbTests() ? describe : describe.skip;
 const MASTER_KEY = '0123456789abcdef'.repeat(4);
 interface Account { id: string; email: string; token: string }
-interface AdminUser { id: string; email: string; name: string | null; disabled: boolean; createdAt: string; updatedAt: string; twoFactorEnabled: boolean }
+interface AdminUser { id: string; email: string; name: string | null; disabled: boolean; createdAt: string; updatedAt: string; twoFactorEnabled: boolean; passkeyCount: number }
 
 describeDb('admin two-factor reset (PG/HTTP)', () => {
   let app: NathApplication;
@@ -225,7 +225,7 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
     expect(created.twoFactorEnabled).toBe(false);
     const updated = data<AdminUser>(await request(server).patch(`/api/admin/users/${target.id}`).set(auth(admin)).send({ disabled: false }).expect(200));
     expect(updated).toMatchObject({ id: target.id, twoFactorEnabled: true });
-    expect(Object.keys(updated).sort()).toEqual(['id', 'email', 'name', 'disabled', 'createdAt', 'updatedAt', 'twoFactorEnabled'].sort());
+    expect(Object.keys(updated).sort()).toEqual(['id', 'email', 'name', 'disabled', 'createdAt', 'updatedAt', 'twoFactorEnabled', 'passkeyCount'].sort());
   });
   it('AC-12: user list maps enabled and absent factors', async () => {
     const response = await request(server).get('/api/admin/users?size=100').set(auth(admin)).expect(200);
@@ -247,7 +247,7 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
     const response = await request(server).get(`/api/admin/users?email=${encodeURIComponent(target.email)}`).set(auth(admin)).expect(200);
     expect(data<{ records: AdminUser[] }>(response).records).toEqual([{
       id: stored.id, email: stored.email, name: stored.name, disabled: stored.disabled,
-      createdAt: stored.createdAt.toISOString(), updatedAt: stored.updatedAt.toISOString(), twoFactorEnabled: true,
+      createdAt: stored.createdAt.toISOString(), updatedAt: stored.updatedAt.toISOString(), twoFactorEnabled: true, passkeyCount: 0,
     }]);
   });
 

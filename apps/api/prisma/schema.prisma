@@ -682,7 +682,7 @@ model AuthSession {
   ip            String?
   lastActiveAt  DateTime       @default(now())
   revokedAt     DateTime?
-  revokedReason String? // logout | reuse | password-change | password-reset | user-revoke | two-factor-reset
+  revokedReason String? // logout | reuse | password-change | password-reset | user-revoke | two-factor-reset | passkeys-removed
   tokens        RefreshToken[]
 
   @@index([userId])

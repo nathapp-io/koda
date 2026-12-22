@@ -63,6 +63,16 @@ export class PasskeyStore {
     return this.repo.deleteOwned(userId, id);
   }
 
+  /** Administrative removal: deletes every passkey of the account; answers how many went. Call inside the caller's transaction. */
+  deleteAllForUser(userId: string): Promise<number> {
+    return this.repo.deleteAllForUser(userId);
+  }
+
+  /** Deletes the account's open registration challenges. Call inside the caller's transaction. */
+  deleteChallengesOf(userId: string): Promise<number> {
+    return this.repo.deleteChallengesOf(userId);
+  }
+
   /** Inserts a passkey; a credential id that is already stored is a 409. Call inside the caller's transaction. */
   async insert(input: NewPasskey): Promise<PasskeyRow> {
     try {

@@ -25,7 +25,7 @@ vi.mock('bcrypt', async (importOriginal) => {
 const hashCalls = () => vi.mocked(bcrypt.hash);
 
 const user = (over: Partial<UserAdminRecord> = {}): UserAdminRecord => ({
-  id: 'u2', email: 'u2@koda.test', name: 'U2', disabled: false, twoFactorEnabled: false,
+  id: 'u2', email: 'u2@koda.test', name: 'U2', disabled: false, twoFactorEnabled: false, passkeyCount: 0,
   createdAt: new Date(0), updatedAt: new Date(0), ...over,
 });
 
@@ -41,6 +41,7 @@ describe('UsersAdminService', () => {
   let stored: UserAdminRecord;
   let twoFactor: { isEnabled: Mock; clearForReset: Mock };
   let sessions: { revokeAllForUser: Mock };
+  let passkeys: { deleteAllForUser: Mock; deleteChallengesOf: Mock };
 
   beforeEach(() => {
     stored = user();
@@ -71,7 +72,8 @@ describe('UsersAdminService', () => {
     permissionService = { effectiveKeys: vi.fn().mockResolvedValue(new Set<string>()) };
     twoFactor = { isEnabled: vi.fn().mockResolvedValue(true), clearForReset: vi.fn() };
     sessions = { revokeAllForUser: vi.fn().mockResolvedValue(['s1', 's2']) };
-    service = new UsersAdminService(repo as never, txManager as never, cache as never, membership as never, mockAuditRecorder as never, afterCommit, permissionService as never, twoFactor as never, sessions as never);
+    passkeys = { deleteAllForUser: vi.fn().mockResolvedValue(2), deleteChallengesOf: vi.fn().mockResolvedValue(1) };
+    service = new UsersAdminService(repo as never, txManager as never, cache as never, membership as never, mockAuditRecorder as never, afterCommit, permissionService as never, twoFactor as never, sessions as never, passkeys as never);
   });
 
   it('AC-16/18: create records only created, never account secrets', async () => {
@@ -245,6 +247,29 @@ describe('UsersAdminService', () => {
       mockAuditRecorder.record.mockRejectedValueOnce(new Error('audit failed'));
       await expect(service.resetTwoFactor(actor, 'u2')).rejects.toThrow('audit failed');
       expect(cache.invalidate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('removePasskeys', () => {
+    const actor: PrincipalRef = { type: 'USER', id: 'u1' };
+    it('locks, deletes keys and challenges, revokes and audits in order, then evicts', async () => {
+      const result = await service.removePasskeys(actor, 'u2');
+      expect(result).toEqual({ ...user(), passkeyCount: 0 });
+      expect(membership.lockOwnerBindings.mock.invocationCallOrder[0]).toBeLessThan(repo.lockUser.mock.invocationCallOrder[0]);
+      expect(passkeys.deleteAllForUser).toHaveBeenCalledExactlyOnceWith('u2');
+      expect(passkeys.deleteChallengesOf).toHaveBeenCalledExactlyOnceWith('u2');
+      expect(sessions.revokeAllForUser).toHaveBeenCalledExactlyOnceWith('u2', 'passkeys-removed', expect.any(Date));
+      expect(mockAuditRecorder.record).toHaveBeenCalledExactlyOnceWith({ key: 'user.update', resourceType: 'user', resourceId: 'u2', projectId: null, summary: 'passkeys removed' });
+      expect(cache.invalidate).toHaveBeenCalledTimes(2);
+    });
+    it('refuses self removal', async () => {
+      await expect(service.removePasskeys(actor, 'u1')).rejects.toThrow();
+      expect(passkeys.deleteAllForUser).not.toHaveBeenCalled();
+    });
+    it('answers a conflict when the user has no passkeys', async () => {
+      passkeys.deleteAllForUser.mockResolvedValue(0);
+      await expect(service.removePasskeys(actor, 'u2')).rejects.toThrow();
+      expect(sessions.revokeAllForUser).not.toHaveBeenCalled();
     });
   });
 

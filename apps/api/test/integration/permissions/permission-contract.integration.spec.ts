@@ -81,8 +81,8 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // thread flow-bundle route (thread-spec-panel-flow US-007); 168 after the failed-job dismiss route
   // (attention-resolved-failures US-005); 169 after the undo route (US-006).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 169 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(169);
+  it('AC-12 (US-007): collects exactly 170 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(170);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

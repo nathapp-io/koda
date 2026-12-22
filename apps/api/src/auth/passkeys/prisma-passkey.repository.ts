@@ -160,6 +160,16 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
     return count;
   }
 
+  async deleteAllForUser(userId: string): Promise<number> {
+    const { count } = await this.db.passkey.deleteMany({ where: { userId } });
+    return count;
+  }
+
+  async deleteChallengesOf(userId: string): Promise<number> {
+    const { count } = await this.db.passkeyChallenge.deleteMany({ where: { userId } });
+    return count;
+  }
+
   insertPasskey(input: NewPasskey): Promise<PasskeyRow> {
     return this.db.passkey.create({
       data: {

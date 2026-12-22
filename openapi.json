@@ -1763,6 +1763,69 @@
         ]
       }
     },
+    "/api/admin/users/{id}/remove-passkeys": {
+      "post": {
+        "operationId": "AdminUsersController_removePasskeys",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing user.update, self-removal, or owner protected"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "409": {
+            "description": "The user has no passkeys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove all of another user's passkeys and revoke their sessions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/users/{id}": {
       "patch": {
         "operationId": "AdminUsersController_update",
@@ -22373,6 +22436,9 @@
           "twoFactorEnabled": {
             "type": "boolean"
           },
+          "passkeyCount": {
+            "type": "number"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -22387,6 +22453,7 @@
           "email",
           "disabled",
           "twoFactorEnabled",
+          "passkeyCount",
           "createdAt",
           "updatedAt"
         ]
