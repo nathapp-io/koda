@@ -3,7 +3,7 @@
   "feature": "account-passkeys",
   "branchName": "feat/account-passkeys",
   "createdAt": "2026-12-22T11:53:37.441Z",
-  "updatedAt": "2026-12-22T13:02:17.998Z",
+  "updatedAt": "2026-12-22T13:10:27.417Z",
   "userStories": [
     {
       "id": "US-001",
@@ -747,14 +747,17 @@
         "US-005",
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Reuses the existing issueSession and User-lock transaction patterns, but adds credential CAS and owner-attributed audit; session issuance still requires strict security TDD."
+        "reasoning": "Reuses the existing issueSession and User-lock transaction patterns, but adds credential CAS and owner-attributed audit; session issuance still requires strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/auth.service.ts",
@@ -823,7 +826,8 @@
         },
         "costUsd": 0.000066192,
         "decidedAt": "2026-12-22T12:11:27.642Z"
-      }
+      },
+      "storyGitRef": "8c2797ca5fd155b9a600644d2c7562131027e178"
     },
     {
       "id": "US-008",
