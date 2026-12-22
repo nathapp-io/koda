@@ -18,6 +18,7 @@ const accountTabs = [
   { value: 'profile', label: 'auth.account.profileTitle' },
   { value: 'password', label: 'auth.account.passwordTab' },
   { value: 'two-factor', label: 'auth.account.twoFactorTab' },
+  { value: 'passkeys', label: 'auth.account.passkeysTab' },
   { value: 'sessions', label: 'auth.account.sessions.title' },
 ] as const
 const accountSection = computed(() => {
@@ -152,6 +153,9 @@ const onSubmit = handleSubmit(async values => {
       <!-- Keep enrollment and one-time recovery codes available across tab switches. -->
       <TabsContent value="two-factor" :force-mount="true">
         <AccountTwoFactor />
+      </TabsContent>
+      <TabsContent value="passkeys" :force-mount="true">
+        <AccountPasskeys />
       </TabsContent>
       <TabsContent value="sessions" :force-mount="true">
         <AccountSessions ref="sessionsSection" />

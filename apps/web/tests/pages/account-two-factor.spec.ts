@@ -239,7 +239,7 @@ test('US-014 AC-10 gates setup and action buttons on the enabled status', async 
 test('2FA has a dedicated persistent tab panel', () => {
   const page = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { useRoute: () => accountRoute, useRouter: () => ({ replace }), useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
-    components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
+    components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountPasskeys: { template: '<div data-testid="account-passkeys-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
   const twoFactor = page.one('[data-testid="account-two-factor-stub"]')

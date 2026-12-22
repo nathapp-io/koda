@@ -24,6 +24,7 @@ const error = jest.fn<(message: string) => void>()
 const t = jest.fn((key: string, _params?: Record<string, unknown>) => key)
 const dateTime = jest.fn((iso: string | null | undefined) => `date:${iso ?? ''}`)
 const accountSessionsStub = { template: '<div data-testid="account-sessions-stub" />' }
+const accountPasskeysStub = { template: '<div data-testid="account-passkeys-stub" />' }
 const accountRoute = reactive({ query: {} as Record<string, unknown> })
 const accountReplace = jest.fn(async ({ query }: { query: Record<string, unknown> }) => { accountRoute.query = query })
 const mountSessions = () => mountSfc(webFile('components', 'AccountSessions.vue'), {
@@ -263,6 +264,7 @@ function mountAccountPage(): ReturnType<typeof mountSfc> {
       Button: { template: '<button><slot /></button>' },
       Badge: { template: '<span><slot /></span>' },
       AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' },
+      AccountPasskeys: accountPasskeysStub,
       AccountSessions,
     },
     alias: {
@@ -307,7 +309,7 @@ test('B1 reloads the session list after a successful password change and keeps o
 test('sessions have their own persistent panel alongside the profile and password tabs', () => {
   const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { useRoute: () => accountRoute, useRouter: () => ({ replace: accountReplace }), useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
-    components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: accountSessionsStub },
+    components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountPasskeys: accountPasskeysStub, AccountSessions: accountSessionsStub },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
   const sessions = m.one('[data-testid="account-sessions-stub"]')

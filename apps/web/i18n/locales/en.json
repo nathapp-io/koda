@@ -105,7 +105,10 @@
   "auth": {
     "passkeys": {
       "signIn": "Sign in with a passkey",
-      "failed": "That passkey did not work. Try again or use your password."
+      "failed": "That passkey did not work. Try again or use your password.",
+      "unavailable": "This server has no address that passkeys can use.",
+      "otherAddress": "Passkeys work only at this address:",
+      "unsupported": "This browser does not support passkeys."
     },
     "forgot": {
       "title": "Forgot password?",
@@ -126,6 +129,7 @@
       "pageTitle": "Account",
       "passwordTab": "Password",
       "twoFactorTab": "2FA",
+      "passkeysTab": "Passkeys",
       "profileTitle": "Profile",
       "email": "Email",
       "displayName": "Display name",
@@ -169,6 +173,16 @@
         "revokeOthers": "Sign out all other sessions",
         "revokeOthersTitle": "Sign out all other sessions?",
         "othersRevoked": "Signed out {count} other sessions"
+      },
+      "passkeys": {
+        "title": "Passkeys",
+        "add": "Add a passkey",
+        "loading": "Loading passkeys",
+        "loadFailed": "Failed to load passkeys",
+        "empty": "No passkeys yet",
+        "lastUsed": "Last used {time}",
+        "neverUsed": "Never used",
+        "created": "Added {time}"
       }
     },
     "login": {
