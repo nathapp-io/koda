@@ -1369,6 +1369,43 @@
         ]
       }
     },
+    "/api/auth/passkeys/options": {
+      "post": {
+        "operationId": "PasskeysController_options",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The challenge id and the WebAuthn creation options"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          },
+          "409": {
+            "description": "The account already has 20 passkeys"
+          },
+          "503": {
+            "description": "Passkeys or two-factor authentication are not available on this server"
+          }
+        },
+        "summary": "Start registering a passkey (password and second factor required)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",

@@ -90,4 +90,13 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
     const { count } = await this.db.passkeyChallenge.deleteMany({ where });
     return count > 0 ? row.challenge : null;
   }
+
+  async credentialIdsOf(userId: string): Promise<string[]> {
+    const rows = await this.db.passkey.findMany({ where: { userId }, select: { credentialId: true }, orderBy: { createdAt: 'asc' } });
+    return rows.map((r) => r.credentialId);
+  }
+
+  countByUser(userId: string): Promise<number> {
+    return this.db.passkey.count({ where: { userId } });
+  }
 }

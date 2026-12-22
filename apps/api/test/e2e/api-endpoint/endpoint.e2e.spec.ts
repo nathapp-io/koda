@@ -227,12 +227,12 @@ describeIntegration('API Integration Tests', () => {
   // ─────────────────────────────────────────────────────────────────
 
   describe('Passkey availability', () => {
-    const bootWith = async (url: string | undefined): Promise<NathApplication> => {
+    const bootWith = async (url: string | undefined, registrationEnabled = false): Promise<NathApplication> => {
       const previous = process.env.WEB_PUBLIC_URL;
       if (url === undefined) delete process.env.WEB_PUBLIC_URL;
       else process.env.WEB_PUBLIC_URL = url;
       try {
-        return await bootHttpApp({ registrationEnabled: false });
+        return await bootHttpApp({ registrationEnabled, ownerEmail: null });
       } finally {
         if (previous === undefined) delete process.env.WEB_PUBLIC_URL;
         else process.env.WEB_PUBLIC_URL = previous;
@@ -252,6 +252,38 @@ describeIntegration('API Integration Tests', () => {
       try {
         const res = await request(local.getHttpServer()).get('/api/auth/passkeys/availability').expect(200);
         expect(data(res)).toEqual({ available: false, origin: null });
+      } finally { await local.close(); }
+    });
+
+    const registerUser = async (local: NathApplication) => {
+      const email = `${randomUUID()}@example.test`;
+      const reg = await request(local.getHttpServer()).post('/api/auth/register')
+        .send({ email, name: 'Passkey E2E', password: 'Password123!' });
+      expect(reg.status).toBe(201);
+      return data<{ accessToken: string }>(reg).accessToken;
+    };
+
+    it('POST /api/auth/passkeys/options — 401 without a token, 200 with the password, 403 with a wrong one', async () => {
+      const local = await bootWith('http://localhost:3000', true);
+      try {
+        const server = local.getHttpServer();
+        await request(server).post('/api/auth/passkeys/options').send({ password: 'x' }).expect(401);
+        const token = await registerUser(local);
+        resetThrottle(local);
+        const ok = await request(server).post('/api/auth/passkeys/options')
+          .set({ Authorization: `Bearer ${token}` }).send({ password: 'Password123!' }).expect(200);
+        expect(data<{ challengeId: string }>(ok).challengeId).toEqual(expect.any(String));
+        await request(server).post('/api/auth/passkeys/options')
+          .set({ Authorization: `Bearer ${token}` }).send({ password: 'wrong' }).expect(403);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/passkeys/options — 503 without WEB_PUBLIC_URL', async () => {
+      const local = await bootWith(undefined, true);
+      try {
+        const token = await registerUser(local);
+        await request(local.getHttpServer()).post('/api/auth/passkeys/options')
+          .set({ Authorization: `Bearer ${token}` }).send({ password: 'Password123!' }).expect(503);
       } finally { await local.close(); }
     });
   });

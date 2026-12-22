@@ -70,6 +70,8 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
+  // account-passkeys US-003: US-004 adds the list route and removes this entry.
+  'auth.passkey.read',
   // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
   // left this list.
   // thread-mcp US-007 declared `project.mcp.connect` on the OAuth Connect route, so it left this list.
@@ -88,6 +90,8 @@ export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   // password-confirmed setup and (later) enable, regenerate and disable.
   'auth.twoFactor.read',
   'auth.twoFactor.manage',
+  'auth.passkey.read',
+  'auth.passkey.manage',
   'session.read',
   'session.revoke',
   'session.logout',
@@ -144,6 +148,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'auth.me.update': 'any',
   'auth.twoFactor.read': 'any',
   'auth.twoFactor.manage': 'any',
+  'auth.passkey.read': 'any',
+  'auth.passkey.manage': 'any',
   'session.read': 'any',
   'session.revoke': 'any',
   'approval.policy.read': 'project',

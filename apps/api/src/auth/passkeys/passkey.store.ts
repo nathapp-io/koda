@@ -5,6 +5,9 @@ import { type ChallengeOwner, PrismaPasskeyRepository } from './prisma-passkey.r
 export type { ChallengeOwner } from './prisma-passkey.repository';
 
 /** How long a passkey challenge lives. */
+/** The most passkeys one account holds. */
+export const MAX_PASSKEYS_PER_USER = 20;
+
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60_000;
 
 @Injectable()
@@ -22,5 +25,14 @@ export class PasskeyStore {
   /** Spends the challenge and answers its value, or null. */
   consumeChallenge(id: string, owner: ChallengeOwner, now: Date): Promise<string | null> {
     return bookkeeping('auth.passkey-challenge', () => this.repo.deleteChallenge(id, owner, now));
+  }
+
+  /** Credential ids of the account's passkeys, oldest first (the registration exclusion list). */
+  credentialIdsOf(userId: string): Promise<string[]> {
+    return this.repo.credentialIdsOf(userId);
+  }
+
+  countByUser(userId: string): Promise<number> {
+    return this.repo.countByUser(userId);
   }
 }
