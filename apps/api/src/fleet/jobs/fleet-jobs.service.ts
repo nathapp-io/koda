@@ -594,6 +594,8 @@ export class FleetJobsService {
             costSpentUsd: '0', costCarriedUsd: addUsd(current.costCarriedUsd, current.costSpentUsd), cancelReason: null,
             lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null,
             resultBranch: null, resultSha: null, resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, workflow: null,
+            // US-006: a requeue starts a new attempt, so the old PR refresh and dismissal belong to the old one.
+            prState: null, prRefreshedAt: null, attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
             // D475, US-004: every attempt reports its own result — the config edit's, and the FIX outcome's.
             configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
             // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
@@ -643,6 +645,32 @@ export class FleetJobsService {
       await this.audit.record({
         key: 'fleet.job.dismiss', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId,
         summary: `dismissed from ${current.state}`,
+      });
+      return { job: updated, live: this.live.event(updated) };
+    });
+    if (outcome.live) this.live.publish([outcome.live]);
+    return this.withDetail(outcome.job);
+  }
+
+  /**
+   * attention-resolved-failures US-006: undo a job's dismissal for everyone in the project, without changing
+   * its state. The row lock decides the race (AC-15): a job that is not dismissed answers unchanged, with no
+   * write, audit entry or live event. A job that did not end in FAILED, ESCALATED or CRASHED has no failure
+   * to undismiss (409 fleet.jobState). The live event is published after the transaction commits, so every
+   * open page reloads the job. The audit summary differs from the one dismissing recorded.
+   */
+  async undismiss(actorId: string, projectId: string, jobId: string): Promise<FleetJobDto> {
+    const outcome = await this.txManager.run(async () => {
+      const current = await this.repo.lockById(jobId);
+      if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
+      if (!DISMISSIBLE_FAILURE_STATES.includes(current.state)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+      if (!current.attentionDismissedAt) return { job: current, live: null };
+      const updated = await this.repo.update(jobId, {
+        attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
+      });
+      await this.audit.record({
+        key: 'fleet.job.dismiss', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId,
+        summary: `undismissed from ${current.state}`,
       });
       return { job: updated, live: this.live.event(updated) };
     });

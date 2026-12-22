@@ -14,6 +14,7 @@ export const FLEET_JOB_ROUTE_VARIANTS = {
   requeue: 'rest:fleet-jobs.requeue',
   cancel: 'rest:fleet-jobs.cancel',
   dismiss: 'rest:fleet-jobs.dismiss',
+  undismiss: 'rest:fleet-jobs.undismiss',
 } as const;
 
 @Injectable()
@@ -57,6 +58,12 @@ export class FleetJobRouteCommands implements OnModuleInit {
       key: 'fleet.job.dismiss', variant: FLEET_JOB_ROUTE_VARIANTS.dismiss,
       parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
       run: (principal, input) => this.jobs.dismiss(principal.id, input.projectId, input.id),
+      toResult: (result) => result,
+    }, this.loader));
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string }, FleetJobDto>({
+      key: 'fleet.job.dismiss', variant: FLEET_JOB_ROUTE_VARIANTS.undismiss,
+      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
+      run: (principal, input) => this.jobs.undismiss(principal.id, input.projectId, input.id),
       toResult: (result) => result,
     }, this.loader));
   }
