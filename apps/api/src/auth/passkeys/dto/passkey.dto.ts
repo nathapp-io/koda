@@ -7,7 +7,7 @@ import type { ValidatorConstraintInterface } from 'class-validator';
 @ValidatorConstraint({ name: 'storableText', async: false })
 class StorableTextConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
-    return typeof value === 'string' && !value.includes(String.fromCharCode(0)) && value.isWellFormed();
+    return typeof value === 'string' && !value.includes(String.fromCharCode(0)) && (value as string & { isWellFormed(): boolean }).isWellFormed();
   }
 }
 

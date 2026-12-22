@@ -15,7 +15,7 @@ test('B1: a second sign-in is refused while the first is outstanding, across use
   const fetchMock = jest.fn()
   fetchMock.mockImplementationOnce(() => new Promise((r) => { release = r }))
   g.$fetch = fetchMock
-  const { useAuth } = await import(join(__dirname, '..', '..', 'composables', 'useAuth.ts')) as { useAuth: () => any }
+  const { useAuth } = await import(join(__dirname, '..', '..', 'composables', 'useAuth.ts')) as { useAuth: () => Record<string, (...a: unknown[]) => Promise<unknown>> }
   const first = useAuth()
   const pending = first.signInWithPasskey({ challengeId: 'a', credential: {} })
   const remounted = useAuth() // a remounted page builds a new instance

@@ -223,7 +223,7 @@ describe('login page passkey autofill', () => {
   test('AC-6 (B1): a refusal of the one outstanding autofill sign-in is shown and nothing else ran', async () => {
     const late = deferred<void>()
     let calls = 0
-    const { press, alertText, signInWithPasskey } = await mountLogin({
+    const { press, alertText } = await mountLogin({
       prompt: async (a) => (a ? { id: 'cred' } : new Promise(() => undefined)),
       signIn: () => (++calls === 1 ? late.promise : new Promise(() => undefined)),
     })
