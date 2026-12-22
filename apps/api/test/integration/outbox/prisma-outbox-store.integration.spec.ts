@@ -130,6 +130,18 @@ describeIntegration('PrismaOutboxStore', () => {
       expect(claimed[0].metadata).toEqual({ projectId, eventId: 'a' });
     });
 
+    it('stays within the limit when the planner statistics are from a nearly empty table', async () => {
+      // With an estimate of one row the planner may re-run a LIMIT subquery for every outer row.
+      await seed('future', at(60_000));
+      await prisma.client.$executeRawUnsafe('ANALYZE "OutboxEvent"');
+      for (let i = 0; i < 20; i += 1) await seed(`r${String(i).padStart(2, '0')}`, at(-20_000 + i));
+
+      const claimed = await store.claimBatch(2, 30_000, t0, 'owner-1');
+
+      expect(claimed.map((r) => r.id)).toEqual(['r00', 'r01']);
+      expect(await prisma.client.outboxEvent.count({ where: { status: OutboxStatus.PROCESSING } })).toBe(2);
+    });
+
     it('never returns the same row to two concurrent claimers', async () => {
       for (let i = 0; i < 10; i += 1) await seed(`r${i}`, at(-1000 - i));
 

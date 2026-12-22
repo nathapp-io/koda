@@ -59,10 +59,10 @@ export class PrismaOutboxStore implements IOutboxStore {
 
   async claimBatch(limit: number, leaseMs: number, now: Date, owner: string): Promise<OutboxRecord[]> {
     const leaseUntil = new Date(now.getTime() + leaseMs);
+    // The CTE picks the rows once. As an `IN (SELECT ... LIMIT)` subquery the planner may re-run it for
+    // every outer row, and each run skips the rows already claimed, so the claim exceeds the limit.
     const rows = await this.prisma.client.$queryRaw<OutboxEventModel[]>(Prisma.sql`
-      UPDATE "OutboxEvent"
-      SET "status" = 'processing', "owner" = ${owner}, "leaseUntil" = ${leaseUntil}, "updatedAt" = ${now}
-      WHERE "id" IN (
+      WITH due AS MATERIALIZED (
         SELECT "id" FROM "OutboxEvent"
         WHERE (("status" = 'pending' AND "nextAttemptAt" <= ${now})
            OR ("status" = 'processing' AND "leaseUntil" < ${now}))
@@ -70,7 +70,11 @@ export class PrismaOutboxStore implements IOutboxStore {
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )
-      RETURNING *`);
+      UPDATE "OutboxEvent" AS e
+      SET "status" = 'processing', "owner" = ${owner}, "leaseUntil" = ${leaseUntil}, "updatedAt" = ${now}
+      FROM due
+      WHERE e."id" = due."id"
+      RETURNING e.*`);
     // RETURNING order is unspecified.
     return [...rows]
       .sort((a, b) => a.nextAttemptAt.getTime() - b.nextAttemptAt.getTime())

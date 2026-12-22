@@ -130,6 +130,18 @@ describeIntegration('EmailScheduleService (PG) (S4b US-001)', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('claimDue stays within the limit when the planner statistics are from a nearly empty table', async () => {
+    // With an estimate of one row the planner may re-run a LIMIT subquery for every outer row.
+    await seed({ dueAt: min(10) });
+    await prisma.$executeRawUnsafe('ANALYZE "EmailSchedule"');
+    const due: string[] = [];
+    for (let i = 0; i < 20; i++) due.push(await seed({ dueAt: min(i - 30) }));
+
+    const claimed = await service.claimDue(min(1), 2);
+
+    expect(claimed.map((row) => row.id)).toEqual(due.slice(0, 2));
+  });
+
   it('US-001 AC2: a PENDING row due after now is not claimed and stays PENDING', async () => {
     const future = await seed({ dueAt: min(10) });
     const claimed = await service.claimDue(min(1), 20);
