@@ -1,0 +1,948 @@
+{
+  "project": "koda",
+  "feature": "account-passkeys",
+  "branchName": "feat/account-passkeys",
+  "createdAt": "2026-12-22T11:53:37.441Z",
+  "updatedAt": "2026-12-22T11:53:37.441Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Passkey tables, relying party and availability",
+      "description": "**Goal** — Add the passkey persistence foundation, trusted relying-party derivation and public availability endpoint.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — koda runs its own passkeys on `@simplewebauthn/server` 14 (API) and `@simplewebauthn/browser` 14 (web). It does not use `@nathapp/nestjs-iam`. Both packages are already in `apps/api/package.json` and `apps/web/package.json` when the run starts.\n\nA later move to the nathapp IAM passkey service must not make anyone register again. That is why the library sits behind one interface and why the stored formats below are fixed.\n\nWhere passkeys work — New `apps/api/src/auth/passkeys/passkey-relying-party.ts`:\n```ts\nexport interface PasskeyRelyingParty { rpId: string; origin: string }\n/** Null when passkeys cannot work at this address. */\nexport function passkeyRelyingParty(webPublicUrl: string | null): PasskeyRelyingParty | null;\n```\n- The input is `webPublicUrl` of `EMAIL_CFG`, which holds `WEB_PUBLIC_URL`. Request headers are never read.\n- `https` with a host name, and `http` or `https` with the host `localhost`, give a relying party. `rpId` is the host name without the port; `origin` is the URL origin, with the port and without a path.\n- Null, an IPv4 or IPv6 host, and `http` with any other host give null. Passkeys are then **unavailable**.\n\nData model (US-001):\n```prisma\nmodel Passkey {\n  id           String    @id @default(cuid())\n  userId       String\n  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)\n  credentialId String    @unique\n  publicKey    String\n  counter      BigInt    @default(0)\n  transports   Json      @default(\"[]\")\n  aaguid       String?\n  name         String\n  createdAt    DateTime  @default(now())\n  lastUsedAt   DateTime?\n\n  @@index([userId])\n}\n\nmodel PasskeyChallenge {\n  id        String   @id @default(cuid())\n  kind      String   // signIn | registration\n  challenge String\n  userId    String?  // registration only\n  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)\n  sessionId String?  // registration only\n  expiresAt DateTime\n  createdAt DateTime @default(now())\n\n  @@index([userId])\n  @@index([expiresAt])\n}\n```\n- `credentialId` and `publicKey` are base64url text. `counter` is the authenticator's signature counter. The domain type carries it as a number.\n- One migration adds both tables. `User` gains the two relations.\n\nStorage (US-001, extended by later stories):\n`PasskeyStoreModule` is a leaf module (it imports `PrismaModule` only, like `TwoFactorStoreModule`). It exports one service, `PasskeyStore`. The Prisma repository behind it stays private to the module.\n- A challenge lives 5 minutes. `issueChallenge` also deletes expired challenges, because the sign-in options route is public.\n- `consumeChallenge` matches the id, the kind, an expiry after `now` and, for a registration, the user and the session. It deletes the row, and only the caller whose delete removed the row gets the value. It runs before the answer is checked, in its own statement, so a failed answer spends the challenge too.\nLater stories add the passkey methods they need to `PasskeyStore`. `UsersModule` and `PasswordResetModule` import `PasskeyStoreModule`, never `PasskeysModule`.\n\nAdd `PasskeysController` (`@Controller('auth/passkeys')`) in `PasskeysModule`. `GET /auth/passkeys/availability` is public (`@Public()`, `@Requires('session.login')`, `RequiresGuard`), throttled 30 per minute, and answers 200 `{ available: boolean, origin: string or null }`. The login page reads the first two on every visit, so they must not use up password attempts. Here the other public read is the future sign-in-options route, not part of US-001. Register PasskeysModule from AppModule, never through AuthModule.\n\n**Scope** — In: the exact tables/migration, private repository and exported challenge store, relying party, availability route, module wiring, bookkeeping reason `auth.passkey-challenge`, localized/public contract metadata. Out: ceremony (US-002), registration permission/step-up/routes (US-003/004), sign-in options/session issuance (US-006/007); Adding or upgrading npm dependencies: `@simplewebauthn/server` and `@simplewebauthn/browser` are added by a manual commit before the run. A scheduled cleanup job for expired `PasskeyChallenge` rows: issuing a challenge deletes them. Hashing the stored challenge. It is a public random value that is useless without the authenticator's private key.\n\n**Interface** —\n```ts\ntype ChallengeOwner = { kind: 'signIn' } | { kind: 'registration'; userId: string; sessionId: string };\n\n// US-001\nissueChallenge(owner: ChallengeOwner, challenge: string, now: Date): Promise<{ id: string; expiresAt: Date }>;\n/** Spends the challenge and answers its value, or null. */\nconsumeChallenge(id: string, owner: ChallengeOwner, now: Date): Promise<string | null>;\n```\n\nImplementation/test notes: extend audit-coverage.bookkeeping.spec.ts EXPECTED_REASON_IDS with auth.passkey-challenge, retaining its other expectations. Extend test/e2e/api-endpoint/endpoint.e2e.spec.ts for availability without replacing the lifecycle suite. Add DB-free module wiring tests, real Postgres challenge concurrency/expiry tests and relying-party unit tests. Boot integration apps with WEB_PUBLIC_URL set before bootHttpApp and restore it; delete the variable for unavailable cases. Regenerate existing root openapi.json with bun run api:export-spec. Verify the manual dependency prerequisite noted in analysis; do not install packages here.",
+      "acceptanceCriteria": [
+        "[unit] passkeyRelyingParty('https://koda.example.test') returns { rpId: 'koda.example.test', origin: 'https://koda.example.test' }.",
+        "[unit] passkeyRelyingParty('https://koda.example.test:8443/app') returns { rpId: 'koda.example.test', origin: 'https://koda.example.test:8443' }.",
+        "[unit] passkeyRelyingParty('http://localhost:3103') returns { rpId: 'localhost', origin: 'http://localhost:3103' }.",
+        "[unit] passkeyRelyingParty(null) returns null.",
+        "[unit] passkeyRelyingParty('https://192.168.1.10') returns null.",
+        "[unit] passkeyRelyingParty('https://[::1]:8443') returns null.",
+        "[unit] passkeyRelyingParty('http://koda.example.test') returns null.",
+        "[integration] With WEB_PUBLIC_URL set to https://koda.example.test, GET /auth/passkeys/availability without credentials answers 200 with data { available: true, origin: 'https://koda.example.test' }.",
+        "[integration] With WEB_PUBLIC_URL unset, GET /auth/passkeys/availability answers 200 with data { available: false, origin: null }.",
+        "[integration] PasskeyStore.issueChallenge deletes a stored PasskeyChallenge whose expiresAt is before now.",
+        "[integration] PasskeyStore.issueChallenge answers an expiresAt 5 minutes after now.",
+        "[integration] Two concurrent PasskeyStore.consumeChallenge calls for one challenge answer its value exactly once and null once.",
+        "[integration] PasskeyStore.consumeChallenge answers null for a challenge whose expiresAt is before now.",
+        "[integration] PasskeyStore.consumeChallenge with owner kind signIn answers null for a registration challenge.",
+        "[integration] PasskeyStore.consumeChallenge with the right user and another sessionId answers null for a registration challenge."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "persistence"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New credential/challenge storage and DI boundaries with concurrent single-use consumption; authentication security requires strict isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor-store.module.ts",
+        "apps/api/src/auth/two-factor/prisma-two-factor.repository.ts",
+        "apps/api/src/config/email.config.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts",
+        "apps/api/src/auth/auth.controller.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270129090000_passkeys/migration.sql",
+        "apps/api/src/auth/passkeys/passkey-relying-party.ts",
+        "apps/api/src/auth/passkeys/passkey-relying-party.spec.ts",
+        "apps/api/src/auth/passkeys/prisma-passkey.repository.ts",
+        "apps/api/src/auth/passkeys/passkey.store.ts",
+        "apps/api/src/auth/passkeys/passkey-store.module.ts",
+        "apps/api/src/auth/passkeys/passkeys.module.ts",
+        "apps/api/src/auth/passkeys/passkeys.module.spec.ts",
+        "apps/api/src/auth/passkeys/passkeys.controller.ts",
+        "apps/api/test/integration/auth/passkey-store.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "passkeyRelyingParty('https://localhost:8443/path') returns { rpId: 'localhost', origin: 'https://localhost:8443' }.",
+        "PasskeyStore.consumeChallenge returns null when expiresAt equals now.",
+        "GET /auth/passkeys/availability answers the configured origin even when request headers name another host.",
+        "The thirty-first GET /auth/passkeys/availability from one client within a minute answers 429."
+      ],
+      "outOfScope": [
+        "Hashing the stored challenge. It is a public random value that is useless without the authenticator's private key.",
+        "US-001 only: protecting the availability answer from repeated reads beyond its throttle. It holds only the public address."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "it compares the keys of `BOOKKEEPING_REASONS` with the closed list `EXPECTED_REASON_IDS`. The list gains `auth.passkey-challenge`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the API rules keep one lifecycle suite for all endpoints. It gains cases for the availability route; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "The passkey ceremony",
+      "description": "**Goal** — Implement the replaceable server ceremony adapter and browser-shaped software-authenticator fixture.\n\n**Motivation** — A passkey is also resistant to phishing, because the browser offers it only on the site it was created for.\n\n**Approach** — `apps/api/src/auth/passkeys/passkey-ceremony.ts` declares the interface and the `PASSKEY_CEREMONY` token. Its implementation, `simple-webauthn.ceremony.ts`, is the only file that imports `@simplewebauthn/server`.\n- User verification is `required` in both sets of options and in both checks. It is what makes one tap worth two factors.\n- Registration requires a discoverable credential (`residentKey: 'required'`), because sign-in names no account.\n- The user handle is the UTF-8 bytes of the user id. The relying party name is `Koda`.\n- `verifySignIn` reports the counter and does not judge it. The library refuses a counter that is not above the stored one, so the ceremony gives it a stored counter of 0. The comparison belongs to the sign-in service, which has to log it.\n- A failed check makes the library either throw or answer `verified: false`, for example for a wrong signature. The ceremony turns both into null.\n- `transports` is an empty list when the answer names none. `aaguid` is stored as the library answers it, also when it is all zeros.\n\nUS-002 creates `apps/api/src/auth/passkeys/test-helpers/software-authenticator.ts`: a P-256 key pair that answers registration and sign-in options in memory. It encodes every field as a browser does, so `userHandle` is base64url. It can leave out user verification, use another origin, and set the counter and the user handle. Later API stories use it.\n\n**Scope** — In: the interface/token, SimpleWebAuthn 14 implementation and DI binding in the upstream module, real-library verification tests and interoperability fixture. Out: registration route/step-up (US-003/004), challenge consumption/sign-in domain checks (US-006), session issuance (US-007), browser UI (US-009); Adding or upgrading npm dependencies: `@simplewebauthn/server` and `@simplewebauthn/browser` are added by a manual commit before the run. Any use of `@nathapp/nestjs-iam` or `@nathapp/nestjs-iam-prisma`. Attestation checks and rules about which authenticator models are allowed.\n\n**Interface** —\n```ts\nexport interface PasskeyRegistration {\n  credentialId: string; publicKey: string; counter: number; transports: string[]; aaguid: string | null;\n}\nexport interface PasskeyCeremony {\n  registrationOptions(rp: PasskeyRelyingParty, input: { userId: string; userName: string; excludeCredentialIds: readonly string[] }): Promise<{ options: object; challenge: string }>;\n  /** Null for any answer that does not verify, including a malformed one. */\n  verifyRegistration(rp: PasskeyRelyingParty, input: { response: unknown; challenge: string }): Promise<PasskeyRegistration | null>;\n  signInOptions(rp: PasskeyRelyingParty): Promise<{ options: object; challenge: string }>;\n  verifySignIn(rp: PasskeyRelyingParty, input: { response: unknown; challenge: string; credentialId: string; publicKey: string }): Promise<{ newCounter: number } | null>;\n}\n```\n\nPreserve base64url text for credentialId and publicKey and numeric domain counters. Use the installed verifier API, not a bespoke signature verifier. Do not expose raw library errors in diagnostics. The software authenticator is test-only functional verification material. Extend the existing module unit test to confirm the ceremony binding with mocked external collaborators. The manual version-14 dependency prerequisite must be present before this story executes.",
+      "acceptanceCriteria": [
+        "[unit] registrationOptions(...) answers options whose authenticatorSelection.residentKey is required.",
+        "[unit] registrationOptions(...) answers options whose authenticatorSelection.userVerification is required.",
+        "[unit] registrationOptions(...) with userId u1 answers options whose user.id is the base64url form of the UTF-8 bytes of u1.",
+        "[unit] registrationOptions(...) with excludeCredentialIds ['a1', 'b2'] answers options whose excludeCredentials carry exactly those two ids.",
+        "[unit] signInOptions(...) answers options that name no credential in allowCredentials.",
+        "[unit] signInOptions(...) answers options whose userVerification is required.",
+        "[unit] verifyRegistration(...) with a valid answer of the software authenticator resolves to its credential id as credentialId.",
+        "[unit] verifySignIn(...) resolves to a non-null result whose newCounter equals the sign-in answer's counter when it is given the publicKey that verifyRegistration(...) answered for the same authenticator.",
+        "[unit] verifyRegistration(...) resolves to null for an answer without user verification.",
+        "[unit] verifyRegistration(...) resolves to null for an answer made at another origin.",
+        "[unit] verifyRegistration(...) resolves to null for the malformed answer {}.",
+        "[unit] verifySignIn(...) resolves to null for an answer without user verification.",
+        "[unit] verifySignIn(...) resolves to null for an answer signed by another key.",
+        "[unit] verifySignIn(...) resolves to null for an answer made at another origin.",
+        "[unit] verifySignIn(...) resolves to { newCounter: 3 } for a valid answer with counter 3."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "webauthn"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New security-library boundary, encoding interoperability and authenticator fixture; authentication verification mandates strict isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/passkeys/passkey-relying-party.ts",
+        "apps/api/src/auth/passkeys/passkeys.module.ts",
+        "apps/api/src/auth/two-factor/koda-two-factor-setting.provider.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/passkeys/passkey-ceremony.ts",
+        "apps/api/src/auth/passkeys/simple-webauthn.ceremony.ts",
+        "apps/api/src/auth/passkeys/simple-webauthn.ceremony.spec.ts",
+        "apps/api/src/auth/passkeys/test-helpers/software-authenticator.ts"
+      ],
+      "suggestedCriteria": [
+        "verifyRegistration(...) returns transports: [] when the verified answer supplies none.",
+        "verifyRegistration(...) preserves the all-zero aaguid returned by the library.",
+        "verifySignIn(...) resolves to null for the malformed answer {}.",
+        "registrationOptions(...) identifies the relying party as Koda."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Registration options behind the step-up",
+      "description": "**Goal** — Issue registration options only after availability, the current password and any enabled second factor have been proved.\n\n**Motivation** — Signing in takes a password and, with 2FA on, a code.\n\n**Approach** — Add this route to the `PasskeysController` that US-001 created in `passkeys.controller.ts`. Add to `PasskeyStore` the list and count methods this route needs for `excludeCredentialIds` and the limit of 20:\n| Route | Key | Guards after `RequiresGuard` | Body | Success |\n|:---|:---|:---|:---|:---|\n| `POST /auth/passkeys/options` | `auth.passkey.manage` | available, password, factor | `{ password, \"2fa\"?, recoveryCode? }` | 200 `{ challengeId, options }` |\n\n- `auth.passkey.read` and `auth.passkey.manage` are new implicit keys with scope `any`, exactly like `auth.twoFactor.read` and `auth.twoFactor.manage`. US-003 has no route for `auth.passkey.read` yet, so it lists that key in `PENDING_SURFACE_KEYS`; US-004 adds the route and removes the entry.\n- Every route answers 401 `auth` to a principal that is not a user with a session, like the 2FA routes.\n- **available** is a small guard that answers 503 `auth.passkeysUnavailable` when there is no relying party. It runs before the password and the factor, so an unavailable server never spends a code. The list and the removal work without it.\n- **password** is the existing `CurrentPasswordGuard`. It runs before the factor, so a wrong password never spends a code.\n- **factor** is the existing `TwoFactorStepUpGuard`, then a new guard that lets an account without 2FA through and otherwise delegates to the core `TwoFactorForceGuard`. The core guard alone refuses accounts without 2FA.\n- The two routes with a password use the login throttle (`AUTH_LOGIN_LIMIT`, `AUTH_LOGIN_TTL_MS`).\n- The step-up is proven once, at the options. The challenge belongs to that user and session, so `POST /auth/passkeys` asks for no second proof.\n- An account holds at most 20 passkeys. The options route refuses at 20, after the factor guard, and storing checks the limit again under the lock.\n\n`CurrentPasswordGuard`, `TwoFactorStepUpGuard`, `TwoFactorForceGuard` and `TwoFactorService.isEnabled(userId)`, all exported by `TwoFactorModule`. A module whose controller uses `TwoFactorForceGuard` also imports `TwoFactorStoreModule`, as `AuthModule` does.\n\n**Scope** — In: both permission keys, pending read declaration, availability/enabled-factor guards, options route, registration options through PasskeyCeremony, exclusions and a user/session-bound five-minute challenge through PasskeyStore. Out: storing/listing (US-004), removal/reset result (US-005), public sign-in ceremonies (US-006/007). Do not change existing 2FA guards or skip enabled 2FA when its key is missing. Using a passkey in place of the password for other account actions: 2FA settings, password change, and adding or removing passkeys.\n\n**Interface** —\n```ts\nregistrationOptions(rp: PasskeyRelyingParty, input: { userId: string; userName: string; excludeCredentialIds: readonly string[] }): Promise<{ options: object; challenge: string }>;\nissueChallenge(owner: ChallengeOwner, challenge: string, now: Date): Promise<{ id: string; expiresAt: Date }>;\n```\n\nFailure handling: 2FA is on but its encryption key is unset — The core guard's 503 `auth.twoFactorUnavailable`: the factor is never skipped. Add API auth.passkeysUnavailable under 503 with English 'Passkeys are not available on this server' and its Chinese equivalent; auth.passkeyLimit under 409 with English 'You can have at most 20 passkeys'. Guard refusal ordering is part of the contract.\n\nRegression/test updates: catalog.spec.ts keeps its exact implicit/scope lists and gains the two keys with scope any; role-matrix.json gains the keys with the corresponding twoFactor values in every role block; role-matrix.spec.ts changes 270 columns to 272, retaining all other expectations. Extend endpoint.e2e.spec.ts with success/error cases for options. Extend DB-free module compilation coverage for the new guards and store imports. Use real password/TOTP/recovery-code integration fixtures, resetThrottle before each case and when fixture setup consumes attempts; the sixth request within a minute is refused. Regenerate root openapi.json.",
+      "acceptanceCriteria": [
+        "[integration] POST /auth/passkeys/options with the right password, for an account without 2FA, answers 200 with a challengeId and options.",
+        "[integration] POST /auth/passkeys/options answers options.excludeCredentials with the credential id of a passkey the account already has.",
+        "[integration] POST /auth/passkeys/options with a wrong password answers 403 with the auth.currentPasswordWrong message.",
+        "[integration] POST /auth/passkeys/options without a password answers 403 with the auth.currentPasswordWrong message.",
+        "[integration] For an account with 2FA on, POST /auth/passkeys/options with the right password and no code answers 403 with ret 40005.",
+        "[integration] For an account with 2FA on, POST /auth/passkeys/options with the right password and a valid TOTP in 2fa answers 200.",
+        "[integration] For an account with 2FA on, POST /auth/passkeys/options with the right password and an unused recoveryCode answers 200.",
+        "[integration] For an account with 2FA on, POST /auth/passkeys/options with a wrong password and an unused recoveryCode leaves that code unused.",
+        "[integration] For an account with 2FA on and TWO_FACTOR_ENCRYPTION_KEY unset, POST /auth/passkeys/options with the right password answers 503 with the core guard's auth.twoFactorUnavailable message.",
+        "[integration] POST /auth/passkeys/options with an agent API key answers 401.",
+        "[integration] For an account with 20 passkeys, POST /auth/passkeys/options answers 409 with the auth.passkeyLimit message.",
+        "[integration] With WEB_PUBLIC_URL unset, POST /auth/passkeys/options answers 503 with the auth.passkeysUnavailable message.",
+        "[integration] With WEB_PUBLIC_URL unset and 2FA on, POST /auth/passkeys/options with the right password and an unused recoveryCode leaves that code unused.",
+        "[integration] The sixth POST /auth/passkeys/options from one client within a minute answers 429."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "permissions",
+        "two-factor"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module permission and step-up composition can consume single-use factors; strict security TDD covers guard order and fail-closed behavior."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor.controller.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/test/integration/auth/two-factor-recovery-codes.integration.spec.ts",
+        "apps/api/src/auth/passkeys/passkey-ceremony.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/passkeys/passkeys-available.guard.ts",
+        "apps/api/src/auth/passkeys/two-factor-when-enabled.guard.ts",
+        "apps/api/test/integration/auth/passkey-options.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "POST /auth/passkeys/options with a session-less user principal answers 401 auth.",
+        "For an account at the 20-key limit with 2FA enabled, a valid recoveryCode is spent before the options route answers auth.passkeyLimit."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "it keeps its own lists of the implicit keys and of `NEW_KEY_SCOPES` and asserts exact equality and length. Both lists gain `auth.passkey.read` and `auth.passkey.manage` with scope `any`; every other expectation stays."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot lists every key for every role. It gains the two keys, with the values `auth.twoFactor.read` and `auth.twoFactor.manage` have in each block."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "it pins the number of catalog columns at 270. The number becomes 272; every other expectation stays."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "it gains a success and an error case for the options route; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Store and list passkeys",
+      "description": "**Goal** — Complete registration through a user/session-bound challenge and expose the caller's public passkey list.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — Add these account routes to the upstream PasskeysController:\n| Route | Key | Guards after `RequiresGuard` | Body | Success |\n|:---|:---|:---|:---|:---|\n| `POST /auth/passkeys` | `auth.passkey.manage` | available | `{ challengeId, name, credential }` | 201 `PasskeyDto` |\n| `GET /auth/passkeys` | `auth.passkey.read` | none | none | 200 `PasskeyDto[]`, oldest first |\n\n- `PasskeyDto` is `{ id, name, createdAt, lastUsedAt }`.\n- Every route answers 401 `auth` to a principal that is not a user with a session, like the 2FA routes.\n- The step-up is proven once, at the options. The challenge belongs to that user and session, so `POST /auth/passkeys` asks for no second proof.\n- `name` is trimmed and 1 to 100 characters long.\n- An account holds at most 20 passkeys. The options route refuses at 20, after the factor guard, and storing checks the limit again under the lock.\n\nStoring a passkey runs in one transaction: lock the user row (the lock `AuthService.changePassword` takes), check that the account is enabled and the session is active, check the limit, insert, and record the audit entry.\n\n`consumeChallenge` matches the id, the kind, an expiry after `now` and, for a registration, the user and the session. It deletes the row, and only the caller whose delete removed the row gets the value. It runs before the answer is checked, in its own statement, so a failed answer spends the challenge too.\n\nFailure handling: A registration challenge that is unknown, expired, spent, or of another user or session — 401 `auth.passkeyChallengeInvalid`. A new passkey that does not verify — 400 `auth.passkeyNotVerified`, nothing stored. No relying party — 503 `auth.passkeysUnavailable` on options, store and sign-in. The list and both removals work.\n\n**Scope** — In: verified registration, public DTO/list isolation and ordering, storage-limit/user/session fences, duplicate mapping, add audit, registration/list errors and Swagger metadata. Remove auth.passkey.read from PENDING_SURFACE_KEYS now that its route exists. Out: step-up issuance already delivered by US-003, removal/reset result (US-005), authentication verification/session creation (US-006/007); Renaming a passkey after it is added. Sending an email when a passkey is added or removed.\n\n**Interface** —\n```ts\n/** Spends the challenge and answers its value, or null. */\nconsumeChallenge(id: string, owner: ChallengeOwner, now: Date): Promise<string | null>;\n/** Null for any answer that does not verify, including a malformed one. */\nverifyRegistration(rp: PasskeyRelyingParty, input: { response: unknown; challenge: string }): Promise<PasskeyRegistration | null>;\n```\n\nExtend the leaf store with only the key lookup/count/list/insert operations needed here; repository access remains private. Store the ceremony's fixed base64url fields, numeric-domain/BigInt-persistence counter, transports and aaguid unchanged. Map unique credentialId violations with isUniqueViolation, not Prisma error.meta.target. Add audit auth.passkey.manage, resource user, summary `passkey added: <name>` within the insert transaction. Logs, audit summaries and error answers never contain a challenge, a public key or a credential id.\n\nAPI i18n in both en/zh auth.json: passkeyChallengeInvalid is 401 under 40000, English 'This request has expired; start again'; passkeyNotVerified is 400 and -2, English 'The passkey could not be verified'; passkeyAlreadyRegistered is 409, English 'This passkey is already registered'. Extend endpoint.e2e.spec.ts with success/error cases for storing/listing and retain all existing expectations. AC-1 must traverse options and store with the real software authenticator, not mock away the seam. Exercise concurrent 19-to-20 registrations and lock-order disable/session-revoke races with waitForBlockedWrite. Regenerate root openapi.json.",
+      "acceptanceCriteria": [
+        "[integration] POST /auth/passkeys with the challenge of POST /auth/passkeys/options, a name and the software authenticator's answer answers 201 with a PasskeyDto whose name equals the submitted name and whose lastUsedAt is null (never used).",
+        "[integration] GET /auth/passkeys answers exactly the caller's passkeys, oldest first, when another user has passkeys too.",
+        "[integration] Each row of GET /auth/passkeys has exactly the fields id, name, createdAt and lastUsedAt.",
+        "[integration] POST /auth/passkeys with a challenge issued to another session of the same user answers 401 with the auth.passkeyChallengeInvalid message.",
+        "[integration] POST /auth/passkeys with an answer made at another origin answers 400 with the auth.passkeyNotVerified message.",
+        "[integration] After POST /auth/passkeys refused an answer with 400, a valid answer for the same challenge answers 401 with the auth.passkeyChallengeInvalid message.",
+        "[integration] POST /auth/passkeys with a credential id that is already stored answers 409 with the auth.passkeyAlreadyRegistered message.",
+        "[integration] For an account with 19 passkeys, two concurrent valid POST /auth/passkeys requests leave the account with exactly 20.",
+        "[integration] When the account is disabled while POST /auth/passkeys waits for the user row lock, the account gets no new passkey.",
+        "[integration] When the caller's session is revoked while POST /auth/passkeys waits for the user row lock, the account gets no new passkey.",
+        "[integration] A stored passkey leaves one audit entry with key auth.passkey.manage and summary passkey added: <name>.",
+        "[integration] POST /auth/passkeys with the name \"   \" answers 400.",
+        "[integration] POST /auth/passkeys with a name of 101 characters answers 400.",
+        "[integration] With WEB_PUBLIC_URL unset, POST /auth/passkeys answers 503 with the auth.passkeysUnavailable message.",
+        "[integration] With WEB_PUBLIC_URL unset, GET /auth/passkeys answers 200."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "registration",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Registration joins challenge ownership, library verification, per-user capacity locking, session revalidation and transactional audit."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/src/common/utils/prisma-errors.ts",
+        "apps/api/src/auth/passkeys/passkey.store.ts",
+        "apps/api/src/auth/passkeys/test-helpers/software-authenticator.ts",
+        "apps/api/test/helpers/wait-for-blocked-write.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/passkey-register.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "POST /auth/passkeys with the name '  Laptop  ' returns a PasskeyDto whose name is 'Laptop'.",
+        "POST /auth/passkeys with an agent API key answers 401 auth.",
+        "When the add audit write fails, POST /auth/passkeys leaves no new passkey.",
+        "POST /auth/passkeys with a challenge issued to another user answers 401 with the auth.passkeyChallengeInvalid message."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "it gains a success and an error case for storing and listing; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Remove a passkey and report passkeys after password reset",
+      "description": "**Goal** — Let users remove their own passkeys with a password/factor proof and return passkey presence after a valid password reset.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — Add this account route to PasskeysController:\n| Route | Key | Guards after `RequiresGuard` | Body | Success |\n|:---|:---|:---|:---|:---|\n| `POST /auth/passkeys/:id/remove` | `auth.passkey.manage` | password, factor | `{ password, \"2fa\"?, recoveryCode? }` | 200 `{}` |\n\n- Every route answers 401 `auth` to a principal that is not a user with a session, like the 2FA routes.\n- **password** is the existing `CurrentPasswordGuard`. It runs before the factor, so a wrong password never spends a code.\n- **factor** is the existing `TwoFactorStepUpGuard`, then a new guard that lets an account without 2FA through and otherwise delegates to the core `TwoFactorForceGuard`. The core guard alone refuses accounts without 2FA.\n- The two routes with a password use the login throttle (`AUTH_LOGIN_LIMIT`, `AUTH_LOGIN_TTL_MS`).\nThe list and the removal work without the availability guard.\n\nPassword reset (US-005): A reset or a change of the password keeps passkeys. `PasswordResetService.confirm` answers `{ hasPasskeys: boolean }`, and the route returns it. Only a caller with a valid reset link learns it.\n\nSymbols this feature changes:\n- `PasswordResetService.confirm(dto, now)` (US-005)\n  - Baseline: answers nothing.\n  - Target: answers `{ hasPasskeys: boolean }`.\n\n**Scope** — In: own-key removal, 404 ownership isolation, removal audit, unchanged caller session, reset service/controller success payload and leaf-store import. Out: admin bulk removal/revocation (US-008), browser forms (US-012), reset redirect/notice (US-013). Removing passkeys automatically on a password change or a password reset.\n\n**Interface** — `PasswordResetService.confirm(dto, now)` answers `{ hasPasskeys: boolean }`; removal consumes `{ password, \"2fa\"?, recoveryCode? }` and returns `{}`. Extend PasskeyStore for own-key lookup/removal and user count without exposing its Prisma repository. UsersModule and PasswordResetModule import PasskeyStoreModule, never PasskeysModule.\n\nUse User-first serialization for removal so it participates in the final sign-in fence; audit and delete commit together. A key belonging to another user is indistinguishable from a missing key: 404 auth.passkeyNotFound. Add both API locale entries under 404, English 'Passkey not found'. Record audit auth.passkey.manage, resource user, summary `passkey removed: <name>`. Logs, audit summaries and error answers never contain a challenge, a public key or a credential id. Do not revoke the caller's session on self-service removal. Preserve reset token validation/consumption, password hashing, account lock, all-session revocation and post-commit cache eviction. Return the boolean only on successful confirmation; do not reveal it from the public reset-request route.\n\nRegression/test notes: extend endpoint.e2e.spec.ts with success/error removal cases; change the existing password-reset-confirm case data from {} to { hasPasskeys: false }. Update both positional PasswordResetService construction sites with a store stub counting zero keys, retaining other expectations. Update password-reset.controller.spec.ts confirm stub/result and any exact {} confirm-data assertions in password-reset-confirm.integration.spec.ts to { hasPasskeys: false }. Prove reset/change preserve keys and success only discloses the boolean to a valid reset link. Regenerate root openapi.json; extend the DB-free module test for the new leaf dependency.",
+      "acceptanceCriteria": [
+        "[integration] After POST /auth/passkeys/:id/remove with the right password, GET /auth/passkeys no longer lists that passkey.",
+        "[integration] POST /auth/passkeys/:id/remove with a wrong password keeps the passkey.",
+        "[integration] For an account with 2FA on, POST /auth/passkeys/:id/remove with the right password and no code answers 403 with ret 40005.",
+        "[integration] POST /auth/passkeys/:id/remove with the id of another user's passkey answers 404 with the auth.passkeyNotFound message.",
+        "[integration] With WEB_PUBLIC_URL unset, POST /auth/passkeys/:id/remove with the right password answers 200.",
+        "[integration] After POST /auth/passkeys/:id/remove, GET /auth/me with the caller's access token still answers 200.",
+        "[integration] A removal leaves one audit entry with key auth.passkey.manage and summary passkey removed: <name>.",
+        "[integration] GET /auth/passkeys with an agent API key answers 401.",
+        "[integration] POST /auth/passkeys/:id/remove with an agent API key answers 401.",
+        "[integration] POST /auth/password-reset/confirm for an account with a passkey answers 200 with data { hasPasskeys: true }.",
+        "[integration] POST /auth/password-reset/confirm for an account without a passkey answers 200 with data { hasPasskeys: false }.",
+        "[integration] POST /auth/password-reset/confirm keeps the account's stored passkeys.",
+        "[integration] POST /auth/password with the right current password keeps the account's stored passkeys.",
+        "[integration] The sixth POST /auth/passkeys/:id/remove from one client within a minute answers 429."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "password-reset"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Credential deletion and reset-result changes cross authentication boundaries and must preserve session and token behavior."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/password-reset/password-reset.service.ts",
+        "apps/api/src/auth/password-reset/password-reset.module.ts",
+        "apps/api/src/auth/passkeys/passkeys.controller.ts",
+        "apps/api/src/auth/passkeys/passkey.store.ts",
+        "apps/api/test/integration/auth/password-reset-confirm.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/passkey-remove.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "For an account with 2FA enabled, removal with a correct password and an unused recoveryCode answers 200.",
+        "For an account with 2FA enabled, removal with a wrong password and an unused recoveryCode leaves that recovery code unused.",
+        "When 2FA is enabled but its encryption key is unset, removal with the correct password answers 503 auth.twoFactorUnavailable.",
+        "Password-reset confirmation with an invalid link does not return hasPasskeys."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the case \"POST /api/auth/password-reset/confirm — sets the password and issues no session\" asserts that the answer's data equals an empty object. It becomes `{ hasPasskeys: false }`. The suite also gains a success and an error case for the removal route."
+        },
+        {
+          "path": "apps/api/src/auth/password-reset/password-reset.service.spec.ts",
+          "reason": "it builds `PasswordResetService` with positional arguments in two places. The service takes one more collaborator, so both pass a stub that counts no passkeys; the existing expectations stay."
+        },
+        {
+          "path": "apps/api/src/auth/password-reset/password-reset.controller.spec.ts",
+          "reason": "its `confirm` stub resolves to nothing and the case checks the route's answer. The stub resolves to `{ hasPasskeys: false }` and the expected data becomes that object."
+        },
+        {
+          "path": "apps/api/test/integration/auth/password-reset-confirm.integration.spec.ts",
+          "reason": "any assertion that the confirm answer's data is an empty object becomes `{ hasPasskeys: false }`; every other expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Sign-in options and verification of an answer",
+      "description": "**Goal** — Provide account-agnostic sign-in options and verify a single-use passkey answer without creating a session.\n\n**Motivation** — A passkey is also resistant to phishing, because the browser offers it only on the site it was created for.\n\n**Approach** — All three are public (`@Public()`, `@Requires('session.login')`, `RequiresGuard`):\n| Route | Throttle | Body | Success |\n|:---|:---|:---|:---|\n| `POST /auth/login/passkey/options` | 30 per minute | none | 200 `{ challengeId, options }` |\nThe other two public routes are availability from US-001 and final login from US-007; only options is added here.\n\n`GET availability` is on `PasskeysController`. The two login routes are on a new `PasskeyLoginController` (`@Controller('auth/login/passkey')`) in `PasskeysModule`, never on `AuthController`: `PasskeysModule` imports `AuthModule` for `AuthService.issueSession`, so `AuthModule` must not import it back.\nThe login page reads the first two on every visit, so they must not use up password attempts.\n\n`PasskeySignInService.verify(rp, { challengeId, credential }, now)` (US-006) does these steps in order. Any failure is the same `AuthException({}, 'auth.passkeyInvalid')` (401):\n1. Spend the challenge.\n2. Find the passkey by the credential id in the answer.\n3. When the answer carries a user handle (`response.userHandle`), its base64url-decoded UTF-8 value must equal the owner's user id.\n4. Check the answer with `PasskeyCeremony.verifySignIn`.\n5. When the stored or the new counter is above 0, the new one must be higher than the stored one. A refusal here also logs a warning with the passkey's `id`: it can mean a cloned key.\n\nIt answers `{ passkey, newCounter }`.\n\n- `verifySignIn` reports the counter and does not judge it. The library refuses a counter that is not above the stored one, so the ceremony gives it a stored counter of 0. The comparison belongs to the sign-in service, which has to log it.\n- A failed check makes the library either throw or answer `verified: false`, for example for a wrong signature. The ceremony turns both into null.\n\n**Scope** — In: public options route, signIn challenge issue/consumption, credential lookup/optional handle check, ceremony delegation, domain counter check and redacted warning. Out: counter writes, lastUsedAt/session/audit transaction and final login route (US-007), browser button/autofill (US-009/010). No account enumeration through allowCredentials and no changes to password login.\n\n**Interface** —\n```ts\nverifySignIn(rp: PasskeyRelyingParty, input: { response: unknown; challenge: string; credentialId: string; publicKey: string }): Promise<{ newCounter: number } | null>;\n```\n`PasskeySignInService.verify(rp, { challengeId, credential }, now)` answers `{ passkey, newCounter }`, retaining the stored counter snapshot for US-007's conditional update.\n\nNo relying party — 503 `auth.passkeysUnavailable` on options, store and sign-in. Any refused sign-in — 401 `auth.passkeyInvalid`, the same body for every reason. Add passkeyInvalid in both API auth locale files under 40000, English 'That passkey did not work'. Logs, audit summaries and error answers never contain a challenge, a public key or a credential id. Spend the challenge in its own committed statement before malformed credential extraction or validation; reject replay and concurrent reuse uniformly.\n\nExtend endpoint.e2e.spec.ts with the sign-in-options case; preserve existing expectations. Use software-authenticator fixtures to verify challenge replay, wrong origin, handle binding, unknown credentials, counter equality and zero-counter interoperability against Postgres. Reset throttling between fixtures; 30 options reads must not spend password attempts. Add module wiring to the upstream DB-free test and regenerate root openapi.json.",
+      "acceptanceCriteria": [
+        "[integration] POST /auth/login/passkey/options without credentials answers 200 with a challengeId and options.",
+        "[integration] With a passkey stored for some account, POST /auth/login/passkey/options answers options that name no credential.",
+        "[integration] With WEB_PUBLIC_URL unset, POST /auth/login/passkey/options answers 503 with the auth.passkeysUnavailable message.",
+        "[integration] Thirty POST /auth/login/passkey/options requests from one client within a minute answer 200, and the next one answers 429.",
+        "[integration] PasskeySignInService.verify with a valid answer resolves to { passkey, newCounter }, where passkey.id equals the stored passkey's id and newCounter equals the answer's counter.",
+        "[integration] PasskeySignInService.verify rejects an unknown challengeId with auth.passkeyInvalid.",
+        "[integration] PasskeySignInService.verify rejects a second answer for a challenge that already succeeded with auth.passkeyInvalid.",
+        "[integration] After PasskeySignInService.verify refused an answer made at another origin, it rejects a valid answer for the same challenge with auth.passkeyInvalid.",
+        "[integration] Of two concurrent PasskeySignInService.verify calls with one valid answer, exactly one resolves.",
+        "[integration] PasskeySignInService.verify rejects a credential id that is not stored with auth.passkeyInvalid.",
+        "[integration] PasskeySignInService.verify rejects a valid answer whose user handle names another user with auth.passkeyInvalid.",
+        "[integration] PasskeySignInService.verify resolves for a valid answer without a user handle.",
+        "[integration] With a stored counter of 5, PasskeySignInService.verify rejects an answer with counter 5 with auth.passkeyInvalid.",
+        "[integration] When the stored counter is 5 and the answer's counter is 5, PasskeySignInService.verify's counter refusal logs one warning that contains the passkey's id and not its credential id.",
+        "[integration] With a stored counter of 0, PasskeySignInService.verify resolves for an answer with counter 0."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "sign-in"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Single-use authentication verification combines account binding, library verification, concurrency and counter policy without leaking refusal reasons."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/passkeys/passkey-ceremony.ts",
+        "apps/api/src/auth/passkeys/passkey.store.ts",
+        "apps/api/src/auth/passkeys/test-helpers/software-authenticator.ts",
+        "apps/api/src/auth/auth.controller.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/passkeys/passkey-login.controller.ts",
+        "apps/api/src/auth/passkeys/passkey-sign-in.service.ts",
+        "apps/api/test/integration/auth/passkey-sign-in-verify.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "PasskeySignInService.verify rejects an expired challenge with auth.passkeyInvalid.",
+        "PasskeySignInService.verify rejects a registration-kind challenge with auth.passkeyInvalid.",
+        "After PasskeySignInService.verify receives a malformed credential for a live challenge, retrying that challenge with a valid credential is refused with auth.passkeyInvalid.",
+        "PasskeySignInService.verify rejects a counter of 0 when the stored counter is 5."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "it gains a case for the sign-in options route; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Sign in with a passkey",
+      "description": "**Goal** — Complete a verified passkey sign-in with an atomic credential update, session and owner-attributed audit.\n\n**Motivation** — Signing in takes a password and, with 2FA on, a code.\n\n**Approach** — All three are public (`@Public()`, `@Requires('session.login')`, `RequiresGuard`):\n| Route | Throttle | Body | Success |\n|:---|:---|:---|:---|\n| `POST /auth/login/passkey` | login throttle | `{ challengeId, credential }` | 200 `AuthResponseDto` |\nHere the other two public routes already exist: availability (US-001) and sign-in options (US-006).\n\n`GET availability` is on `PasskeysController`. The two login routes are on a new `PasskeyLoginController` (`@Controller('auth/login/passkey')`) in `PasskeysModule`, never on `AuthController`: `PasskeysModule` imports `AuthModule` for `AuthService.issueSession`, so `AuthModule` must not import it back.\n\n`PasskeySignInService.signIn(rp, input, client, now)` (US-007) calls `verify`. Then it runs one transaction as the action-context actor `{ type: 'USER', id: <owner> }`:\n1. Lock the user row. A missing or disabled account is refused.\n2. Update the passkey's counter and `lastUsedAt` on the condition that the row still exists and still has the counter `verify` read. No row changed means refused.\n3. Issue the session with `AuthService.issueSession`.\n4. Record the audit entry.\n\nSo a removal, a disable or a parallel answer that commits first wins. These refusals are also `auth.passkeyInvalid`.\n\nA passkey sign-in never leads to the code step or the enrollment step, also when the instance requires 2FA. `AuthService.login` does not change.\n\n**Scope** — In: final public login endpoint, transaction and user lock, compare-and-set counter/lastUsedAt update, client metadata, session issuance, owner action context and sign-in audit. Out: verification algorithm/options already in US-006, admin removal (US-008), browser BFF/button (US-009), any change to password login. A passkey as a second step after the password. Audit entries for password sign-ins.\n\n**Interface** — `PasskeySignInService.signIn(rp, input, client, now)` calls `PasskeySignInService.verify(rp, { challengeId, credential }, now)` and returns `AuthResponseDto`. Existing collaborators are `AuthService.issueSession(user, client, fence?)`, `PrismaAuthRepository.lockUser(userId)` and `findUserById(id)`, `sessionClientFrom(req)`, `AuditRecorder.record`, and `runWithActionContext(input, fn)`. These symbols are read and do not change.\n\nAny refused sign-in — 401 `auth.passkeyInvalid`, the same body for every reason. No relying party — 503 `auth.passkeysUnavailable` on options, store and sign-in. Guard unavailable requests before spending their challenges. The final route uses AUTH_LOGIN_LIMIT/AUTH_LOGIN_TTL_MS, five per minute per handler. Record audit session.login, resource user, summary `signed in with a passkey`. Logs, audit summaries and error answers never contain a challenge, a public key or a credential id. Password sign-ins record no entry today, and that does not change.\n\nUse the transaction manager so issueSession joins the key update rather than committing separately. Preserve consumed challenge semantics outside the session transaction. Pass sessionClientFrom(req), not req.ip. Set the USER owner via runWithActionContext while retaining the REST origin/correlation behavior. Extend endpoint.e2e.spec.ts with success/error final-login cases. AC-1 must traverse POST options through POST login and then GET auth/me using the returned accessToken. Use enforced-2FA fixtures for both account states and retain password-enrollment regression. Use waitForBlockedWrite for removal/disable fences and separate challenges for same-counter concurrency. Regenerate root openapi.json.",
+      "acceptanceCriteria": [
+        "[integration] POST /auth/login/passkey with the challenge of POST /auth/login/passkey/options and a valid answer answers 200 with an accessToken that GET /auth/me accepts for the passkey's owner.",
+        "[integration] With Require two-factor authentication for all users on, POST /auth/login/passkey for an account without 2FA answers 200 with an accessToken.",
+        "[integration] For an account with 2FA on, POST /auth/login/passkey answers 200 with an accessToken.",
+        "[integration] With Require two-factor authentication for all users on, POST /auth/login with the password of an account that has a passkey and no 2FA answers enrollmentRequired: true.",
+        "[integration] POST /auth/login/passkey for a disabled account answers 401 with the same body as for an unknown credential.",
+        "[integration] After POST /auth/login/passkey with counter 7, the stored passkey's counter is 7.",
+        "[integration] After POST /auth/login/passkey, GET /auth/passkeys shows a lastUsedAt for that passkey.",
+        "[integration] Two concurrent POST /auth/login/passkey requests with different challenges and the same counter above 0 answer 200 exactly once.",
+        "[integration] When the passkey is removed while POST /auth/login/passkey waits for the user row lock, the request answers 401 and starts no session.",
+        "[integration] When the account is disabled while POST /auth/login/passkey waits for the user row lock, the request answers 401 and starts no session.",
+        "[integration] A passkey sign-in leaves one audit entry with key session.login, the owner as USER actor and summary signed in with a passkey.",
+        "[integration] With WEB_PUBLIC_URL unset, POST /auth/login/passkey answers 503 with the auth.passkeysUnavailable message.",
+        "[integration] The sixth POST /auth/login/passkey from one client within a minute answers 429."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "sessions",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses the existing issueSession and User-lock transaction patterns, but adds credential CAS and owner-attributed audit; session issuance still requires strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/src/auth/passkeys/passkey-sign-in.service.ts",
+        "apps/api/src/audit/audit-recorder.service.ts",
+        "apps/api/src/action-context/action-context.ts",
+        "apps/api/test/integration/auth/two-factor-enrollment-login.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/passkey-sign-in.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When the session insert fails, the passkey counter and lastUsedAt remain unchanged.",
+        "When the sign-in audit write fails, no new session is committed.",
+        "Passkey sign-in records the bounded User-Agent and trusted-proxy-resolved client address on the new session."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "it gains a success and an error case for the passkey sign-in; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "An admin removes a user's passkeys",
+      "description": "**Goal** — Add approval-gated administrative recovery that removes every key, invalidates registration challenges and revokes sessions.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — `POST /admin/users/:id/remove-passkeys` on the admin users controller mirrors `POST /admin/users/:id/2fa/reset`: `@ApprovalGated()`, `@Requires('user.update')`, and a new variant `removePasskeys: 'rest:admin-users.remove-passkeys'`. `UsersAdminService.removePasskeys(actor, userId)` follows `resetTwoFactor` step by step: the same lock order, the same self and owner rules, the same deferred eviction of cached sessions. Inside the transaction it deletes the user's passkeys and registration challenges, revokes every session with the new reason `passkeys-removed` (also named in the comment on `AuthSession.revokedReason` in the Prisma schema), and records the audit entry. It answers `UserAdminDto`. `resetTwoFactor` does not change, so it leaves passkeys alone.\n\nSymbols this feature changes:\n- `SessionRevokeReason` in `apps/api/src/auth/sessions/auth-session.domain.ts` (US-008)\n  - Baseline: six reasons, the last is `two-factor-reset`.\n  - Target: adds `passkeys-removed`.\n- `UserAdminRecord` and `UserAdminDto` (US-008)\n  - Baseline: `id, email, name, disabled, twoFactorEnabled, createdAt, updatedAt`.\n  - Target: adds `passkeyCount: number`.\n- `USER_ROUTE_VARIANTS` in `apps/api/src/users/user-route.commands.ts` (US-008)\n  - Baseline: `create`, `update`, `resetTwoFactor`.\n  - Target: adds `removePasskeys` with its command.\n\n**Scope** — In: gated route/command, bulk store operations, passkeyCount on every admin projection, User/owner policy locking, all-session revocation and post-outer-commit eviction, users.noPasskeys conflict and administrative audit. Out: changes to resetTwoFactor, own-key removal already in US-005, web admin action/reset notice (US-013). UsersModule imports PasskeyStoreModule, never PasskeysModule.\n\n**Interface** — `UsersAdminService.removePasskeys(actor, userId)` answers `UserAdminDto`. `USER_ROUTE_VARIANTS` gains `removePasskeys: 'rest:admin-users.remove-passkeys'`; `SessionRevokeReason` gains `'passkeys-removed'`; `UserAdminRecord` and `UserAdminDto` gain `passkeyCount: number`. Existing `AuthSessionService.revokeAllForUser(userId, reason, now)` is reused unchanged.\n\nRecord audit user.update, resource user, summary `passkeys removed` inside the transaction. Logs, audit summaries and error answers never contain a challenge, a public key or a credential id. Keep the resetTwoFactor lock order: owner Role bindings, then User, then dependent auth rows. Missing user is 404; self is 403 users.self; non-owner administration of owner is 403 users.owner; zero keys is 409 users.noPasskeys, English 'This user has no passkeys' in API en/zh users.json under 409. No relying party — the list and both removals work. A held approval request changes no key until approval, and approval executes the same command/service path.\n\nRegression/test notes: add passkeyCount:0 to the exact admin user key/list expectations in admin-two-factor-reset.integration.spec.ts; retain every other assertion. Add the new POST to approval-openapi.contract.spec.ts gatedOperations and change 169 to 170; change the booted gated route count in permission-contract.integration.spec.ts to 170. Update exact USER_ROUTE_VARIANTS expectation. Add the tenth UsersAdminService collaborator stub and passkeyCount:0 record fixture in users-admin.service.spec.ts, preserving existing expectations. Extend endpoint.e2e.spec.ts with success/error admin cases. Exercise real approval policy/request/approval behavior, not a bypass. Extend DB-free UsersModule wiring tests as needed and regenerate root openapi.json.",
+      "acceptanceCriteria": [
+        "[integration] POST /admin/users/:id/remove-passkeys by a global admin deletes the user's stored passkeys.",
+        "[integration] After that removal, the user's earlier access token answers 401 on GET /auth/me.",
+        "[integration] After that removal, the user's session rows have revokedReason passkeys-removed.",
+        "[integration] That removal deletes the user's open registration challenges.",
+        "[integration] POST /admin/users/:id/remove-passkeys on the caller's own id answers 403 with the users.self message.",
+        "[integration] POST /admin/users/:id/remove-passkeys on an owner by an admin who is not an owner answers 403 with the users.owner message.",
+        "[integration] POST /admin/users/:id/remove-passkeys on an unknown id answers 404.",
+        "[integration] POST /admin/users/:id/remove-passkeys on a user without passkeys answers 409 with the users.noPasskeys message.",
+        "[integration] The removal leaves one audit entry with key user.update and summary passkeys removed.",
+        "[integration] POST /admin/users/:id/remove-passkeys by an agent whose approval policy for user.update has mode human answers 202.",
+        "[integration] While that request is pending, the user keeps the stored passkeys.",
+        "[integration] Approving that held request deletes the user's passkeys.",
+        "[integration] GET /admin/users shows passkeyCount: 2 for a user with two passkeys.",
+        "[integration] POST /admin/users/:id/remove-passkeys without the user.update key answers 403.",
+        "[integration] With WEB_PUBLIC_URL unset, POST /admin/users/:id/remove-passkeys by a global admin answers 200 with passkeyCount: 0."
+      ],
+      "tags": [
+        "account-passkeys",
+        "api",
+        "security",
+        "admin",
+        "approvals"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Administrative credential recovery combines permission/owner checks, deferred approval execution, auth revocation and transaction-aware cache eviction."
+      },
+      "contextFiles": [
+        "apps/api/src/users/users-admin.service.ts",
+        "apps/api/src/users/admin-users.controller.ts",
+        "apps/api/src/users/user-route.commands.ts",
+        "apps/api/src/users/prisma-users.repository.ts",
+        "apps/api/test/integration/users/admin-two-factor-reset.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/users/admin-remove-passkeys.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "POST /admin/users/:id/2fa/reset keeps the user's existing passkeys.",
+        "When the outer approval transaction rolls back, the target user's passkeys and sessions remain unchanged.",
+        "After administrative passkey removal, the target user's enabled two-factor enrollment remains enabled."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/integration/users/admin-two-factor-reset.integration.spec.ts",
+          "reason": "it asserts the exact seven keys of an admin user and the exact list record. Both gain `passkeyCount`, with the value 0; every other expectation stays."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "it compares the operations with a 202 response with the closed list `gatedOperations` and pins its length at 169. The list gains the POST operation of the new admin route and the length becomes 170."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "it pins the number of gated routes of the booted app at 169. The number becomes 170."
+        },
+        {
+          "path": "apps/api/src/users/user-route.commands.spec.ts",
+          "reason": "it asserts the exact `USER_ROUTE_VARIANTS` object. The object gains `removePasskeys: 'rest:admin-users.remove-passkeys'`."
+        },
+        {
+          "path": "apps/api/src/users/users-admin.service.spec.ts",
+          "reason": "it builds `UsersAdminService` with nine positional arguments and a full `UserAdminRecord` fixture. The service takes one more collaborator, and the fixture gains `passkeyCount: 0`; the existing expectations stay."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "it gains a success and an error case for the admin route; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "The passkey button on the login page",
+      "description": "**Goal** — Offer an origin-safe passkey sign-in button and complete its session through the httpOnly-cookie BFF.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — **Login (US-009, US-010).** `components/PasskeySignIn.vue` owns everything about passkeys on the login page. `pages/login.vue` renders it in the password step, below the form, so it goes away when the code or enrollment step starts.\n- `apps/web/lib/passkey-browser.ts` is the only file that imports `@simplewebauthn/browser`. It offers support checks, a registration prompt, a sign-in prompt (with or without autofill), a cancel function, and two tests on an error: \"the person cancelled or the prompt was replaced\" and \"this device already has a passkey for the account\".\n- The button shows only when the API says `available`, `origin` equals the page's own origin, and the browser supports WebAuthn. A failed availability call hides it.\n- Pressing the button gets fresh options and opens the normal prompt.\n- The email input's `autocomplete` becomes `username webauthn` (US-009); the browser library refuses autofill unless `webauthn` is the last value.\n- `login.vue` calls no method on the component. It passes one prop, `passwordPending`, which is true while a password submit is in progress, and it listens to the component's `signed-in` and `error` events. The existing login tests replace child components with plain stubs, so a method call would break them.\n- After a success the page continues exactly like a password sign-in: success toast, then `safeRedirectPath(route.query.redirect)`.\n- `server/api/auth/login/passkey.post.ts` mirrors `2fa.post.ts`: it sets the httpOnly cookies and returns only the user. The options and availability calls use the generic proxy.\n\nSymbols this feature changes:\n- `useAuth()` in `apps/web/composables/useAuth.ts` (US-009)\n  - Baseline: no passkey function.\n  - Target: adds `signInWithPasskey(input: { challengeId: string; credential: unknown }): Promise<void>`, which posts to `/api/auth/login/passkey` and sets `user`.\n\n**Scope** — In: the sole browser-library wrapper, BFF route, useAuth integration, availability-gated button, passwordPending prop/events, cancellation/refusal UX and localized copy. Out: autofill scheduling/races (US-010), settings list/forms (US-011/012), reset/admin notices (US-013); Adding or upgrading npm dependencies: `@simplewebauthn/server` and `@simplewebauthn/browser` are added by a manual commit before the run. The Playwright journey with a virtual authenticator, and the `WEB_PUBLIC_URL` it needs in `apps/web/playwright.config.ts`: a person writes both on this branch after the run, because the story gates do not run Playwright.\n\n**Interface** —\n```ts\nsignInWithPasskey(input: { challengeId: string; credential: unknown }): Promise<void>\n```\nPasskeySignIn accepts `passwordPending` and emits `signed-in` and `error`; login calls no component method. Reuse `forwardToApi`, `unwrapAuth` and `setAuthCookies` in `apps/web/server/utils/api.ts` unchanged. GET /auth/passkeys/availability returns { available, origin }; POST /auth/login/passkey/options returns { challengeId, options }; POST /auth/login/passkey accepts { challengeId, credential }. Availability/options traverse the generic API envelope while the dedicated BFF sign-in returns exactly { user }.\n\nFailure handling: The person cancels the browser prompt — No error message; the form stays usable. The availability call fails on the login page — No passkey option; the password form works. A refused answer displays auth.passkeys.failed in the existing alert, not raw credential/library details. API status 401 is preserved by the BFF with no cookies set. Only the server sets koda_token/koda_refresh; never expose tokens to browser state. Run support checks and browser access client-side for SSR safety.\n\nAll texts are in en.json and zh.json. Required English: auth.passkeys.signIn = 'Sign in with a passkey'; auth.passkeys.failed = 'That passkey did not work. Try again or use your password.' Add Chinese counterparts. Extend the five existing fixed component-stub lists in login.spec.ts, login-accessibility.spec.ts, login-redirect.spec.ts, login-two-factor.spec.ts and login-two-factor-enroll.spec.ts with PasskeySignIn, retaining all existing assertions. Add BFF tests modeled on login-two-factor-route.spec.ts and mount tests with real PasskeySignIn/browser/API seams mocked. Verify the manual SimpleWebAuthn/browser 14 prerequisite, without installing it in the story.",
+      "acceptanceCriteria": [
+        "[unit] When the API accepts the answer, the BFF route POST /api/auth/login/passkey sets the koda_token and koda_refresh cookies.",
+        "[unit] When the API accepts the answer, the BFF route POST /api/auth/login/passkey answers exactly { user }.",
+        "[unit] When the API answers 401, the BFF route POST /api/auth/login/passkey answers 401.",
+        "[unit] When the API answers 401, the BFF route POST /api/auth/login/passkey sets no cookie.",
+        "[unit] useAuth().signInWithPasskey(...) sets user to the user the BFF route returned.",
+        "[unit] The login page shows the passkey button when the API answers available: true, origin equals the page origin and the browser supports WebAuthn.",
+        "[unit] The login page shows no passkey button when the API answers available: false.",
+        "[unit] The login page shows no passkey button when origin differs from the page origin.",
+        "[unit] The login page shows no passkey button when the browser does not support WebAuthn.",
+        "[unit] The login page shows no passkey button when the availability call fails.",
+        "[unit] Pressing the passkey button opens the browser prompt with the options that POST /auth/login/passkey/options answered.",
+        "[unit] After a successful passkey sign-in, the login page navigates to the safe redirect path of its URL.",
+        "[unit] When the person cancels the button's prompt, the login page shows no error.",
+        "[unit] When the API refuses the answer, the login page shows the auth.passkeys.failed text in its alert.",
+        "[unit] The login page's email input has the autocomplete value username webauthn."
+      ],
+      "tags": [
+        "account-passkeys",
+        "web",
+        "security",
+        "sign-in",
+        "bff"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Browser credential prompts, session-cookie BFF and existing multi-step login integration are authentication-critical."
+      },
+      "contextFiles": [
+        "apps/web/pages/login.vue",
+        "apps/web/composables/useAuth.ts",
+        "apps/web/server/api/auth/login/2fa.post.ts",
+        "apps/web/composables/useRegistrationStatus.ts",
+        "apps/web/tests/server/login-two-factor-route.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/passkey-browser.ts",
+        "apps/web/components/PasskeySignIn.vue",
+        "apps/web/server/api/auth/login/passkey.post.ts",
+        "apps/web/tests/server/login-passkey-route.spec.ts",
+        "apps/web/tests/pages/login-passkey.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "After a successful passkey sign-in, the login page shows the existing logged-in success toast.",
+        "When the login page enters the code or enrollment step, the passkey button is absent.",
+        "When the person cancels the button's prompt, the password form remains submittable."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/login.spec.ts",
+          "reason": "it mounts `login.vue` with a fixed list of components and globals. The list gains `PasskeySignIn`; the existing expectations stay."
+        },
+        {
+          "path": "apps/web/tests/pages/login-accessibility.spec.ts",
+          "reason": "same fixed list; same change."
+        },
+        {
+          "path": "apps/web/tests/pages/login-redirect.spec.ts",
+          "reason": "same fixed list; same change."
+        },
+        {
+          "path": "apps/web/tests/pages/login-two-factor.spec.ts",
+          "reason": "same fixed list; same change."
+        },
+        {
+          "path": "apps/web/tests/pages/login-two-factor-enroll.spec.ts",
+          "reason": "same fixed list; same change."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Passkey autofill on the login page",
+      "description": "**Goal** — Run and renew one conditional passkey autofill prompt without racing manual prompts, password submits or navigation.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — **Autofill (US-010).** When the button is allowed to show and the browser supports passkey autofill, the component starts an autofill prompt on mount.\n- It renews the prompt with fresh options every 4 minutes, before the 5-minute expiry.\n- Only one prompt exists at a time. Pressing the button or submitting the password form first cancels the autofill prompt and stops its renewal.\n- A start that the button, a submit or leaving overtakes before its prompt opened never opens it.\n- A failed request for autofill options shows no error. The next attempt is the next 4-minute tick.\n- When the button's prompt or the password form ends without a sign-in and the password step is still shown, autofill starts again.\n- Leaving the password step or the page cancels the prompt and stops the renewal.\n- An autofill prompt that was cancelled or replaced shows no error. An answer the API refuses shows the same error as the button, and autofill starts again.\n\n`components/PasskeySignIn.vue` owns everything about passkeys on the login page. `pages/login.vue` renders it in the password step, below the form, so it goes away when the code or enrollment step starts.\n- `login.vue` calls no method on the component. It passes one prop, `passwordPending`, which is true while a password submit is in progress, and it listens to the component's `signed-in` and `error` events. The existing login tests replace child components with plain stubs, so a method call would break them.\n- The email input's `autocomplete` becomes `username webauthn` (US-009); the browser library refuses autofill unless `webauthn` is the last value.\n- After a success the page continues exactly like a password sign-in: success toast, then `safeRedirectPath(route.query.redirect)`.\n\n**Scope** — In: extend the existing component/wrapper lifecycle for conditional mediation, four-minute fresh-options renewal, cancellation, resume and stale-start prevention; coordinate through passwordPending and existing events. Out: button/BFF/useAuth contract already in US-009, account management (US-011/012), password reset/admin UI (US-013). No changes to API expiry/throttle or password-login policy.\n\n**Interface** — Preserve `passwordPending`, `signed-in` and `error`; preserve `signInWithPasskey(input: { challengeId: string; credential: unknown }): Promise<void>`. `apps/web/lib/passkey-browser.ts` is the only browser-library importer and offers a sign-in prompt with or without autofill plus cancel/error classification.\n\nFailure handling: The options call for autofill fails — No error message; tried again after 4 minutes. Cancellation/replacement is silent; a refused API answer emits the same auth.passkeys.failed event as manual login. Do not issue background autofill options when conditional mediation is unsupported or availability/origin gating fails. Ordinary WebAuthn support still permits the manual button to request fresh options and open a normal prompt even when autofill is unsupported. Do not allow a superseded autofill options request resolved after cancel/submit/unmount to open a prompt or revive a renewal timer. Treat logical starts and in-flight requests as cancellable work, not only prompts already open.\n\nTesting: reuse the US-009 real page/component mount, Jest fake timers and explicitly controlled promise completion for late responses. Assert single prompt ownership, cancellation before the other flow, background-failure retry timing, resumption after failed manual/password/API flows and no post-unmount requests. Preserve US-009's plain child-stub compatibility and existing login regressions.",
+      "acceptanceCriteria": [
+        "[unit] On a browser with passkey autofill, mounting the login page starts one autofill prompt.",
+        "[unit] On a browser without passkey autofill, mounting the login page requests no sign-in options.",
+        "[unit] When the autofill prompt answers and the API accepts it, the login page navigates to the safe redirect path of its URL.",
+        "[unit] When the API refuses an autofill answer, the login page shows the auth.passkeys.failed text in its alert.",
+        "[unit] Four minutes after an autofill prompt started, the login page starts a new one with fresh options.",
+        "[unit] Pressing the passkey button cancels the pending autofill prompt before opening the existing normal sign-in prompt with fresh options.",
+        "[unit] While the button's prompt is open for more than four minutes, no autofill prompt starts.",
+        "[unit] After the person cancels the button's prompt, an autofill prompt starts again.",
+        "[unit] Submitting the password form cancels the pending autofill prompt.",
+        "[unit] After the API refuses the password, an autofill prompt starts again.",
+        "[unit] After the API refuses an autofill answer, an autofill prompt starts again.",
+        "[unit] When the passkey button is pressed while the autofill options request is still open, that request's answer opens no prompt.",
+        "[unit] When the options request for autofill fails, the login page shows no error.",
+        "[unit] Unmounting the login page cancels the pending autofill prompt.",
+        "[unit] Four minutes after the login page was unmounted, no new sign-in options were requested."
+      ],
+      "tags": [
+        "account-passkeys",
+        "web",
+        "security",
+        "autofill",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Conditional authentication prompts require cancellation/renewal coordination across asynchronous starts, password flow and component lifetime."
+      },
+      "contextFiles": [
+        "apps/web/components/PasskeySignIn.vue",
+        "apps/web/lib/passkey-browser.ts",
+        "apps/web/pages/login.vue",
+        "apps/web/tests/pages/login-passkey.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/login-passkey-autofill.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When password submission overtakes an unresolved autofill options request, that response opens no prompt.",
+        "When the page unmounts before autofill options resolve, the response opens no prompt.",
+        "After an autofill options failure, fresh options are requested on the next four-minute tick rather than immediately.",
+        "After passkey sign-in succeeds, advancing the timer four minutes requests no additional options."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "The Passkeys section in account settings",
+      "description": "**Goal** — Add the URL-addressable Passkeys account section with independent list loading and clear availability guidance.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — **Account (US-011, US-012).** `components/AccountPasskeys.vue` in a new `passkeys` tab after the two-factor tab. It lists, adds and removes passkeys, and shows a short text when there are none. The add form has the name (prefilled with `sessionDeviceLabel(...)`), the password and, when `GET /auth/2fa` says `enabled`, a code field with the same recovery-code toggle as `AccountTwoFactor.vue`. Remove asks for the same proof.\nThis story delivers the tab/list/availability portion of that shared design; forms belong to US-012.\n\nThe availability contract is GET /auth/passkeys/availability => { available: boolean, origin: string or null }; list is GET /auth/passkeys => PasskeyDto[], oldest first. No relying party — The list and both removals work.\n\n**Scope** — In: passkeys tab after two-factor, section=passkeys routing, list/load/error/retry/empty states, last-use formatting and unavailable/wrong-origin/unsupported guidance, add button shown only when `available` is true, `origin` equals the page origin and the browser supports WebAuthn, and the existing account-password.e2e.spec.ts five-tab/mobile-no-overflow regression update. Out: add/remove form ceremonies and factor proof (US-012), reset/admin UI (US-013); do not hide existing keys just because registration is unavailable. Renaming a passkey after it is added.\n\n**Interface** — `PasskeyDto` is `{ id, name, createdAt, lastUsedAt }`. Read the list independently of the public availability answer and browser support; on an origin mismatch link to `<origin>/settings/account?section=passkeys`. Reuse the US-009 browser wrapper for client-only support checks and the existing useApi envelope handling.\n\nAll texts are in en.json and zh.json. Required English: auth.passkeys.unavailable = 'This server has no address that passkeys can use.'; auth.passkeys.otherAddress = 'Passkeys work only at this address:'; auth.passkeys.unsupported = 'This browser does not support passkeys.' Add corresponding Chinese strings plus section title, empty, never-used, loading/retry and date labels. Render user-provided names as text. Keep the existing account section query and draft-preservation semantics.\n\nRegression/test notes: extend fixed AccountPasskeys stubs in account.spec.ts, account-profile.spec.ts, both mounts of account-sessions.spec.ts, account-section-url.spec.ts and page-mount portions of account-two-factor.spec.ts; retain existing assertions. Update the existing account-password.e2e.spec.ts tab count from four to five; its 375 px no-overflow assertion stays and must still hold. This is an existing assertion update, not the deferred virtual-authenticator Playwright journey. Reuse AccountSessions for dates/loading/retry and the real SFC mounting approach from account-two-factor.spec.ts. Before account tab layout changes, follow the UX master-plan instructions without introducing a broader redesign.",
+      "acceptanceCriteria": [
+        "[unit] /settings/account?section=passkeys shows the Passkeys section.",
+        "[unit] The section lists the name of each passkey that GET /auth/passkeys answered.",
+        "[unit] A listed passkey with a lastUsedAt shows that date.",
+        "[unit] A listed passkey with lastUsedAt null shows the never used text.",
+        "[unit] When the API answers available: false, the section shows the auth.passkeys.unavailable text.",
+        "[unit] When the API answers available: false, the section shows no add button.",
+        "[unit] When origin differs from the page origin, the section links to <origin>/settings/account?section=passkeys.",
+        "[unit] When origin differs from the page origin, the section shows no add button.",
+        "[unit] When the browser does not support WebAuthn, the section shows the auth.passkeys.unsupported text.",
+        "[unit] When the browser does not support WebAuthn, the section shows no add button.",
+        "[unit] When the API answers available: false, the passkeys of the account are still listed.",
+        "[unit] When the list cannot be loaded, the section shows a Retry button that requests GET /auth/passkeys again."
+      ],
+      "tags": [
+        "account-passkeys",
+        "web",
+        "security",
+        "account-settings"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard settings/list composition, but credential-management visibility and origin gating require the security override."
+      },
+      "contextFiles": [
+        "apps/web/pages/settings/account.vue",
+        "apps/web/components/AccountSessions.vue",
+        "apps/web/components/PasskeySignIn.vue",
+        "apps/web/lib/passkey-browser.ts",
+        "apps/web/tests/pages/account-two-factor.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/AccountPasskeys.vue",
+        "apps/web/tests/pages/account-passkeys.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When GET /auth/passkeys returns [], the section displays its localized empty-list text.",
+        "When the availability request fails, the list remains readable and no add button is offered."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/account.spec.ts",
+          "reason": "it mounts `account.vue` with a fixed list of section stubs. The list gains `AccountPasskeys`; the existing expectations stay."
+        },
+        {
+          "path": "apps/web/tests/pages/account-profile.spec.ts",
+          "reason": "same fixed list; same change."
+        },
+        {
+          "path": "apps/web/tests/pages/account-sessions.spec.ts",
+          "reason": "same fixed list, in two places; same change."
+        },
+        {
+          "path": "apps/web/tests/pages/account-section-url.spec.ts",
+          "reason": "same fixed list; same change."
+        },
+        {
+          "path": "apps/web/tests/pages/account-two-factor.spec.ts",
+          "reason": "same fixed list where it mounts the page; same change."
+        },
+        {
+          "path": "apps/web/tests/e2e/account-password.e2e.spec.ts",
+          "reason": "it asserts that the account page has 4 tabs. The number becomes 5. Its check that the tab list does not overflow at 375 px stays and must still hold."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Add and remove passkeys in account settings",
+      "description": "**Goal** — Complete account passkey registration and removal forms with password and enabled-factor proof.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — **Account (US-011, US-012).** `components/AccountPasskeys.vue` in a new `passkeys` tab after the two-factor tab. It lists, adds and removes passkeys, and shows a short text when there are none. The add form has the name (prefilled with `sessionDeviceLabel(...)`), the password and, when `GET /auth/2fa` says `enabled`, a code field with the same recovery-code toggle as `AccountTwoFactor.vue`. Remove asks for the same proof.\n\n- `apps/web/lib/passkey-browser.ts` is the only file that imports `@simplewebauthn/browser`. It offers support checks, a registration prompt, a sign-in prompt (with or without autofill), a cancel function, and two tests on an error: \"the person cancelled or the prompt was replaced\" and \"this device already has a passkey for the account\".\n- `name` is trimmed and 1 to 100 characters long.\n- The step-up is proven once, at the options. The challenge belongs to that user and session, so `POST /auth/passkeys` asks for no second proof.\n\n**Scope** — In: extend the existing AccountPasskeys section with add/remove forms, default device label, enabled-2FA status/code/recovery toggle, registration prompt/store request, remove request and list updates, cancellation/duplicate/API error UX. Out: list/tab/availability foundation already in US-011, login/autofill already in US-009/010, admin recovery/reset notice (US-013). Using a passkey in place of the password for other account actions: 2FA settings, password change, and adding or removing passkeys. Renaming a passkey after it is added. Sending an email when a passkey is added or removed.\n\n**Interface** — Existing `sessionDeviceLabel(describeSessionDevice(userAgent), t)` in apps/web/lib/session-device.ts supplies the initial name. GET /auth/2fa provides `enabled`. POST /auth/passkeys/options consumes `{ password, \"2fa\"?, recoveryCode? }` and returns `{ challengeId, options }`; pass the options to the wrapper's registration prompt, then POST /auth/passkeys consumes `{ challengeId, name, credential }` and returns PasskeyDto. POST /auth/passkeys/:id/remove consumes `{ password, \"2fa\"?, recoveryCode? }` and returns `{}`.\n\nFailure handling: The person cancels the browser prompt — No error message; the form stays usable. Duplicate-device classification shows auth.passkeys.alreadyOnDevice; API failures display the API's message and retain list state. No relying party — The list and both removals work. Do not gate removal on availability, origin matching or browser WebAuthn support. Suppress password/factor resubmission in the store call; they were proved at options.\n\nAll texts are in en.json and zh.json. auth.passkeys.alreadyOnDevice has English 'This device already has a passkey for your account.' Add Chinese and any form labels, validation, success or removal-proof copy in both locales. Default the name on the client using the existing localized session-device helper, not a copied device parser. Provide the recovery toggle for removal as well as addition, mirroring AccountTwoFactor's proof field mapping. Use safe text interpolation and existing account UI conventions.\n\nTests: reuse account-passkeys.spec.ts's mount, mock passkey-browser rather than the library directly and prove options-to-registration-to-store payload wiring. Add form tests for TOTP/recovery mapping, silent cancellation keeping the form open, duplicate-device messaging, list refresh and API refusal keeping the key. Preserve the list/availability/tab behavior from US-011.",
+      "acceptanceCriteria": [
+        "[unit] The add form's name starts as the label sessionDeviceLabel gives for the browser's user agent.",
+        "[unit] Submitting the add form opens the browser prompt with the options that /auth/passkeys/options answered for the entered password.",
+        "[unit] After the browser prompt answered, the add form posts that answer with the entered name to /auth/passkeys.",
+        "[unit] After /auth/passkeys stored the passkey, the section lists it.",
+        "[unit] With 2FA on, the add form sends the entered code as 2fa.",
+        "[unit] With 2FA on and the recovery toggle set, the add form sends the entered code as recoveryCode.",
+        "[unit] When the browser reports that the device already has a passkey for the account, the section shows the auth.passkeys.alreadyOnDevice text.",
+        "[unit] When the person cancels the browser prompt, the add form stays open.",
+        "[unit] When the person cancels the browser prompt, no error toast appears.",
+        "[unit] Submitting the remove form posts the password to /auth/passkeys/<id>/remove.",
+        "[unit] With 2FA on, the remove form sends the entered code as 2fa.",
+        "[unit] After a removal, the section no longer lists that passkey.",
+        "[unit] When the API refuses a removal, the section shows the API's message and keeps the passkey listed.",
+        "[unit] When the API answers available: false, a listed passkey still has its Remove button."
+      ],
+      "tags": [
+        "account-passkeys",
+        "web",
+        "security",
+        "account-settings",
+        "two-factor"
+      ],
+      "dependencies": [
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds forms to one existing component using the established browser wrapper and AccountTwoFactor proof pattern; credential operations retain strict security TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/AccountPasskeys.vue",
+        "apps/web/components/AccountTwoFactor.vue",
+        "apps/web/lib/session-device.ts",
+        "apps/web/lib/passkey-browser.ts",
+        "apps/web/tests/pages/account-passkeys.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/account-passkeys-forms.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "With 2FA on and the recovery toggle set, the remove form sends the entered code as recoveryCode rather than 2fa.",
+        "When registration options are refused, the add form opens no browser prompt.",
+        "When the browser is unsupported, an existing passkey remains removable through its password proof form."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Reset notice and the admin Users page",
+      "description": "**Goal** — Explain passkey preservation after reset and expose approval-aware administrative passkey recovery in the Users UI.\n\n**Motivation** — The owner wants to stop typing them.\n\n**Approach** — **Reset and admin (US-013).** The reset page adds `&passkeys=1` to its redirect when the account has passkeys, and the login page then shows a second sentence. The Users page gets a Passkeys column and a Remove passkeys action that follows Reset 2FA.\n\nSymbols this feature changes:\n- `confirmReset` in `apps/web/composables/usePasswordActions.ts` (US-013)\n  - Baseline: its answer is not typed or used.\n  - Target: answers `{ hasPasskeys: boolean }`.\n- `useAdminUsers()` and `AdminUser` in `apps/web/composables/useAdminUsers.ts` (US-013)\n  - Baseline: `resetTwoFactor(id)`; no passkey field.\n  - Target: adds `passkeyCount: number` and `removePasskeys(id)`, which answers the same outcome type as `resetTwoFactor`.\n\n**Scope** — In: type/read US-005's reset result, conditional query suffix and second notice, US-008's admin count/command UI, non-self/user.update/count affordance, confirmation and saved-versus-queued handling. Out: API reset/count/approval implementation already in US-005/008, passkey account forms already in US-012; Removing passkeys automatically on a password change or a password reset. Changing Reset 2FA's behavior is also out; updating its fixtures for the additive passkeyCount field stays in scope.\n\n**Interface** — `confirmReset` answers `{ hasPasskeys: boolean }`; `AdminUser` adds `passkeyCount: number`; `removePasskeys(id)` returns the existing ResetTwoFactorOutcome shape: saved user versus pending approval request. It posts to `/admin/users/<id>/remove-passkeys` via useApi and replaces the row only for the saved-user outcome. Keep the existing resetTwoFactor function and outcome behavior.\n\nAll texts are in en.json and zh.json. auth.passkeys.resetNotice English: 'Passkeys on this account still work. Remove any you do not recognise in Account > Passkeys.' Show it as the second reset sentence only on /login?reset=1&passkeys=1; /login?reset=1 keeps its existing single notice. Redirect exactly to /login?reset=1 when hasPasskeys is false and /login?reset=1&passkeys=1 when true. Add localized admin count/column/action/confirmation/success strings in both locales and reuse the existing queued notice.\n\nMirror confirmResetTwoFactor with useConfirm().confirm({ title, body, confirmLabel, destructive: true }), never native confirm. Expose Remove passkeys only with user.update, on another user with passkeyCount > 0. A declined confirmation sends nothing. For a pending outcome show the queued notice and no success message; do not replace the row before the operation occurs. For a saved outcome replace the row from the returned UserAdminDto, including passkeyCount:0.\n\nRegression/test notes: password-reset.spec.ts confirmReset stub now resolves { hasPasskeys:false } while its existing expected redirect stays. Add passkeyCount:0 to fixtures in admin-users-two-factor.spec.ts, admin-users-status.spec.ts and tests/composables/useAdminUsers.spec.ts, preserving all previous assertions. Add admin-users-passkeys.spec.ts using the real composable over fake API and existing Users SFC harness to exercise confirmations and pending outcomes. Extend reset/login tests for both boolean outcomes and notice visibility. Retain existing password form, reset validation/errors and admin Reset 2FA behavior.",
+      "acceptanceCriteria": [
+        "[unit] After a reset whose answer has hasPasskeys: true, the reset page navigates to /login?reset=1&passkeys=1.",
+        "[unit] After a reset whose answer has hasPasskeys: false, the reset page navigates to /login?reset=1.",
+        "[unit] /login?reset=1&passkeys=1 shows the auth.passkeys.resetNotice text.",
+        "[unit] /login?reset=1 does not show the auth.passkeys.resetNotice text.",
+        "[unit] The Users page shows each user's passkeyCount.",
+        "[unit] A viewer with user.update sees Remove passkeys on another user with passkeyCount: 1.",
+        "[unit] The Users page shows no Remove passkeys action for a user with passkeyCount: 0.",
+        "[unit] The Users page shows no Remove passkeys action on the viewer's own row.",
+        "[unit] Confirming Remove passkeys posts to /admin/users/<id>/remove-passkeys and replaces the row with the answered user.",
+        "[unit] When the API queues the removal for approval, the Users page shows the queued notice and no success message.",
+        "[unit] Declining the confirmation sends no request."
+      ],
+      "tags": [
+        "account-passkeys",
+        "web",
+        "security",
+        "password-reset",
+        "admin",
+        "approvals"
+      ],
+      "dependencies": [
+        "US-008",
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Extends existing reset redirects and mirrors the existing ResetTwoFactorOutcome, confirmation and row-update path; permission-sensitive credential recovery retains strict security TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/reset-password/[token].vue",
+        "apps/web/pages/login.vue",
+        "apps/web/pages/admin/users.vue",
+        "apps/web/composables/useAdminUsers.ts",
+        "apps/web/tests/pages/admin-users-two-factor.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/admin-users-passkeys.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A viewer without user.update sees no Remove passkeys action even when another user has passkeyCount: 1.",
+        "When passkey removal is queued for approval, the displayed passkeyCount remains unchanged.",
+        "When the API refuses administrative passkey removal, the Users page keeps the existing row and shows the API error.",
+        "The login page does not show auth.passkeys.resetNotice for /login?passkeys=1 without reset=1."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/password-reset.spec.ts",
+          "reason": "its `confirmReset` stub resolves to nothing. It resolves to `{ hasPasskeys: false }`; the expected redirect after a reset stays."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-users-two-factor.spec.ts",
+          "reason": "its row fixture has no `passkeyCount`. The fixture gains `passkeyCount: 0`; the existing expectations stay."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-users-status.spec.ts",
+          "reason": "same fixture gap; same change."
+        },
+        {
+          "path": "apps/web/tests/composables/useAdminUsers.spec.ts",
+          "reason": "same fixture gap; same change."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Goal and completion: close #734 by letting password-bearing human accounts register discoverable, user-verified passkeys, sign in without a password or a second-factor/enrollment step, manage their own keys, and recover from lost devices through approval-gated administrative removal. Password login and its existing 2FA policy remain unchanged. Completion comprises the thirteen binding stories, their original behavioral criteria, persistent storage and migration, API contracts and localized errors, web cookie/BFF integration, concurrency fences, and additive regression updates. No CLI/runner passkey flow is introduced.\n\nDiscovery and evidence: codebase-memory and nathapp documentation MCP tools are not exposed in this session; discovery therefore used direct reads and text searches, not a graph index. No implementation or runtime tests were executed while drafting. The supplied framework autodetection is incorrect for web: apps/web/package.json:32 declares Nuxt ^4.6.4, and apps/web/pages/login.vue:1 is a Vue SFC. The API is NestJS/Fastify with Vitest and Prisma; apps/api/package.json:12 defines the unit projects and :20 defines test:scoped. Existing passkey implementation/test paths are absent. Important prerequisite discrepancy: neither SimpleWebAuthn package was found in the current manifests (apps/api/package.json:65-92 and apps/web/package.json:20-43 cover the relevant dependency sections). The spec says a person adds version 14 before execution; verify that manual prerequisite before US-002/US-009, and do not add or upgrade packages in these stories. Read the app context and .nax/rules/nathapp-packages.md before implementation; retain the established platform transaction, guard, exception, audit and cache patterns. The explicit passkey architecture excludes IAM despite the general platform catalog listing it.\n\nPersistence and architecture: apps/api/prisma/schema.prisma:27-49 defines User and its auth/session/reset/2FA relations; extend it with the two passkey relations and the exact Passkey and PasskeyChallenge models. Ship the single additive migration apps/api/prisma/migrations/20270129090000_passkeys/migration.sql. Existing accounts need no data backfill and initially have zero passkeys. Credential ids and public keys must remain base64url strings, with BigInt counters converted to numeric domain values and never exposed through the public DTO. Cascading user deletion and the credential uniqueness/user/expiry indexes must match the design. The module boundary is deliberately stricter than the 2FA example: apps/api/src/auth/two-factor/two-factor-store.module.ts:29-43 imports only PrismaModule but exports providers for library registration; the new PasskeyStoreModule must export ONLY PasskeyStore and keep its repository private. apps/api/src/auth/two-factor/prisma-two-factor.repository.ts:119-124 demonstrates expiry deletion and :176-197 documents User-first lock ordering. Challenge issue/purge/consume are auth.passkey-challenge bookkeeping, not domain audit entries. Consumption must arbitrate by the delete that actually removed the row and commit before validation; a surrounding rollback must not revive a failed challenge. Do not use a read followed by an unconditional delete as single-use arbitration.\n\nComposition and configuration: apps/api/src/config/email.config.ts:5-10 already exposes EMAIL_CFG/IEmailConfig.webPublicUrl; :39-59 reads WEB_PUBLIC_URL independently of SMTP being enabled. Derive rpId/origin only from this injected configuration, never Host/Origin/forwarded headers. Reject IP hosts and insecure non-localhost URLs; compare the exact configured origin in both verification and web availability gating. apps/api/src/app.module.ts:95-99 imports AuthModule, PasswordResetModule and UsersModule; register PasskeysModule at this composition level. apps/api/src/auth/auth.module.ts:104-164 imports the auth/session/reset-store/2FA modules and exports AuthService, while apps/api/src/auth/password-reset/password-reset.module.ts:9-23 explains the existing auth-notifications cycle avoidance. PasskeysModule imports AuthModule for issueSession; AuthModule must never import PasskeysModule. UsersModule and PasswordResetModule gain only PasskeyStoreModule. Nest guards listed on a controller are resolved in its module: import TwoFactorStoreModule as well as TwoFactorModule where the core TwoFactorForceGuard is used. Include database-free, co-located module-compilation tests with mocked external collaborators; DI wiring belongs in unit tests, not a DB integration suite.\n\nAccount security and permissions: apps/api/src/auth/two-factor/two-factor.controller.ts:47-130 shows JsonResponse envelopes, permission decorators, login throttle and password/factor ordering; :139-142 refuses agents and session-less users with AuthException({}, 'auth'). apps/api/src/auth/two-factor/current-password.guard.ts:33-50 performs that refusal before password checks and answers currentPasswordWrong for missing/wrong passwords; guards see raw bodies before validation. apps/api/src/auth/two-factor/two-factor-step-up.guard.ts:7-22 establishes the user/session proof. apps/api/src/auth/two-factor/two-factor.module.ts:71-114 exports CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard and TwoFactorService. Wrap the core force guard with an enabled-state check, not a replacement code verifier; missing encryption configuration must fail closed (apps/api/src/auth/two-factor/koda-two-factor-setting.provider.ts:41-48). Required order for registration options is RequiresGuard, availability, CurrentPasswordGuard, TwoFactorStepUpGuard, enabled-factor guard; removal omits availability. The 20-key options limit is evaluated after the factor proof and checked again under the User lock at insert. auth.passkey.read/manage join the implicit key and any-scope lists (apps/api/src/permissions/catalog.ts:69-90, :137-146). Keep read pending in US-003, remove its pending entry in US-004. Catalog exact-list tests, all role-matrix snapshot blocks and the 270-column assertion (apps/api/src/permissions/role-matrix.spec.ts:224) need additive updates to 272 without weakening other expectations.\n\nSign-in and transaction seams: the ceremony is an adapter over the established SimpleWebAuthn verifier, not a new verification algorithm. Its only server-library importer encodes keys and ids as fixed text formats, requires user verification and resident credentials, handles false/throw as null, and lets the domain service own counter comparison/logging. The software authenticator is strictly a functional interoperability fixture with a fresh P-256 key, browser-shaped responses and configurable verification/origin/counter/userHandle; it is not an attack implementation. Verify spends a signIn challenge before any credential/account check, validates the optional decoded userHandle against the stored owner, and returns one uniform auth.passkeyInvalid error for refusal. Positive counter rollback/equality is rejected with a warning containing only the internal passkey id; zero-to-zero remains permitted. apps/api/src/auth/auth.service.ts:489-507 issues access/refresh tokens and starts a session; apps/api/src/auth/sessions/auth-session.service.ts:75-91 uses the transaction manager, allowing the passkey write, issueSession and audit to join one transaction. apps/api/src/auth/auth.service.ts:621-651 is the User-lock/disabled/session fence to mirror for registration. Final sign-in uses User lock then conditional passkey counter/lastUsedAt update then session then audit; removal, disable and a competing committed answer must win. Do not change AuthService.login or the 2FA enforcement it implements. apps/api/src/auth/sessions/refresh-client.ts:54-63 supplies bounded User-Agent and trusted-proxy-resolved address through sessionClientFrom(req); do not read Fastify req.ip. apps/api/src/action-context/action-context.ts:89-99 supports the owner USER action context, and apps/api/src/audit/audit-recorder.service.ts:39-78 requires audit.record inside a transaction. Add exact summaries for add/remove/sign-in/admin removal; challenges get bookkeeping only, and password sign-ins still get no audit entry. Never log/audit/return credential ids, public keys or challenges in diagnostic output.\n\nReset and administrative compatibility: apps/api/src/auth/password-reset/password-reset.service.ts:43-53 has eight constructor collaborators; :123-171 currently returns void after spending the token, locking User, changing the password, revoking sessions and evicting caches. Add the leaf store collaborator and return hasPasskeys only after successful confirmation; preserve single-use tokens, disabled-account refusal, no-session issuance and existing revocation/cache behavior. apps/api/src/auth/password-reset/password-reset.controller.ts:65-68 currently discards that answer and returns {}; change its success payload and Swagger contract, and update its unit stub and both positional service-construction sites. Password change/reset never delete passkeys. apps/api/src/users/users-admin.service.ts:33-43 currently has nine collaborators; :104-139 is the authoritative resetTwoFactor mirror for removePasskeys: owner Role lock before User lock, fresh permission check, transactionally clear keys/registration challenges and revoke sessions, and defer cache eviction until the actual outer approval transaction commits. Keep resetTwoFactor unchanged. apps/api/src/users/user-route.commands.ts:11-15 and :62-69 show the variant and deferred command registration; apps/api/src/users/admin-users.controller.ts:64-76 shows the gated endpoint. Add passkeyCount to domain/DTO/repository projections and mapping (apps/api/src/users/domain/user-admin.domain.ts:1-9; apps/api/src/users/dto/user-admin.dto.ts:4-18; apps/api/src/users/prisma-users.repository.ts:10-40). Every admin record path, including create/update/reset results, must carry the numeric count. Add passkeys-removed to SessionRevokeReason (apps/api/src/auth/sessions/auth-session.domain.ts:17) and the AuthSession schema comment (:683). Approval/OpenAPI and booted-route closed inventories move 169 to 170 (apps/api/src/approvals/approval-openapi.contract.spec.ts:338; apps/api/test/integration/permissions/permission-contract.integration.spec.ts:84-85).\n\nWeb login integration: apps/web/composables/useAuth.ts:135-190 stores only user state and uses dedicated BFF routes to complete sign-in; add signInWithPasskey with the same user/sessionUnavailable behavior. apps/web/server/api/auth/login/2fa.post.ts:15-35 forwards, preserves rejection status, unwraps the envelope, sets cookies only on success and returns only user. Its passkey sibling must preserve that token boundary. apps/web/server/utils/api.ts:67-98 contains unwrapAuth/setAuthCookies with httpOnly cookies, and :117 defines forwardToApi. Availability and options use the generic proxy and its JSON envelope; avoid the prior envelope-vs-DTO mistake documented in useAuth.ts:76-112. apps/web/pages/login.vue:18-61 hosts the password form, :28 has autocomplete=username, :201-239 holds the password/code/enroll state and :244-259 performs login plus safeRedirectPath navigation. Mount PasskeySignIn below that form only in the password step, using prop/events rather than calling exposed child methods; existing tests mount plain stubs (apps/web/tests/pages/login.spec.ts:15-23). The browser adapter alone imports SimpleWebAuthn/browser; do support checks/prompts only client-side. Autofill needs an explicit prompt generation/cancellation lifecycle so late options responses never reopen a superseded/unmounted prompt. A four-minute renewal is independent of the password login throttle; failed background options are silent. Button/password flows suspend autofill, and unsuccessful completion resumes it only while mounted in the password step. Cookie/token issuance belongs in the BFF, not the component.\n\nWeb account/admin/reset integration: apps/web/pages/settings/account.vue:17-30 currently defines four URL-backed tabs and :154-160 keeps 2FA/Sessions mounted across switches; insert passkeys after two-factor without losing draft/session behavior. AccountPasskeys loads its list independently of availability; unavailable/wrong-origin/unsupported states suppress registration but never removal. Mirror list loading/retry/date patterns from AccountSessions; mirror the password/code/recovery toggle and error display in apps/web/components/AccountTwoFactor.vue:19-85, not its rule that unavailable 2FA hides all actions. apps/web/lib/session-device.ts:8-26 supplies the localized default key name. Use trimmed names, no post-creation rename, localized en/zh text and interpolation for untrusted names. apps/web/tests/e2e/account-password.e2e.spec.ts:28-49 pins four tabs and no overflow at 375 px; update count to five but preserve that mobile assertion. apps/web/composables/usePasswordActions.ts:25-28 currently leaves confirmReset untyped; apps/web/pages/reset-password/[token].vue:28-32 ignores its answer and always redirects to /login?reset=1. Add the typed boolean and conditional suffix, with the notice only for the reset-plus-passkeys query combination. apps/web/composables/useAdminUsers.ts:8-14 lacks passkeyCount; :84-96 demonstrates the saved/pending ResetTwoFactorOutcome discriminator and row replacement. apps/web/pages/admin/users.vue:183-201 follows useConfirm and queued-vs-success behavior; mirror it for removePasskeys, applying user.update and non-self/count checks. Never use native confirm. No broad layout/nav redesign is needed; preserve established HSL tokens, responsive/account patterns and the UX master-plan constraints (docs/ux/redesign/MASTER-PLAN.md:34-41).\n\nTesting and regression impact: all stories are security-related and require three-session-tdd, including browser UI stories that expose authentication/credential operations. Use API Vitest with vi, unit adapter interoperability against the real library, Postgres repository/HTTP integration with canRunDbTests, and a software authenticator reused across the registration-to-sign-in seam. Existing templates include apps/api/test/integration/auth/two-factor-recovery-codes.integration.spec.ts:35-65 (DB gate, environment restore, guards), apps/api/test/integration/users/admin-two-factor-reset.integration.spec.ts:20-74 (owner/approval fixtures), and apps/api/test/integration/auth/password-reset-confirm.integration.spec.ts:105,155-157 (WEB_PUBLIC_URL boot setup). Use backendPid/waitForBlockedWrite from apps/api/test/helpers/wait-for-blocked-write.ts:17-59, not arbitrary sleeps. Reset login throttle before each case and between setup requests; its five-per-minute budget is per handler, while availability/options get separate thirty-per-minute budgets. Run DB suites through host named testScoped; sandbox skips are not passing execution evidence, and unavailable host Postgres is infrastructure failure. Do not bypass NAX_SANDBOXED, provision alternate databases or disable locking. API module DI tests remain DB-free. Extend the one API endpoint lifecycle suite incrementally for every new route, preserving existing cases. Update audit bookkeeping closed list in US-001; catalog/snapshots in US-003; password reset exact payload/unit fixtures in US-005; admin exact record/constructor/approval inventories in US-008. Regenerate root openapi.json after each API contract change with bun run api:export-spec; it is an existing generated artifact, not a new expected file. Follow the repository generation workflow if downstream CLI contracts require regeneration, never edit generated clients by hand.\n\nWeb tests use Jest and the real SFC mount harness, mocked adapter/API outcomes, deferred promises and fake timers for autofill races; tests/server/login-two-factor-route.spec.ts:15-45 is the Nitro auto-import and real unwrapAuth seam. Add PasskeySignIn stubs to login.spec, login-accessibility, login-redirect, login-two-factor and login-two-factor-enroll without dropping prior assertions. Add AccountPasskeys stubs to account, account-profile, both account-sessions mounts, account-section-url and account-two-factor page mounts. Reuse tests/pages/account-two-factor.spec.ts:18-33 and tests/pages/admin-users-two-factor.spec.ts:24-65 harness patterns. In US-013 update password-reset's confirmReset stub and passkeyCount:0 in admin-users-two-factor, admin-users-status and useAdminUsers fixtures. The virtual-authenticator Playwright journey/config, changeset and deployment README paragraph are manual follow-up outside the story run, not additional stories. API i18n is separate from web; 401 catalog messages use 40000, other statuses use their status and the 400 validation message also uses -2. Never leak credential/challenge material through library exceptions.\n\nMigration and rollout risks: deploy the additive schema before enabling the new API paths, regenerate Prisma locally from the schema, and publish updated OpenAPI with the API. Existing password paths remain a fallback when WEB_PUBLIC_URL is missing or the device/origin is unsupported. An origin/RP change can make existing keys unusable at the new address; surface the configured address rather than deriving it from requests. The fixed encoding/interface boundary protects future IAM migration from requiring re-enrollment. Highest risks are challenge replay caused by transactional rollback, registration/sign-in races against disable/session revoke/key removal, guard ordering that spends a factor before a password or availability refusal, counter precision/compare-and-set mistakes, premature approval-cache eviction, and stale browser prompts. The story order exactly matches the binding dependency table; no merging, splitting or extra analysis/test stories are permitted.\n\nSecond-pass adversarial audit: enumerated all 183 source acceptance criteria and retained them in their original stories and relative positions: US-001 1-15, US-002 1-15, US-003 1-14, US-004 1-15, US-005 1-14, US-006 1-15, US-007 1-13, US-008 1-15, US-009 1-15, US-010 1-15, US-011 1-12, US-012 1-14, US-013 1-11. The never-used registration DTO assertion now explicitly checks lastUsedAt:null; verify's result assertion explicitly checks passkey.id inside {passkey,newCounter}, not a nonexistent root id; the same-authenticator public-key criterion explicitly checks the verifier's returned counter. Existing qualifiers about another user's keys, already-stored credentials, replay of an already-successful challenge, same body for disabled/unknown credentials, still-valid self-removal sessions, retained passkeys and safe redirects remain attached to their assertions. All thirteen stories already contain observable negative-path criteria. The registration invalid-challenge criterion includes unknown/expired/spent/other-user/other-session cases from the failure table while preserving the original same-user/different-session case. All failure-table rows have matching mandatory criteria, including core twoFactorUnavailable and silent browser/background failures.\n\nAudit corrections: narrowed US-010's overly broad prohibition on options for unsupported conditional mediation to BACKGROUND autofill options only; a WebAuthn-capable browser without autofill must retain manual button login. Strengthened existing criteria for unchanged admin DTO fields, password-form availability after an availability failure, and the button's normal prompt after cancelling autofill. Added only two mandatory regression anchors beyond the original 183: US-005 AC-15 protects successful reset without session creation (password-reset.service.ts:110-119), and US-011 AC-13 preserves the existing 375 px account-tab no-overflow assertion (account-password.e2e.spec.ts:28-49). Final per-story counts are 15,15,14,15,15,15,13,15,15,15,13,14,11 (185 total), with no story above fifteen. These regression additions implement explicit compatibility requirements rather than new feature scope.\n\nAll spec-recommended context files fit within their story's five-file limit and remain included; no context file is a same-story output. New passkey context paths belong to upstream outputs. All fifteen feature-level exclusions remain verbatim in top-level outOfScope; challenge hashing remains a US-001-only exclusion and is not hoisted. Nearby Scope-Out text repeats relevant exclusions exactly. The thirteen ids, workdirs and binding dependencies are unchanged and every dependency id exists. Re-reading the existing issueSession/User-lock transaction, account forms, reset flow and saved/pending admin outcome supports lowering US-007 from expert to complex, and US-012/US-013 from complex to medium; all stories keep three-session-tdd under the mandatory authentication/credential security override. No source implementation or runtime validation was run as part of this PRD audit.",
+  "outOfScope": [
+    "Passkeys for agents, runners and the CLI. They keep using API keys.",
+    "A passkey as a second step after the password.",
+    "Using a passkey in place of the password for other account actions: 2FA settings, password change, and adding or removing passkeys.",
+    "Accounts without a password.",
+    "Renaming a passkey after it is added.",
+    "Sending an email when a passkey is added or removed.",
+    "Removing passkeys automatically on a password change or a password reset.",
+    "Any use of `@nathapp/nestjs-iam` or `@nathapp/nestjs-iam-prisma`.",
+    "Audit entries for password sign-ins.",
+    "Adding or upgrading npm dependencies: `@simplewebauthn/server` and `@simplewebauthn/browser` are added by a manual commit before the run.",
+    "The changeset file and the `WEB_PUBLIC_URL` paragraph in `deployments/example/README.md`: a person writes both on this branch, no story does.",
+    "The Playwright journey with a virtual authenticator, and the `WEB_PUBLIC_URL` it needs in `apps/web/playwright.config.ts`: a person writes both on this branch after the run, because the story gates do not run Playwright.",
+    "A scheduled cleanup job for expired `PasskeyChallenge` rows: issuing a challenge deletes them.",
+    "Attestation checks and rules about which authenticator models are allowed.",
+    "US-001 only: protecting the availability answer from repeated reads beyond its throttle. It holds only the public address."
+  ],
+  "routingProfile": "native-codex-ds"
+}
