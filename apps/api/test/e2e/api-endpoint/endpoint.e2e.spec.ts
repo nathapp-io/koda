@@ -21,6 +21,7 @@ import type { Server } from 'node:http';
 import request from 'supertest';
 import { AppModule } from '../../../src/app.module';
 import { AppFactory, NathApplication } from '@nathapp/nestjs-app';
+import { PrismaHealthIndicator } from '@nathapp/nestjs-prisma';
 import { createFastifyAdapter } from '../../../src/common/fastify-adapter';
 import { initFastifyApp } from '../../helpers/http-app';
 import { MembershipService } from '../../../src/permissions/membership.service';
@@ -224,6 +225,26 @@ describeIntegration('API Integration Tests', () => {
   // ─────────────────────────────────────────────────────────────────
   // 1. User Auth
   // ─────────────────────────────────────────────────────────────────
+
+  describe('Health endpoints', () => {
+    it('GET /api/health and GET /api/health/live — 200 without a token', async () => {
+      for (const path of ['/api/health', '/api/health/live']) {
+        const res = await request(httpServer).get(path).expect(200);
+        expect(res.body.status).toBe('ok');
+      }
+    });
+
+    it('GET /api/health — 503 while the database is down, and GET /api/health/live stays 200', async () => {
+      const down = vi.spyOn(app.get(PrismaHealthIndicator, { strict: false }), 'isHealthy')
+        .mockResolvedValue({ status: 'down' });
+      try {
+        await request(httpServer).get('/api/health').expect(503);
+        await request(httpServer).get('/api/health/live').expect(200);
+      } finally {
+        down.mockRestore();
+      }
+    });
+  });
 
   describe('1. User Auth', () => {
     it('POST /api/auth/register — creates user and returns tokens', async () => {
