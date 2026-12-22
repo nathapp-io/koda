@@ -8849,6 +8849,77 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/jobs/{id}/dismiss": {
+      "post": {
+        "operationId": "FleetJobsController_dismiss",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJobDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.job.dismiss is missing"
+          },
+          "404": {
+            "description": "Job not found in this project"
+          },
+          "409": {
+            "description": "Job is not in a failed state (fleet.jobState)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dismiss a failed job from the attention list (fleet.job.dismiss)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/jobs/{id}": {
       "get": {
         "operationId": "FleetJobsController_get",
@@ -25167,6 +25238,11 @@
           "cancelRequestedAt": {
             "type": "string",
             "nullable": true
+          },
+          "attentionDismissedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When a person dismissed this failure from the attention list; null while it still needs attention (attention-resolved-failures US-005)"
           },
           "naxRunId": {
             "type": "string",

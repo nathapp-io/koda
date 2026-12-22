@@ -191,6 +191,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // key's scope derives to `any` — and the key is listed here so it exists in the catalog beside
   // `vcs.webhook.ingest`, which the inventory carries.
   'fleet.webhook.ingest': 'any',
+  // attention-resolved-failures US-005: the dismiss write on a failed job's attention.
+  'fleet.job.dismiss': 'project',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 

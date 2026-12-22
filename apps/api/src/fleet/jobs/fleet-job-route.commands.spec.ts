@@ -13,7 +13,7 @@ function build() {
   const loader = { forContext: vi.fn().mockResolvedValue(principal) };
   const result = { job: { id: 'j1' }, placement: {} };
   const permissions = { can: vi.fn().mockResolvedValue({ allowed: false }) };
-  const jobs = { cancel: vi.fn().mockResolvedValue({ state: 'CANCELLED' }), dispatch: vi.fn().mockResolvedValue(result), requeue: vi.fn().mockResolvedValue(result) };
+  const jobs = { cancel: vi.fn().mockResolvedValue({ state: 'CANCELLED' }), dispatch: vi.fn().mockResolvedValue(result), requeue: vi.fn().mockResolvedValue(result), dismiss: vi.fn().mockResolvedValue({ id: 'j1', attentionDismissedAt: '2026-12-01T10:00:00.000Z' }) };
   new FleetJobRouteCommands(registry, jobs as unknown as FleetJobsService, loader as unknown as ActorPrincipalLoader, permissions as unknown as PermissionService).onModuleInit();
   const dispatch = registry.get('fleet.job.dispatch', FLEET_JOB_ROUTE_VARIANTS.dispatch);
   const requeue = registry.get('fleet.job.requeue', FLEET_JOB_ROUTE_VARIANTS.requeue);
@@ -56,6 +56,18 @@ describe('FleetJobRouteCommands', () => {
     expect(await requeue.execute(input)).toBe(result);
     expect(jobs.requeue).toHaveBeenCalledExactlyOnceWith('a1', 'p1', 'j1');
     expect(requeue.toResult?.(result)).toBe(result);
+  });
+  it('US-005: registers the dismiss route command under fleet.job.dismiss', async () => {
+    const { registry, jobs } = build();
+    const command = registry.get('fleet.job.dismiss', FLEET_JOB_ROUTE_VARIANTS.dismiss);
+    expect(command).toMatchObject({ key: 'fleet.job.dismiss', variant: 'rest:fleet-jobs.dismiss' });
+    if (!command?.toResult) throw new Error('Missing dismiss route command or result mapper');
+    const input = command.parse({ slug: 'web', projectId: 'p1', id: 'j1' });
+    expect(input).toEqual({ slug: 'web', projectId: 'p1', id: 'j1' });
+    expect(await command.execute(input)).toEqual({ id: 'j1', attentionDismissedAt: '2026-12-01T10:00:00.000Z' });
+    expect(jobs.dismiss).toHaveBeenCalledExactlyOnceWith('a1', 'p1', 'j1');
+    expect(command.toResult({ id: 'j1', attentionDismissedAt: '2026-12-01T10:00:00.000Z' })).toEqual({ id: 'j1', attentionDismissedAt: '2026-12-01T10:00:00.000Z' });
+    expect(() => command.parse({ slug: 'web', projectId: 'p1', id: '' })).toThrow(ValidationAppException);
   });
   it('rejects malformed identifiers and missing or invalid dispatch bodies', () => {
     const { dispatch, requeue } = build();

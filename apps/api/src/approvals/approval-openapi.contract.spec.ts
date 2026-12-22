@@ -38,6 +38,7 @@ const gatedOperations = [
   ['post', '/api/projects/{slug}/fleet/jobs/{id}/rulings'],
   ['post', '/api/projects/{slug}/fleet/jobs/{id}/cancel'],
   ['post', '/api/projects/{slug}/fleet/jobs/{id}/requeue'],
+  ['post', '/api/projects/{slug}/fleet/jobs/{id}/dismiss'],
   ['delete', '/api/projects/{slug}/tickets/{ref}/fleet-jobs/{jobId}'],
   ['post', '/api/fleet/repos'],
   ['post', '/api/fleet/flows'],
@@ -224,7 +225,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 167 gated operations', () => {
+describe('OpenAPI contract for 168 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -331,9 +332,9 @@ describe('OpenAPI contract for 167 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 167 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 168 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(167);
+    expect(expected).toHaveLength(168);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });
