@@ -1,16 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useForm } from 'vee-validate'
+import * as z from 'zod'
+import { extractApiError } from '~/composables/useApi'
 import { useLocalDates } from '~/lib/local-dates'
-import { pageOrigin, passkeysSupported } from '~/lib/passkey-browser'
+import {
+  isPasskeyAlreadyRegistered,
+  isPasskeyCancelled,
+  pageOrigin,
+  passkeysSupported,
+  registerPasskey,
+} from '~/lib/passkey-browser'
+import type { PasskeyRegistrationOptions } from '~/lib/passkey-browser'
+import { describeSessionDevice, sessionDeviceLabel } from '~/lib/session-device'
+import { toTypedSchema } from '~/lib/zod-vee-adapter'
 
 /**
- * account-passkeys US-011: the Passkeys account section. It owns its list load, and explains why a
- * passkey cannot be added when the server has no address, the browser is unsupported, or the page is
- * not at the address the server named.
+ * account-passkeys US-011/US-012: the Passkeys account section. It owns its list load, lists, adds
+ * and removes passkeys, and explains why a passkey cannot be added when the server has no address,
+ * the browser is unsupported, or the page is not at the address the server named.
  *
  * The list is an independent read: the API serves it with or without a relying party and whatever
- * the browser supports, so a stored passkey stays visible (and, in US-012, removable) when adding is
- * unavailable.
+ * the browser supports, so a stored passkey stays visible — and removable — when adding is
+ * unavailable. Removal is never gated on availability, origin or browser support.
+ *
+ * Adding and removing both ask for the account password and, when 2FA is on, a second factor. That
+ * proof is spent at the options call: `POST /auth/passkeys` carries no password or factor, because
+ * the challenge the options route issued already belongs to this user and this session.
  */
 interface PasskeyDto {
   id: string
@@ -18,9 +34,19 @@ interface PasskeyDto {
   createdAt: string
   lastUsedAt: string | null
 }
+interface PasskeyOptionsAnswer {
+  challengeId: string
+  options: PasskeyRegistrationOptions
+}
+interface TwoFactorStatus {
+  enabled: boolean
+}
+
+const PASSKEY_NAME_MAX = 100
 
 const { t, ...i18n } = useI18n()
 const { $api } = useApi()
+const toast = useAppToast()
 const { dateTime } = useLocalDates(i18n)
 
 const passkeys = ref<PasskeyDto[]>([])
@@ -34,6 +60,24 @@ const availability = ref<{ available: boolean; origin: string | null } | null>(n
  */
 const supported = ref(true)
 const ownOrigin = ref('')
+
+/** The name a new passkey starts with: this browser, named the way the sessions list names it. */
+const defaultName = ref('')
+/** Whether GET /auth/2fa says the account has 2FA on; drives the code field of both proof forms. */
+const twoFactorEnabled = ref(false)
+/**
+ * The one 2FA read both forms share. It starts when the first proof form opens, not with the
+ * section: a person who only looks at the list makes no request they do not need.
+ */
+let twoFactorRead: Promise<void> | null = null
+
+const adding = ref(false)
+const addError = ref<string | null>(null)
+const addRecoveryMode = ref(false)
+const removing = ref<string | null>(null)
+const removeError = ref<string | null>(null)
+const removeRecoveryMode = ref(false)
+const busy = ref(false)
 
 /**
  * Bumped by every list load, as in AccountSessions: a retry clicked while the first request is in
@@ -81,9 +125,175 @@ function lastUsedLabel(passkey: PasskeyDto): string {
   return t('auth.account.passkeys.lastUsed', { time: dateTime(passkey.lastUsedAt) })
 }
 
+/** The proof body a proof route reads: the password, and the factor only when 2FA is on. */
+function proofBody(password: string, factor: string, recoveryMode: boolean): Record<string, string> {
+  if (!twoFactorEnabled.value) return { password }
+  return recoveryMode
+    ? { password, recoveryCode: factor }
+    : { password, '2fa': factor }
+}
+
+function readTwoFactorStatus(): Promise<void> {
+  const pending = twoFactorRead
+  if (pending !== null) return pending
+  twoFactorRead = (async () => {
+    try {
+      const status = await $api.get<TwoFactorStatus>('/auth/2fa')
+      twoFactorEnabled.value = status?.enabled === true
+    } catch {
+      // A failed read is not an answer that 2FA is on: the person is asked for the password alone,
+      // and an account that does have 2FA is refused by the API with its own message.
+      twoFactorEnabled.value = false
+    }
+  })()
+  return twoFactorRead
+}
+
+const addSchema = computed(() => toTypedSchema(z.object({
+  name: z.string().trim()
+    .min(1, t('auth.account.passkeys.nameRequired'))
+    .max(PASSKEY_NAME_MAX, t('auth.account.passkeys.nameTooLong')),
+  password: z.string().min(1, t('auth.account.passkeys.passwordRequired')),
+  factor: twoFactorEnabled.value ? z.string().min(1, t('auth.account.passkeys.codeRequired')) : z.string(),
+})))
+const {
+  defineField: defineAddField,
+  errors: addErrors,
+  handleSubmit: handleAddSubmit,
+  resetForm: resetAddForm,
+  isSubmitting: addSubmitting,
+} = useForm({
+  validationSchema: addSchema,
+  initialValues: { name: '', password: '', factor: '' },
+})
+const [addName] = defineAddField('name')
+const [addPassword] = defineAddField('password')
+const [addFactor] = defineAddField('factor')
+
+const removeSchema = computed(() => toTypedSchema(z.object({
+  password: z.string().min(1, t('auth.account.passkeys.passwordRequired')),
+  factor: twoFactorEnabled.value ? z.string().min(1, t('auth.account.passkeys.codeRequired')) : z.string(),
+})))
+const {
+  defineField: defineRemoveField,
+  errors: removeErrors,
+  handleSubmit: handleRemoveSubmit,
+  resetForm: resetRemoveForm,
+  isSubmitting: removeSubmitting,
+} = useForm({
+  validationSchema: removeSchema,
+  initialValues: { password: '', factor: '' },
+})
+const [removePassword] = defineRemoveField('password')
+const [removeFactor] = defineRemoveField('factor')
+
+function clearAddProof(): void {
+  addRecoveryMode.value = false
+  resetAddForm({ values: { name: defaultName.value, password: '', factor: '' } })
+}
+function clearRemoveProof(): void {
+  removeRecoveryMode.value = false
+  resetRemoveForm({ values: { password: '', factor: '' } })
+}
+
+async function openAddForm(): Promise<void> {
+  adding.value = true
+  addError.value = null
+  clearAddProof()
+  await readTwoFactorStatus()
+}
+function closeAddForm(): void {
+  adding.value = false
+  addError.value = null
+  clearAddProof()
+}
+
+async function openRemoveForm(id: string): Promise<void> {
+  removing.value = id
+  removeError.value = null
+  clearRemoveProof()
+  await readTwoFactorStatus()
+}
+function closeRemoveForm(): void {
+  removing.value = null
+  removeError.value = null
+  clearRemoveProof()
+}
+
+/**
+ * A refusal the person must see: the message where they were typing, and the toast every other
+ * account refusal uses. Never called for a cancelled browser prompt — that is not an error.
+ */
+function showAddError(message: string): void {
+  addError.value = message
+  toast.error(message)
+}
+function showRemoveError(message: string): void {
+  removeError.value = message
+  toast.error(message)
+}
+
+const submitAdd = handleAddSubmit(async (values) => {
+  if (busy.value) return
+  busy.value = true
+  addError.value = null
+  try {
+    const started = await $api.post<PasskeyOptionsAnswer>(
+      '/auth/passkeys/options',
+      proofBody(values.password, values.factor, addRecoveryMode.value),
+    )
+    let credential: unknown
+    try {
+      credential = await registerPasskey(started.options)
+    } catch (err: unknown) {
+      // The person closed the prompt: no message, and the form stays open and usable.
+      if (isPasskeyCancelled(err)) return
+      showAddError(isPasskeyAlreadyRegistered(err)
+        ? t('auth.passkeys.alreadyOnDevice')
+        : extractApiError(err))
+      return
+    }
+    const stored = await $api.post<PasskeyDto>('/auth/passkeys', {
+      challengeId: started.challengeId,
+      name: values.name.trim(),
+      credential,
+    })
+    passkeys.value = [...passkeys.value, stored]
+    closeAddForm()
+    toast.success(t('auth.account.passkeys.added'))
+  } catch (err: unknown) {
+    showAddError(extractApiError(err))
+  } finally {
+    busy.value = false
+  }
+})
+
+const submitRemove = handleRemoveSubmit(async (values) => {
+  const id = removing.value
+  if (id === null || busy.value) return
+  busy.value = true
+  removeError.value = null
+  try {
+    await $api.post(
+      `/auth/passkeys/${encodeURIComponent(id)}/remove`,
+      proofBody(values.password, values.factor, removeRecoveryMode.value),
+    )
+    passkeys.value = passkeys.value.filter(passkey => passkey.id !== id)
+    closeRemoveForm()
+    toast.success(t('auth.account.passkeys.removed'))
+  } catch (err: unknown) {
+    // The passkey stays listed: the API refused the proof or the removal, nothing was deleted.
+    showRemoveError(extractApiError(err))
+  } finally {
+    busy.value = false
+  }
+})
+
 onMounted(async () => {
   supported.value = passkeysSupported()
   ownOrigin.value = pageOrigin()
+  const userAgent = typeof navigator === 'undefined' ? null : navigator.userAgent
+  defaultName.value = sessionDeviceLabel(describeSessionDevice(userAgent), t)
   void loadPasskeys()
   try {
     const answer = await $api.get<{ available?: boolean; origin?: string | null }>('/auth/passkeys/availability')
@@ -100,8 +310,7 @@ onMounted(async () => {
   <section class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-lg font-semibold">{{ t('auth.account.passkeys.title') }}</h2>
-      <!-- The add form arrives in US-012; the button shows only where adding can work. -->
-      <Button v-if="canAdd" type="button" data-testid="account-passkey-add">{{ t('auth.account.passkeys.add') }}</Button>
+      <Button v-if="canAdd && !adding" type="button" data-testid="account-passkey-add" @click="openAddForm">{{ t('auth.account.passkeys.add') }}</Button>
     </div>
     <p v-if="guidance === 'unsupported'" data-testid="account-passkeys-guidance" class="text-sm text-muted-foreground">{{ t('auth.passkeys.unsupported') }}</p>
     <p v-else-if="guidance === 'unavailable'" data-testid="account-passkeys-guidance" class="text-sm text-muted-foreground">{{ t('auth.passkeys.unavailable') }}</p>
@@ -109,6 +318,28 @@ onMounted(async () => {
       {{ t('auth.passkeys.otherAddress') }}
       <NuxtLink :to="otherAddressLink" data-testid="account-passkeys-other-address-link" class="text-link underline">{{ otherOrigin }}</NuxtLink>
     </p>
+    <form v-if="adding" data-testid="account-passkey-add-form" class="space-y-4 rounded-md border border-border p-4" @submit.prevent="submitAdd">
+      <label for="account-passkey-name">{{ t('auth.account.passkeys.name') }}</label>
+      <input id="account-passkey-name" :value="addName" type="text" autocomplete="off" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="addName = ($event.target as HTMLInputElement).value">
+      <p v-if="addErrors.name" class="text-sm text-status-rejected">{{ addErrors.name }}</p>
+      <label for="account-passkey-password">{{ t('auth.account.passkeys.password') }}</label>
+      <input id="account-passkey-password" :value="addPassword" type="password" autocomplete="current-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="addPassword = ($event.target as HTMLInputElement).value">
+      <p v-if="addErrors.password" class="text-sm text-status-rejected">{{ addErrors.password }}</p>
+      <template v-if="twoFactorEnabled">
+        <label class="flex items-center gap-2">
+          <input data-testid="account-passkey-recovery-toggle" type="checkbox" :checked="addRecoveryMode" @change="addRecoveryMode = ($event.target as HTMLInputElement).checked; addFactor = ''">
+          {{ addRecoveryMode ? t('auth.account.passkeys.useCode') : t('auth.account.passkeys.useRecovery') }}
+        </label>
+        <label for="account-passkey-factor">{{ addRecoveryMode ? t('auth.account.passkeys.recoveryCode') : t('auth.account.passkeys.code') }}</label>
+        <input id="account-passkey-factor" :value="addFactor" :inputmode="addRecoveryMode ? undefined : 'numeric'" :autocomplete="addRecoveryMode ? 'off' : 'one-time-code'" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="addFactor = ($event.target as HTMLInputElement).value">
+        <p v-if="addErrors.factor" class="text-sm text-status-rejected">{{ addErrors.factor }}</p>
+      </template>
+      <p v-if="addError" role="alert" data-testid="account-passkey-add-error" class="text-sm text-status-rejected">{{ addError }}</p>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" data-testid="account-passkey-add-submit" :disabled="addSubmitting || busy">{{ t('auth.account.passkeys.add') }}</Button>
+        <Button type="button" data-testid="account-passkey-add-cancel" @click="closeAddForm">{{ t('common.cancel') }}</Button>
+      </div>
+    </form>
     <div v-if="loadFailed" role="alert" class="space-y-2 text-sm text-status-rejected">
       <p>{{ t('auth.account.passkeys.loadFailed') }}</p>
       <Button type="button" @click="loadPasskeys">{{ t('common.retry') }}</Button>
@@ -117,12 +348,35 @@ onMounted(async () => {
     <template v-else>
       <p v-if="passkeys.length === 0" data-testid="account-passkeys-empty" class="text-sm text-muted-foreground">{{ t('auth.account.passkeys.empty') }}</p>
       <ul v-else class="space-y-3">
-        <li v-for="passkey in passkeys" :key="passkey.id" data-testid="account-passkey-row" class="flex flex-wrap items-start justify-between gap-4 rounded-md border border-border p-4">
-          <div class="min-w-0 space-y-1">
-            <p class="font-medium">{{ passkey.name }}</p>
-            <p class="text-sm text-muted-foreground">{{ lastUsedLabel(passkey) }}</p>
-            <p class="text-sm text-muted-foreground">{{ t('auth.account.passkeys.created', { time: dateTime(passkey.createdAt) }) }}</p>
+        <li v-for="passkey in passkeys" :key="passkey.id" data-testid="account-passkey-row" class="space-y-4 rounded-md border border-border p-4">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="min-w-0 space-y-1">
+              <p class="font-medium">{{ passkey.name }}</p>
+              <p class="text-sm text-muted-foreground">{{ lastUsedLabel(passkey) }}</p>
+              <p class="text-sm text-muted-foreground">{{ t('auth.account.passkeys.created', { time: dateTime(passkey.createdAt) }) }}</p>
+            </div>
+            <Button type="button" data-testid="account-passkey-remove" :disabled="busy" @click="openRemoveForm(passkey.id)">{{ t('auth.account.passkeys.remove') }}</Button>
           </div>
+          <form v-if="removing === passkey.id" data-testid="account-passkey-remove-form" class="space-y-4 border-t border-border pt-4" @submit.prevent="submitRemove">
+            <p class="font-medium">{{ t('auth.account.passkeys.removeTitle') }}</p>
+            <label for="account-passkey-remove-password">{{ t('auth.account.passkeys.password') }}</label>
+            <input id="account-passkey-remove-password" :value="removePassword" type="password" autocomplete="current-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="removePassword = ($event.target as HTMLInputElement).value">
+            <p v-if="removeErrors.password" class="text-sm text-status-rejected">{{ removeErrors.password }}</p>
+            <template v-if="twoFactorEnabled">
+              <label class="flex items-center gap-2">
+                <input data-testid="account-passkey-remove-recovery-toggle" type="checkbox" :checked="removeRecoveryMode" @change="removeRecoveryMode = ($event.target as HTMLInputElement).checked; removeFactor = ''">
+                {{ removeRecoveryMode ? t('auth.account.passkeys.useCode') : t('auth.account.passkeys.useRecovery') }}
+              </label>
+              <label for="account-passkey-remove-factor">{{ removeRecoveryMode ? t('auth.account.passkeys.recoveryCode') : t('auth.account.passkeys.code') }}</label>
+              <input id="account-passkey-remove-factor" :value="removeFactor" :inputmode="removeRecoveryMode ? undefined : 'numeric'" :autocomplete="removeRecoveryMode ? 'off' : 'one-time-code'" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="removeFactor = ($event.target as HTMLInputElement).value">
+              <p v-if="removeErrors.factor" class="text-sm text-status-rejected">{{ removeErrors.factor }}</p>
+            </template>
+            <p v-if="removeError" role="alert" data-testid="account-passkey-remove-error" class="text-sm text-status-rejected">{{ removeError }}</p>
+            <div class="flex flex-wrap gap-2">
+              <Button type="submit" data-testid="account-passkey-remove-submit" :disabled="removeSubmitting || busy">{{ t('auth.account.passkeys.remove') }}</Button>
+              <Button type="button" data-testid="account-passkey-remove-cancel" @click="closeRemoveForm">{{ t('common.cancel') }}</Button>
+            </div>
+          </form>
         </li>
       </ul>
     </template>

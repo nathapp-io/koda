@@ -108,7 +108,8 @@
       "failed": "该通行密钥无法使用。请重试或使用密码登录。",
       "unavailable": "此服务器没有可供通行密钥使用的地址。",
       "otherAddress": "通行密钥只能在此地址使用：",
-      "unsupported": "此浏览器不支持通行密钥。"
+      "unsupported": "此浏览器不支持通行密钥。",
+      "alreadyOnDevice": "此设备已为你的账号保存了通行密钥。"
     },
     "forgot": {
       "title": "忘记密码？",
@@ -182,7 +183,21 @@
         "empty": "还没有通行密钥",
         "lastUsed": "最近使用：{time}",
         "neverUsed": "从未使用",
-        "created": "添加于 {time}"
+        "created": "添加于 {time}",
+        "name": "通行密钥名称",
+        "nameRequired": "请输入通行密钥名称",
+        "nameTooLong": "最多 100 个字符",
+        "password": "当前密码",
+        "passwordRequired": "请输入当前密码",
+        "code": "验证器验证码",
+        "codeRequired": "请输入验证码",
+        "recoveryCode": "恢复码",
+        "useRecovery": "使用恢复码",
+        "useCode": "使用验证器验证码",
+        "added": "通行密钥已添加",
+        "remove": "移除",
+        "removeTitle": "移除此通行密钥",
+        "removed": "通行密钥已移除"
       }
     },
     "login": {

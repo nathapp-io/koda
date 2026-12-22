@@ -108,7 +108,8 @@
       "failed": "That passkey did not work. Try again or use your password.",
       "unavailable": "This server has no address that passkeys can use.",
       "otherAddress": "Passkeys work only at this address:",
-      "unsupported": "This browser does not support passkeys."
+      "unsupported": "This browser does not support passkeys.",
+      "alreadyOnDevice": "This device already has a passkey for your account."
     },
     "forgot": {
       "title": "Forgot password?",
@@ -182,7 +183,21 @@
         "empty": "No passkeys yet",
         "lastUsed": "Last used {time}",
         "neverUsed": "Never used",
-        "created": "Added {time}"
+        "created": "Added {time}",
+        "name": "Passkey name",
+        "nameRequired": "Enter a name for this passkey",
+        "nameTooLong": "Use at most 100 characters",
+        "password": "Current password",
+        "passwordRequired": "Enter your current password",
+        "code": "Authenticator code",
+        "codeRequired": "Enter a code",
+        "recoveryCode": "Recovery code",
+        "useRecovery": "Use a recovery code",
+        "useCode": "Use an authenticator code",
+        "added": "Passkey added",
+        "remove": "Remove",
+        "removeTitle": "Remove this passkey",
+        "removed": "Passkey removed"
       }
     },
     "login": {
