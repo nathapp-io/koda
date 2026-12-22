@@ -1,7 +1,7 @@
 import type { LanceRecord } from './lance-table-manager';
 import { Injectable, Optional, Inject } from '@nestjs/common';
 import { OutboxService } from '@nathapp/nestjs-outbox';
-import { KeyedMutex } from '../common/utils/keyed-mutex';
+import { KeyedAsyncLock } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { PrismaRagRepository } from './prisma-rag.repository';
 import { GraphStoreService } from './graph-store.service';
@@ -34,7 +34,7 @@ export interface KbDocumentWriteSession {
 
 @Injectable()
 export class RagService {
-  private readonly graphImportLock = new KeyedMutex();
+  private readonly graphImportLock = new KeyedAsyncLock();
 
   constructor(
     private readonly vectorStore: VectorStore,

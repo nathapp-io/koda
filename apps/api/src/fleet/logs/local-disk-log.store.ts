@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { KeyedAsyncLock } from '@nathapp/nestjs-common';
 import { randomUUID } from 'crypto';
 import { createReadStream, createWriteStream } from 'fs';
 import { mkdir, open, rename, rm, stat } from 'fs/promises';
@@ -6,7 +7,6 @@ import { dirname, resolve, sep } from 'path';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
-import { KeyedMutex } from '../../common/utils/keyed-mutex';
 import type { AppendResult, LogStore } from './log-store';
 
 /** @design linux-only: the path regex matches `/` separators; the `resolve + startsWith(root + sep)` check below is the path-traversal defence and is platform-portable. */
@@ -15,7 +15,7 @@ const KEY_RE = /^logs\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_.-]+)*\/?$/;
 @Injectable()
 export class LocalDiskLogStore implements LogStore {
   private readonly root: string;
-  private readonly mutex = new KeyedMutex();
+  private readonly mutex = new KeyedAsyncLock();
 
   constructor(@Inject(FLEET_CFG) config: Pick<IFleetConfig, 'artifactDir'>) {
     this.root = resolve(config.artifactDir);

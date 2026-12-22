@@ -132,7 +132,8 @@ This runs:
    images need this once, later runs are no-ops)
 5) `docker compose run --rm api bunx --package prisma@7.10.0 prisma migrate deploy`
 6) `docker compose up -d --wait api web proxy` (returns when the healthchecks pass)
-7) post-deploy health checks
+7) post-deploy health checks (`/api/health` answers 503 while the api cannot reach its database; `/api/health/live`
+   only says the process is up)
 
 To skip backup explicitly:
 

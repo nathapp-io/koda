@@ -39,6 +39,7 @@
         "@nathapp/nestjs-cache": "~4.18.0",
         "@nathapp/nestjs-common": "~4.18.0",
         "@nathapp/nestjs-data": "~4.18.0",
+        "@nathapp/nestjs-health": "~4.18.0",
         "@nathapp/nestjs-logging": "~4.18.0",
         "@nathapp/nestjs-notification": "~4.18.0",
         "@nathapp/nestjs-notify": "~2.1.1",
@@ -55,6 +56,7 @@
         "@nestjs/platform-fastify": "^12.2.0",
         "@nestjs/schedule": "^12.0.2",
         "@nestjs/swagger": "^12.0.2",
+        "@nestjs/terminus": "^12.2.1",
         "@prisma/adapter-pg": "^7.10.0",
         "@prisma/client": "^7.10.0",
         "@qified/redis": "^0.10.0",
@@ -875,6 +877,8 @@
 
     "@nathapp/nestjs-data": ["@nathapp/nestjs-data@4.18.0", "", { "dependencies": { "@nathapp/nestjs-common": "^4.18.0" }, "peerDependencies": { "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0" } }, "sha512-5c0oMir2zij6vA723Z+ghHtJaKE6qQr0aEprUY2aOINb6lOKGnDVcU2t1jsdyEJlqM3+yBHVb9i06ZoCoaIHPQ=="],
 
+    "@nathapp/nestjs-health": ["@nathapp/nestjs-health@4.18.0", "", { "peerDependencies": { "@nathapp/nestjs-cache": "^4.18.0-rc.0", "@nathapp/nestjs-common": "^4.18.0-rc.0", "@nathapp/nestjs-prisma": "^4.18.0-rc.0", "@nathapp/nestjs-queue": "^4.18.0-rc.0", "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/terminus": "^11.0.0 || ^12.0.0", "rxjs": "^7.0.0" }, "optionalPeers": ["@nathapp/nestjs-cache", "@nathapp/nestjs-prisma", "@nathapp/nestjs-queue"] }, "sha512-EM8HXVRI3djAjeupXqOIge1P2bOxOGtAYeuz+ENCXOwUPC8lbvDA7U0gIRnj3/w+eB83HVaHYUCfK8mbfdsmig=="],
+
     "@nathapp/nestjs-logging": ["@nathapp/nestjs-logging@4.18.0", "", { "dependencies": { "@nathapp/nestjs-common": "^4.18.0", "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/config": "^3.0.0 || ^4.0.0 || ^12.0.0", "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0", "class-validator": "*", "fast-redact": "^3.0.0", "rxjs": "^7.8.0" }, "peerDependencies": { "pino": "^7.5.0 || ^8.0.0 || ^9.0.0", "rotating-file-stream": "^3.0.0", "winston": "^3.0.0", "winston-loki": "*" }, "optionalPeers": ["pino", "rotating-file-stream", "winston", "winston-loki"] }, "sha512-kmkor27JbXV9mfCSlFH/OJK3LB049vzhDCGAqUcVQ4rdXWSnCbAIp/GzXqXBydW6e3/jf1BlSeQ1C+VAaqiEGw=="],
 
     "@nathapp/nestjs-notification": ["@nathapp/nestjs-notification@4.18.0", "", { "dependencies": { "string-format": "^2.0.0" }, "peerDependencies": { "@nestjs/cache-manager": "^3.0.0 || ^12.0.0", "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0", "cache-manager": ">=6", "firebase-admin": "^12.1.0 || ^13.0.0 || ^14.0.0", "nodemailer": "*" }, "optionalPeers": ["firebase-admin", "nodemailer"] }, "sha512-3aP6WcPF4c1xwvflCBux0xNB684G3t7pdr71dECZgxm/4mwsNb7WWMukScCNCVEne6eKukqFZiOGj2RyHj9Kpw=="],
@@ -916,6 +920,8 @@
     "@nestjs/schedule": ["@nestjs/schedule@12.0.2", "", { "dependencies": { "cron": "4.4.0" }, "peerDependencies": { "@nestjs/common": "^11.0.0 || ^12.0.0", "@nestjs/core": "^11.0.0 || ^12.0.0" } }, "sha512-5iAvJEtk0njbfTrG4JQr+SXw8ZrqgDM1wJH9nUs6tVLCX5pWGd1LJ0a8b089UT1FDeDWaThRRfSLixFz9zztcA=="],
 
     "@nestjs/swagger": ["@nestjs/swagger@12.0.2", "", { "dependencies": { "@microsoft/tsdoc": "0.17.0", "@nestjs/mapped-types": "12.0.0", "@standard-schema/spec": "1.1.0", "es-toolkit": "1.52.0", "js-yaml": "5.4.2", "path-to-regexp": "8.4.2", "swagger-ui-dist": "5.33.0" }, "peerDependencies": { "@fastify/static": "^8.0.0 || ^9.0.0 || ^10.0.0", "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "class-transformer": "*", "class-validator": "*", "reflect-metadata": "^0.1.12 || ^0.2.0", "typescript": "^5.5.0 || ^6.0.0" }, "optionalPeers": ["@fastify/static", "class-transformer", "class-validator", "typescript"] }, "sha512-/IDj6o2k1wqZybhIkMaJp58YNrAos/4TwTf3zBn/j1flKpMb5Tyfbj9sP6rpLucQ7PzHHu7n4ucmeHWEisfn6A=="],
+
+    "@nestjs/terminus": ["@nestjs/terminus@12.2.1", "", { "peerDependencies": { "@grpc/grpc-js": "*", "@grpc/proto-loader": "*", "@mikro-orm/core": "*", "@mikro-orm/nestjs": "*", "@nestjs/axios": "^4.0.0 || ^12.0.0", "@nestjs/common": "^11.0.0 || ^12.0.0", "@nestjs/core": "^11.0.0 || ^12.0.0", "@nestjs/microservices": "^11.0.0 || ^12.0.0", "@nestjs/mongoose": "^11.0.0 || ^12.0.0", "@nestjs/sequelize": "^11.0.0 || ^12.0.0", "@nestjs/swagger": "^11.0.0 || ^12.0.0", "@nestjs/typeorm": "^11.0.0 || ^12.0.0", "@prisma/client": "*", "mongoose": "*", "reflect-metadata": "^0.1.12 || ^0.2.0", "rxjs": "^7.1.0", "sequelize": "*", "typeorm": "*" }, "optionalPeers": ["@grpc/grpc-js", "@grpc/proto-loader", "@mikro-orm/core", "@mikro-orm/nestjs", "@nestjs/axios", "@nestjs/microservices", "@nestjs/mongoose", "@nestjs/sequelize", "@nestjs/swagger", "@nestjs/typeorm", "@prisma/client", "mongoose", "sequelize", "typeorm"] }, "sha512-QV3J9zjsPsSix5gGWXcltupWUgQdsV03vayAs24IYy4WwNl51x9VDYKsc1B+A4HIVOnRaFyrOYNkIGvn4SY3+g=="],
 
     "@nestjs/testing": ["@nestjs/testing@12.2.0", "", { "dependencies": { "tslib": "2.8.1" }, "peerDependencies": { "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "@nestjs/microservices": "^12.0.0", "@nestjs/platform-express": "^12.0.0" }, "optionalPeers": ["@nestjs/microservices", "@nestjs/platform-express"] }, "sha512-zrgqUxTjLTWn09mZGtrFdallwZTEjJKzMp7oxoYtcpIoWryt8FpivE9EvjtlgFJsDHqMugDahCAiepPM2LVWcA=="],
 

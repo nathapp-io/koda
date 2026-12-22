@@ -17,6 +17,7 @@ const declarations: ReadonlyArray<readonly [object, string, readonly string[], '
   [McpController, 'get', ['mcp.access'], 'all', 'guard'],
   [McpController, 'delete', ['mcp.access'], 'all', 'guard'],
   [HealthController, 'check', ['health.read'], 'all', 'guard'],
+  [HealthController, 'live', ['health.read'], 'all', 'guard'],
   [ThreadEventsController, 'events', ['thread.read'], 'all', 'service'],
   [WorkspaceThreadEventsController, 'events', ['thread.workspace.read'], 'all', 'guard'],
   [LiveController, 'events', ['project.read'], 'all', 'service'],
@@ -46,7 +47,7 @@ describe('remaining route permission declarations', () => {
   });
 
   it('AC-2: MCP and health routes all register RequiresGuard', () => {
-    for (const [controller, name] of declarations.slice(0, 4)) {
+    for (const [controller, name] of declarations.slice(0, 5)) {
       const prototype = (controller as { prototype: Record<string, unknown> }).prototype;
       const handler = prototype[name] as object;
       const guards = [
