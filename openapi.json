@@ -7290,10 +7290,28 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Service is healthy"
+            "description": "Service is ready"
+          },
+          "503": {
+            "description": "The database is unreachable"
           }
         },
-        "summary": "Health check",
+        "summary": "Readiness check: the API can reach its database",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/health/live": {
+      "get": {
+        "operationId": "HealthController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Process is up"
+          }
+        },
+        "summary": "Liveness check: the API process answers, whatever the state of its database",
         "tags": [
           "health"
         ]

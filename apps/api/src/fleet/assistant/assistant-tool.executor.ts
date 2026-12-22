@@ -1,11 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { withCommittedEffects } from '../../common/committed-effects';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ForbiddenAppException, NotFoundAppException } from '@nathapp/nestjs-common';
+import { ForbiddenAppException, KeyedAsyncLock, NotFoundAppException } from '@nathapp/nestjs-common';
 import { isAgentPrincipal, type AgentPrincipal, type KodaAgentStatus, type UserPrincipal } from '../../auth/principal/koda-principal.types';
 import { runWithActionContext, type ActionActor } from '../../action-context/action-context';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
-import { KeyedMutex } from '../../common/utils/keyed-mutex';
 import { PermissionService } from '../../permissions/permission.service';
 import { ProjectAccessService } from '../../projects/project-access.service';
 import { stableStringify } from '../sync/stable-json';
@@ -42,7 +41,7 @@ export class AssistantToolExecutor {
   private readonly logger = new Logger(AssistantToolExecutor.name);
 
   /** B1: one critical section per replay key, so a duplicate of a thread call awaits the winner instead of running it. */
-  private readonly replayKeys = new KeyedMutex();
+  private readonly replayKeys = new KeyedAsyncLock();
 
   constructor(
     private readonly registry: AssistantToolRegistry,

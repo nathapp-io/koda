@@ -1,4 +1,5 @@
 import { canRunDbTests } from '../../helpers/test-environment';
+import { PrismaHealthIndicator } from '@nathapp/nestjs-prisma';
 import request from 'supertest';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, loginToken, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
@@ -51,6 +52,20 @@ describeIntegration('remaining permission route outcomes (US-003)', () => {
   it('AC-3: permits an unauthenticated GET /health and returns status ok', async () => {
     const response = await request(server).get('/api/health').expect(200);
     expect(response.body.status).toBe('ok');
+  });
+
+  it('answers 503 on GET /health while the database is unreachable, and keeps GET /health/live at 200 (#735)', async () => {
+    const down = vi.spyOn(app.get(PrismaHealthIndicator, { strict: false }), 'isHealthy')
+      .mockResolvedValue({ status: 'down', message: 'connect ECONNREFUSED db.internal:5432' });
+    try {
+      const response = await request(server).get('/api/health').expect(503);
+      expect(response.text).not.toMatch(/ECONNREFUSED|db\.internal/);
+      const live = await request(server).get('/api/health/live').expect(200);
+      expect(live.body.status).toBe('ok');
+    } finally {
+      down.mockRestore();
+    }
+    await request(server).get('/api/health').expect(200);
   });
 
   it('AC-4: refuses a member-baseline user from GET /roles with the permissions code', async () => {

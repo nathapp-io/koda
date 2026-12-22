@@ -6,7 +6,7 @@
  */
 import { Injectable, Optional } from '@nestjs/common';
 import { PrismaRagRepository } from './prisma-rag.repository';
-import { KeyedMutex } from '../common/utils/keyed-mutex';
+import { KeyedAsyncLock } from '@nathapp/nestjs-common';
 
 export interface Entity {
   id: string;
@@ -34,7 +34,7 @@ function ticketReadKey(projectId: string, ticketId: string): string {
 export class EntityStore {
   private readonly entities = new Map<string, Map<string, Entity>>();
   private readonly moduleEntities = new Map<string, Map<string, Entity>>();
-  private readonly refreshLock = new KeyedMutex();
+  private readonly refreshLock = new KeyedAsyncLock();
   private readonly pendingRefreshes = new Map<string, symbol>();
   /** Rereads in flight (review B2); a key is dropped as soon as its last reread settles, so this stays bounded. */
   private readonly pendingTicketReads = new Map<string, Set<PendingTicketRead>>();
