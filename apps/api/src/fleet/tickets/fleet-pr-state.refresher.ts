@@ -17,6 +17,7 @@ import { PrismaFleetTicketsRepository } from './prisma-fleet-tickets.repository'
 import type { RefreshableLink, RefreshRepo } from './prisma-fleet-tickets.repository';
 import { KNOWLEDGE_REPO_MERGED, type KnowledgeRepoMergedEvent } from '../common/knowledge-events';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository, type RefreshableWorktreePr } from '../threads/domain/chat-thread.domain';
+import { FLEET_JOB_REPOSITORY, type IFleetJobRepository, type RefreshableJobPr } from '../jobs/domain/fleet-job.domain';
 
 export interface RefreshSummary {
   skipped: boolean;
@@ -55,6 +56,8 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     private readonly events: EventEmitter2,
     private readonly audit: AuditRecorder,
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'findRefreshableWorktreePrs' | 'setWorktreePrState' | 'touchWorktreePrRefresh'>,
+    // attention-resolved-failures US-004: the unresolved-failure PR phase of the same pass.
+    @Inject(FLEET_JOB_REPOSITORY) private readonly jobs: Pick<IFleetJobRepository, 'findRefreshableJobPrs' | 'setJobPrState' | 'touchJobPrRefresh'>,
   ) {}
 
   onModuleInit(): void {
@@ -99,6 +102,18 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
         summary.checked += counts.checked;
         summary.changed += counts.changed;
       }
+      // attention-resolved-failures US-004: the unresolved-failure PR phase, in the same pass through the same
+      // per-repository reader. Like the worktree phase it emits no events, so a merged failure PR never triggers
+      // the repository-knowledge hook the ticket links own.
+      const jobsByRepo = new Map<string, RefreshableJobPr[]>();
+      for (const job of await this.jobs.findRefreshableJobPrs(FleetPrStateRefresher.BATCH)) {
+        jobsByRepo.set(job.repo.id, [...(jobsByRepo.get(job.repo.id) ?? []), job]);
+      }
+      for (const jobs of jobsByRepo.values()) {
+        const counts = await this.refreshJobRepo(jobs, readerFor);
+        summary.checked += counts.checked;
+        summary.changed += counts.changed;
+      }
     } catch (error) {
       this.logger.warn(`Fleet PR refresh failed: ${errorName(error)}`);
     } finally {
@@ -108,9 +123,9 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * One forge reader per repository for the whole pass, shared by both phases. A repository whose reader cannot be
-   * built answers `null`, logs once, and counts once in `failedRepos` — the worktree phase then skips it too, exactly
-   * as the ticket phase does. Only repositories with something to read ever build one.
+   * One forge reader per repository for the whole pass, shared by every phase. A repository whose reader cannot be
+   * built answers `null`, logs once, and counts once in `failedRepos` — the phases behind the first one then skip it
+   * too, exactly as the ticket phase does. Only repositories with something to read ever build one.
    */
   private readersFor(summary: RefreshSummary): (repo: RefreshRepo) => Promise<ReadPr | null> {
     const readers = new Map<string, Promise<ReadPr | null>>();
@@ -189,6 +204,86 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
       await this.threads.touchWorktreePrRefresh(ids);
     } catch (error) {
       this.logger.debug(`Fleet PR refresh: worktree attempt not recorded (${errorName(error)})`);
+    }
+  }
+
+  /**
+   * attention-resolved-failures US-004: one repository's unresolved-failure jobs, through that repository's forge
+   * reader. Jobs naming the same pull request are one group, so a pull request several failures share is read and
+   * written once.
+   */
+  private async refreshJobRepo(
+    jobs: readonly RefreshableJobPr[],
+    readerFor: (repo: RefreshRepo) => Promise<ReadPr | null>,
+  ): Promise<{ checked: number; changed: number }> {
+    const read = await readerFor(jobs[0].repo);
+    // A repository with no reader touches its jobs like the worktree phase does — the attempt is recorded, so a
+    // repository whose credentials are broken cannot hold the head of every batch forever.
+    if (read === null) {
+      await this.touchJobs(jobs.map((job) => job.id));
+      return { checked: 0, changed: 0 };
+    }
+    const byPullRequest = new Map<number, RefreshableJobPr[]>();
+    for (const job of jobs) {
+      byPullRequest.set(job.prNumber, [...(byPullRequest.get(job.prNumber) ?? []), job]);
+    }
+    let checked = 0;
+    let changed = 0;
+    for (const group of byPullRequest.values()) {
+      const counts = await this.refreshJobPr(group, read);
+      checked += counts.checked;
+      changed += counts.changed;
+    }
+    return { checked, changed };
+  }
+
+  /**
+   * One pull request of unresolved failures: read once, then written for every job that names it. A pull request
+   * the forge cannot find (404) is unknown, not closed — `closed` would tell the home page the failure is over — so
+   * only the attempt is recorded. No event is emitted for a job PR.
+   */
+  private async refreshJobPr(
+    jobs: readonly RefreshableJobPr[],
+    read: ReadPr,
+  ): Promise<{ checked: number; changed: number }> {
+    const ids = jobs.map((job) => job.id);
+    let pr: VcsPrStatus | null;
+    try {
+      pr = await read(jobs[0].prNumber);
+    } catch (error) {
+      this.logger.debug(`Fleet PR refresh: job PR ${jobs[0].prNumber} skipped (${errorName(error)})`);
+      await this.touchJobs(ids);
+      return { checked: 0, changed: 0 };
+    }
+    if (pr === null) {
+      await this.touchJobs(ids);
+      return { checked: 1, changed: 0 };
+    }
+    const next = mapPrState(pr);
+    // The attempt is stored even when the state did not change, so an open pull request rotates behind the rest of
+    // the queue instead of filling every batch.
+    const stateChanged = jobs.some((job) => job.prState !== next);
+    const written = await this.writeJobs(ids, next);
+    return { checked: 1, changed: stateChanged && written > 0 ? 1 : 0 };
+  }
+
+  /** Stores the read state for every job of one pull request; a failed write costs the rotation, never the pass. */
+  private async writeJobs(ids: readonly string[], prState: string): Promise<number> {
+    try {
+      return await this.jobs.setJobPrState(ids, prState);
+    } catch (error) {
+      this.logger.debug(`Fleet PR refresh: job PR state not stored (${errorName(error)})`);
+      return 0;
+    }
+  }
+
+  /** Records the attempt alone. A failure here only costs rotation, so it is logged, never raised. */
+  private async touchJobs(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    try {
+      await this.jobs.touchJobPrRefresh(ids);
+    } catch (error) {
+      this.logger.debug(`Fleet PR refresh: job PR attempt not recorded (${errorName(error)})`);
     }
   }
 
