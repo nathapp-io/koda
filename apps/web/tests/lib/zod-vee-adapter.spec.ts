@@ -31,6 +31,19 @@ describe('zod-vee-adapter toTypedSchema', () => {
     expect(result.errors.some(entry => entry.path === 'value' && entry.errors.includes('a required'))).toBe(true)
   })
 
+  it('parse keeps the parent path of issues inside a nested union', async () => {
+    const nested = toTypedSchema(z.object({
+      targets: z.array(z.union([
+        z.object({ kind: z.literal('a'), value: z.string().min(1, 'a required') }),
+        z.object({ kind: z.literal('b'), value: z.number() }),
+      ])),
+    }))
+    const result = await nested.parse({ targets: [{ kind: 'c', value: '' }] })
+    const paths = result.errors.map(entry => entry.path)
+    expect(paths).toEqual(expect.arrayContaining(['targets[0]', 'targets[0].kind', 'targets[0].value']))
+    expect(paths.every(path => path?.startsWith('targets[0]'))).toBe(true)
+  })
+
   it('cast merges the schema defaults when parse fails', () => {
     expect(schema.cast({ title: '' })).toEqual({ title: '', priority: 'LOW', rows: undefined })
   })
