@@ -84,13 +84,15 @@ async function startAutofill(): Promise<void> {
     return // a prompt that failed to open stays silent; the next tick tries again
   }
   if (mine !== generation) return
-  generation++
+  // Keep this start's identity while the API answers: the button, a submit or unmount bump it.
   if (timer !== undefined) clearTimeout(timer)
   timer = undefined
   try {
     await auth.signInWithPasskey({ challengeId: started.challengeId, credential })
+    if (mine !== generation) return
     emit('signed-in')
   } catch {
+    if (mine !== generation) return
     emit('error', t('auth.passkeys.failed'))
     resumeAutofill()
   }

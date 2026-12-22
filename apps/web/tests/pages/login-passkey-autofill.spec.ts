@@ -205,6 +205,35 @@ describe('login page passkey autofill', () => {
     expect(signInPasskey).toHaveBeenLastCalledWith({ challenge: 'c2' })
   })
 
+  test('AC-6 (late API answer): an autofill sign-in answered after the button took over navigates nowhere', async () => {
+    const late = deferred<void>()
+    let calls = 0
+    const { press, navigateTo, signInWithPasskey, alertText } = await mountLogin({
+      prompt: async (a) => (a ? { id: 'cred' } : new Promise(() => undefined)),
+      signIn: () => (++calls === 1 ? late.promise : new Promise(() => undefined)),
+    })
+    expect(signInWithPasskey).toHaveBeenCalledTimes(1)
+    await press()
+    late.resolve()
+    await flush()
+    expect(navigateTo).not.toHaveBeenCalled()
+    late.promise.catch(() => undefined)
+    expect(alertText()).toBe('')
+  })
+
+  test('AC-6 (late API refusal): a refusal of a superseded autofill sign-in shows no error', async () => {
+    const late = deferred<void>()
+    let calls = 0
+    const { press, alertText } = await mountLogin({
+      prompt: async (a) => (a ? { id: 'cred' } : new Promise(() => undefined)),
+      signIn: () => (++calls === 1 ? late.promise : new Promise(() => undefined)),
+    })
+    await press()
+    late.reject(Object.assign(new Error('no'), { statusCode: 401 }))
+    await flush()
+    expect(alertText()).toBe('')
+  })
+
   test('AC-13: a failed autofill options request shows no error and retries after four minutes', async () => {
     const { alertText, post, advance } = await mountLogin({
       postImpl: async (n) => { if (n === 1) throw new Error('boom'); return { challengeId: 'ch-2', options: {} } },
