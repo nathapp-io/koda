@@ -21,6 +21,8 @@ const viewer = computed(() => ({
   canCancel: permissions.value.has('fleet.job.cancel'),
   canRequeue: permissions.value.has('fleet.job.requeue'),
   canDispatch: permissions.value.has('fleet.job.dispatch'),
+  // US-009: the viewer shape the shared job rules take. Dismiss and undo are offered on the job page.
+  canDismiss: permissions.value.has('fleet.job.dismiss'),
 }))
 const job = ref<FleetJobDto | null>(null)
 const failed = ref(false)

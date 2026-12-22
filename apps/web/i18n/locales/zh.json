@@ -3507,7 +3507,7 @@
         "all": "全部运行",
         "active": "进行中",
         "attention": "需要关注",
-        "attentionHint": "包括失败、崩溃、已升级以及等待审批的运行。",
+        "attentionHint": "包括失败、崩溃、已升级以及等待审批的运行，且每次运行只计算最新一次尝试。",
         "more": "更多筛选",
         "linked": "关联对象",
         "any": "所有来源",
@@ -3641,7 +3641,9 @@
         "coalesced": "之后的 {count} 次触发已合并到此任务",
         "bash": "Shell 审批",
         "waitingApproval": "等待审批（{count}）",
-        "reviewApproval": "查看"
+        "reviewApproval": "查看",
+        "dismissed": "已忽略",
+        "dismissedBy": "{name} 已忽略"
       },
       "phases": {
         "queue-check": "队列检查",
@@ -3688,7 +3690,9 @@
         "bundleExpired": "产物包已过期",
         "logs": "日志",
         "dispatchRun": "派发运行",
-        "dispatchFix": "修复"
+        "dispatchFix": "修复",
+        "dismiss": "忽略",
+        "undismiss": "撤销"
       },
       "confirmCancel": {
         "title": "取消这个任务？",
@@ -3698,7 +3702,11 @@
         "cancelRequested": "已请求取消",
         "cancelPendingApproval": "取消请求等待审批：{id}",
         "requeuePendingApproval": "重试请求等待审批：{id}",
-        "requeued": "任务已重新排队"
+        "requeued": "任务已重新排队",
+        "dismissed": "已忽略",
+        "dismissPendingApproval": "忽略请求等待审批：{id}",
+        "undismissed": "已撤销忽略",
+        "undismissPendingApproval": "撤销忽略请求等待审批：{id}"
       },
       "requeuePlacement": "重新排队的调度结果",
       "timeline": {

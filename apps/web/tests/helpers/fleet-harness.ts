@@ -201,12 +201,13 @@ export function toastRecorder(): ToastRecorder {
 export const enLocale: Record<string, unknown> = enJson
 
 /**
- * An i18n stub that resolves against the real en.json tree, interpolating `{name}` placeholders —
- * so an assertion sees the same string the browser would, not a raw `{n}`.
+ * An i18n stub that resolves against one locale tree, interpolating `{name}` placeholders — so an
+ * assertion sees the same string the browser would, not a raw `{n}`. US-009 mounts a page in
+ * Chinese with `localeI18n(zhLocale)` to prove the rendered copy, not only the JSON file.
  */
-export function enI18n(): { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } {
+export function localeI18n(locale: Record<string, unknown>): { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } {
   const lookup = (key: string): unknown =>
-    key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], enLocale)
+    key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale)
   const t = (key: string, named: Record<string, unknown> = {}): string => {
     const value = lookup(key)
     if (typeof value !== 'string') return key
@@ -214,6 +215,11 @@ export function enI18n(): { t: (key: string, named?: Record<string, unknown>) =>
       name in named ? String(named[name]) : match)
   }
   return { t, te: (key) => lookup(key) !== undefined }
+}
+
+/** The en.json tree, resolved as the browser would render it. */
+export function enI18n(): { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean } {
+  return localeI18n(enLocale)
 }
 
 export const runnersPage = webFile('pages', 'admin', 'fleet', 'runners.vue')

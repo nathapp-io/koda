@@ -13,6 +13,13 @@ export const isTerminalJobState = (state: string): boolean => (TERMINAL_JOB_STAT
 export const mayHaveBundle = (state: string): boolean => state === 'UPLOADING' || isTerminalJobState(state)
 
 /**
+ * The failure states the attention list names (`apps/api/src/fleet/jobs/attention-failures.query.ts`):
+ * only these jobs have a failure to dismiss, and only these can be dismissed (attention-resolved-failures
+ * US-009).
+ */
+export const ATTENTION_JOB_STATES: readonly FleetJobState[] = ['FAILED', 'ESCALATED', 'CRASHED']
+
+/**
  * The caller's fleet job rights, one flag per key the job routes require (Permissions P1 US-008).
  * A role holding `fleet.job.*` alone now works; no flag is derived from a role name.
  */
@@ -24,6 +31,8 @@ export interface JobViewer {
   canRequeue: boolean
   /** `fleet.job.dispatch` — the hand-off from a COMPLETED PLAN back to a RUN. */
   canDispatch: boolean
+  /** `fleet.job.dismiss` — the key both the dismiss and the undismiss route enforce. */
+  canDismiss: boolean
 }
 
 /**
@@ -51,6 +60,33 @@ export function canRequeueJob(job: Pick<FleetJobDto, 'state' | 'configEdit'>, vi
   return viewer.canRequeue
     && (REQUEUEABLE_JOB_STATES as readonly string[]).includes(job.state)
     && !isUnrecoverableConfigEdit(job.configEdit)
+}
+
+/**
+ * US-005: has someone dismissed this job's failure? A missing field (an answer or fixture written
+ * before the attention columns) reads as "not dismissed", never as dismissed.
+ */
+export function isJobDismissed(job: Pick<FleetJobDto, 'attentionDismissedAt'>): boolean {
+  return (job.attentionDismissedAt ?? null) !== null
+}
+
+/**
+ * US-009: Dismiss is offered for an undismissed failure of the attention states (FAILED, ESCALATED,
+ * CRASHED) to a viewer holding `fleet.job.dismiss`. Every other job state has no failure to clear,
+ * and a dismissed job is already off the attention list.
+ */
+export function canDismissJob(job: Pick<FleetJobDto, 'state' | 'attentionDismissedAt'>, viewer: JobViewer): boolean {
+  return viewer.canDismiss
+    && (ATTENTION_JOB_STATES as readonly string[]).includes(job.state)
+    && !isJobDismissed(job)
+}
+
+/**
+ * US-009: Undo is offered on a dismissed failure to a viewer holding `fleet.job.dismiss` — the key
+ * the undismiss route enforces. A viewer without the key still reads the dismissal note.
+ */
+export function canUndismissJob(job: Pick<FleetJobDto, 'attentionDismissedAt'>, viewer: JobViewer): boolean {
+  return viewer.canDismiss && isJobDismissed(job)
 }
 
 /** "$0.42" from the API's decimal string; sub-cent values keep 4 decimals; garbage is shown raw. */

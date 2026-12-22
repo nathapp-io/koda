@@ -135,6 +135,16 @@ describe('useFleetJobs', () => {
     expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs', { repoId: 'r1', command: 'RUN', feature: 'f', maxCostUsd: 5 })
   })
 
+  test('AC-8: undismiss posts to /projects/web/fleet/jobs/j1/undismiss', async () => {
+    const post = jest.fn(async () => ({ id: 'j1', attentionDismissedAt: null }))
+    withApi({ post })
+    const { useFleetJobs } = await import(composablePath)
+
+    await useFleetJobs('web').undismiss('j1')
+
+    expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs/j1/undismiss')
+  })
+
   test('findActiveJob filters by repo and feature and returns the active record', async () => {
     const get = jest.fn(async () => page([job('old', 'FAILED'), job('live', 'UPLOADING')]))
     withApi({ get })

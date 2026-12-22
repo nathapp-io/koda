@@ -1,10 +1,11 @@
 import { describe, expect, jest, test } from '@jest/globals'
 import { ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
-import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, localeI18n, uiStubs } from '../helpers/fleet-harness'
 import type { FleetJobDto } from '../../lib/fleet-types'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import zhLocale from '../../i18n/locales/zh.json'
 
 const webDir = path.join(__dirname, '../..')
 const read = (...parts: string[]): string => readFileSync(path.join(webDir, ...parts), 'utf-8')
@@ -347,5 +348,53 @@ describe('US-005 AC-13: the jobs list repo filter', () => {
     finally {
       mounted.unmount()
     }
+  })
+})
+
+/**
+ * US-009: the "Needs attention" filter lists the newest attempt of each run only, so the hint under
+ * the chips says so — in English and in Chinese, rendered by the page itself.
+ */
+describe('US-009: the Needs attention filter hint', () => {
+  const mountAttention = (i18n: { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }) => {
+    const noop = async (): Promise<void> => undefined
+    return mountSfc(webFile('pages', '[project]', 'fleet', 'index.vue'), {
+      globals: {
+        // The attention filter is in the URL, so the page renders the hint on its first render.
+        useRoute: () => ({ params: { project: 'demo' }, query: { state: 'attention' } }),
+        useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+        useI18n: () => i18n,
+        useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
+        useFleetJobs: () => ({ jobs: ref([]), total: ref(0), hasNext: ref(false), load: async () => true }),
+        useFleetDispatchOptions: () => ({ repos: ref([]), runners: ref([]), repoName: () => 'repo', runnerName: () => null, load: noop }),
+        useProjectMemberNames: () => ({ members: ref([]), nameOf: () => null, load: noop }),
+        useProjectPermissions: () => ({ permissions: ref({ has: () => true }) }),
+        useProjectEvents: noop,
+      },
+      components: { ...uiStubs, RepoConfigList: { template: '<div />' } },
+    })
+  }
+
+  test('AC-13: the English hint says only the newest attempt of each run counts', async () => {
+    const mounted = mountAttention(enI18n())
+    try {
+      await new Promise((resolve) => { setImmediate(resolve) })
+      const text = mounted.text()
+      expect(text).toContain('Needs attention')
+      expect(text).toContain('Only the newest attempt of each run counts.')
+    }
+    finally { mounted.unmount() }
+  })
+
+  test('AC-14: the Chinese hint says only the newest attempt of each run counts', async () => {
+    const mounted = mountAttention(localeI18n(zhLocale as Record<string, unknown>))
+    try {
+      await new Promise((resolve) => { setImmediate(resolve) })
+      const text = mounted.text()
+      // The chip proves the page rendered in Chinese; the hint states the newest-attempt rule.
+      expect(text).toContain('需要关注')
+      expect(text).toContain('每次运行只计算最新一次尝试')
+    }
+    finally { mounted.unmount() }
   })
 })

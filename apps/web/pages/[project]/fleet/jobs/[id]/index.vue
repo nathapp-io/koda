@@ -4,7 +4,7 @@ import { ApiError, extractApiError } from '~/composables/useApi'
 import { createDebouncer } from '~/lib/debounce'
 import { budgetStopPolicyId } from '~/lib/fleet-budgets'
 import { loadFleetJobDetail } from '~/lib/fleet-job-detail'
-import { canCancelJob, canRequeueJob, fixDispatchQuery, isActiveJobState, isConfigJob, isTerminalJobState, mayHaveBundle, mergeEvents, REQUEUEABLE_JOB_STATES, safePrUrl, showFixAction, wipPushStatus } from '~/lib/fleet-jobs'
+import { canCancelJob, canDismissJob, canRequeueJob, canUndismissJob, fixDispatchQuery, isActiveJobState, isConfigJob, isJobDismissed, isTerminalJobState, mayHaveBundle, mergeEvents, REQUEUEABLE_JOB_STATES, safePrUrl, showFixAction, wipPushStatus } from '~/lib/fleet-jobs'
 import { jobFeatureLabel, jobRequesterLabel, preserveJobLabels } from '~/lib/fleet-job-labels'
 import { jobReasonKey } from '~/lib/fleet-job-reasons'
 import type { JobViewer } from '~/lib/fleet-jobs'
@@ -70,11 +70,19 @@ const { now } = useApprovalCountdown()
 const held = useHeldRequests()
 const cancelKey = `fleet.job.cancel:${jobId}`
 const requeueKey = `fleet.job.requeue:${jobId}`
+/**
+ * US-009: dismiss and undismiss share one permission key (`fleet.job.dismiss`), so the two holds need
+ * their own keys — otherwise a pending dismissal would read as a pending undo.
+ */
+const dismissKey = `fleet.job.dismiss:${jobId}`
+const undismissKey = `fleet.job.undismiss:${jobId}`
 /** Both writes submit nothing: the action names its job, so the held fingerprint is the empty payload. */
 const EMPTY_PAYLOAD = requestFingerprint({})
 /** The request this tab is still waiting on for each action, or null when the action is offered. */
 const cancelHold = computed(() => held.held(cancelKey))
 const requeueHold = computed(() => held.held(requeueKey))
+const dismissHold = computed(() => held.held(dismissKey))
+const undismissHold = computed(() => held.held(undismissKey))
 /** D297 / P3b US-007: this job's requests on the approval engine, pending first by soonest expiry. */
 const jobApprovals = ref<JobApprovalRow[]>([])
 
@@ -103,6 +111,7 @@ const viewer = computed<JobViewer>(() => ({
   canCancel: permissions.value.has('fleet.job.cancel'),
   canRequeue: permissions.value.has('fleet.job.requeue'),
   canDispatch: permissions.value.has('fleet.job.dispatch'),
+  canDismiss: permissions.value.has('fleet.job.dismiss'),
 }))
 /** S3 §6: the config panel edits through `fleet.job.config.edit`, which is not a job-route key. */
 const canEditConfig = computed(() => permissions.value.has('fleet.job.config.edit'))
@@ -120,6 +129,18 @@ const showThreadRow = computed(() => {
 })
 const canCancel = computed(() => job.value !== null && canCancelJob(job.value, viewer.value))
 const canRequeue = computed(() => job.value !== null && canRequeueJob(job.value, viewer.value))
+/**
+ * US-009: the failure actions. `dismissed` reads `attentionDismissedAt` — the note is shown to every
+ * viewer, while Dismiss and Undo follow the `fleet.job.dismiss` key through the pure rules.
+ */
+const canDismiss = computed(() => job.value !== null && canDismissJob(job.value, viewer.value))
+const dismissed = computed(() => job.value !== null && isJobDismissed(job.value))
+const canUndismiss = computed(() => job.value !== null && canUndismissJob(job.value, viewer.value))
+/** US-007: the API names the dismisser; a null name (a removed principal) reads as a nameless note. */
+const dismissedNote = computed(() => {
+  const name = job.value?.attentionDismissedByName ?? null
+  return name === null ? t('fleet.jobs.detail.dismissed') : t('fleet.jobs.detail.dismissedBy', { name })
+})
 const showDispatchRun = computed(() => job.value !== null && job.value.command === 'PLAN' && job.value.state === 'COMPLETED' && job.value.resultBranch !== null && viewer.value.canDispatch)
 const showFix = computed(() => job.value !== null && showFixAction(job.value, viewer.value.canDispatch))
 const fixDispatchHref = computed(() => {
@@ -261,7 +282,11 @@ let reloadRequestId = 0
 async function releaseSettledHolds(next: FleetJobDto, requestId: number): Promise<boolean> {
   if (isTerminalJobState(next.state) || next.cancelRequestedAt !== null) held.release(cancelKey)
   if (!REQUEUEABLE_JOB_STATES.includes(next.state)) held.release(requeueKey)
-  for (const key of [cancelKey, requeueKey]) {
+  // US-009: the job itself answers one of the two dismissal holds. A job the reload reads as
+  // dismissed has had its dismiss request applied; one it reads as not dismissed has had its undo.
+  if (isJobDismissed(next)) held.release(dismissKey)
+  else held.release(undismissKey)
+  for (const key of [cancelKey, requeueKey, dismissKey, undismissKey]) {
     const current = held.held(key)
     if (current === null) continue
     const approval = await inbox.get(current.requestId).catch(() => null)
@@ -369,6 +394,39 @@ const requeueJob = (): Promise<void> => act(async () => {
   await catchUpEvents()
 })
 
+/**
+ * US-009: a gated dismiss answers the approval request (202) instead of the job — the summary is the
+ * one `fleet.job.dismiss` carries for either route. Nothing was dismissed: hold the request under the
+ * dismiss key, name it and keep the job on screen. An applied dismissal is a job response, so it goes
+ * through `applyJobResponse` and keeps the labels the answer cannot carry.
+ */
+const dismissJob = (): Promise<void> => act(async () => {
+  const current = job.value
+  if (current === null || dismissHold.value !== null || !canDismissJob(current, viewer.value)) return
+  const answer = await jobsApi.dismiss(jobId)
+  if (pendingApproval(answer, 'fleet.job.dismiss')) {
+    held.hold(dismissKey, { requestId: answer.id, fingerprint: EMPTY_PAYLOAD })
+    toast.success(t('fleet.jobs.toast.dismissPendingApproval', { id: answer.id }))
+    return
+  }
+  applyJobResponse(answer)
+  toast.success(t('fleet.jobs.toast.dismissed'))
+})
+
+/** US-009: undo — the same pending-approval shape under the undismiss key, and its own toast. */
+const undismissJob = (): Promise<void> => act(async () => {
+  const current = job.value
+  if (current === null || undismissHold.value !== null || !canUndismissJob(current, viewer.value)) return
+  const answer = await jobsApi.undismiss(jobId)
+  if (pendingApproval(answer, 'fleet.job.dismiss')) {
+    held.hold(undismissKey, { requestId: answer.id, fingerprint: EMPTY_PAYLOAD })
+    toast.success(t('fleet.jobs.toast.undismissPendingApproval', { id: answer.id }))
+    return
+  }
+  applyJobResponse(answer)
+  toast.success(t('fleet.jobs.toast.undismissed'))
+})
+
 /** D357: a 410 turns the button into "Bundle expired" for the rest of the visit. */
 const downloadBundle = (): Promise<void> => act(async () => {
   try {
@@ -405,6 +463,9 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
           </NuxtLink>
           <Button v-if="showBundle" variant="outline" :disabled="busy || bundleExpired" data-testid="fleet-job-bundle" @click="downloadBundle()">
             {{ bundleExpired ? t('fleet.jobs.actions.bundleExpired') : t('fleet.jobs.actions.bundle') }}
+          </Button>
+          <Button v-if="canDismiss" variant="outline" :disabled="busy || dismissHold !== null" data-testid="fleet-job-dismiss" @click="dismissJob()">
+            {{ t('fleet.jobs.actions.dismiss') }}
           </Button>
           <Button v-if="canRequeue" variant="outline" :disabled="busy || requeueHold !== null" data-testid="fleet-job-requeue" @click="requeueJob()">
             {{ t('fleet.jobs.actions.requeue') }}
@@ -458,13 +519,30 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
         </span>
       </div>
 
+      <!--
+        US-009: the dismissal note. Everyone who can open the job reads who dismissed the failure;
+        only a viewer holding fleet.job.dismiss is offered Undo, which waits on its own hold.
+      -->
+      <div v-if="dismissed" class="flex flex-wrap items-center gap-3 text-sm text-muted-foreground" role="status" data-testid="fleet-job-dismissed">
+        <span data-testid="fleet-job-dismissed-note">{{ dismissedNote }}</span>
+        <Button v-if="canUndismiss" size="sm" variant="outline" :disabled="busy || undismissHold !== null" data-testid="fleet-job-undismiss" @click="undismissJob()">
+          {{ t('fleet.jobs.actions.undismiss') }}
+        </Button>
+      </div>
+
       <!-- US-005: a held cancel or retry names the request waiting for a decision, and stays on screen. -->
-      <div v-if="cancelHold || requeueHold" class="space-y-1 text-sm" role="status">
+      <div v-if="cancelHold || requeueHold || dismissHold || undismissHold" class="space-y-1 text-sm" role="status">
         <p v-if="cancelHold" data-testid="fleet-job-cancel-pending-approval">
           <NuxtLink :to="inboxHref(slug, cancelHold.requestId)" class="text-link underline-offset-4 hover:underline">{{ t('fleet.jobs.toast.cancelPendingApproval', { id: cancelHold.requestId }) }}</NuxtLink>
         </p>
         <p v-if="requeueHold" data-testid="fleet-job-requeue-pending-approval">
           <NuxtLink :to="inboxHref(slug, requeueHold.requestId)" class="text-link underline-offset-4 hover:underline">{{ t('fleet.jobs.toast.requeuePendingApproval', { id: requeueHold.requestId }) }}</NuxtLink>
+        </p>
+        <p v-if="dismissHold" data-testid="fleet-job-dismiss-pending-approval">
+          <NuxtLink :to="inboxHref(slug, dismissHold.requestId)" class="text-link underline-offset-4 hover:underline">{{ t('fleet.jobs.toast.dismissPendingApproval', { id: dismissHold.requestId }) }}</NuxtLink>
+        </p>
+        <p v-if="undismissHold" data-testid="fleet-job-undismiss-pending-approval">
+          <NuxtLink :to="inboxHref(slug, undismissHold.requestId)" class="text-link underline-offset-4 hover:underline">{{ t('fleet.jobs.toast.undismissPendingApproval', { id: undismissHold.requestId }) }}</NuxtLink>
         </p>
       </div>
 

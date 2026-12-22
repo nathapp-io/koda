@@ -68,8 +68,12 @@ describe('job detail', () => {
     expect(detail).toContain("canCancel: permissions.value.has('fleet.job.cancel')")
     expect(detail).toContain("canRequeue: permissions.value.has('fleet.job.requeue')")
     expect(detail).toContain("canDispatch: permissions.value.has('fleet.job.dispatch')")
+    // US-009: the dismiss and undismiss routes share fleet.job.dismiss, so one flag opens both.
+    expect(detail).toContain("canDismiss: permissions.value.has('fleet.job.dismiss')")
     expect(detail).toContain('canCancelJob(job.value, viewer.value)')
     expect(detail).toContain('canRequeueJob(job.value, viewer.value)')
+    expect(detail).toContain('canDismissJob(job.value, viewer.value)')
+    expect(detail).toContain('canUndismissJob(job.value, viewer.value)')
     expect(detail).toContain('mayHaveBundle(job.value.state)')
     expect(detail).not.toContain('canWorkOnFleet')
   })
@@ -245,6 +249,8 @@ export const jobFixture = (over: Partial<FleetJobDto> = {}): FleetJobDto => ({
   bashMode: 'approve',
   approvalTimeoutSec: 600,
   pendingApprovals: 0,
+  attentionDismissedAt: null,
+  attentionDismissedByName: null,
   selectorLabels: [],
   pinnedRunnerId: null,
   runnerId: null,
@@ -346,6 +352,13 @@ export interface EnginePageOver {
   cancelResponse?: () => Promise<FleetJobDto | ApprovalRequestSummary>
   /** The requeue route's answer, same null labels. */
   requeueResponse?: () => Promise<DispatchResultDto>
+  /**
+   * US-009: the dismiss route's answer — the job carrying `attentionDismissedAt` (and the dismisser's
+   * name), or the `ApprovalRequestSummary` a gated dismissal answers with instead.
+   */
+  dismissResponse?: () => Promise<FleetJobDto | ApprovalRequestSummary>
+  /** US-009: the undismiss route's answer — the job with `attentionDismissedAt` null, or a pending summary. */
+  undismissResponse?: () => Promise<FleetJobDto | ApprovalRequestSummary>
   /** The toast recorder the page under test reports to; defaults to a fresh one. */
   toasts?: ToastRecorder
   /**
@@ -439,6 +452,7 @@ export function mountEnginePage(over: EnginePageOver) {
         get: jest.fn(async () => await nextJob()),
         events: jest.fn(async () => ({ records: [], total: 0, current: 1, size: 50, hasNext: false, hasPrev: false })),
         cancel: over.cancelResponse ?? jest.fn(), requeue: over.requeueResponse ?? jest.fn(), downloadBundle: jest.fn(),
+        dismiss: over.dismissResponse ?? jest.fn(), undismiss: over.undismissResponse ?? jest.fn(),
       }),
       useFleetDispatchOptions: () => ({
         settled: over.optionsSettledRef ?? ref(over.optionsSettled ?? true),
@@ -1110,6 +1124,213 @@ describe('US-005: the job page holds pending actions and applies only the newest
 
     expect(m.app.text()).toContain('newerAnswer')
     expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-009 — dismiss a failed job's failure, and undo that dismissal
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('US-009: dismiss and undo on the job page', () => {
+  const DISMISS_KEY = 'fleet.job.dismiss'
+  const DISMISS_REQUEST = 'approval-fleet.job.dismiss'
+  const DISMISSED_AT = '2026-10-02T00:00:00.000Z'
+
+  type Page = ReturnType<typeof mountEnginePage>
+
+  /** The gated routes answer the approval request; both share the one permission key. */
+  const pendingDismissAnswer = (): ApprovalRequestSummary => request(DISMISS_REQUEST, { permissionKey: DISMISS_KEY })
+
+  const node = (m: Page, id: string) => {
+    const found = m.byId(id)[0]
+    if (found === undefined) throw new Error(`missing [data-testid="${id}"]`)
+    return found
+  }
+
+  /** Clicks a page control the way the browser does, then settles the request and the re-render. */
+  const click = async (m: Page, id: string): Promise<void> => {
+    await (node(m, id).props.onClick as () => Promise<void>)()
+    await m.settle()
+  }
+
+  /** Runs the page's own debounced live reload, the way a live event does (300 ms later). */
+  const liveReload = async (m: Page): Promise<void> => {
+    jest.useFakeTimers()
+    m.live()?.onResync?.()
+    jest.advanceTimersByTime(300)
+    jest.useRealTimers()
+    await m.settle()
+  }
+
+  const dismissedJob = (over: Partial<FleetJobDto> = {}): FleetJobDto =>
+    jobFixture({ state: 'FAILED', attentionDismissedAt: DISMISSED_AT, attentionDismissedByName: 'Alice', ...over })
+
+  test.each(['FAILED', 'ESCALATED', 'CRASHED'] as const)('AC-1: a %s job offers Dismiss to a viewer holding fleet.job.dismiss', async (state) => {
+    const m = mountEnginePage({ job: jobFixture({ state }), records: [], permissions: [DISMISS_KEY] })
+    await m.settle()
+
+    expect(m.app.textOf(node(m, 'fleet-job-dismiss'))).toBe('Dismiss')
+    m.app.unmount()
+  })
+
+  test('AC-2: no Dismiss is offered to a viewer without fleet.job.dismiss', async () => {
+    const m = mountEnginePage({ job: jobFixture({ state: 'FAILED' }), records: [], permissions: ['fleet.job.cancel', 'fleet.job.requeue'] })
+    await m.settle()
+
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('AC-3: a COMPLETED job is offered no Dismiss even to a viewer holding the key', async () => {
+    const m = mountEnginePage({ job: jobFixture({ state: 'COMPLETED' }), records: [], permissions: [DISMISS_KEY] })
+    await m.settle()
+
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('AC-4: a successful dismiss shows the note naming the dismisser from attentionDismissedByName', async () => {
+    const failed = jobFixture({ state: 'FAILED' })
+    const dismissResponse = jest.fn(async () => jobFixture({ ...failed, attentionDismissedAt: DISMISSED_AT, attentionDismissedByName: 'Alice' }))
+    const m = mountEnginePage({ job: failed, records: [], permissions: [DISMISS_KEY], dismissResponse })
+    await m.settle()
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(0)
+
+    await click(m, 'fleet-job-dismiss')
+
+    expect(dismissResponse).toHaveBeenCalledWith('j1')
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
+    // The job is dismissed, so the Dismiss control is gone and Undo took its place.
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(0)
+    expect(m.byId('fleet-job-undismiss')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-5: the dismissed note reads without a name when attentionDismissedByName is null', async () => {
+    const m = mountEnginePage({
+      job: dismissedJob({ attentionDismissedByName: null }),
+      records: [],
+      permissions: [DISMISS_KEY],
+    })
+    await m.settle()
+
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed')
+    expect(m.app.text()).not.toContain('Dismissed by')
+    m.app.unmount()
+  })
+
+  test('AC-6: the dismissed note carries no Undo for a viewer without fleet.job.dismiss', async () => {
+    const m = mountEnginePage({ job: dismissedJob(), records: [], permissions: [] })
+    await m.settle()
+
+    // The note itself is still shown: the dismissal is everyone's, not only the key holder's.
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
+    expect(m.byId('fleet-job-undismiss')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('AC-7: clicking Undo calls undismiss with this job id', async () => {
+    const undismissResponse = jest.fn(async () => dismissedJob({ attentionDismissedAt: null, attentionDismissedByName: null }))
+    const m = mountEnginePage({ job: dismissedJob(), records: [], permissions: [DISMISS_KEY], undismissResponse })
+    await m.settle()
+
+    await click(m, 'fleet-job-undismiss')
+
+    expect(undismissResponse).toHaveBeenCalledWith('j1')
+    m.app.unmount()
+  })
+
+  test('AC-9: the note is gone once the undismiss answer has attentionDismissedAt null', async () => {
+    const undismissResponse = jest.fn(async () => dismissedJob({ attentionDismissedAt: null, attentionDismissedByName: null }))
+    const m = mountEnginePage({ job: dismissedJob(), records: [], permissions: [DISMISS_KEY], undismissResponse })
+    await m.settle()
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(1)
+
+    await click(m, 'fleet-job-undismiss')
+
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(0)
+    expect(m.app.text()).not.toContain('Dismissed by Alice')
+    // The failure needs attention again, so Dismiss is offered back.
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-10: a pending dismiss keeps the job on screen and disables Dismiss', async () => {
+    const failed = jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' })
+    const dismissResponse = jest.fn(async () => pendingDismissAnswer())
+    const m = mountEnginePage({ job: failed, records: [], permissions: [DISMISS_KEY], dismissResponse })
+    await m.settle()
+
+    await click(m, 'fleet-job-dismiss')
+
+    expect(dismissResponse).toHaveBeenCalledTimes(1)
+    // Nothing was dismissed: the job stays as it was and no note appears.
+    expect(m.app.text()).toContain('runnerFailed')
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(0)
+    expect(node(m, 'fleet-job-dismiss').props.disabled).toBe(true)
+    expect(m.app.textOf(node(m, 'fleet-job-dismiss-pending-approval'))).toContain(DISMISS_REQUEST)
+    expect(m.held(`fleet.job.dismiss:j1`)).not.toBeNull()
+    m.app.unmount()
+  })
+
+  test('AC-11: a pending undo keeps the dismissed note and disables Undo', async () => {
+    const undismissResponse = jest.fn(async () => pendingDismissAnswer())
+    const m = mountEnginePage({ job: dismissedJob(), records: [], permissions: [DISMISS_KEY], undismissResponse })
+    await m.settle()
+
+    await click(m, 'fleet-job-undismiss')
+
+    expect(undismissResponse).toHaveBeenCalledTimes(1)
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
+    expect(node(m, 'fleet-job-undismiss').props.disabled).toBe(true)
+    expect(m.app.textOf(node(m, 'fleet-job-undismiss-pending-approval'))).toContain(DISMISS_REQUEST)
+    // Distinct hold keys, the same pending permission key.
+    expect(m.held(`fleet.job.undismiss:j1`)).not.toBeNull()
+    expect(m.held(`fleet.job.dismiss:j1`)).toBeNull()
+    m.app.unmount()
+  })
+
+  test('AC-12: a live update after the held dismiss was rejected enables Dismiss again', async () => {
+    const failed = jobFixture({ state: 'FAILED', stateReason: 'runnerFailed' })
+    const rejected = request(DISMISS_REQUEST, { permissionKey: DISMISS_KEY, status: 'rejected' })
+    const m = mountEnginePage({
+      job: failed,
+      records: [rejected],
+      permissions: [DISMISS_KEY],
+      dismissResponse: jest.fn(async () => pendingDismissAnswer()),
+      jobAnswers: [failed],
+    })
+    await m.settle()
+    expect(node(m, 'fleet-job-dismiss').props.disabled).toBeFalsy()
+
+    await click(m, 'fleet-job-dismiss')
+    expect(node(m, 'fleet-job-dismiss').props.disabled).toBe(true)
+
+    await liveReload(m)
+
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(1)
+    expect(node(m, 'fleet-job-dismiss').props.disabled).toBeFalsy()
+    expect(m.byId('fleet-job-dismiss-pending-approval')).toHaveLength(0)
+    expect(m.held(`fleet.job.dismiss:j1`)).toBeNull()
+    m.app.unmount()
+  })
+
+  test('AC-15: applying a dismiss response keeps the requester name and thread title the answer nulls', async () => {
+    const thread = jobFixture({ command: 'THREAD', feature: 'thread-cm1', state: 'FAILED', threadTitle: 'Fix login flow', requesterName: 'codex-bot' })
+    const dismissResponse = jest.fn(async () => jobFixture({
+      ...thread, threadTitle: null, requesterName: null, attentionDismissedAt: DISMISSED_AT, attentionDismissedByName: 'Alice',
+    }))
+    const m = mountEnginePage({ job: thread, records: [], permissions: [DISMISS_KEY], dismissResponse })
+    await m.settle()
+
+    await click(m, 'fleet-job-dismiss')
+
+    expect(m.app.one('[data-stub="page-header"]')?.props.title).toBe('Fix login flow')
+    expect(m.app.text()).toContain('codex-bot')
+    expect(m.app.text()).not.toContain('Former member')
+    // The dismissal the response carries is applied — only the two labels are preserved.
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
     m.app.unmount()
   })
 })
