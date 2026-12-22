@@ -93,6 +93,40 @@ integration('fleet flow advancement through the database', () => {
     expect(await db.fleetJob.count({ where: { flowId: flow.id } })).toBe(1);
   });
 
+  it('#730: a tick cancels the live jobs a stopped flow left behind, once, and leaves other jobs alone', async () => {
+    const seedJob = async (flowState: string, state: string, data: Record<string, unknown> = {}) => {
+      const flow = await db.fleetFlow.create({ data: {
+        projectId, repoId, entry: 'NAX', createdByType: 'USER', createdById: creatorId, branch: `feat/${crypto.randomUUID()}`,
+        specSha: SHA, setSha: SHA, reviewerRole: 'r', supervisorRole: 's', costCapUsd: '10', state: flowState,
+      } });
+      return db.fleetJob.create({ data: {
+        projectId, repoId, ref: 'main', command: 'PLAN', feature: `f-${crypto.randomUUID()}`, profiles: [], maxCostUsd: '5',
+        selectorLabels: [], requestedById: creatorId, flowId: flow.id, flowStep: 'PLAN', state, ...data,
+      } });
+    };
+    // The process died between the dispatch and its record, and the stop never saw these two jobs.
+    const queued = await seedJob('STOPPED', 'QUEUED');
+    const running = await seedJob('STOPPED', 'RUNNING', { runnerId, leaseEpoch: 1, startedAt: now });
+    const uploading = await seedJob('STOPPED', 'UPLOADING', { runnerId, leaseEpoch: 1, startedAt: now });
+    const answering = await seedJob('WAITING_ANSWER', 'QUEUED');
+    const loggerError = vi.mocked(Logger.prototype.error);
+    loggerError.mockClear();
+
+    await ticker.tick(now);
+    await ticker.tick(new Date(now.getTime() + 1_000));
+
+    expect(loggerError.mock.calls).toEqual([]);
+    const read = (id: string) => db.fleetJob.findUniqueOrThrow({ where: { id } });
+    expect(await read(queued.id)).toMatchObject({ state: 'CANCELLED', cancelReason: 'flow stopped', cancelRequestedByType: null });
+    expect(await read(running.id)).toMatchObject({ state: 'RUNNING', cancelRequestedAt: now, cancelReason: 'flow stopped' });
+    expect(await db.fleetCommand.count({ where: { jobId: running.id, type: 'CANCEL' } })).toBe(1);
+    for (const id of [queued.id, running.id]) {
+      expect(await db.auditEntry.count({ where: { key: 'system.flow.advance', resourceType: 'fleet-job', resourceId: id } })).toBe(1);
+    }
+    expect(await read(uploading.id)).toMatchObject({ state: 'UPLOADING', cancelRequestedAt: null });
+    expect(await read(answering.id)).toMatchObject({ state: 'QUEUED', cancelRequestedAt: null });
+  });
+
   async function seedTerminalStep(flowId: string, step: string, command: string, data: Record<string, unknown> = {}) {
     const flow = await db.fleetFlow.findUniqueOrThrow({ where: { id: flowId }, include: { features: true } });
     await db.fleetFlow.update({ where: { id: flowId }, data: { state: 'RUNNING' } });
