@@ -18,7 +18,11 @@ import { fixtureDb, withTestActor } from '../../helpers/action-context';
 const describeDb = canRunDbTests() ? describe : describe.skip;
 const TIMEOUT = 60_000;
 const ORIGIN = 'http://localhost:3000';
-const RP = passkeyRelyingParty(ORIGIN)!;
+const RP = (() => {
+  const rp = passkeyRelyingParty(ORIGIN);
+  if (rp === null) throw new Error('fixture origin yields no relying party');
+  return rp;
+})();
 // The service throws the i18n key; the HTTP filter translates it to 'That passkey did not work'.
 const INVALID = 'auth.passkeyInvalid.40000';
 
