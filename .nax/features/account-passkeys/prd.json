@@ -3,7 +3,7 @@
   "feature": "account-passkeys",
   "branchName": "feat/account-passkeys",
   "createdAt": "2026-12-22T11:53:37.441Z",
-  "updatedAt": "2026-12-22T12:55:51.940Z",
+  "updatedAt": "2026-12-22T13:02:17.998Z",
   "userStories": [
     {
       "id": "US-001",
@@ -633,14 +633,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Single-use authentication verification combines account binding, library verification, concurrency and counter policy without leaking refusal reasons."
+        "reasoning": "Single-use authentication verification combines account binding, library verification, concurrency and counter policy without leaking refusal reasons.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/passkeys/passkey-ceremony.ts",
@@ -711,7 +714,8 @@
         },
         "costUsd": 0.000066444,
         "decidedAt": "2026-12-22T12:11:27.642Z"
-      }
+      },
+      "storyGitRef": "5e89e22ebfa2709ab3258d2b8d108854a24692c1"
     },
     {
       "id": "US-007",
