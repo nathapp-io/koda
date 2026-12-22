@@ -417,7 +417,13 @@ describe('ThreadJobRun spec upload — PROJECT session (US-004)', () => {
     context.turn('m2');
     await callsSettled(calls, 2);
     expect(calls).toHaveLength(2);
-    expect(calls.map((call) => ({ repoId: call.repoId, content: call.content, sha256: call.sha256 }))).toEqual([
+    // The session-start pass and the turn-end pass are two passes that may each catch only one of the two specs: the
+    // start pass can read one worktree before the spec is written and the other after. Which spec belongs to which
+    // repository is the contract (US-004); the order the two calls arrive in is not.
+    const byRepo = calls
+      .map((call) => ({ repoId: call.repoId, content: call.content, sha256: call.sha256 }))
+      .sort((left, right) => (left.repoId ?? '').localeCompare(right.repoId ?? ''));
+    expect(byRepo).toEqual([
       { repoId: APP.repoId, content: 'app spec', sha256: sha256Of('app spec') },
       { repoId: LIB.repoId, content: 'lib spec', sha256: sha256Of('lib spec') },
     ]);

@@ -240,6 +240,15 @@ export interface FleetJobRecord {
   resultBranch: string | null;
   resultSha: string | null;
   resultPrUrl: string | null;
+  /** attention-resolved-failures US-001: the pull request state the refresher last read (open | merged | closed); null when never read. */
+  prState?: string | null;
+  /** US-001: when the refresher last read this job's pull request. */
+  prRefreshedAt?: Date | null;
+  /** US-001: when someone dismissed this failure; null while it still needs attention. */
+  attentionDismissedAt?: Date | null;
+  /** US-001: who dismissed it — a User or an Agent id, and which. */
+  attentionDismissedById?: string | null;
+  attentionDismissedByType?: string | null;
   wipPush: string | null;
   stories: FleetJobStory[] | null;
   storiesTruncated: boolean;
@@ -326,6 +335,8 @@ type Mutable =
   | 'currentPhase' | 'costSpentUsd' | 'costCarriedUsd' | 'firstStartedAt' | 'cancelReason' | 'lastHeartbeatAt'
   | 'finishResult' | 'escalationReason' | 'exitCode' | 'workflow'
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'
+  // attention-resolved-failures US-001: the PR state the refresher writes, and the dismissal US-005/US-006 write and undo.
+  | 'prState' | 'prRefreshedAt' | 'attentionDismissedAt' | 'attentionDismissedById' | 'attentionDismissedByType'
   | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId';
 
 /** Columns a transition, snapshot or requeue may change. `bumpEpoch` adds one to leaseEpoch (plan D4). */
@@ -444,7 +455,36 @@ export interface ProjectMcpForAssign {
   privateHosts: string[];
 }
 
+/**
+ * attention-resolved-failures branch fix B2: the identity of one refresh read — the job row and the attempt
+ * (`leaseEpoch`) the pull request was read for. A requeue bumps `leaseEpoch`, so a failed retry of the same job
+ * is a different attempt and the older read must not write onto it.
+ */
+export interface JobPrAttempt {
+  id: string;
+  leaseEpoch: number;
+}
+
+export interface RefreshableJobPr extends JobPrAttempt {
+  prNumber: number;
+  prState: string | null;
+  repo: {
+    id: string;
+    projectId: string;
+    provider: 'github' | 'gitlab';
+    owner: string;
+    name: string;
+    githubInstallationId: bigint | null;
+    host: string;
+  };
+}
+
 export interface IFleetJobRepository {
+  findRefreshableJobPrs(limit: number): Promise<RefreshableJobPr[]>;
+  /** Stores PR state and attempt time only while each job is still failed in the attempt that was read. */
+  setJobPrState(attempts: readonly JobPrAttempt[], prState: string): Promise<number>;
+  /** Stores an attempt time only while each job is still failed in the attempt that was read. */
+  touchJobPrRefresh(attempts: readonly JobPrAttempt[]): Promise<void>;
   findRepo(repoId: string): Promise<FleetRepoRef | null>;
   findProjectWeb(projectId: string): Promise<ProjectWebSettings | null>;
   /** Enabled project MCP servers and the instance host allowlist, read only for eligible native SESSION turns. */

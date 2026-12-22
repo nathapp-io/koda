@@ -1,4 +1,5 @@
 import { canRunDbTests } from '../../helpers/test-environment';
+import { randomUUID } from 'node:crypto';
 /**
  * Fleet S1 slice 2 — dispatch, reads, permissions and live events over HTTP (PG).
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/fleet-jobs.integration.spec.ts
@@ -149,6 +150,51 @@ describeIntegration('fleet jobs (PG)', () => {
     expect((await read('group=active&state=FAILED')).total).toBe(0);
     expect((await read('group=attention&feature=focus-other')).total).toBe(0);
     expect((await read('linked=thread&feature=focus-other')).total).toBe(0);
+  });
+
+  it('AC-4: attention group excludes a failure superseded by a completed attempt', async () => {
+    const feature = `resolved-attention-${randomUUID()}`;
+    const failed = await prisma.fleetJob.create({
+      data: { projectId, repoId, ref: 'main', command: 'RUN', profiles: ['fast'], maxCostUsd: 2, selectorLabels: [], requestedById: world.ids.root, feature, state: 'FAILED', finishedAt: new Date() },
+    });
+    const completed = await prisma.fleetJob.create({
+      data: { projectId, repoId, ref: 'main', command: 'RUN', profiles: ['fast'], maxCostUsd: 2, selectorLabels: [], requestedById: world.ids.root, feature, state: 'COMPLETED', finishedAt: new Date(Date.now() + 1_000) },
+    });
+    try {
+      const attention = data<{ records: Array<{ id: string }> }>(await request(server).get('/api/projects/web/fleet/jobs?group=attention').set(auth('viewer')).expect(200));
+      expect(attention.records.some((row) => row.id === failed.id)).toBe(false);
+    } finally {
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [failed.id, completed.id] } } });
+    }
+  });
+
+  it('AC-5: exact FAILED state filter still returns a superseded failure', async () => {
+    const feature = `resolved-state-${randomUUID()}`;
+    const failed = await prisma.fleetJob.create({
+      data: { projectId, repoId, ref: 'main', command: 'RUN', profiles: ['fast'], maxCostUsd: 2, selectorLabels: [], requestedById: world.ids.root, feature, state: 'FAILED', finishedAt: new Date() },
+    });
+    const completed = await prisma.fleetJob.create({
+      data: { projectId, repoId, ref: 'main', command: 'RUN', profiles: ['fast'], maxCostUsd: 2, selectorLabels: [], requestedById: world.ids.root, feature, state: 'COMPLETED', finishedAt: new Date(Date.now() + 1_000) },
+    });
+    try {
+      const result = data<{ records: Array<{ id: string }> }>(await request(server).get('/api/projects/web/fleet/jobs?state=FAILED').set(auth('viewer')).expect(200));
+      expect(result.records.some((row) => row.id === failed.id)).toBe(true);
+    } finally {
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [failed.id, completed.id] } } });
+    }
+  });
+
+  it('AC-6: attention group includes unresolved failures older than 30 days', async () => {
+    const feature = `old-attention-${randomUUID()}`;
+    const failed = await prisma.fleetJob.create({
+      data: { projectId, repoId, ref: 'main', command: 'RUN', profiles: ['fast'], maxCostUsd: 2, selectorLabels: [], requestedById: world.ids.root, feature, state: 'FAILED', finishedAt: new Date(Date.now() - 30 * 86_400_000) },
+    });
+    try {
+      const attention = data<{ records: Array<{ id: string }> }>(await request(server).get('/api/projects/web/fleet/jobs?group=attention').set(auth('viewer')).expect(200));
+      expect(attention.records.some((row) => row.id === failed.id)).toBe(true);
+    } finally {
+      await prisma.fleetJob.delete({ where: { id: failed.id } });
+    }
   });
 
   it('US-011 AC-6: the list reports pendingApprovals 1 for a job with one pending and one settled bash ask', async () => {

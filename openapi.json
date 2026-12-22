@@ -8849,6 +8849,148 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/jobs/{id}/dismiss": {
+      "post": {
+        "operationId": "FleetJobsController_dismiss",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJobDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.job.dismiss is missing"
+          },
+          "404": {
+            "description": "Job not found in this project"
+          },
+          "409": {
+            "description": "Job is not in a failed state (fleet.jobState)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dismiss a failed job from the attention list (fleet.job.dismiss)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/jobs/{id}/undismiss": {
+      "post": {
+        "operationId": "FleetJobsController_undismiss",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetJobDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.job.dismiss is missing"
+          },
+          "404": {
+            "description": "Job not found in this project"
+          },
+          "409": {
+            "description": "Job is not in a failed state (fleet.jobState)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo a dismissed failed job (fleet.job.dismiss)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/jobs/{id}": {
       "get": {
         "operationId": "FleetJobsController_get",
@@ -25168,6 +25310,16 @@
             "type": "string",
             "nullable": true
           },
+          "attentionDismissedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When a person dismissed this failure from the attention list; null while it still needs attention (attention-resolved-failures US-005)"
+          },
+          "attentionDismissedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the user or agent who dismissed this failure; null when not dismissed or the dismisser no longer exists"
+          },
           "naxRunId": {
             "type": "string",
             "nullable": true
@@ -34366,7 +34518,11 @@
               "blocked"
             ],
             "type": "string",
-            "description": "failed = finished FAILED/ESCALATED/CRASHED within the window; blocked = waiting on a pending approval"
+            "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
+          },
+          "canDismiss": {
+            "type": "boolean",
+            "description": "Whether the caller can dismiss this failed job in its project; always false for blocked jobs"
           }
         },
         "required": [
@@ -34383,7 +34539,8 @@
           "resultPrUrl",
           "queuedAt",
           "finishedAt",
-          "reason"
+          "reason",
+          "canDismiss"
         ]
       },
       "HomeNeedsYouDto": {
@@ -34456,7 +34613,7 @@
           },
           "attentionJobs": {
             "type": "number",
-            "description": "Recent failed jobs plus jobs waiting on a pending approval (7-day window)"
+            "description": "Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval"
           }
         },
         "required": [

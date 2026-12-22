@@ -150,6 +150,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'approval.policy.manage': 'any',
   'audit.read': 'global',
   'memory.update': 'any',
+  // attention-resolved-failures US-005: the dismiss write on a failed job's attention.
+  'fleet.job.dismiss': 'project',
   'fleet.job.shell.escalate': 'project',
   'fleet.budget.override': 'any',
   // FIX on an unprotected default branch: its own key so grants and approval policies for the other

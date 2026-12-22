@@ -124,13 +124,25 @@ describe('useFleetJobs', () => {
     await jobs.events('j1', 2)
     await jobs.cancel('j1')
     await jobs.requeue('j1')
+    await jobs.dismiss('j1')
     await jobs.dispatch({ repoId: 'r1', command: 'RUN', feature: 'f', maxCostUsd: 5 })
 
     expect(get).toHaveBeenCalledWith('/projects/web/fleet/jobs/j%2F1')
     expect(get).toHaveBeenCalledWith('/projects/web/fleet/jobs/j1/events', { query: { current: '2', size: '50' } })
     expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs/j1/cancel')
     expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs/j1/requeue')
+    expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs/j1/dismiss')
     expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs', { repoId: 'r1', command: 'RUN', feature: 'f', maxCostUsd: 5 })
+  })
+
+  test('AC-8: undismiss posts to /projects/web/fleet/jobs/j1/undismiss', async () => {
+    const post = jest.fn(async () => ({ id: 'j1', attentionDismissedAt: null }))
+    withApi({ post })
+    const { useFleetJobs } = await import(composablePath)
+
+    await useFleetJobs('web').undismiss('j1')
+
+    expect(post).toHaveBeenCalledWith('/projects/web/fleet/jobs/j1/undismiss')
   })
 
   test('findActiveJob filters by repo and feature and returns the active record', async () => {

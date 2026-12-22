@@ -85,6 +85,13 @@ export function useFleetJobs(slug: string) {
   const requeue = (id: string): Promise<DispatchResultDto | ApprovalRequestSummary> =>
     $api.post<DispatchResultDto | ApprovalRequestSummary>(apiPath`/projects/${slug}/fleet/jobs/${id}/requeue`)
 
+  const dismiss = (id: string): Promise<FleetJobDto | ApprovalRequestSummary> =>
+    $api.post<FleetJobDto | ApprovalRequestSummary>(apiPath`/projects/${slug}/fleet/jobs/${id}/dismiss`)
+
+  /** US-009: the undismiss route shares `fleet.job.dismiss` with dismiss, and answers the same job shape. */
+  const undismiss = (id: string): Promise<FleetJobDto | ApprovalRequestSummary> =>
+    $api.post<FleetJobDto | ApprovalRequestSummary>(apiPath`/projects/${slug}/fleet/jobs/${id}/undismiss`)
+
   /** D121: the job behind a dispatch 409 (at most one active job per repo and feature). */
   async function findActiveJob(repoId: string, feature: string): Promise<FleetJobDto | null> {
     const res = await $api.get<FleetPage<FleetJobDto>>(base, { query: { repoId, feature, size: '20' } })
@@ -96,5 +103,5 @@ export function useFleetJobs(slug: string) {
     saveBlob(await $api.download(apiPath`/projects/${slug}/fleet/jobs/${id}/bundle`), bundleFileName(id))
   }
 
-  return { jobs, total, page, hasNext, load, get, events, dispatch, cancel, requeue, findActiveJob, downloadBundle }
+  return { jobs, total, page, hasNext, load, get, events, dispatch, cancel, requeue, dismiss, undismiss, findActiveJob, downloadBundle }
 }

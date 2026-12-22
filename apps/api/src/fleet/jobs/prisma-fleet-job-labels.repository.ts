@@ -8,9 +8,9 @@ export class PrismaFleetJobLabelsRepository {
   constructor(private readonly prisma: PrismaService<PrismaClient>) {}
 
   /** Requester names by principal id and thread titles by thread id, for one page of jobs. */
-  async read(jobs: ReadonlyArray<{ requestedById: string; threadId: string | null }>): Promise<{ names: Map<string, string>; threads: Map<string, string> }> {
+  async read(jobs: ReadonlyArray<{ requestedById: string; threadId: string | null; attentionDismissedById?: string | null }>): Promise<{ names: Map<string, string>; threads: Map<string, string> }> {
     const [names, threads] = await Promise.all([
-      readPrincipalNames(this.prisma.client, jobs.map((job) => job.requestedById)),
+      readPrincipalNames(this.prisma.client, jobs.flatMap((job) => [job.requestedById, ...(job.attentionDismissedById ? [job.attentionDismissedById] : [])])),
       this.readThreads(jobs),
     ]);
     return { names, threads };

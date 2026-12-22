@@ -53,6 +53,14 @@ export interface BudgetCancelResult {
 /** US-001: how many of a soft-deleted project's unstarted jobs one quiesce pass ends. */
 export const PROJECT_QUIESCE_LIMIT = 500;
 
+/**
+ * attention-resolved-failures US-005: the states whose failure a person may dismiss. A job that ended
+ * anywhere else (still active, COMPLETED or CANCELLED) has no failure to dismiss.
+ */
+const DISMISSIBLE_FAILURE_STATES: readonly FleetJobState[] = [
+  FleetJobState.FAILED, FleetJobState.ESCALATED, FleetJobState.CRASHED,
+];
+
 /** US-001: the `cancelReason` (and `stateReason`) of a job a project delete ended. */
 export const PROJECT_DELETED_REASON = 'project_deleted';
 export const RUNNER_DISABLED_REASON = 'runner_disabled';
@@ -320,7 +328,12 @@ export class FleetJobsService {
 
   /** C9 D460: single-job responses (detail, cancel, requeue) carry the linked tickets; lists keep null. S3 §4.3 adds configEdit. */
   private async withDetail(r: FleetJobRecord): Promise<FleetJobDto> {
-    return Object.assign(await this.withPending(r), { tickets: await this.fleetTickets.forJob(r.id), configEdit: await this.configEditFor(r) });
+    const dto = Object.assign(await this.withPending(r), { tickets: await this.fleetTickets.forJob(r.id), configEdit: await this.configEditFor(r) });
+    if (this.labels && r.attentionDismissedById) {
+      const labels = await this.labels.read([{ requestedById: r.requestedById, threadId: null, attentionDismissedById: r.attentionDismissedById }]);
+      dto.attentionDismissedByName = labels.names.get(r.attentionDismissedById) ?? null;
+    }
+    return dto;
   }
 
   /** S3 §4.3: the stored result once the job is terminal (copied in the terminal transition), else the live mirror. */
@@ -586,6 +599,8 @@ export class FleetJobsService {
             costSpentUsd: '0', costCarriedUsd: addUsd(current.costCarriedUsd, current.costSpentUsd), cancelReason: null,
             lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null,
             resultBranch: null, resultSha: null, resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, workflow: null,
+            // US-006: a requeue starts a new attempt, so the old PR refresh and dismissal belong to the old one.
+            prState: null, prRefreshedAt: null, attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
             // D475, US-004: every attempt reports its own result — the config edit's, and the FIX outcome's.
             configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
             // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
@@ -612,6 +627,60 @@ export class FleetJobsService {
       job: await this.withDetail(fresh),
       placement: { assigned: outcome.assigned, runnerId: outcome.runnerId, misfits: outcome.misfits },
     });
+  }
+
+  /**
+   * attention-resolved-failures US-005: dismiss a failed job's attention for everyone in the project, without
+   * changing its state. The row lock decides the race (AC-6): a repeated request reads the stored dismissal
+   * and answers the job unchanged, with no write, audit entry or live event. A job that did not end in FAILED,
+   * ESCALATED or CRASHED has no failure to dismiss (409 fleet.jobState). The live event is published after
+   * the transaction commits, so every open page reloads the job.
+   */
+  async dismiss(actorId: string, projectId: string, jobId: string): Promise<FleetJobDto> {
+    const now = new Date();
+    const actor = { type: actorTypeFor(actorId), id: actorId };
+    const outcome = await this.txManager.run(async () => {
+      const current = await this.repo.lockById(jobId);
+      if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
+      if (!DISMISSIBLE_FAILURE_STATES.includes(current.state)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+      if (current.attentionDismissedAt) return { job: current, live: null };
+      const updated = await this.repo.update(jobId, {
+        attentionDismissedAt: now, attentionDismissedById: actorId, attentionDismissedByType: actor.type,
+      });
+      await this.audit.record({
+        key: 'fleet.job.dismiss', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId,
+        summary: `dismissed from ${current.state}`,
+      });
+      return { job: updated, live: this.live.event(updated) };
+    });
+    if (outcome.live) this.live.publish([outcome.live]);
+    return this.withDetail(outcome.job);
+  }
+
+  /**
+   * attention-resolved-failures US-006: undo a job's dismissal for everyone in the project, without changing
+   * its state. The row lock decides the race (AC-15): a job that is not dismissed answers unchanged, with no
+   * write, audit entry or live event. A job that did not end in FAILED, ESCALATED or CRASHED has no failure
+   * to undismiss (409 fleet.jobState). The live event is published after the transaction commits, so every
+   * open page reloads the job. The audit summary differs from the one dismissing recorded.
+   */
+  async undismiss(actorId: string, projectId: string, jobId: string): Promise<FleetJobDto> {
+    const outcome = await this.txManager.run(async () => {
+      const current = await this.repo.lockById(jobId);
+      if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
+      if (!DISMISSIBLE_FAILURE_STATES.includes(current.state)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+      if (!current.attentionDismissedAt) return { job: current, live: null };
+      const updated = await this.repo.update(jobId, {
+        attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
+      });
+      await this.audit.record({
+        key: 'fleet.job.dismiss', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId,
+        summary: `undismissed from ${current.state}`,
+      });
+      return { job: updated, live: this.live.event(updated) };
+    });
+    if (outcome.live) this.live.publish([outcome.live]);
+    return this.withDetail(outcome.job);
   }
 
   /** US-003 R1: throws 409 `fleet.configRequeue` when the job's edit ended in conflict or invalid. The outcome is the edit's stored result, else the job's. */

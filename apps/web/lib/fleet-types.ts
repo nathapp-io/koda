@@ -491,6 +491,14 @@ export interface FleetJobDto {
   approvalTimeoutSec: number
   /** S1.5 2a: pending bash approvals of this job. */
   pendingApprovals: number
+  /**
+   * US-005/US-007: when someone dismissed this job's failure from the attention list; null while the
+   * failure still needs attention. Optional so a hand-built fixture written before the field reads
+   * as "not dismissed" rather than as dismissed (`lib/fleet-jobs.ts` `isJobDismissed`).
+   */
+  attentionDismissedAt?: string | null
+  /** US-007: the display name of whoever dismissed it; null when that principal cannot be named. */
+  attentionDismissedByName?: string | null
   selectorLabels: string[]
   pinnedRunnerId: string | null
   runnerId: string | null

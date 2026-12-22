@@ -1644,7 +1644,10 @@
     },
     "jobs": {
       "title": "Attention jobs",
-      "empty": "No failed or blocked jobs in the last 7 days"
+      "empty": "No failed or blocked jobs in the last 7 days",
+      "dismiss": "Dismiss",
+      "dismissLabel": "Dismiss {job}",
+      "dismissPending": "Dismissal request {id} is waiting for approval."
     },
     "projects": {
       "title": "Projects",
@@ -3504,7 +3507,7 @@
         "all": "All runs",
         "active": "Active",
         "attention": "Needs attention",
-        "attentionHint": "Includes failed, crashed and escalated runs and those awaiting approval.",
+        "attentionHint": "Includes failed, crashed and escalated runs and those awaiting approval. Only the newest attempt of each run counts.",
         "more": "More filters",
         "linked": "Linked to",
         "any": "Any source",
@@ -3638,7 +3641,9 @@
         "coalesced": "{count} later fires merged into this job",
         "bash": "Shell approvals",
         "waitingApproval": "Waiting for approval ({count})",
-        "reviewApproval": "Review"
+        "reviewApproval": "Review",
+        "dismissed": "Dismissed",
+        "dismissedBy": "Dismissed by {name}"
       },
       "phases": {
         "queue-check": "Queue check",
@@ -3685,7 +3690,9 @@
         "bundleExpired": "Bundle expired",
         "logs": "Logs",
         "dispatchRun": "Dispatch run",
-        "dispatchFix": "Fix"
+        "dispatchFix": "Fix",
+        "dismiss": "Dismiss",
+        "undismiss": "Undo"
       },
       "confirmCancel": {
         "title": "Cancel this job?",
@@ -3695,7 +3702,11 @@
         "cancelRequested": "Cancel requested",
         "cancelPendingApproval": "Cancel pending approval: {id}",
         "requeuePendingApproval": "Retry pending approval: {id}",
-        "requeued": "Job requeued"
+        "requeued": "Job requeued",
+        "dismissed": "Dismissed",
+        "dismissPendingApproval": "Dismiss pending approval: {id}",
+        "undismissed": "Dismissal undone",
+        "undismissPendingApproval": "Undo pending approval: {id}"
       },
       "requeuePlacement": "Requeue placement",
       "timeline": {
@@ -4502,7 +4513,8 @@
   "approvals": {
     "keys": {
       "fleet_job_shell_escalate": "Shell command in a fleet job",
-      "fleet_budget_override": "Fleet budget override"
+      "fleet_budget_override": "Fleet budget override",
+      "fleet_job_dismiss": "Dismiss a fleet job failure"
     },
     "comment": {
       "tooLong": "The comment is too long (2000 characters at most)"

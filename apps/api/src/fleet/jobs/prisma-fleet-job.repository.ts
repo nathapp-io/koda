@@ -10,10 +10,13 @@ import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } 
 import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
+import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
-import { reviewFeature } from '../common/review-jobs';
+import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
+import { prNumberFor } from '../sync/pr-attribution.service';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { DELIVERABLE_STATUSES, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
 import { THREAD_QUEUED_INPUT_LIMIT } from '../threads/thread-send-rules';
@@ -23,7 +26,7 @@ import type { FlowStep } from '../flows/flow-steps';
 import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
-  FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobRuleOverrideSummary, NewFleetJob,
+  FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
   ThreadAssignSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
@@ -135,6 +138,16 @@ const toJob = (r: JobRow): FleetJobRecord => ({
 
 const toCommand = (r: FleetCommandRow): FleetCommandRecord => ({ ...r, type: r.type as FleetCommandType });
 
+/**
+ * attention-resolved-failures branch fix B2: one failed-state predicate per read attempt, keyed by both the
+ * job row and the `leaseEpoch` the pull request was read for. A requeue bumps the epoch, so an old read's
+ * write matches nothing even when the new attempt has failed again by the time the answer arrives.
+ */
+const prAttemptWhere = (attempts: readonly JobPrAttempt[]) =>
+  attempts.map(({ id, leaseEpoch }) => ({
+    id, leaseEpoch, state: { in: ['FAILED', 'ESCALATED', 'CRASHED'] },
+  }));
+
 @Injectable()
 export class PrismaFleetJobRepository implements IFleetJobRepository {
   constructor(private readonly prisma: PrismaService<PrismaClient>) {}
@@ -142,6 +155,56 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   /** Transaction-scoped inside txManager.run (nestjs-prisma ALS proxy). */
   private get db() {
     return this.prisma.client;
+  }
+
+  /**
+   * attention-resolved-failures US-003: select only unresolved failures with a possible PR attribution, then
+   * resolve numbers before limiting so malformed/foreign URLs do not consume the refresh batch.
+   */
+  async findRefreshableJobPrs(limit: number) {
+    if (limit <= 0) return [];
+    const ids = await findAttentionFailureIds(this.db, {});
+    if (ids.length === 0) return [];
+    const rows = await this.db.fleetJob.findMany({
+      where: {
+        id: { in: ids }, project: { deletedAt: null },
+        OR: [{ resultPrUrl: { not: null } }, { feature: { startsWith: 'review-pr-' } }],
+      },
+      select: {
+        id: true, feature: true, resultPrUrl: true, prState: true, prRefreshedAt: true, leaseEpoch: true,
+        repo: { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } },
+      },
+    });
+    return rows.flatMap(({ feature, resultPrUrl, repo, ...row }) => {
+      const prNumber = prNumberOfReviewFeature(feature) ?? (resultPrUrl ? prNumberFor(repo as FleetRepoRef, resultPrUrl) : null);
+      return prNumber === null ? [] : [{ ...row, prNumber, repo: { ...repo, provider: repo.provider as 'github' | 'gitlab' } }];
+    }).sort((a, b) => {
+      const time = (a.prRefreshedAt?.getTime() ?? Number.NEGATIVE_INFINITY) - (b.prRefreshedAt?.getTime() ?? Number.NEGATIVE_INFINITY);
+      return time || a.id.localeCompare(b.id);
+    }).slice(0, limit).map(({ prRefreshedAt: _prRefreshedAt, ...row }) => row);
+  }
+
+  /**
+   * Branch fix B2: the conditional update fences a refresh read from a concurrent requeue by attempt identity,
+   * not state alone. A requeue bumps `leaseEpoch`, so a requeued job that failed again before this old read
+   * returned is a different attempt and receives nothing.
+   */
+  async setJobPrState(attempts: readonly JobPrAttempt[], prState: string): Promise<number> {
+    if (attempts.length === 0) return 0;
+    const { count } = await bookkeeping('fleet.job-pr-refresh', () => this.db.fleetJob.updateMany({
+      where: { OR: prAttemptWhere(attempts) },
+      data: { prState, prRefreshedAt: new Date() },
+    }));
+    return count;
+  }
+
+  /** A failed forge read still advances the attempt timestamp, unless that attempt was requeued. */
+  async touchJobPrRefresh(attempts: readonly JobPrAttempt[]): Promise<void> {
+    if (attempts.length === 0) return;
+    await bookkeeping('fleet.job-pr-refresh', () => this.db.fleetJob.updateMany({
+      where: { OR: prAttemptWhere(attempts) },
+      data: { prRefreshedAt: new Date() },
+    }));
   }
 
   async findProjectWeb(projectId: string): Promise<ProjectWebSettings | null> {
@@ -389,8 +452,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
           request: { status: 'pending', permissionKey: { in: [...FLEET_ASK_KEYS] } },
         },
       });
+      const failureIds = await findAttentionFailureIds(this.db, { projectIds: [f.projectId] });
       where.OR = [
-        { state: { in: ['FAILED', 'CRASHED', 'ESCALATED'] } },
+        { id: { in: failureIds } },
         { id: { in: pending.flatMap(({ jobId }) => jobId ? [jobId] : []) } },
       ];
     }

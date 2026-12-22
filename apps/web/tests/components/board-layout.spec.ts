@@ -85,7 +85,14 @@ function mountBoard(tickets = statuses.map(ticket), filtering = false) {
 function mountNeedsYou(needsYou: HomeNeedsYou) {
   return mountSfc(homeNeedsYou, {
     props: { needsYou, now: new Date('2026-10-06T12:00:00Z') },
-    globals: { useI18n: () => enI18n(), computed },
+    globals: {
+      useI18n: () => enI18n(), computed,
+      useAppToast: () => ({ success: () => undefined, error: () => undefined }),
+      useApi: () => ({ $api: { get: async () => null } }),
+      useHeldRequests: () => ({ held: () => null, hold: () => undefined, release: () => undefined }),
+      useApprovalInbox: () => ({ get: async () => null }),
+      useFleetJobs: () => ({ dismiss: async () => ({}) }),
+    },
     components: { ...uiStubs, FleetJobStateBadge: { template: '<div />' }, FleetAge: { template: '<div />' } },
   })
 }

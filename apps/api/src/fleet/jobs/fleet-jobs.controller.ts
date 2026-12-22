@@ -95,6 +95,44 @@ export class FleetJobsController {
     return JsonResponse.Ok(outcome.result);
   }
 
+  @Post(':id/dismiss')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('fleet.job.dismiss')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Dismiss a failed job from the attention list (fleet.job.dismiss)' })
+  @ApiResponse({ status: 200, type: FleetJobDto })
+  @ApiResponse({ status: 403, description: 'fleet.job.dismiss is missing' })
+  @ApiResponse({ status: 404, description: 'Job not found in this project' })
+  @ApiResponse({ status: 409, description: 'Job is not in a failed state (fleet.jobState)' })
+  async dismiss(@Param('id') id: string, @CurrentProject() ctx: ProjectContext) {
+    const outcome = await this.routeGate.run<FleetJobDto>({
+      key: 'fleet.job.dismiss', variant: FLEET_JOB_ROUTE_VARIANTS.dismiss, projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  @Post(':id/undismiss')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('fleet.job.dismiss')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Undo a dismissed failed job (fleet.job.dismiss)' })
+  @ApiResponse({ status: 200, type: FleetJobDto })
+  @ApiResponse({ status: 403, description: 'fleet.job.dismiss is missing' })
+  @ApiResponse({ status: 404, description: 'Job not found in this project' })
+  @ApiResponse({ status: 409, description: 'Job is not in a failed state (fleet.jobState)' })
+  async undismiss(@Param('id') id: string, @CurrentProject() ctx: ProjectContext) {
+    const outcome = await this.routeGate.run<FleetJobDto>({
+      key: 'fleet.job.dismiss', variant: FLEET_JOB_ROUTE_VARIANTS.undismiss, projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
   @Get()
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
   @Requires('fleet.job.read')

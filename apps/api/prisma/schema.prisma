@@ -1469,6 +1469,11 @@ model FleetJob {
   resultBranch       String?
   resultSha          String?
   resultPrUrl        String?
+  prState            String? // attention-resolved-failures US-001: the pull request state the refresher last read (open | merged | closed); null when never read
+  prRefreshedAt      DateTime? // US-001: when the refresher last read this job's pull request
+  attentionDismissedAt   DateTime? // US-001: when someone dismissed this failure; null while it still needs attention
+  attentionDismissedById String? // US-001: who dismissed it (a User or an Agent id, like requestedById)
+  attentionDismissedByType String? // US-001: USER | AGENT
   wipPush            String? // S1b §1.1: pushed | none | failed:<reason>
   fixOutcome         String? // US-004: a FIX job's outcome as the runner reported it: pushed | nothing
   fixReady           Json? // US-001: a FIX job's PR-ready result
@@ -1529,6 +1534,7 @@ model FleetJob {
   @@index([projectId, firstStartedAt])
   @@index([repoId, firstStartedAt])
   @@index([repoId, command, createdAt])
+  @@index([repoId, command, feature]) // attention-resolved-failures US-001: the attempt-key lookup of the unresolved-failure query
   @@index([runnerId, firstStartedAt])
   @@index([scheduleId, queuedAt])
   @@index([threadId])

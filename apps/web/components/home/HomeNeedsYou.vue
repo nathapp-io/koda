@@ -5,6 +5,9 @@ import { formatUsd } from '~/lib/fleet-jobs'
 import { jobFeatureLabel } from '~/lib/fleet-job-labels'
 import { TICKET_CHIP_CLASS, TICKET_DOT_CLASS, priorityDotClass, statusDotClass } from '~/lib/ticket-chips'
 import type { HomeNeedsYou } from '~/lib/home-types'
+import { extractApiError } from '~/composables/useApi'
+import { requestFingerprint } from '~/composables/useHeldRequests'
+import { pendingApproval } from '~/lib/approval-requests'
 
 /**
  * "Needs you" — the three attention lists of the home dashboard (MASTER-PLAN §6 slice 2).
@@ -12,8 +15,61 @@ import type { HomeNeedsYou } from '~/lib/home-types'
  * An approval row opens the approval engine's inbox (P3b US-005), not the retired fleet inbox.
  */
 const props = defineProps<{ needsYou: HomeNeedsYou; now: Date }>()
+const emit = defineEmits<{ dismissed: [] }>()
 
 const { t, te } = useI18n()
+const toast = useAppToast()
+const inbox = useApprovalInbox()
+const held = useHeldRequests()
+const jobsApiBySlug = new Map<string, ReturnType<typeof useFleetJobs>>()
+for (const slug of new Set(props.needsYou.jobs.map(job => job.projectSlug))) jobsApiBySlug.set(slug, useFleetJobs(slug))
+const busy = ref(new Set<string>())
+const errors = ref<Record<string, string>>({})
+const emptyPayload = requestFingerprint({})
+const holdKey = (id: string) => `fleet.job.dismiss:${id}`
+const jobApi = (slug: string) => {
+  let api = jobsApiBySlug.get(slug)
+  if (!api) { api = useFleetJobs(slug); jobsApiBySlug.set(slug, api) }
+  return api
+}
+const dismissHold = (id: string) => held.held(holdKey(id))
+
+async function reconcileHolds(): Promise<void> {
+  await Promise.all(props.needsYou.jobs.map(async (job) => {
+    const current = dismissHold(job.id)
+    if (!current) return
+    const request = await inbox.get(current.requestId).catch(() => null)
+    if (request?.id === current.requestId && request.status !== 'pending' && held.held(holdKey(job.id))?.requestId === current.requestId) {
+      held.release(holdKey(job.id))
+    }
+  }))
+}
+
+watch(() => props.needsYou.jobs, () => { void reconcileHolds() })
+onMounted(() => { void reconcileHolds() })
+
+async function dismiss(job: HomeNeedsYou['jobs'][number]): Promise<void> {
+  if (busy.value.has(job.id) || dismissHold(job.id) !== null) return
+  busy.value = new Set(busy.value).add(job.id)
+  errors.value = { ...errors.value, [job.id]: '' }
+  try {
+    const answer = await jobApi(job.projectSlug).dismiss(job.id)
+    if (pendingApproval(answer, 'fleet.job.dismiss')) {
+      held.hold(holdKey(job.id), { requestId: answer.id, fingerprint: emptyPayload })
+      toast.success(t('home.jobs.dismissPending', { id: answer.id }))
+      return
+    }
+    emit('dismissed')
+  }
+  catch (error: unknown) {
+    errors.value = { ...errors.value, [job.id]: extractApiError(error) }
+  }
+  finally {
+    const next = new Set(busy.value)
+    next.delete(job.id)
+    busy.value = next
+  }
+}
 
 const chipClass = TICKET_CHIP_CLASS
 
@@ -93,16 +149,29 @@ function approvalLabel(a: HomeNeedsYou['approvals'][number]): string {
       <CardContent class="p-0">
         <p v-if="needsYou.jobs.length === 0" class="px-6 pb-4 text-sm text-muted-foreground">{{ t('home.jobs.empty') }}</p>
         <ul v-else class="divide-y divide-border">
-          <li v-for="job in needsYou.jobs" :key="job.id">
-            <NuxtLink :to="`/${job.projectSlug}/fleet/jobs/${job.id}`" class="flex items-center gap-2 px-6 py-2.5 text-sm hover:bg-accent/40">
-              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ jobFeatureLabel(job, t) }}</span>
-              <FleetJobStateBadge :state="job.state" />
-              <span
-                v-if="job.pendingApprovals > 0"
-                class="rounded-md border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium"
-              >{{ t('fleet.jobs.needsApproval', { count: job.pendingApprovals }) }}</span>
-              <span v-if="job.costSpentUsd !== '0'" class="shrink-0 font-mono text-xs text-muted-foreground">{{ formatUsd(job.costSpentUsd) }}</span>
-            </NuxtLink>
+          <li v-for="job in needsYou.jobs" :key="job.id" class="px-6 py-2.5">
+            <div class="flex items-center gap-2 text-sm">
+              <NuxtLink :to="`/${job.projectSlug}/fleet/jobs/${job.id}`" class="flex min-w-0 flex-1 items-center gap-2 hover:bg-accent/40">
+                <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ jobFeatureLabel(job, t) }}</span>
+                <FleetJobStateBadge :state="job.state" />
+                <span
+                  v-if="job.pendingApprovals > 0"
+                  class="rounded-md border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium"
+                >{{ t('fleet.jobs.needsApproval', { count: job.pendingApprovals }) }}</span>
+                <span v-if="job.costSpentUsd !== '0'" class="shrink-0 font-mono text-xs text-muted-foreground">{{ formatUsd(job.costSpentUsd) }}</span>
+              </NuxtLink>
+              <Button
+                v-if="job.canDismiss"
+                size="sm"
+                variant="outline"
+                :aria-label="t('home.jobs.dismissLabel', { job: jobFeatureLabel(job, t) })"
+                :disabled="busy.has(job.id) || dismissHold(job.id) !== null"
+                data-testid="home-job-dismiss"
+                @click="dismiss(job)"
+              >{{ t('home.jobs.dismiss') }}</Button>
+            </div>
+            <p v-if="dismissHold(job.id)" class="mt-1 text-xs text-muted-foreground" role="status">{{ t('home.jobs.dismissPending', { id: dismissHold(job.id)?.requestId }) }}</p>
+            <p v-if="errors[job.id]" class="mt-1 text-xs text-status-rejected" role="alert">{{ errors[job.id] }}</p>
           </li>
         </ul>
       </CardContent>

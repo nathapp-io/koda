@@ -22,9 +22,11 @@ describe('US-002 AC1: pages/index.vue renders loading state when pending', () =>
     expect(source).toMatch(/\bpending\b/)
   })
 
-  test('source has v-if="pending" directive for loading block', () => {
+  test('source has v-if="pending && !home" for the initial-load-only loading block', () => {
     const source = readFileSync(indexPath, 'utf-8')
-    expect(source).toMatch(/v-if=["']pending["']/)
+    // B5: the loading block is only for a first load; a refresh keeps the dashboard visible.
+    expect(source).toMatch(/v-if=["']pending && !home["']/)
+    expect(source).not.toMatch(/v-if=["']pending["']/)
   })
 
   test('loading block renders LoadingState component or i18n key', () => {
@@ -60,9 +62,10 @@ describe('US-002 AC2: pages/index.vue renders error state with retry', () => {
     expect(source).toMatch(/\berror\b/)
   })
 
-  test('source has v-else-if="error" directive for error block', () => {
+  test('source has v-else-if="error && !home" for the initial-load-only error block', () => {
     const source = readFileSync(indexPath, 'utf-8')
-    expect(source).toMatch(/v-else-if=["']error["']/)
+    expect(source).toMatch(/v-else-if=["']error && !home["']/)
+    expect(source).not.toMatch(/v-else-if=["']error["']/)
   })
 
   test('error block renders ErrorState component or loadFailed i18n key', () => {

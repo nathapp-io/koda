@@ -21,6 +21,7 @@ const pr = (over: Record<string, unknown> = {}) => ({
 describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
   let repo: { findRefreshableFleetLinks: Mock };
   let threads: { findRefreshableWorktreePrs: Mock; setWorktreePrState: Mock; touchWorktreePrRefresh: Mock };
+  let jobs: { findRefreshableJobPrs: Mock; setJobPrState: Mock; touchJobPrRefresh: Mock };
   let github: { mintInstallationToken: Mock; getPullRequest: Mock };
   let gitlab: { getMergeRequest: Mock };
   let credentials: { call: Mock };
@@ -36,6 +37,12 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
       setWorktreePrState: vi.fn().mockResolvedValue(true),
       touchWorktreePrRefresh: vi.fn().mockResolvedValue(undefined),
     };
+    // attention-resolved-failures US-004: the unresolved-failure PR phase reads its candidates here.
+    jobs = {
+      findRefreshableJobPrs: vi.fn().mockResolvedValue([]),
+      setJobPrState: vi.fn().mockResolvedValue(1),
+      touchJobPrRefresh: vi.fn().mockResolvedValue(undefined),
+    };
     github = { mintInstallationToken: vi.fn().mockResolvedValue({ token: 'ghs', expiresAt: new Date() }), getPullRequest: vi.fn().mockResolvedValue(pr()) };
     gitlab = { getMergeRequest: vi.fn().mockResolvedValue(pr()) };
     credentials = { call: vi.fn(async (_repo: unknown, _kind: unknown, fn: (a: unknown) => Promise<unknown>) => fn(access)) };
@@ -44,7 +51,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     events = { emit: vi.fn() };
     refresher = new FleetPrStateRefresher(
       repo as never, github as never, gitlab as never, credentials as never, vcsRepo as never, prSync as never,
-      testFleetConfig(), events as never, mockAuditRecorder, threads as never,
+      testFleetConfig(), events as never, mockAuditRecorder, threads as never, jobs as never,
     );
   });
 
@@ -196,7 +203,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     });
     const on = new FleetPrStateRefresher(
       repo as never, github as never, gitlab as never, credentials as never, vcsRepo as never, prSync as never,
-      testFleetConfig({ sweepEnabled: true }), events as never, mockAuditRecorder, threads as never,
+      testFleetConfig({ sweepEnabled: true }), events as never, mockAuditRecorder, threads as never, jobs as never,
     );
 
     on.onModuleInit();
@@ -296,5 +303,141 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
     expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', host: 'https://gitlab.example.com' }), 'read', expect.any(Function));
     expect(gitlab.getMergeRequest).toHaveBeenCalledWith(access, 4);
     expect(threads.setWorktreePrState).toHaveBeenCalledWith('w1', 4, 'draft', 'def');
+  });
+
+  // ── attention-resolved-failures US-004: the unresolved-failure PR phase of the same pass ───────────
+  /** One unresolved-failure candidate of the job phase, on the GitHub repo `gh`. */
+  const jobPr = (id: string, prNumber: number, over: Record<string, unknown> = {}) => ({
+    id, leaseEpoch: 1, prNumber, prState: null, repo: { ...gh, host: 'https://github.com' }, ...over,
+  });
+
+  it('AC-1: two jobs of one repo naming the same pull request write their state in one call', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12), jobPr('j2', 12)]);
+
+    await refresher.refresh();
+
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }, { id: 'j2', leaseEpoch: 1 }], 'open']]);
+  });
+
+  it('AC-2: two jobs of one repo naming the same pull request read it from the forge once', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12), jobPr('j2', 12)]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 12 }));
+
+    await refresher.refresh();
+
+    expect(github.getPullRequest.mock.calls).toEqual([['ghs', 'acme', 'app', 12]]);
+  });
+
+  // Review A-M1 for jobs: a pull request the forge cannot find (404) is unknown, not closed — `closed` would tell
+  // the home page the failure is over. Only the attempt is recorded, so the job still rotates behind the queue.
+  it('AC-3: a pull request the forge cannot find records the attempt for its job', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12)]);
+    github.getPullRequest.mockResolvedValue(null);
+
+    await refresher.refresh();
+
+    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }]]]);
+  });
+
+  it('AC-4: a pull request the forge cannot find stores no state', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12)]);
+    github.getPullRequest.mockResolvedValue(null);
+
+    await refresher.refresh();
+
+    expect(jobs.setJobPrState).not.toHaveBeenCalled();
+    // The phase ran: the attempt alone is what it wrote.
+    expect(jobs.touchJobPrRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-5: a throwing read records the attempt for that pull request and reads the next one', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12), jobPr('j2', 13)]);
+    github.getPullRequest
+      .mockRejectedValueOnce(new RepoCheckException('provider_error'))
+      .mockResolvedValueOnce(pr({ number: 13, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }]]]);
+  });
+
+  it('AC-6: the pull request behind a failed read is still written', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12), jobPr('j2', 13)]);
+    github.getPullRequest
+      .mockRejectedValueOnce(new RepoCheckException('provider_error'))
+      .mockResolvedValueOnce(pr({ number: 13, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j2', leaseEpoch: 1 }], 'open']]);
+  });
+
+  it('AC-7: a repository with no reader records the attempt for both its jobs', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12), jobPr('j2', 13)]);
+    github.mintInstallationToken.mockRejectedValue(new RepoCheckException('app_not_installed'));
+
+    await refresher.refresh();
+
+    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }, { id: 'j2', leaseEpoch: 1 }]]]);
+    expect(jobs.setJobPrState).not.toHaveBeenCalled();
+  });
+
+  it('AC-8: a repository with no reader counts once in failedRepos', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12), jobPr('j2', 13)]);
+    github.mintInstallationToken.mockRejectedValue(new RepoCheckException('app_not_installed'));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 0, changed: 0, failedRepos: 1 });
+  });
+
+  it('AC-10: the pull request of a never-refreshed failure counts as one check and one change', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12, { prState: null })]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 12, state: 'open' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+  });
+
+  // Branch fix B3 for jobs: an unchanged read is still written, so the open pull request rotates behind the rest of
+  // the queue, and the summary counts no change.
+  it('AC-11: an open pull request already stored as open counts no change', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12, { prState: 'open' })]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 12, state: 'open' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 0, failedRepos: 0 });
+  });
+
+  it('AC-12: an open pull request already stored as open is written again', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 12, { prState: 'open' })]);
+    github.getPullRequest.mockResolvedValue(pr({ number: 12, state: 'open' }));
+
+    await refresher.refresh();
+
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }], 'open']]);
+    expect(jobs.touchJobPrRefresh).not.toHaveBeenCalled();
+  });
+
+  it('AC-14: an empty job candidate list leaves the ticket-link and worktree results unchanged', async () => {
+    repo.findRefreshableFleetLinks.mockResolvedValue([link('a', 1)]);
+    threads.findRefreshableWorktreePrs.mockResolvedValue([worktree('w1', 7, { prState: 'open', prHeadSha: 'abc' })]);
+    github.getPullRequest
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(pr({ number: 7, state: 'open', headSha: 'abc' }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 2, changed: 1, failedRepos: 0 });
+
+    expect(jobs.findRefreshableJobPrs).toHaveBeenCalledWith(FleetPrStateRefresher.BATCH);
+    expect(jobs.setJobPrState).not.toHaveBeenCalled();
+    expect(jobs.touchJobPrRefresh).not.toHaveBeenCalled();
+  });
+
+  it('reads a GitLab job PR with the repo credential and emits no events', async () => {
+    jobs.findRefreshableJobPrs.mockResolvedValue([jobPr('j1', 4, { repo: { ...gl, host: 'https://gitlab.example.com' } })]);
+    gitlab.getMergeRequest.mockResolvedValue(pr({ number: 4, state: 'closed', merged: true }));
+
+    await expect(refresher.refresh()).resolves.toEqual({ skipped: false, checked: 1, changed: 1, failedRepos: 0 });
+
+    expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', host: 'https://gitlab.example.com' }), 'read', expect.any(Function));
+    expect(gitlab.getMergeRequest).toHaveBeenCalledWith(access, 4);
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }], 'merged']]);
+    expect(events.emit).not.toHaveBeenCalled();
   });
 });

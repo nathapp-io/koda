@@ -3,8 +3,11 @@ import * as fleetJobs from '~/lib/fleet-jobs'
 import {
   bundleFileName,
   canCancelJob,
+  canDismissJob,
   canRequeueJob,
+  canUndismissJob,
   extractProgress,
+  isJobDismissed,
   formatUsd,
   isActiveJobState,
   isTerminalJobState,
@@ -51,9 +54,9 @@ describe('state groups', () => {
 
 describe('permissions', () => {
   // Permissions P1 US-008: one flag per key the job routes require.
-  const dev = { userId: 'u2', canCancel: true, canRequeue: true, canDispatch: true }
-  const viewer = { userId: 'u3', canCancel: false, canRequeue: false, canDispatch: false }
-  const requester = { userId: 'u1', canCancel: false, canRequeue: false, canDispatch: false }
+  const dev = { userId: 'u2', canCancel: true, canRequeue: true, canDispatch: true, canDismiss: true }
+  const viewer = { userId: 'u3', canCancel: false, canRequeue: false, canDispatch: false, canDismiss: false }
+  const requester = { userId: 'u1', canCancel: false, canRequeue: false, canDispatch: false, canDismiss: false }
 
   test('cancel: fleet.job.cancel and the requester, only while unfinished', () => {
     expect(canCancelJob(job({ state: 'RUNNING' }), dev)).toBe(true)
@@ -123,6 +126,44 @@ describe('permissions', () => {
 
     test('the config restriction does not widen the permission rule: an unkeyed caller still cannot requeue', () => {
       expect(canRequeueJob(job({ state: 'FAILED', configEdit: configEdit('edit', 'push_failed') }), requester)).toBe(false)
+    })
+  })
+
+  // US-009: the attention actions. Dismiss clears one failure from the attention list; Undo clears
+  // that dismissal. Both routes require fleet.job.dismiss, so both rules read that one flag.
+  describe('dismiss and undo (US-009)', () => {
+    const dismissed = job({ state: 'FAILED', attentionDismissedAt: '2026-10-02T00:00:00.000Z', attentionDismissedByName: 'Alice' })
+
+    test('AC-1: dismiss is offered for an undismissed FAILED, ESCALATED or CRASHED job to a key holder', () => {
+      expect(['FAILED', 'ESCALATED', 'CRASHED'].map(state => canDismissJob(job({ state: state as FleetJobDto['state'] }), dev)))
+        .toEqual([true, true, true])
+    })
+
+    test('AC-2: dismiss follows fleet.job.dismiss alone: the other job keys do not open it', () => {
+      expect(canDismissJob(job({ state: 'FAILED' }), viewer)).toBe(false)
+      expect(canDismissJob(job({ state: 'FAILED' }), { userId: 'u2', canCancel: true, canRequeue: true, canDispatch: true, canDismiss: false })).toBe(false)
+    })
+
+    test('AC-3: a COMPLETED job is offered no dismiss, and neither are the states the attention list never names', () => {
+      for (const state of ['COMPLETED', 'CANCELLED', 'RUNNING', 'QUEUED', 'ASSIGNED', 'UPLOADING'] as const) {
+        expect(canDismissJob(job({ state }), dev)).toBe(false)
+      }
+    })
+
+    test('a job already dismissed is offered no dismiss', () => {
+      expect(isJobDismissed(dismissed)).toBe(true)
+      expect(canDismissJob(dismissed, dev)).toBe(false)
+    })
+
+    test('a job without the fields (an older fixture) reads as not dismissed', () => {
+      expect(isJobDismissed(job({ state: 'FAILED' }))).toBe(false)
+      expect(canDismissJob(job({ state: 'FAILED' }), dev)).toBe(true)
+    })
+
+    test('AC-6: undo is offered only on a dismissed job, and only to a key holder', () => {
+      expect(canUndismissJob(dismissed, dev)).toBe(true)
+      expect(canUndismissJob(dismissed, viewer)).toBe(false)
+      expect(canUndismissJob(job({ state: 'FAILED' }), dev)).toBe(false)
     })
   })
 })
