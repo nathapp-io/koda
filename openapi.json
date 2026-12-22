@@ -1537,6 +1537,44 @@
         ]
       }
     },
+    "/api/auth/login/passkey": {
+      "post": {
+        "operationId": "PasskeyLoginController_signIn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeySignInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The passkey did not work"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Sign in with a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",
@@ -22268,6 +22306,24 @@
           "name",
           "createdAt",
           "lastUsedAt"
+        ]
+      },
+      "PasskeySignInDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "The challenge id the sign-in options route answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The browser's sign-in answer (PublicKeyCredential JSON)"
+          }
+        },
+        "required": [
+          "challengeId",
+          "credential"
         ]
       },
       "CreateUserDto": {

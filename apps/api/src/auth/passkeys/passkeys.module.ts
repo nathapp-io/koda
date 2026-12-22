@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth.module';
 import { AuthRepositoryModule } from '../auth-repository.module';
 import { TwoFactorModule } from '../two-factor/two-factor.module';
 import { TwoFactorStoreModule } from '../two-factor/two-factor-store.module';
@@ -14,7 +15,7 @@ import { PasskeysController } from './passkeys.controller';
 import { SimpleWebAuthnCeremony } from './simple-webauthn.ceremony';
 
 @Module({
-  imports: [PasskeyStoreModule, TwoFactorModule, TwoFactorStoreModule, AuthRepositoryModule, AuthSessionsModule],
+  imports: [AuthModule, PasskeyStoreModule, TwoFactorModule, TwoFactorStoreModule, AuthRepositoryModule, AuthSessionsModule],
   controllers: [PasskeysController, PasskeyLoginController],
   providers: [PasskeyRegistrationService, PasskeySignInService, PasskeysAvailableGuard, TwoFactorWhenEnabledGuard, { provide: PASSKEY_CEREMONY, useClass: SimpleWebAuthnCeremony }],
   exports: [PASSKEY_CEREMONY, PasskeySignInService],

@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AuthException } from '@nathapp/nestjs-common';
+import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import { currentContext, runWithActionContext } from '../../action-context/action-context';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { AuthService } from '../auth.service';
+import type { AuthResponseDto } from '../dto/auth-response.dto';
+import { PrismaAuthRepository } from '../prisma-auth.repository';
+import type { SessionClient } from '../sessions/refresh-client';
 import { PASSKEY_CEREMONY, type PasskeyCeremony } from './passkey-ceremony';
 import type { PasskeyRelyingParty } from './passkey-relying-party';
 import { PasskeyStore, type StoredPasskey } from './passkey.store';
@@ -24,7 +31,41 @@ export class PasskeySignInService {
   constructor(
     private readonly store: PasskeyStore,
     @Inject(PASSKEY_CEREMONY) private readonly ceremony: PasskeyCeremony,
+    private readonly authService: AuthService,
+    private readonly authRepo: PrismaAuthRepository,
+    private readonly audit: AuditRecorder,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
   ) {}
+
+  /** Verifies the answer, then commits counter, session and audit entry in one transaction as the owner. */
+  async signIn(rp: PasskeyRelyingParty, input: PasskeySignInInput, client: SessionClient, now: Date): Promise<AuthResponseDto> {
+    const { passkey, newCounter } = await this.verify(rp, input, now);
+    const enclosing = currentContext();
+    return runWithActionContext(
+      {
+        actor: { type: 'USER', id: passkey.userId },
+        origin: enclosing?.origin ?? 'rest',
+        ...(enclosing ? { correlationId: enclosing.correlationId } : {}),
+      },
+      () =>
+        this.txManager.run(async () => {
+          const locked = await this.authRepo.lockUser(passkey.userId);
+          if (locked === null || locked.disabled) throw invalid();
+          if ((await this.store.advanceCounter(passkey.id, passkey.counter, newCounter, now)) === 0) throw invalid();
+          const user = await this.authRepo.findUserById(passkey.userId);
+          if (user === null || user.disabled) throw invalid();
+          const session = await this.authService.issueSession(user, client);
+          await this.audit.record({
+            key: 'session.login',
+            resourceType: 'user',
+            resourceId: passkey.userId,
+            projectId: null,
+            summary: 'signed in with a passkey',
+          });
+          return session;
+        }),
+    );
+  }
 
   /** Checks a sign-in answer; every refusal is the same 401. Writes nothing but the spent challenge. */
   async verify(

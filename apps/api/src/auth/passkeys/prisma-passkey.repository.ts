@@ -130,6 +130,15 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
     return row === null ? null : { id: row.id, userId: row.userId, publicKey: row.publicKey, counter: Number(row.counter) };
   }
 
+  /** Sets counter and lastUsedAt only while the row still holds the counter the check read. */
+  async advanceCounter(id: string, expected: number, next: number, now: Date): Promise<number> {
+    const { count } = await this.db.passkey.updateMany({
+      where: { id, counter: BigInt(expected) },
+      data: { counter: BigInt(next), lastUsedAt: now },
+    });
+    return count;
+  }
+
   countByUser(userId: string): Promise<number> {
     return this.db.passkey.count({ where: { userId } });
   }

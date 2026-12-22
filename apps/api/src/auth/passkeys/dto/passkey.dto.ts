@@ -29,3 +29,15 @@ export class PasskeyDto {
   @ApiProperty({ type: String, format: 'date-time' }) declare createdAt: Date;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) declare lastUsedAt: Date | null;
 }
+
+/** Body of `POST /auth/login/passkey`. */
+export class PasskeySignInDto {
+  @ApiProperty({ description: 'The challenge id the sign-in options route answered' })
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.isNotEmpty' })
+  declare challengeId: string;
+
+  @ApiProperty({ type: Object, description: 'The browser\'s sign-in answer (PublicKeyCredential JSON)' })
+  @IsObject({ message: 'common.validation.isObject' })
+  declare credential: Record<string, unknown>;
+}

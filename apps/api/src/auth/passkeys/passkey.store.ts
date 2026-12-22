@@ -39,6 +39,11 @@ export class PasskeyStore {
     return this.repo.findByCredentialId(credentialId);
   }
 
+  /** Compare-and-set of counter and lastUsedAt; answers rows changed. Call inside the caller's transaction. */
+  advanceCounter(id: string, expected: number, next: number, now: Date): Promise<number> {
+    return this.repo.advanceCounter(id, expected, next, now);
+  }
+
   countByUser(userId: string): Promise<number> {
     return this.repo.countByUser(userId);
   }
