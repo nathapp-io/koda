@@ -19,6 +19,7 @@ import {
   renderMarkdownOrEscape,
   renderMarkdownWithoutImages,
   renderSafeMarkdown,
+  sanitizeHtmlFragment,
 } from '../../lib/markdown'
 import { renderThreadMarkdown } from '../../lib/thread-markdown'
 
@@ -62,12 +63,18 @@ check('AC-1: stripping an img that ends an attribute early leaves no live handle
 
   // Not vacuous: this harness must be able to see the defect the second sanitize fixes. With the
   // strip alone (the pre-US-002 shape of the thread renderer) the same payload really does re-parse
-  // with a live handler, because the strip ate the anchor's own `>`.
-  const strippedOnly = renderMarkdownOrEscape(IMG_IN_ATTRIBUTE_PAYLOAD).replace(/<img\b[^>]*>/gi, '')
+  // with a live handler, because the strip ate the anchor's own `>`. The server-side sanitizer escapes
+  // `<`/`>` in an attribute since parse5 8.1.1, so the title is put back to the raw form older browsers
+  // still serialize, which is where the second sanitize is needed.
+  const rawTitle = renderMarkdownOrEscape(IMG_IN_ATTRIBUTE_PAYLOAD).replace('title="a&lt;img b="', 'title="a<img b="')
+  assert.ok(rawTitle.includes('title="a<img b="'), `the title was not rendered as expected: ${rawTitle}`)
+  const strippedOnly = rawTitle.replace(/<img\b[^>]*>/gi, '')
   assert.ok(
     documentOf(strippedOnly).querySelector('[onmouseover]'),
     'the fixture no longer discriminates: the strip alone leaves no handler attribute',
   )
+  const sanitizedAgain = sanitizeHtmlFragment(strippedOnly)
+  assert.equal(documentOf(sanitizedAgain).querySelector('[onmouseover]'), null, `the second sanitize left a handler: ${sanitizedAgain}`)
 })
 
 check('AC-2: a markdown image is removed and the text around it is kept', () => {
