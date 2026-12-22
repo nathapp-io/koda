@@ -1,6 +1,12 @@
-import { describe, test, expect, jest } from '@jest/globals'
+import { afterEach, describe, test, expect, jest } from '@jest/globals'
 import { ref } from 'vue'
 import { loadSourceModule, webFile } from '../helpers/mount-sfc'
+
+const originalFetch = Object.getOwnPropertyDescriptor(globalThis, '$fetch')
+afterEach(() => {
+  if (originalFetch) Object.defineProperty(globalThis, '$fetch', originalFetch)
+  else Reflect.deleteProperty(globalThis, '$fetch')
+})
 
 describe('useAuth().signInWithPasskey', () => {
   test('AC-5: sets user to the user the BFF route returned', async () => {

@@ -69,7 +69,7 @@
 
     <PasskeySignIn
       v-if="step === 'password'"
-      :password-pending="passwordPending || (!passkeyPending && !!auth.sessionIssuing?.value)"
+      :password-pending="passwordPending || (!passkeyPending && sessionBusy)"
       @pending="passkeyPending = $event"
       @signed-in="onSignedIn"
       @error="showError"
@@ -256,16 +256,29 @@ const passwordPending = ref(false)
 /** True while a passkey sign-in is outstanding (the password form waits for it). */
 const passkeyPending = ref(false)
 
-// A previous mount owns this request and can no longer emit signed-in. Only follow
-// that issuance: subsequent attempts on this page handle their own results.
-if (auth.sessionIssuing?.value) {
-  watch(auth.sessionIssuing, () => {
-    if (auth.isAuthenticated.value) onSignedIn()
-  }, { once: true })
+// Stay suspended while any successful issuer (including register/invite) navigates away.
+const sessionBusy = computed(() => !!auth.sessionIssuing?.value || !!auth.isAuthenticated?.value)
+let disposed = false
+
+// Follow only a login whose original page has left. Its answer may already have
+// arrived between the route middleware's auth check and this page mounting.
+const previous = auth.loginAttempt?.value
+if (previous) {
+  const finish = () => {
+    if (!previous.released) return
+    previous.released = false
+    if (previous.status === 'completed' && auth.isAuthenticated.value) onSignedIn()
+    else if (previous.status === 'refused' && previous.operation === 'passkey') showError(t('auth.passkeys.failed'))
+  }
+  if (previous.status === 'pending') watch(() => previous.status, finish, { once: true })
+  else onMounted(finish)
 }
 
-let disposed = false
-onBeforeUnmount(() => { disposed = true })
+onBeforeUnmount(() => {
+  disposed = true
+  const attempt = auth.loginAttempt?.value
+  if (attempt && attempt !== previous && attempt.status === 'pending') attempt.released = true
+})
 
 function onSignedIn(): void {
   if (disposed) return
@@ -276,7 +289,7 @@ function onSignedIn(): void {
 
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
   if (step.value === 'password') {
-    if (passwordPending.value || passkeyPending.value || auth.sessionIssuing?.value) return
+    if (passwordPending.value || passkeyPending.value || sessionBusy.value) return
     passwordPending.value = true
     // Let the child cancel its browser prompt before starting the password request.
     await nextTick()

@@ -12,6 +12,13 @@ interface RegisterCredentials {
   password: string
 }
 
+/** Only lifecycle metadata is shared between pages, never credentials or challenge tokens. */
+interface SessionAttempt {
+  operation: 'password' | 'twoFactor' | 'passkey' | 'enrollment' | 'register' | 'invite'
+  status: 'pending' | 'completed' | 'refused'
+  released: boolean
+}
+
 interface AuthUser {
   id: string
   email: string
@@ -136,21 +143,36 @@ export function useAuth() {
   const user = useState<AuthUser | null>('koda_user', () => null)
   const sessionUnavailable = useState<boolean>('koda_session_unavailable', () => false)
 
-  /**
-   * Shared across page remounts: true while a request that issues a session (cookies + user) is
-   * outstanding, so leaving and returning to /login cannot start a competing sign-in.
-   */
-  const sessionIssuing = useState<boolean>('koda_session_issuing', () => false)
-  async function issuing<T>(run: () => Promise<T>): Promise<T> {
+  // A probe sent with older cookies must not change the new session, even on a 401 or outage.
+  const sessionVersion = useState<number>('koda_session_version', () => 0)
+  function setSession(profile: AuthUser | undefined): void {
+    sessionVersion.value++
+    user.value = profile ?? null
+    sessionUnavailable.value = false
+  }
+
+  // All issuers share one lock. Registration and invite acceptance keep their own navigation
+  // handlers even after unmount, so only login attempts can be handed to a replacement page.
+  const sessionAttempt = useState<SessionAttempt | null>('koda_session_attempt', () => null)
+  const sessionIssuing = computed(() => sessionAttempt.value?.status === 'pending')
+  const loginAttempt = computed(() => {
+    const attempt = sessionAttempt.value
+    return attempt?.operation === 'register' || attempt?.operation === 'invite' ? null : attempt
+  })
+  async function issuing<T>(operation: SessionAttempt['operation'], run: () => Promise<T>): Promise<T> {
     if (sessionIssuing.value) {
       const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
       throw new ApiError(-1, i18n.t('auth.sessionInProgress'))
     }
-    sessionIssuing.value = true
+    sessionAttempt.value = { operation, status: 'pending', released: false }
+    const attempt = sessionAttempt.value
     try {
-      return await run()
-    } finally {
-      sessionIssuing.value = false
+      const result = await run()
+      attempt.status = 'completed'
+      return result
+    } catch (error) {
+      attempt.status = 'refused'
+      throw error
     }
   }
 
@@ -164,21 +186,20 @@ export function useAuth() {
    * the auth middleware route an unverified visitor into the app.
    */
   async function login(credentials: LoginCredentials): Promise<LoginOutcome> {
-    return issuing(async () => {
-    const response = await $fetch<LoginResponse>('/api/auth/login', {
-      method: 'POST',
-      body: credentials,
-    })
-    if (response.twoFactorRequired === true) {
-      return {
-        status: 'twoFactor',
-        challengeToken: response.challengeToken ?? '',
-        enrollmentRequired: response.enrollmentRequired === true,
+    return issuing('password', async () => {
+      const response = await $fetch<LoginResponse>('/api/auth/login', {
+        method: 'POST',
+        body: credentials,
+      })
+      if (response.twoFactorRequired === true) {
+        return {
+          status: 'twoFactor',
+          challengeToken: response.challengeToken ?? '',
+          enrollmentRequired: response.enrollmentRequired === true,
+        }
       }
-    }
-    user.value = response.user ?? null
-    sessionUnavailable.value = false
-    return { status: 'signedIn' } as LoginOutcome
+      setSession(response.user)
+      return { status: 'signedIn' } as LoginOutcome
     })
   }
 
@@ -191,28 +212,26 @@ export function useAuth() {
    * expired challenge (401) sends the user back to the password step or a wrong code (403) keeps it.
    */
   async function verifyTwoFactor(challengeToken: string, proof: TwoFactorProof): Promise<void> {
-    return issuing(async () => {
-    const body = 'recoveryCode' in proof
-      ? { challengeToken, recoveryCode: proof.recoveryCode }
-      : { challengeToken, '2fa': proof.code }
-    const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/2fa', {
-      method: 'POST',
-      body,
-    })
-    user.value = response.user ?? null
-    sessionUnavailable.value = false
+    return issuing('twoFactor', async () => {
+      const body = 'recoveryCode' in proof
+        ? { challengeToken, recoveryCode: proof.recoveryCode }
+        : { challengeToken, '2fa': proof.code }
+      const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/2fa', {
+        method: 'POST',
+        body,
+      })
+      setSession(response.user)
     })
   }
 
   /** account-passkeys US-009: finish a passkey sign-in; the BFF route sets the cookies and returns the user. */
   async function signInWithPasskey(input: { challengeId: string; credential: unknown }): Promise<void> {
-    return issuing(async () => {
-    const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/passkey', {
-      method: 'POST',
-      body: input,
-    })
-    user.value = response.user ?? null
-    sessionUnavailable.value = false
+    return issuing('passkey', async () => {
+      const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/passkey', {
+        method: 'POST',
+        body: input,
+      })
+      setSession(response.user)
     })
   }
 
@@ -233,25 +252,23 @@ export function useAuth() {
 
   /** Complete enforced enrollment, establish the session and return one-time recovery codes. */
   async function enrollTwoFactor(challengeToken: string, code: string): Promise<string[]> {
-    return issuing(async () => {
-    const response = await $fetch<{ user?: AuthUser; recoveryCodes: string[] }>('/api/auth/login/2fa/enroll', {
-      method: 'POST',
-      body: { challengeToken, '2fa': code },
-    })
-    user.value = response.user ?? null
-    sessionUnavailable.value = false
-    return response.recoveryCodes
+    return issuing('enrollment', async () => {
+      const response = await $fetch<{ user?: AuthUser; recoveryCodes: string[] }>('/api/auth/login/2fa/enroll', {
+        method: 'POST',
+        body: { challengeToken, '2fa': code },
+      })
+      setSession(response.user)
+      return response.recoveryCodes
     })
   }
 
   async function register(credentials: RegisterCredentials): Promise<void> {
-    return issuing(async () => {
+    return issuing('register', async () => {
       const response = await $fetch<{ user: AuthUser }>('/api/auth/register', {
         method: 'POST',
         body: credentials,
       })
-      user.value = response.user
-      sessionUnavailable.value = false
+      setSession(response.user)
     })
   }
 
@@ -261,13 +278,12 @@ export function useAuth() {
    * the httpOnly cookies and returning the new user so client state matches.
    */
   async function acceptInvite(token: string, body: { name: string; password: string }): Promise<void> {
-    return issuing(async () => {
+    return issuing('invite', async () => {
       const response = await $fetch<{ user: AuthUser }>(apiPath`/api/invites/${token}/accept`, {
         method: 'POST',
         body,
       })
-      user.value = response.user
-      sessionUnavailable.value = false
+      setSession(response.user)
     })
   }
 
@@ -277,6 +293,7 @@ export function useAuth() {
     } catch {
       // Always clear local state, even if the server call fails.
     }
+    sessionVersion.value++
     user.value = null
     await navigateTo('/login')
   }
@@ -287,6 +304,7 @@ export function useAuth() {
    * false so the caller can re-route to /login without crashing the page.
    */
   async function fetchUser(): Promise<boolean> {
+    const version = sessionVersion.value
     try {
       // H9: useRequestFetch() forwards the browser's cookie header on the
       // server, so SSR /auth/me probes (deep links, middleware) resolve the
@@ -302,10 +320,12 @@ export function useAuth() {
         requestFetch = $fetch as unknown as AuthFetchFn
       }
       const response = await requestFetch<{ user: AuthUser | null }>('/api/auth/me')
+      if (version !== sessionVersion.value) return isAuthenticated.value
       user.value = response.user
       sessionUnavailable.value = false
       return !!response.user
     } catch (error) {
+      if (version !== sessionVersion.value) return isAuthenticated.value
       const status = errorStatus(error)
       if (status === 401 || status === 403) {
         user.value = null
@@ -347,5 +367,5 @@ export function useAuth() {
     return (await refreshSession()) === 'ok'
   }
 
-  return { user, sessionUnavailable, sessionIssuing, isAuthenticated, login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
+  return { user, sessionUnavailable, sessionIssuing, loginAttempt, isAuthenticated, login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
 }

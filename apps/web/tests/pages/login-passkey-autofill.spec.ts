@@ -4,8 +4,8 @@
  * instances with shared state and a deferred BFF response.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
-import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
-import { computed } from 'vue'
+import { loadSfc, loadSourceModule, mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
+import { computed, ref } from 'vue'
 import { nuxtUseState } from '../helpers/nuxt-use-state'
 import { useAuth } from '../../composables/useAuth'
 import en from '../../i18n/locales/en.json'
@@ -35,6 +35,50 @@ interface Setup {
 
 let useState: ReturnType<typeof nuxtUseState>
 
+const formComponents = {
+  FormField: { template: '<div><slot :componentField="{}" /></div>' },
+  FormItem: { template: '<div><slot /></div>' },
+  FormLabel: { template: '<label><slot /></label>' },
+  FormControl: { template: '<div><slot /></div>' },
+  FormMessage: { template: '<div />' },
+  Input: { template: '<input />' },
+  Button: { template: '<button><slot /></button>' },
+  NuxtLink: { template: '<a><slot /></a>' },
+}
+
+async function submitForm(mounted: Mounted) {
+  const form = mounted.find('form')[0]
+  ;(form.props.onSubmit as (e: unknown) => unknown)({ preventDefault: () => undefined })
+  await flush()
+}
+
+async function mountAccountCreation(page: 'register' | 'invite', fetch: () => Promise<unknown>) {
+  Object.assign(globalThis, { computed, $fetch: fetch, useState })
+  const navigateTo = jest.fn()
+  const toast = { success: jest.fn(), error: jest.fn() }
+  const mounted = mountSfc(webFile('pages', page === 'register' ? 'register.vue' : 'invite/[token].vue'), {
+    globals: {
+      useAuth, navigateTo, useHead: jest.fn(),
+      useI18n: () => ({ t: translate }),
+      useApi: () => ({ $api: { get: async () => ({ projectSlug: 'invited', projectName: 'Invited' }) } }),
+      useRoute: () => ({ params: { token: 'tok' } }),
+      useRegistrationStatus: () => ({ open: true, loaded: true, load: jest.fn() }),
+      useAppToast: () => toast,
+    },
+    alias: {
+      'vee-validate': { useForm: () => ({
+        handleSubmit: (fn: (v: unknown) => unknown) => () => fn({ name: 'A', email: 'a@b.c', password: 'password' }),
+        defineField: () => [ref('')], errors: {},
+      }) },
+      '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema },
+    },
+    components: { ...formComponents, Label: formComponents.FormLabel, LoadingState: { template: '<div />' } },
+  })
+  await flush()
+  await submitForm(mounted)
+  return { mounted, navigateTo, toast }
+}
+
 async function mountLogin(setup: Setup = {}) {
   let postCount = 0
   const get = jest.fn(async () => ({ available: true, origin: 'https://koda.test' }))
@@ -51,19 +95,20 @@ async function mountLogin(setup: Setup = {}) {
   const signInWithPasskey = jest.fn(setup.signIn ?? (async () => undefined))
   const login = jest.fn(setup.login ?? (async () => ({ status: 'ok' })))
   const navigateTo = jest.fn()
+  const toast = { success: jest.fn(), error: jest.fn() }
   if (setup.fetch) Object.assign(globalThis, { computed, $fetch: setup.fetch, useState })
   const globals = {
     useI18n: () => ({ t: translate }),
     useApi: () => ({ $api: { get, post } }),
     useAuth: setup.fetch ? useAuth : () => ({ login, signInWithPasskey }),
     useRegistrationStatus: () => ({ open: false, load: jest.fn() }),
-    useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
+    useAppToast: () => toast,
     useRoute: () => ({ query: { redirect: '/demo/fleet' } }),
     useHead: jest.fn(),
     navigateTo,
   }
   const alias = {
-    'vee-validate': { useForm: () => ({ handleSubmit: (fn: (v: unknown) => unknown) => () => fn({ email: 'a@b.c', password: 'pw' }), setFieldValue: jest.fn() }) },
+    'vee-validate': { useForm: () => ({ handleSubmit: (fn: (v: unknown) => unknown) => () => fn({ email: 'a@b.c', password: 'pw', code: '123456' }), setFieldValue: jest.fn() }) },
     '~/lib/zod-vee-adapter': { toTypedSchema: (schema: unknown) => schema },
     '~/lib/passkey-browser': {
       signInPasskey,
@@ -78,15 +123,10 @@ async function mountLogin(setup: Setup = {}) {
     globals,
     alias,
     components: {
+      RecoveryCodesPanel: { template: '<div />' },
+      TwoFactorSetupPanel: { template: '<div />' },
       PasskeySignIn: loadSfc(webFile('components', 'PasskeySignIn.vue'), globals, alias),
-      FormField: { template: '<div><slot :componentField="{}" /></div>' },
-      FormItem: { template: '<div><slot /></div>' },
-      FormLabel: { template: '<label><slot /></label>' },
-      FormControl: { template: '<div><slot /></div>' },
-      FormMessage: { template: '<div />' },
-      Input: { template: '<input />' },
-      Button: { template: '<button><slot /></button>' },
-      NuxtLink: { template: '<a><slot /></a>' },
+      ...formComponents,
     },
   })
   await flush()
@@ -98,13 +138,9 @@ async function mountLogin(setup: Setup = {}) {
     (mounted.one('[data-testid="passkey-sign-in"]')?.props.onClick as () => unknown)()
     await flush()
   }
-  const submit = async () => {
-    const form = mounted.find('form')[0]
-    ;(form.props.onSubmit as (e: unknown) => unknown)({ preventDefault: () => undefined })
-    await flush()
-  }
+  const submit = () => submitForm(mounted)
   const advance = async (ms: number) => { jest.advanceTimersByTime(ms); await flush() }
-  return { mounted, post, signInPasskey, cancelPasskeyPrompt, signInWithPasskey, login, navigateTo, alertText, press, submit, advance }
+  return { mounted, toast, post, signInPasskey, cancelPasskeyPrompt, signInWithPasskey, login, navigateTo, alertText, press, submit, advance }
 }
 
 describe('login page passkey autofill', () => {
@@ -302,6 +338,76 @@ describe('login page passkey autofill', () => {
     expect(post).toHaveBeenCalledTimes(1)
   })
 
+  test.each(['null', 'unauthorized', 'unavailable'])('a late /auth/me response (%s) cannot undo sign-in during login middleware', async result => {
+    const verification = deferred<unknown>()
+    const probe = deferred<unknown>()
+    const fetch = jest.fn(() => probe.promise).mockReturnValueOnce(verification.promise)
+    const first = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
+    expect(fetch).toHaveBeenCalledWith('/api/auth/login/passkey', expect.anything())
+    first.mounted.unmount()
+    const navigateTo = jest.fn()
+    const middleware = loadSourceModule(webFile('middleware', 'auth.global.ts'), {
+      useAuth, navigateTo, defineNuxtRouteMiddleware: (fn: unknown) => fn,
+    }).default as (to: unknown) => Promise<unknown>
+    const navigation = middleware({ path: '/login', query: { redirect: '/demo/fleet' } })
+    expect(fetch).toHaveBeenLastCalledWith('/api/auth/me')
+    verification.resolve({ user: { id: 'user' } })
+    await flush()
+    expect(useAuth().isAuthenticated.value).toBe(true)
+    if (result === 'null') probe.resolve({ user: null })
+    else probe.reject({ statusCode: result === 'unauthorized' ? 401 : 503 })
+    await navigation
+    expect(useAuth().user.value).toEqual({ id: 'user' })
+    expect(useAuth().sessionUnavailable.value).toBe(false)
+    expect(navigateTo).toHaveBeenCalledTimes(1)
+    expect(navigateTo).toHaveBeenCalledWith('/demo/fleet')
+    expect(first.navigateTo).not.toHaveBeenCalled()
+  })
+
+  test.each(['register', 'invite'] as const)('login leaves pending %s navigation to its original handler', async page => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise)
+    const first = await mountAccountCreation(page, fetch)
+    expect(fetch).toHaveBeenCalledWith(page === 'register' ? '/api/auth/register' : '/api/invites/tok/accept', expect.anything())
+    first.mounted.unmount()
+    const current = await mountLogin({ fetch })
+    await current.submit()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(current.post).not.toHaveBeenCalled()
+    answer.resolve({ user: { id: 'user' } })
+    await flush()
+    expect(first.navigateTo).toHaveBeenCalledTimes(1)
+    expect(first.navigateTo).toHaveBeenCalledWith(page === 'register' ? '/' : '/invited')
+    expect(first.toast.success).toHaveBeenCalledTimes(page === 'register' ? 1 : 0)
+    expect(current.navigateTo).not.toHaveBeenCalled()
+    expect(current.toast.success).not.toHaveBeenCalled()
+    expect(current.post).not.toHaveBeenCalled()
+    current.mounted.unmount()
+  })
+
+  test('only the remounted page redirects after pending two-factor verification succeeds', async () => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise).mockResolvedValueOnce({ twoFactorRequired: true, challengeToken: 'token' })
+    const first = await mountLogin({ fetch })
+    await first.submit()
+    expect(first.mounted.one('[data-testid="login-2fa-form"]')).toBeDefined()
+    await first.submit()
+    expect(fetch).toHaveBeenLastCalledWith('/api/auth/login/2fa', {
+      method: 'POST', body: { challengeToken: 'token', '2fa': '123456' },
+    })
+    first.mounted.unmount()
+    const current = await mountLogin({ fetch })
+    answer.resolve({ user: { id: 'user' } })
+    await flush()
+    expect(first.navigateTo).not.toHaveBeenCalled()
+    expect(first.toast.success).not.toHaveBeenCalled()
+    expect(current.navigateTo).toHaveBeenCalledTimes(1)
+    expect(current.navigateTo).toHaveBeenCalledWith('/demo/fleet')
+    expect(current.toast.success).toHaveBeenCalledTimes(1)
+    expect(current.post).not.toHaveBeenCalled()
+    current.mounted.unmount()
+  })
+
   test('only the remounted page redirects after a pending password login succeeds', async () => {
     const answer = deferred<unknown>()
     const fetch = jest.fn(() => answer.promise)
@@ -316,6 +422,45 @@ describe('login page passkey autofill', () => {
     expect(current.navigateTo).toHaveBeenCalledTimes(1)
     expect(current.post).not.toHaveBeenCalled()
     current.mounted.unmount()
+  })
+
+  test('a second login mount cannot take a passkey result from its still-mounted owner', async () => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise)
+    const owner = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
+    const other = await mountLogin({ fetch })
+    answer.resolve({ user: { id: 'user' } })
+    await flush()
+    expect(owner.navigateTo).toHaveBeenCalledTimes(1)
+    expect(other.navigateTo).not.toHaveBeenCalled()
+    expect(other.toast.success).not.toHaveBeenCalled()
+    expect(other.post).not.toHaveBeenCalled()
+    owner.mounted.unmount()
+    other.mounted.unmount()
+  })
+
+  test.each(['accepted', 'refused'])('a passkey result between middleware and page setup is handled once (%s)', async result => {
+    const answer = deferred<unknown>()
+    const fetch = jest.fn(() => answer.promise)
+    const first = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
+    first.mounted.unmount()
+    if (result === 'accepted') answer.resolve({ user: { id: 'user' } })
+    else answer.reject(new Error('refused'))
+    await flush()
+    const current = await mountLogin({ fetch })
+    if (result === 'accepted') {
+      expect(current.navigateTo).toHaveBeenCalledWith('/demo/fleet')
+      expect(current.post).not.toHaveBeenCalled()
+    } else {
+      expect(current.alertText()).toBe(en.auth.passkeys.failed)
+      expect(current.toast.error).toHaveBeenCalledTimes(1)
+      expect(current.post).toHaveBeenCalledTimes(1)
+    }
+    current.mounted.unmount()
+    const next = await mountLogin({ fetch })
+    expect(next.navigateTo).not.toHaveBeenCalled()
+    expect(next.toast.error).not.toHaveBeenCalled()
+    next.mounted.unmount()
   })
 
   test.each(['accepted', 'refused'])('remounted login follows the outstanding passkey result (%s)', async result => {
@@ -339,6 +484,10 @@ describe('login page passkey autofill', () => {
       answer.reject(new Error('refused'))
       await flush()
       expect(current.navigateTo).not.toHaveBeenCalled()
+      expect(current.alertText()).toBe(en.auth.passkeys.failed)
+      expect(current.toast.error).toHaveBeenCalledTimes(1)
+      expect(first.toast.error).not.toHaveBeenCalled()
+      expect(current.toast.error.mock.invocationCallOrder[0]).toBeLessThan(current.post.mock.invocationCallOrder[0])
       expect(current.signInPasskey).toHaveBeenCalledWith({ challenge: 'c1' }, true)
     }
     expect(first.navigateTo).not.toHaveBeenCalled()
