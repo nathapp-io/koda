@@ -1406,6 +1406,76 @@
         ]
       }
     },
+    "/api/auth/passkeys": {
+      "post": {
+        "operationId": "PasskeysController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPasskeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The passkey could not be verified"
+          },
+          "401": {
+            "description": "Not a signed-in user, or the challenge is unknown, expired, spent or belongs to another session"
+          },
+          "409": {
+            "description": "The passkey is already registered, or the account has 20 passkeys"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Finish registering a passkey with the challenge the options route issued",
+        "tags": [
+          "auth"
+        ]
+      },
+      "get": {
+        "operationId": "PasskeysController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          }
+        },
+        "summary": "List the caller's passkeys, oldest first",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",
@@ -22087,6 +22157,56 @@
         "required": [
           "available",
           "origin"
+        ]
+      },
+      "RegisterPasskeyDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "The challenge id the options route answered"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The name shown in the list, 1 to 100 characters after trimming"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The browser's registration answer (PublicKeyCredential JSON)"
+          }
+        },
+        "required": [
+          "challengeId",
+          "name",
+          "credential"
+        ]
+      },
+      "PasskeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "lastUsedAt"
         ]
       },
       "CreateUserDto": {

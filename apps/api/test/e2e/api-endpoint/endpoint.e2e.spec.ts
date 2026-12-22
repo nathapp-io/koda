@@ -36,6 +36,7 @@ import { authenticator } from 'otplib';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { SoftwareAuthenticator } from '../../../src/auth/passkeys/test-helpers/software-authenticator';
 import { resetDb } from '../../helpers/reset-db';
 import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { hashPasswordResetToken } from '../../../src/auth/password-reset/password-reset-token';
@@ -275,6 +276,27 @@ describeIntegration('API Integration Tests', () => {
         expect(data<{ challengeId: string }>(ok).challengeId).toEqual(expect.any(String));
         await request(server).post('/api/auth/passkeys/options')
           .set({ Authorization: `Bearer ${token}` }).send({ password: 'wrong' }).expect(403);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/passkeys + GET /api/auth/passkeys — store with the software authenticator, list it, refuse a spent challenge', async () => {
+      const local = await bootWith('http://localhost:3000', true);
+      try {
+        const server = local.getHttpServer();
+        await request(server).get('/api/auth/passkeys').expect(401);
+        const token = await registerUser(local);
+        resetThrottle(local);
+        const auth = { Authorization: `Bearer ${token}` };
+        const issued = data<{ challengeId: string; options: object }>(await request(server)
+          .post('/api/auth/passkeys/options').set(auth).send({ password: 'Password123!' }).expect(200));
+        const credential = new SoftwareAuthenticator('http://localhost:3000').register(issued.options);
+        const created = await request(server).post('/api/auth/passkeys').set(auth)
+          .send({ challengeId: issued.challengeId, name: 'Laptop', credential }).expect(201);
+        expect(data(created)).toMatchObject({ name: 'Laptop', lastUsedAt: null });
+        const list = await request(server).get('/api/auth/passkeys').set(auth).expect(200);
+        expect(data<{ name: string }[]>(list).map((p) => p.name)).toEqual(['Laptop']);
+        await request(server).post('/api/auth/passkeys').set(auth)
+          .send({ challengeId: issued.challengeId, name: 'Laptop', credential }).expect(401);
       } finally { await local.close(); }
     });
 

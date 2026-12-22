@@ -12,6 +12,24 @@ export type ChallengeOwner =
   | { kind: 'signIn' }
   | { kind: 'registration'; userId: string; sessionId: string };
 
+/** The public face of a stored passkey. */
+export interface PasskeyRow {
+  id: string;
+  name: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+}
+
+export interface NewPasskey {
+  userId: string;
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string[];
+  aaguid: string | null;
+  name: string;
+}
+
 export interface PasskeyChallengeDomain {
   id: string;
   kind: string;
@@ -98,5 +116,28 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
 
   countByUser(userId: string): Promise<number> {
     return this.db.passkey.count({ where: { userId } });
+  }
+
+  listByUser(userId: string): Promise<PasskeyRow[]> {
+    return this.db.passkey.findMany({
+      where: { userId },
+      select: { id: true, name: true, createdAt: true, lastUsedAt: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  insertPasskey(input: NewPasskey): Promise<PasskeyRow> {
+    return this.db.passkey.create({
+      data: {
+        userId: input.userId,
+        credentialId: input.credentialId,
+        publicKey: input.publicKey,
+        counter: BigInt(input.counter),
+        transports: input.transports,
+        aaguid: input.aaguid,
+        name: input.name,
+      },
+      select: { id: true, name: true, createdAt: true, lastUsedAt: true },
+    });
   }
 }

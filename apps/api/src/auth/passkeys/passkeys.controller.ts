@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal, Public } from '@nathapp/nestjs-auth';
-import { AuthException, JsonResponse } from '@nathapp/nestjs-common';
+import { AppException, AuthException, JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import { Throttle } from '@nathapp/nestjs-throttler';
 import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { Requires } from '../../permissions/requires.decorator';
@@ -12,9 +12,11 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { TwoFactorRecoveryCodesRequestDto } from '../two-factor/dto/two-factor.dto';
 import { CurrentPasswordGuard } from '../two-factor/current-password.guard';
 import { TwoFactorStepUpGuard } from '../two-factor/two-factor-step-up.guard';
+import { PasskeyDto, RegisterPasskeyDto } from './dto/passkey.dto';
+import { PasskeyRegistrationService } from './passkey-registration.service';
 import { PASSKEY_CEREMONY, type PasskeyCeremony } from './passkey-ceremony';
 import { passkeyRelyingParty } from './passkey-relying-party';
-import { MAX_PASSKEYS_PER_USER, PasskeyStore } from './passkey.store';
+import { MAX_PASSKEYS_PER_USER, PasskeyStore, type PasskeyRow } from './passkey.store';
 import { PasskeysAvailableGuard } from './passkeys-available.guard';
 import { TwoFactorWhenEnabledGuard } from './two-factor-when-enabled.guard';
 
@@ -33,6 +35,7 @@ export class PasskeysController {
     @Inject(EMAIL_CFG) private readonly email: Pick<IEmailConfig, 'webPublicUrl'>,
     @Inject(PASSKEY_CEREMONY) private readonly ceremony: PasskeyCeremony,
     private readonly store: PasskeyStore,
+    private readonly registration: PasskeyRegistrationService,
   ) {}
 
   @Get('availability')
@@ -78,4 +81,47 @@ export class PasskeysController {
     );
     return JsonResponse.Ok({ challengeId: issued.id, options });
   }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Finish registering a passkey with the challenge the options route issued' })
+  @ApiResponse({ status: 201, type: PasskeyDto })
+  @ApiResponse({ status: 400, description: 'The passkey could not be verified' })
+  @ApiResponse({ status: 401, description: 'Not a signed-in user, or the challenge is unknown, expired, spent or belongs to another session' })
+  @ApiResponse({ status: 409, description: 'The passkey is already registered, or the account has 20 passkeys' })
+  @ApiResponse({ status: 503, description: 'Passkeys are not available on this server' })
+  @UseGuards(RequiresGuard, PasskeysAvailableGuard)
+  @Requires('auth.passkey.manage')
+  async register(@Principal() principal: KodaPrincipal, @Body() dto: RegisterPasskeyDto) {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    const rp = passkeyRelyingParty(this.email.webPublicUrl);
+    if (rp === null) throw new AppException(503, {}, 'auth.passkeysUnavailable', 503);
+    // Spent before the answer is checked, in its own statement: a refused answer spends the challenge too.
+    const challenge = await this.store.consumeChallenge(
+      dto.challengeId,
+      { kind: 'registration', userId: principal.id, sessionId: principal.sessionId },
+      new Date(),
+    );
+    if (challenge === null) throw new AuthException({}, 'auth.passkeyChallengeInvalid');
+    const verified = await this.ceremony.verifyRegistration(rp, { response: dto.credential, challenge });
+    if (verified === null) throw new ValidationAppException({}, 'auth.passkeyNotVerified');
+    const row = await this.registration.register(principal.id, principal.sessionId, dto.name, verified);
+    return JsonResponse.Ok(toDto(row));
+  }
+
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'List the caller\'s passkeys, oldest first' })
+  @ApiResponse({ status: 200, type: [PasskeyDto] })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @UseGuards(RequiresGuard)
+  @Requires('auth.passkey.read')
+  async list(@Principal() principal: KodaPrincipal) {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    return JsonResponse.Ok((await this.store.listByUser(principal.id)).map(toDto));
+  }
+}
+
+function toDto(row: PasskeyRow): PasskeyDto {
+  return { id: row.id, name: row.name, createdAt: row.createdAt, lastUsedAt: row.lastUsedAt };
 }

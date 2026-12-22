@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { bookkeeping } from '../../action-context/audit-coverage';
-import { type ChallengeOwner, PrismaPasskeyRepository } from './prisma-passkey.repository';
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { isUniqueViolation } from '../../common/utils/prisma-errors';
+import { type ChallengeOwner, type NewPasskey, type PasskeyRow, PrismaPasskeyRepository } from './prisma-passkey.repository';
 
-export type { ChallengeOwner } from './prisma-passkey.repository';
+export type { ChallengeOwner, NewPasskey, PasskeyRow } from './prisma-passkey.repository';
 
 /** How long a passkey challenge lives. */
 /** The most passkeys one account holds. */
@@ -34,5 +36,20 @@ export class PasskeyStore {
 
   countByUser(userId: string): Promise<number> {
     return this.repo.countByUser(userId);
+  }
+
+  /** The account's passkeys, oldest first, public fields only. */
+  listByUser(userId: string): Promise<PasskeyRow[]> {
+    return this.repo.listByUser(userId);
+  }
+
+  /** Inserts a passkey; a credential id that is already stored is a 409. Call inside the caller's transaction. */
+  async insert(input: NewPasskey): Promise<PasskeyRow> {
+    try {
+      return await this.repo.insertPasskey(input);
+    } catch (error) {
+      if (isUniqueViolation(error, 'credentialId')) throw new ConflictAppException({}, 'auth.passkeyAlreadyRegistered');
+      throw error;
+    }
   }
 }

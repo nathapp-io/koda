@@ -27,8 +27,6 @@ describe('permission contract checker', () => {
     'member.remove',
     'fleet.job.shell.escalate',
     'fleet.budget.override',
-    // account-passkeys US-003: US-004 adds the list route and removes this entry.
-    'auth.passkey.read',
     // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` tool, so it is no
     // longer pending.
     // thread-mcp US-007 declared `project.mcp.connect` on the Connect route, so it is no longer pending.
