@@ -7,6 +7,10 @@ export const OUTBOX_CFG = 'outbox';
 export interface OutboxRelayConfig {
   enabled: boolean;
   pollIntervalMs: number;
+  /**
+   * Every claimed row uses an attempt, tried or not (#726). When publishes all time out a cycle tries only
+   * two rows, so the batch is at most 2 x maxAttempts: each row is tried before its attempts run out.
+   */
   batchSize: number;
   leaseMs: number;
   /**
@@ -69,7 +73,7 @@ export const outboxConfig = registerAs(OUTBOX_CFG, (): IOutboxConfig => {
     relay: {
       enabled,
       pollIntervalMs: 1000,
-      batchSize: 20,
+      batchSize: 16,
       leaseMs: 30000,
       publishTimeoutMs: 10000,
       maxAttempts: 8,

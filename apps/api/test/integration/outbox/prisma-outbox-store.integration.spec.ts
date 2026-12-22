@@ -172,6 +172,17 @@ describeIntegration('PrismaOutboxStore', () => {
       expect(reclaimed[0].owner).toBe('owner-b');
     });
 
+    it('counts an attempt on every claim, so a row reclaimed after a crash keeps the lost attempt', async () => {
+      await seed('counted', at(-1000));
+
+      const [first] = await store.claimBatch(10, 1_000, t0, 'owner-a');
+      const [second] = await store.claimBatch(10, 30_000, at(5_000), 'owner-b');
+
+      expect([first.attempts, second.attempts]).toEqual([1, 2]);
+      const row = await prisma.client.outboxEvent.findUniqueOrThrow({ where: { id: 'counted' } });
+      expect(row.attempts).toBe(2);
+    });
+
     it('never claims published or dead rows', async () => {
       await seed('pub', at(-1000), { status: 'published' });
       await seed('dead', at(-1000), { status: 'dead' });
@@ -234,7 +245,7 @@ describeIntegration('PrismaOutboxStore', () => {
       await store.markDead('guarded', 8, 'someone-else');
 
       const row = await prisma.client.outboxEvent.findUniqueOrThrow({ where: { id: 'guarded' } });
-      expect(row).toMatchObject({ status: 'processing', owner: 'current', attempts: 0 });
+      expect(row).toMatchObject({ status: 'processing', owner: 'current', attempts: 1 });
     });
   });
 });

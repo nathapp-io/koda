@@ -27,6 +27,12 @@ import { SystemWriter } from '../permissions/system-writer.decorator';
 @Injectable()
 @SystemWriter('system.outbox.dispatch')
 export class PrismaOutboxStore implements IOutboxStore {
+  /**
+   * claimBatch counts the attempt (#726), so an event whose handler kills the process keeps that attempt and
+   * the relay marks it dead once maxAttempts is used up, instead of reclaiming it forever.
+   */
+  readonly countsAttemptsOnClaim = true;
+
   private readonly logger = new Logger(PrismaOutboxStore.name);
 
   constructor(
@@ -71,7 +77,7 @@ export class PrismaOutboxStore implements IOutboxStore {
         FOR UPDATE SKIP LOCKED
       )
       UPDATE "OutboxEvent" AS e
-      SET "status" = 'processing', "owner" = ${owner}, "leaseUntil" = ${leaseUntil}, "updatedAt" = ${now}
+      SET "status" = 'processing', "owner" = ${owner}, "leaseUntil" = ${leaseUntil}, "attempts" = e."attempts" + 1, "updatedAt" = ${now}
       FROM due
       WHERE e."id" = due."id"
       RETURNING e.*`);
