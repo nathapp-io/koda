@@ -3,7 +3,7 @@
   "feature": "account-passkeys",
   "branchName": "feat/account-passkeys",
   "createdAt": "2026-12-22T11:53:37.441Z",
-  "updatedAt": "2026-12-22T12:19:52.902Z",
+  "updatedAt": "2026-12-22T12:23:22.910Z",
   "userStories": [
     {
       "id": "US-001",
@@ -162,14 +162,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New security-library boundary, encoding interoperability and authenticator fixture; authentication verification mandates strict isolated TDD."
+        "reasoning": "New security-library boundary, encoding interoperability and authenticator fixture; authentication verification mandates strict isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/passkeys/passkey-relying-party.ts",
@@ -234,7 +237,8 @@
         },
         "costUsd": 0.000063252,
         "decidedAt": "2026-12-22T12:11:27.642Z"
-      }
+      },
+      "storyGitRef": "2e16ef8d866d8041111e0a82dcdba7600b544d93"
     },
     {
       "id": "US-003",
