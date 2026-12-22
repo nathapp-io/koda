@@ -43,6 +43,16 @@ export class PasskeyStore {
     return this.repo.listByUser(userId);
   }
 
+  /** The account's own passkey (id and name), or null: another user's key looks the same as a missing one. */
+  findOwned(userId: string, id: string): Promise<{ id: string; name: string } | null> {
+    return this.repo.findOwned(userId, id);
+  }
+
+  /** Deletes the account's own passkey; answers how many rows went. Call inside the caller's transaction. */
+  deleteOwned(userId: string, id: string): Promise<number> {
+    return this.repo.deleteOwned(userId, id);
+  }
+
   /** Inserts a passkey; a credential id that is already stored is a 409. Call inside the caller's transaction. */
   async insert(input: NewPasskey): Promise<PasskeyRow> {
     try {

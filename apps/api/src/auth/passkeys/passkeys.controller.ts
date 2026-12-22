@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal, Public } from '@nathapp/nestjs-auth';
 import { AppException, AuthException, JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
@@ -107,6 +107,22 @@ export class PasskeysController {
     if (verified === null) throw new ValidationAppException({}, 'auth.passkeyNotVerified');
     const row = await this.registration.register(principal.id, principal.sessionId, dto.name, verified);
     return JsonResponse.Ok(toDto(row));
+  }
+
+  @Post(':id/remove')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remove one of the caller\'s passkeys (password and second factor required)' })
+  @ApiResponse({ status: 200, description: 'The passkey was removed' })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 403, description: 'The current password or the two-factor code is incorrect' })
+  @ApiResponse({ status: 404, description: 'No such passkey on this account' })
+  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorWhenEnabledGuard)
+  @Requires('auth.passkey.manage')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async remove(@Principal() principal: KodaPrincipal, @Param('id') id: string, @Body() _dto: TwoFactorRecoveryCodesRequestDto) {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    await this.registration.remove(principal.id, id);
+    return JsonResponse.Ok({});
   }
 
   @Get()

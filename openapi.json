@@ -937,7 +937,7 @@
         },
         "responses": {
           "200": {
-            "description": "The password was changed; no session is issued"
+            "description": "The password was changed; no session is issued. Data: { hasPasskeys }"
           },
           "400": {
             "description": "The reset link is invalid or has expired"
@@ -1471,6 +1471,49 @@
           }
         },
         "summary": "List the caller's passkeys, oldest first",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/{id}/remove": {
+      "post": {
+        "operationId": "PasskeysController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The passkey was removed"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          },
+          "404": {
+            "description": "No such passkey on this account"
+          }
+        },
+        "summary": "Remove one of the caller's passkeys (password and second factor required)",
         "tags": [
           "auth"
         ]

@@ -53,6 +53,7 @@ describe('PasswordResetService', () => {
     { audited: vi.fn(), record: vi.fn() } as never,
     { revokeAllForUser: vi.fn() } as never,
     { invalidate: vi.fn() } as never,
+    { countByUser: vi.fn(async () => 0) } as never,
   );
 
   /** The raw token the task generated, read back out of the url it emailed. */
@@ -237,6 +238,7 @@ describe('PasswordResetService.confirm', () => {
     audit as never,
     authSessions as never,
     cache as never,
+    { countByUser: vi.fn(async () => 0) } as never,
   );
 
   beforeEach(() => {
@@ -382,7 +384,7 @@ describe('PasswordResetService.confirm', () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     cache.invalidate.mockRejectedValue(new Error('cache down'));
 
-    await expect(service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW)).resolves.toBeUndefined();
+    await expect(service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW)).resolves.toEqual({ hasPasskeys: false });
 
     // Three sessions-plus-user answers, all attempted, each failure logged rather than thrown.
     expect(cache.invalidate).toHaveBeenCalledTimes(4);
@@ -390,10 +392,10 @@ describe('PasswordResetService.confirm', () => {
     expect(String(warn.mock.calls[0][0])).toContain('cache down');
   });
 
-  it('AC-14: answers void — no session and no token pair', async () => {
+  it('AC-14: answers only { hasPasskeys } — no session and no token pair', async () => {
     const result = await service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW);
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ hasPasskeys: false });
     expect(authSessions.revokeAllForUser).toHaveBeenCalled();
     expect(Object.keys(authSessions)).toEqual(['revokeAllForUser']);
   });

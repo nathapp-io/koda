@@ -35,4 +35,11 @@ describe('passkey modules wiring', () => {
     expect(mod.get(PASSKEY_CEREMONY)).toBeInstanceOf(SimpleWebAuthnCeremony);
     await mod.close();
   });
+
+  it('PasswordResetModule imports the leaf PasskeyStoreModule, not PasskeysModule', async () => {
+    const { PasswordResetModule } = await import('../password-reset/password-reset.module');
+    const imports = Reflect.getMetadata('imports', PasswordResetModule) as unknown[];
+    expect(imports).toContain(PasskeyStoreModule);
+    expect(imports).not.toContain(PasskeysModule);
+  });
 });

@@ -126,6 +126,15 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
     });
   }
 
+  findOwned(userId: string, id: string): Promise<{ id: string; name: string } | null> {
+    return this.db.passkey.findFirst({ where: { id, userId }, select: { id: true, name: true } });
+  }
+
+  async deleteOwned(userId: string, id: string): Promise<number> {
+    const { count } = await this.db.passkey.deleteMany({ where: { id, userId } });
+    return count;
+  }
+
   insertPasskey(input: NewPasskey): Promise<PasskeyRow> {
     return this.db.passkey.create({
       data: {

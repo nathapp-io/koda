@@ -573,7 +573,7 @@ describeIntegration('API Integration Tests', () => {
 
       const confirmed = await request(httpServer).post('/api/auth/password-reset/confirm')
         .send({ token: raw, newPassword }).expect(200);
-      expect(body(confirmed)).toEqual({});
+      expect(body(confirmed)).toEqual({ hasPasskeys: false });
 
       await request(httpServer).post('/api/auth/login').send({ email, password: oldPassword }).expect(401);
       const login = await request(httpServer).post('/api/auth/login')

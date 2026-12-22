@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AuthException } from '@nathapp/nestjs-common';
+import { AuthException, NotFoundAppException } from '@nathapp/nestjs-common';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
@@ -38,6 +38,21 @@ export class PasskeyRegistrationService {
         });
       },
       () => ({ key: 'auth.passkey.manage', resourceType: 'user', resourceId: userId, projectId: null, summary: `passkey added: ${name}` }),
+    );
+  }
+
+  /** Removes the caller's own passkey; the user row lock, the delete and the audit entry commit together. */
+  async remove(userId: string, id: string): Promise<void> {
+    await this.audit.audited(
+      async () => {
+        const locked = await this.authRepo.lockUser(userId);
+        if (!locked || locked.disabled) throw new AuthException({}, 'auth');
+        const row = await this.store.findOwned(userId, id);
+        if (row === null) throw new NotFoundAppException({}, 'auth.passkeyNotFound');
+        if ((await this.store.deleteOwned(userId, id)) === 0) throw new NotFoundAppException({}, 'auth.passkeyNotFound');
+        return row;
+      },
+      (row) => ({ key: 'auth.passkey.manage', resourceType: 'user', resourceId: userId, projectId: null, summary: `passkey removed: ${row.name}` }),
     );
   }
 }
