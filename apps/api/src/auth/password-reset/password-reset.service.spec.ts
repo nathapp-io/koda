@@ -222,6 +222,7 @@ describe('PasswordResetService.confirm', () => {
   };
   let authSessions: { revokeAllForUser: ReturnType<typeof vi.fn> };
   let authRepoWrites: { lockUser: ReturnType<typeof vi.fn>; updatePasswordHash: ReturnType<typeof vi.fn>; bumpTokenVersion: ReturnType<typeof vi.fn> };
+  let passkeys = { countByUser: vi.fn(async () => 0) };
   let audit: { audited: ReturnType<typeof vi.fn>; record: ReturnType<typeof vi.fn> };
   let cache: { invalidate: ReturnType<typeof vi.fn> };
   let schedule: { startPasswordResetSend: ReturnType<typeof vi.fn> };
@@ -238,10 +239,11 @@ describe('PasswordResetService.confirm', () => {
     audit as never,
     authSessions as never,
     cache as never,
-    { countByUser: vi.fn(async () => 0) } as never,
+    passkeys as never,
   );
 
   beforeEach(() => {
+    passkeys = { countByUser: vi.fn(async () => 0) };
     authRepo = { findUserByEmail: vi.fn(async () => user) };
     tokens = {
       replaceUnused: vi.fn(async () => undefined),
@@ -390,6 +392,13 @@ describe('PasswordResetService.confirm', () => {
     expect(cache.invalidate).toHaveBeenCalledTimes(4);
     expect(warn).toHaveBeenCalledTimes(4);
     expect(String(warn.mock.calls[0][0])).toContain('cache down');
+  });
+
+  it('F1: a failing passkey count fails inside the transaction, before any cache eviction', async () => {
+    passkeys = { countByUser: vi.fn(async () => { throw new Error('db down'); }) };
+    service = build();
+    await expect(service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW)).rejects.toThrow('db down');
+    expect(cache.invalidate).not.toHaveBeenCalled();
   });
 
   it('AC-14: answers only { hasPasskeys } — no session and no token pair', async () => {
