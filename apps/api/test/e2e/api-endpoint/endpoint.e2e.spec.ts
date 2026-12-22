@@ -310,6 +310,35 @@ describeIntegration('API Integration Tests', () => {
       } finally { await local.close(); }
     });
 
+    it('POST /api/auth/login/passkey — 200 with an accessToken for a registered passkey, 401 for a spent challenge', async () => {
+      const local = await bootWith('http://localhost:3000', true);
+      try {
+        const server = local.getHttpServer();
+        const token = await registerUser(local);
+        resetThrottle(local);
+        const auth = { Authorization: `Bearer ${token}` };
+        const authenticator = new SoftwareAuthenticator('http://localhost:3000');
+        const issued = data<{ challengeId: string; options: object }>(await request(server)
+          .post('/api/auth/passkeys/options').set(auth).send({ password: 'Password123!' }).expect(200));
+        await request(server).post('/api/auth/passkeys').set(auth)
+          .send({ challengeId: issued.challengeId, name: 'Laptop', credential: authenticator.register(issued.options) }).expect(201);
+        const login = data<{ challengeId: string; options: object }>(
+          await request(server).post('/api/auth/login/passkey/options').expect(200));
+        const body = { challengeId: login.challengeId, credential: authenticator.signIn(login.options, { counter: 1 }) };
+        const ok = await request(server).post('/api/auth/login/passkey').send(body).expect(200);
+        expect(data<{ accessToken: string }>(ok).accessToken).toEqual(expect.any(String));
+        await request(server).post('/api/auth/login/passkey').send(body).expect(401);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/login/passkey — 503 without WEB_PUBLIC_URL', async () => {
+      const local = await bootWith(undefined);
+      try {
+        await request(local.getHttpServer()).post('/api/auth/login/passkey')
+          .send({ challengeId: 'x', credential: {} }).expect(503);
+      } finally { await local.close(); }
+    });
+
     it('POST /api/auth/passkeys/options — 503 without WEB_PUBLIC_URL', async () => {
       const local = await bootWith(undefined, true);
       try {
