@@ -3,7 +3,7 @@
   "feature": "attention-resolved-failures",
   "branchName": "feat/attention-resolved-failures",
   "createdAt": "2026-12-22T06:44:13.834Z",
-  "updatedAt": "2026-12-22T06:44:13.834Z",
+  "updatedAt": "2026-12-22T06:58:46.483Z",
   "userStories": [
     {
       "id": "US-001",
@@ -33,14 +33,17 @@
         "sql"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "A shared SQL abstraction and additive persistence changes encode subtle temporal, null and AGENT attempt-key semantics; use real Postgres TDD."
+        "reasoning": "A shared SQL abstraction and additive persistence changes encode subtle temporal, null and AGENT attempt-key semantics; use real Postgres TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/prisma/schema.prisma",
@@ -62,7 +65,53 @@
         "findAttentionFailureIds treats two AGENT jobs with null flowStep and absent agentInput names as the same attempt key."
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 2.16,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.03,
+          "novel_algorithm": 0.15,
+          "convention_heavy": 0.04
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1585,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00006657000000000001,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      },
+      "storyGitRef": "dc5179f9275cb5cebd2beb7a9c4b0d7d8f2dac3c"
     },
     {
       "id": "US-002",
@@ -107,7 +156,52 @@
         "GET /api/home excludes a resolved failure from needsYou.jobs even when another project's unrelated unresolved failure remains visible."
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.91,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.17,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.04
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1186,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000049812000000000004,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-003",
@@ -166,7 +260,52 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 2.05,
+          "config_or_rename": 0,
+          "new_subsystem": 0.93,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.14
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1342,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000056364000000000004,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-004",
@@ -229,7 +368,52 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.95,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.03,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.08
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1380,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00005796,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-005",
@@ -308,7 +492,52 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.77,
+        "answers": {
+          "difficulty": 2.23,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 1,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.27
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1542,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000064764,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-006",
@@ -377,7 +606,52 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 2.17,
+          "config_or_rename": 0,
+          "new_subsystem": 0.96,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.23
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1477,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00006203400000000001,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-007",
@@ -432,7 +706,52 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.96,
+        "answers": {
+          "difficulty": 2,
+          "config_or_rename": 0,
+          "new_subsystem": 0.97,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.25
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1275,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00005355000000000001,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-008",
@@ -498,7 +817,52 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.9,
+        "answers": {
+          "difficulty": 2.09,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.92,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.69
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1352,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000056784,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     },
     {
       "id": "US-009",
@@ -554,7 +918,52 @@
         "When undismiss is refused, the job page retains the dismissal note and shows extractApiError's message."
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.93,
+        "answers": {
+          "difficulty": 2.06,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.77
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1362,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000057204,
+        "decidedAt": "2026-12-22T06:47:04.832Z"
+      }
     }
   ],
   "analysis": "Goal and completion: close #736 by making home and the project Jobs attention group share one unresolved-failure predicate, refreshing failed jobs' PR state, and allowing project-wide dismissal and undo through the existing permission/approval system. Historical state filters remain historical. Completion is the nine prescribed stories and their behavioral criteria, including end-to-end seams from refreshed/dismissed jobs to GET /api/home and from API permission/name fields to the web controls. This is an enhancement of existing modules, not a new application.\n\nDiscovery and architecture: codebase-memory MCP was unavailable in this session, so navigation used direct reads and searches. The web stack detection in the supplied context is inaccurate: .nax/mono/apps/web/context.md:17 specifies Nuxt 4 SSR, and apps/web/pages/index.vue:45 uses Nuxt useAsyncData. Use existing Vue SFCs, Nuxt composables, proxying and hand-maintained types, never a Next.js implementation or generated web client. API conventions are NestJS/Fastify, generated Prisma 7 client, transaction-manager ALS and Vitest; see .nax/mono/apps/api/context.md:19 and :191. Nathapp package guidance is in .nax/rules/nathapp-packages.md:9; consult its docs MCP when available before adding NestJS platform behavior. No runtime dependency is needed.\n\nUS-001 persistence/query: apps/api/prisma/schema.prisma:1427 defines FleetJob with String state/command, non-null repoId/feature, nullable finishedAt/resultPrUrl/agentInput/flowStep and no attention columns. Existing indexes at :1525 include state/finishedAt and repoId/command/createdAt, not the required repoId/command/feature index. Add the five nullable columns and the specified additive migration, without a data backfill or principal foreign keys. Regenerate the gitignored Prisma client before using the new columns. FleetJobRecord begins at apps/api/src/fleet/jobs/domain/fleet-job.domain.ts:180; its Mutable union at :323 is an explicit whitelist and must admit the new refresh/dismissal fields. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:115 maps database rows with a spread plus normalized fields; :417 maps FleetJobPatch updates. Review new field null/default handling against the numerous handwritten job fixtures. ACTIVE_STATES and TERMINAL_STATES at apps/api/src/fleet/jobs/job-state.ts:8-11 are read-only integration anchors; CANCELLED is terminal there but is deliberately excluded from newer-attempt comparisons. Implement the new helper with parameterized Prisma SQL and one NOT EXISTS statement, retaining explicit SQL-null semantics for prState, null-safe AGENT step equality, active supersession regardless of times, COALESCE(finishedAt, queuedAt) for ended jobs and id tie-breaks. Non-AGENT commands ignore flowStep. Only candidate jobs, not comparison rows, receive dismissal, PR-state, project/time scope filters. An omitted projectIds is global; an empty list must never become global. Bind finishedSince as an ISO string cast to timestamp(3), matching casAssign at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:404-414, not a timezone-sensitive Date binding. Caller windows must not constrain comparison jobs.\n\nUS-002 read consumers: apps/api/src/home/prisma-home.repository.ts:89-95 currently centralizes a failed-state/recent-finish filter; :106 and :122 implement failed list/count and :161 implements per-project attention aggregation. Replace their failure branches with ids from the helper while retaining signatures, sorting/caps, visibility and active blocked-job behavior. HomeService at apps/api/src/home/home.service.ts:17-40 derives the unchanged seven-day window and makes two waves of reads; no need to move business logic to the web or change HomeCaller. Apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:365-401 implements paginated Jobs reads: group filters intersect exact state filters, pending ask ids are read before pagination, and attention currently ORs all failed states with pending jobs. Replace only its failed branch with project-scoped helper ids, with no time limit, leaving normal state=FAILED behavior intact. Pagination totals and row predicates must agree. OpenAPI descriptions currently describe all recent failures in apps/api/src/home/dto/home-dashboard.dto.ts:47-58; correct those descriptions and export root openapi.json. Existing coverage lives in apps/api/test/integration/home/home-api.integration.spec.ts:20-75 and apps/api/test/integration/fleet/fleet-jobs.integration.spec.ts:139-150. Revisit fixtures that seed several identical attempt keys: their former multiplicity may no longer represent intended unresolved jobs.\n\nUS-003 repository refresh contract: IFleetJobRepository is in apps/api/src/fleet/jobs/domain/fleet-job.domain.ts, and its implementation uses the transaction-aware db getter at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:150. Mirror refresh bookkeeping, not worktree eligibility details, from apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:431-480. Worktrees order by prRefreshedAt then updatedAt/id, whereas this feature requires prRefreshedAt then id only. Obtain unresolved ids without a window, restrict candidates to live projects and resultPrUrl/review-pr- features, derive a usable PR number before applying limit, and document the explicit bound for the no-take candidate read. Read prNumberOfReviewFeature at apps/api/src/fleet/common/review-jobs.ts:7 and prNumberFor at apps/api/src/fleet/sync/pr-attribution.service.ts:27 unchanged, in that precedence order. The latter checks repo owner/name and GitLab host path prefixes, so malformed/foreign result URLs must not spend batch capacity. Refresh writes use updateMany restricted to the failed states, return affected row counts and stamp every attempt; this is the supplied protection against an in-flight read racing requeue. Add fleet.job-pr-refresh to apps/api/src/action-context/audit-coverage.reasons.ts and the closed EXPECTED_REASON_IDS list in apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts:14-28, preserving all other reasons.\n\nUS-004 refresh orchestration/DI: apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts:49-61 currently has ten positional dependencies, ends with CHAT_THREAD_REPOSITORY and wraps refresh in a system-writer context at :76. Its pass at :86-108 runs ticket links then thread worktrees using the same cached readers. readersFor at :120 caches one reader-construction promise per repo and increments failedRepos once; refreshWorktreeRepo at :161-193 rotates failed or missing PR reads by timestamp alone. Add a third, failure-job phase after both existing phases with FLEET_JOB_REPOSITORY as argument eleven. Reuse readersFor and mapPrState; group job rows by repo and PR and issue one read/write group per PR in this phase. An unavailable reader touches all that repo's candidate jobs; a null/404 result or thrown read touches only affected job ids and continues. A successful unchanged state is still written for fair rotation. changed requires a stored-state difference in at least one grouped job and a positive update count; checked counts PR reads, not job rows. Do not change ticket-link 404 behavior: its existing apply at :229 maps null to closed, while job/worktree 404 remains unknown. No new job-phase events, knowledge hooks, audit entries or transactions held over forge I/O. Apps/api/src/fleet/tickets/fleet-pr-state.module.ts:18 currently imports ticket, VCS, broker and thread store modules; add FleetJobsModule explicitly. Its existing export at apps/api/src/fleet/jobs/fleet-jobs.module.ts:55 already includes FLEET_JOB_REPOSITORY, so the spec's cross-module injection follows existing architecture rather than introducing an unrelated repository/service refactor. Keep module wiring tests DB-free and colocated. Apps/api/src/fleet/tickets/fleet-pr-state.refresher.spec.ts:43 constructs the class positionally and must pass an empty job stub in every existing construction, preserving previous expectations. No real forge or credential changes are needed; reuse established readers.\n\nUS-005/006 mutations, authorization and audits: apps/api/src/fleet/jobs/fleet-jobs.controller.ts:82-101 is the requeue route template with membership before key checks, @ApprovalGated, ApprovalRouteGate.run, a pending ApprovalPending response and JsonResponse.Ok success. Apps/api/src/fleet/jobs/fleet-job-route.commands.ts:12-16 declares route variants and :49 registers parsed/rechecked requeue execution through routeCommand and ActorPrincipalLoader. Add distinct dismiss/undismiss variants sharing fleet.job.dismiss, not separate permission keys and not cancel's requester exception. Extend NEW_KEY_SCOPES at apps/api/src/permissions/catalog.ts:137 and matching catalog.spec.ts list; Developer's fleet.job.* grant supplies the key. Update role-matrix.json with the same per-role cells as requeue and change role-matrix.spec.ts:224 column count 269 to 270 only once. Approval OpenAPI closed list at apps/api/src/approvals/approval-openapi.contract.spec.ts:16,:334 and booted route count at apps/api/test/integration/permissions/permission-contract.integration.spec.ts:83 go 167->168 in US-005 and 168->169 in US-006, preserving other expectations. Service cancel at apps/api/src/fleet/jobs/fleet-jobs.service.ts:244-286 demonstrates lockById, project fence, same-transaction audit and after-transaction live publishing. Implement dismiss/undismiss with row locking and state validation before idempotency; no state transition, activity feed row or runner wake is necessary. Store actor identity/type using existing actorTypeFor conventions; approved executions must attribute the requester, not the approver. A no-op preserves data, emits no audit, and should not publish a live event. withDetail at apps/api/src/fleet/jobs/fleet-jobs.service.ts:322 fills tickets, approvals and configEdit; reuse it for both responses. Extend FleetJobDto conversion at apps/api/src/fleet/jobs/dto/fleet-job.dto.ts:137 with attentionDismissedAt ISO/null in US-005; US-007 adds resolved name. Requeue at apps/api/src/fleet/jobs/fleet-jobs.service.ts:555-618 locks the same row, keeps original queuedAt, clears result fields, bumps epoch and places after commit; extend its existing extra patch to clear all five new columns without changing requeueable states, budgets, costs or flow behavior.\n\nUS-007 names and permission projection: GET detail at apps/api/src/fleet/jobs/fleet-jobs.service.ts:630-640 already resolves requester/thread labels through an optional labels repository. Apps/api/src/fleet/jobs/prisma-fleet-job-labels.repository.ts:11-16 delegates principal name resolution to readPrincipalNames, supporting users, agents and missing principals. Reuse that behavior to resolve attentionDismissedByName on detail and both dismissal mutation responses; keep it null on lists and clear it with undismiss. HomeJobView and HomeSnapshotInput at apps/api/src/home/home.types.ts:120,:190 feed the pure buildHomeView at :202; add canDismiss and optional dismissableProjectIds without changing HomeCaller. Set true only for failed-reason rows in allowed projects, false for blocked rows and missing optional input. HomeService already builds { type: 'USER', id } at apps/api/src/home/home.service.ts:21; PermissionService.canHoldKey at apps/api/src/permissions/permission.service.ts:59 accepts that principal and { projectId }, unlike can's richer principal. Deduplicate permission reads per failed-row project to avoid N+1. The HomeService unit stub at apps/api/src/home/home.service.spec.ts:9 currently has only approvalDecideScopes; add canHoldKey while retaining regression assertions. Expose canDismiss in HomeJobDto and export the spec.\n\nUS-008 home UI: apps/web/components/home/HomeNeedsYou.vue:14 currently takes needsYou/now only and its job rows at :95-108 are full-row NuxtLinks; introduce a sibling Dismiss button, never a button inside the link, with an accessible name containing jobFeatureLabel. The component owns API calls, per-row busy/held state, success/pending/error copy and dismissed emission; pages/index.vue must not acquire another composable. Apps/web/pages/index.vue:11 currently hides all rows whenever pending is true, :27 mounts HomeNeedsYou without an event, and :58 owns refresh through useAsyncData; show LoadingState only with no data and bind dismissed to existing refresh. Apps/web/composables/useFleetJobs.ts:44-85 centralizes safe apiPath requests; add typed dismiss returning FleetJobDto | ApprovalRequestSummary. Update apps/web/lib/home-types.ts:31 for canDismiss and apps/web/lib/fleet-types.ts:479 for dismissal DTO fields. Apps/web/composables/useHeldRequests.ts:41-82 is module-scoped tab state, mutated from client handlers rather than SSR setup. Use fleet.job.dismiss:<jobId> plus requestFingerprint({}); inspect pending responses with permissionKey fleet.job.dismiss. Re-read held requests through the existing approval inbox when mounted and rows change, releasing only known non-pending holds, not on a failed request lookup. Update both en.json and zh.json, including approvals.keys.fleet.job.dismiss. Existing fixed-global mounts in apps/web/tests/components/home-needs-you.spec.ts:38-52 and apps/web/tests/components/board-layout.spec.ts:83-90 need all new composable/lifecycle stubs, and the former's job fixture needs canDismiss:false; preserve existing expectations. Test home refresh retention in tests/pages/home-dashboard.spec.ts.\n\nUS-009 detail UI: apps/web/pages/[project]/fleet/jobs/[id]/index.vue:68-79 defines cancel/requeue holds; :102-108 projects real permission keys into JobViewer, :257-275 releases settled holds, :278 reloads silently with a newest-request counter, and :329-370 handles pending-vs-job mutation answers. Add distinct dismiss and undismiss hold keys, both testing pendingApproval against fleet.job.dismiss, and release them in the same live reload path. Show Dismiss for FAILED/ESCALATED/CRASHED only when undismissed and permitted; dismissed notes are readable by all viewers, with Undo only for key holders and unnamed copy when name is null. Apps/web/lib/fleet-jobs.ts:19-53 is the pure JobViewer/action-rule home. Apps/web/lib/fleet-job-labels.ts:40 preserves requester/thread labels across mutation responses; extend integration carefully without resurrecting a cleared dismissal name. Add undismiss to useFleetJobs and preserve job rendering during 202 answers. The Jobs list is actually apps/web/pages/[project]/fleet/index.vue, not a jobs/index.vue file: search locates attention selection at :110,:229 and localized attentionHint at :279. Update the corresponding English and Chinese strings, not the dashboard's unrelated attention system. Tests/pages/fleet-job-detail.spec.ts:1-95 uses the existing custom mountSfc harness, permission stubs and captured live handlers; extend these rather than adding a different mounting framework. Tests/pages/fleet-jobs-list.spec.ts covers the list.\n\nValidation and migration: use real PostgreSQL integration tests, shared createTestPrismaClient, resetDb, fixtureDb/action-context fixtures and canRunDbTests as illustrated at apps/api/test/integration/fleet/fleet-job-repository.integration.spec.ts:16-35 and home/home-api.integration.spec.ts:69-75. New SQL criteria require Postgres, not a mock engine. Approval fixtures and actual decision execution are shown in apps/api/test/integration/fleet/gated-fleet-job-routes.integration.spec.ts:19-38. Follow host testScoped for DB specs; sandbox skips are not passes and database infrastructure failures must be reported, never bypassed. Unit tests remain DB-free with vi mocks on API and Jest mountSfc on web. Generated acceptance files, if supplied later, are never edited/copied. No tests were run for this PRD-only task. Apply the additive migration before deploying API reads/writes; existing null PR state keeps jobs visible until background refresh discovers resolution. No PR-state migration backfill. Regenerate root openapi.json with bun run api:export-spec at the prescribed story boundaries, never hand-edit generated clients. Root guidance also requires generated CLI contract refresh when affected: coordinate existing generation only, without adding CLI commands or assistant tools, and never hand-edit generated code. Story workdirs/dependencies remain exactly the binding table despite root OpenAPI output. US-002 and US-003 both modify the job repository, so concurrent implementation needs careful merge coordination; later stories also share service/DTO/controller/OpenAPI files.\n\nPrincipal risks: SQL null semantics accidentally excluding never-refreshed PRs or AGENT jobs; temporal filtering of comparison rows reviving an obsolete failure; using immutable queuedAt after requeue; limiting invalid PR URLs before attribution; refresh starvation if successful unchanged/failed reads do not stamp time; stale refresh overwriting requeued jobs; duplicate audit/live emissions under simultaneous mutations; approval execution attributing the approver or bypassing key rechecks; leaking actions across projects via a cached permission decision; treating a 202 request as a FleetJobDto; disabling UI forever after rejection; clearing existing requester/thread labels on mutation answers; stale reloads restoring dismissed controls; and broadening this feature into dashboard attention, notifications or state-machine changes. The query returns at most one failure per attempt key; no application-side history scan or duplicate implementation in web is intended. Preserve all feature exclusions exactly as listed below.\n\nSecond-pass adversarial audit: re-read the complete on-disk spec and every draft criterion, then checked current refresher, query consumers, builder, requeue reset, hold storage and label preservation against source. All 108 numbered spec ACs remain in their original story and ordinal position. Preservation ledger (spec ordinal -> PRD ordinal): US-001 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15]; US-002 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7]; US-003 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10]; US-004 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12]; US-005 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12]; US-006 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15]; US-007 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8]; US-008 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15]; US-009 [1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14]. Qualifiers retained include state-filter still returns the job, requeued jobs' untouched refresh columns, unchanged repeated dismissals, cross-project 404s, another member seeing the cleared home count, the same approval policy, blocked-row permission denial, same-row viewer comparisons and rows retained during reload. No deprecated file-content tags were present.\n\nAll six failure-table rows are covered: missing PR by US-004:3/4; thrown PR read and continuation by US-004:5/6; unavailable reader by US-004:7/8; requeue during a read by US-003:8/10 and US-004:13; invalid mutation states by US-005:7 and US-006:6; idempotent unchanged/no-audit results by US-005:5/13 and US-006:4/5. Every story already has negative-path ACs: US-001:2/5/15, US-002:4, US-003:3/6/8/10, US-004:3-8, US-005:7-9, US-006:6-8, US-007:3/6/7, US-008:13 and US-009:2/3/6/12. No unrelated failure scenario was invented merely to pad a story. All ACs assert calls, HTTP outcomes, DTO/SQL state, events or visible UI/copy.\n\nAudit corrections: qualified dismiss/undismiss write/audit/live behavior to metadata changes only, removing the description's apparent contradiction with no-op criteria. Added explicit regression criteria for unchanged earlier refresh-phase results (US-004:14), the builder's absent optional input (US-007:9), and existing mutation label preservation (US-009:15). US-006:14 also retains the existing result-field-reset regression alongside the five new null columns. These supplement rather than replace the 108 required ACs; the two earlier failure-table additions remain. US-002 retains its historical-state and approval-count regression ACs; US-005 retains unchanged job state and repeated-dismissal anchors; US-008 retains on-screen rows during refresh. The new helper/repository methods do not replace existing PR parsers or state constants.\n\nContext/dependency audit: all spec-recommended context files are included for their story, with US-004 and US-006 using their spare fifth slot for existing module/OpenAPI wiring; only the upstream US-001 helper appears as a not-yet-existing context file. Each new file is listed only in its creating story's expectedFiles. All nine binding workdirs and dependencies are unchanged and reference existing story ids. All ten feature out-of-scope items remain verbatim and separate; there are no story-local exclusions hoisted into that list. Routing was reduced for routine existing-pattern work: US-002 and US-003 are medium/tdd-simple, US-007 and US-008 are medium with strict access-control TDD, and US-004 retains complex orchestration but uses three-session-tdd-lite because the credential readers are unchanged. Strict security TDD remains on permission checks and gated mutations/UI. This audit changed only the PRD; no runtime implementation or test execution was performed.",
