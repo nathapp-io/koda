@@ -455,8 +455,17 @@ export interface ProjectMcpForAssign {
   privateHosts: string[];
 }
 
-export interface RefreshableJobPr {
+/**
+ * attention-resolved-failures branch fix B2: the identity of one refresh read — the job row and the attempt
+ * (`leaseEpoch`) the pull request was read for. A requeue bumps `leaseEpoch`, so a failed retry of the same job
+ * is a different attempt and the older read must not write onto it.
+ */
+export interface JobPrAttempt {
   id: string;
+  leaseEpoch: number;
+}
+
+export interface RefreshableJobPr extends JobPrAttempt {
   prNumber: number;
   prState: string | null;
   repo: {
@@ -472,10 +481,10 @@ export interface RefreshableJobPr {
 
 export interface IFleetJobRepository {
   findRefreshableJobPrs(limit: number): Promise<RefreshableJobPr[]>;
-  /** Stores PR state and attempt time only while the job remains failed. */
-  setJobPrState(ids: readonly string[], prState: string): Promise<number>;
-  /** Stores an attempt time only while the job remains failed. */
-  touchJobPrRefresh(ids: readonly string[]): Promise<void>;
+  /** Stores PR state and attempt time only while each job is still failed in the attempt that was read. */
+  setJobPrState(attempts: readonly JobPrAttempt[], prState: string): Promise<number>;
+  /** Stores an attempt time only while each job is still failed in the attempt that was read. */
+  touchJobPrRefresh(attempts: readonly JobPrAttempt[]): Promise<void>;
   findRepo(repoId: string): Promise<FleetRepoRef | null>;
   findProjectWeb(projectId: string): Promise<ProjectWebSettings | null>;
   /** Enabled project MCP servers and the instance host allowlist, read only for eligible native SESSION turns. */

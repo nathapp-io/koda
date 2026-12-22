@@ -39,6 +39,13 @@ describeIntegration('fleet job PR refresh (PG)', () => {
   const status = (over: Partial<VcsPrStatus> = {}): VcsPrStatus => ({
     number: 1, state: 'open', draft: false, merged: false, mergedAt: null, mergedBy: null, mergeSha: null, url: 'u', title: 't', ...over,
   });
+  /** A pull request read the test resolves when it likes, so a requeue can land while the read is in flight. */
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject };
+  };
   const auth = (who: keyof FleetHttpWorld['tokens']) => ({ Authorization: `Bearer ${world.tokens[who]}` });
   const attentionJobsOf = async (who: keyof FleetHttpWorld['tokens']): Promise<number | undefined> => {
     const snapshot = data<HomeSnapshot>(await request(server).get('/api/home').set(auth(who)).expect(200));
@@ -120,5 +127,29 @@ describeIntegration('fleet job PR refresh (PG)', () => {
 
     expect(getPullRequest).toHaveBeenCalledWith('ghs_test', repo.owner, repo.name, 15);
     expect(await jobPrColumns(jobId)).toEqual({ prState: null, prRefreshedAt: null });
+  });
+
+  // Branch fix B2: the fence is the attempt (leaseEpoch), so a requeue that failed again before its old read
+  // answered is still untouched — the stale merged/closed answer would otherwise hide the new failure for good.
+  it('B2: a requeue followed by another failure while the old read is outstanding stores nothing for the old attempt', async () => {
+    const jobId = await failedJob(16);
+    const gate = deferred<VcsPrStatus>();
+    getPullRequest.mockImplementation(() => gate.promise);
+
+    const pass = refresher.refresh();
+    await vi.waitFor(() => expect(getPullRequest).toHaveBeenCalledWith('ghs_test', repo.owner, repo.name, 16));
+
+    // The requeue starts a new attempt (leaseEpoch + 1) and the new attempt fails before the old read answers.
+    await other.fleetJob.update({
+      where: { id: jobId },
+      data: { state: 'QUEUED', finishedAt: null, prState: null, prRefreshedAt: null, leaseEpoch: { increment: 1 } },
+    });
+    await other.fleetJob.update({ where: { id: jobId }, data: { state: 'FAILED', finishedAt: new Date() } });
+
+    gate.resolve(status({ number: 16, state: 'closed', merged: true }));
+    await expect(pass).resolves.toEqual(expect.objectContaining({ checked: 1, changed: 0 }));
+
+    expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id: jobId }, select: { prState: true, prRefreshedAt: true, leaseEpoch: true } }))
+      .toEqual({ prState: null, prRefreshedAt: null, leaseEpoch: 2 });
   });
 });

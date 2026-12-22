@@ -1333,4 +1333,55 @@ describe('US-009: dismiss and undo on the job page', () => {
     expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
     m.app.unmount()
   })
+
+  test('B3: an in-flight live reload started before a successful dismiss cannot restore the undismissed job', async () => {
+    const failed = jobFixture({ state: 'FAILED' })
+    const dismissed = jobFixture({ ...failed, attentionDismissedAt: DISMISSED_AT, attentionDismissedByName: 'Alice' })
+    const stale = deferred<FleetJobDto>()
+    const dismissResponse = jest.fn(async () => dismissed)
+    const m = mountEnginePage({
+      job: failed, records: [], permissions: [DISMISS_KEY], dismissResponse,
+      jobAnswers: [failed, () => stale.promise],
+    })
+    await m.settle()
+
+    // The live read started before the dismissal is still in flight when the dismiss succeeds.
+    await liveReload(m)
+    await click(m, 'fleet-job-dismiss')
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
+
+    stale.resolve(failed)
+    await m.settle()
+
+    // The older read is dropped whole; it cannot remove the note the mutation just applied.
+    expect(m.app.textOf(node(m, 'fleet-job-dismissed-note'))).toBe('Dismissed by Alice')
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(1)
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('B3: an in-flight live reload started before a successful undo cannot restore the dismissed job', async () => {
+    const dismissed = dismissedJob()
+    const undismissed = dismissedJob({ attentionDismissedAt: null, attentionDismissedByName: null })
+    const stale = deferred<FleetJobDto>()
+    const undismissResponse = jest.fn(async () => undismissed)
+    const m = mountEnginePage({
+      job: dismissed, records: [], permissions: [DISMISS_KEY], undismissResponse,
+      jobAnswers: [dismissed, () => stale.promise],
+    })
+    await m.settle()
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(1)
+
+    await liveReload(m)
+    await click(m, 'fleet-job-undismiss')
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(0)
+
+    stale.resolve(dismissed)
+    await m.settle()
+
+    // The undo stays applied; the older read cannot bring the dismissed note back.
+    expect(m.byId('fleet-job-dismissed')).toHaveLength(0)
+    expect(m.byId('fleet-job-dismiss')).toHaveLength(1)
+    m.app.unmount()
+  })
 })

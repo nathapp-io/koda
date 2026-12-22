@@ -308,7 +308,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
   // ── attention-resolved-failures US-004: the unresolved-failure PR phase of the same pass ───────────
   /** One unresolved-failure candidate of the job phase, on the GitHub repo `gh`. */
   const jobPr = (id: string, prNumber: number, over: Record<string, unknown> = {}) => ({
-    id, prNumber, prState: null, repo: { ...gh, host: 'https://github.com' }, ...over,
+    id, leaseEpoch: 1, prNumber, prState: null, repo: { ...gh, host: 'https://github.com' }, ...over,
   });
 
   it('AC-1: two jobs of one repo naming the same pull request write their state in one call', async () => {
@@ -316,7 +316,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await refresher.refresh();
 
-    expect(jobs.setJobPrState.mock.calls).toEqual([[['j1', 'j2'], 'open']]);
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }, { id: 'j2', leaseEpoch: 1 }], 'open']]);
   });
 
   it('AC-2: two jobs of one repo naming the same pull request read it from the forge once', async () => {
@@ -336,7 +336,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await refresher.refresh();
 
-    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[['j1']]]);
+    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }]]]);
   });
 
   it('AC-4: a pull request the forge cannot find stores no state', async () => {
@@ -358,7 +358,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await refresher.refresh();
 
-    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[['j1']]]);
+    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }]]]);
   });
 
   it('AC-6: the pull request behind a failed read is still written', async () => {
@@ -369,7 +369,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await refresher.refresh();
 
-    expect(jobs.setJobPrState.mock.calls).toEqual([[['j2'], 'open']]);
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j2', leaseEpoch: 1 }], 'open']]);
   });
 
   it('AC-7: a repository with no reader records the attempt for both its jobs', async () => {
@@ -378,7 +378,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await refresher.refresh();
 
-    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[['j1', 'j2']]]);
+    expect(jobs.touchJobPrRefresh.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }, { id: 'j2', leaseEpoch: 1 }]]]);
     expect(jobs.setJobPrState).not.toHaveBeenCalled();
   });
 
@@ -411,7 +411,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     await refresher.refresh();
 
-    expect(jobs.setJobPrState.mock.calls).toEqual([[['j1'], 'open']]);
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }], 'open']]);
     expect(jobs.touchJobPrRefresh).not.toHaveBeenCalled();
   });
 
@@ -437,7 +437,7 @@ describe('FleetPrStateRefresher (C9 §3.4, D456)', () => {
 
     expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', host: 'https://gitlab.example.com' }), 'read', expect.any(Function));
     expect(gitlab.getMergeRequest).toHaveBeenCalledWith(access, 4);
-    expect(jobs.setJobPrState.mock.calls).toEqual([[['j1'], 'merged']]);
+    expect(jobs.setJobPrState.mock.calls).toEqual([[[{ id: 'j1', leaseEpoch: 1 }], 'merged']]);
     expect(events.emit).not.toHaveBeenCalled();
   });
 });

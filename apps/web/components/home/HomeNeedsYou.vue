@@ -171,7 +171,7 @@ function approvalLabel(a: HomeNeedsYou['approvals'][number]): string {
               >{{ t('home.jobs.dismiss') }}</Button>
             </div>
             <p v-if="dismissHold(job.id)" class="mt-1 text-xs text-muted-foreground" role="status">{{ t('home.jobs.dismissPending', { id: dismissHold(job.id)?.requestId }) }}</p>
-            <p v-if="errors[job.id]" class="mt-1 text-xs text-destructive" role="alert">{{ errors[job.id] }}</p>
+            <p v-if="errors[job.id]" class="mt-1 text-xs text-status-rejected" role="alert">{{ errors[job.id] }}</p>
           </li>
         </ul>
       </CardContent>

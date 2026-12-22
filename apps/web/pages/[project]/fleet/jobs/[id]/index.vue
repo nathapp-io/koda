@@ -350,6 +350,9 @@ async function act(run: () => Promise<void>): Promise<void> {
  * THREAD title and an agent requester survive a cancel or requeue with no live refresh behind it.
  */
 function applyJobResponse(next: FleetJobDto): void {
+  // B3: a mutation answer is newer than any live read already in flight, so bump the reload generation —
+  // an older GET that lands after this is dropped whole instead of overwriting the dismissal change.
+  reloadRequestId += 1
   job.value = preserveJobLabels(next, job.value)
 }
 

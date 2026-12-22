@@ -17,7 +17,7 @@ import { PrismaFleetTicketsRepository } from './prisma-fleet-tickets.repository'
 import type { RefreshableLink, RefreshRepo } from './prisma-fleet-tickets.repository';
 import { KNOWLEDGE_REPO_MERGED, type KnowledgeRepoMergedEvent } from '../common/knowledge-events';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository, type RefreshableWorktreePr } from '../threads/domain/chat-thread.domain';
-import { FLEET_JOB_REPOSITORY, type IFleetJobRepository, type RefreshableJobPr } from '../jobs/domain/fleet-job.domain';
+import { FLEET_JOB_REPOSITORY, type IFleetJobRepository, type JobPrAttempt, type RefreshableJobPr } from '../jobs/domain/fleet-job.domain';
 
 export interface RefreshSummary {
   skipped: boolean;
@@ -27,6 +27,10 @@ export interface RefreshSummary {
 }
 
 type ReadPr = (number: number) => Promise<VcsPrStatus | null>;
+
+/** Branch fix B2: each read is written back for the exact job attempt (`leaseEpoch`) it was made for. */
+const jobAttempts = (jobs: readonly RefreshableJobPr[]): JobPrAttempt[] =>
+  jobs.map(({ id, leaseEpoch }) => ({ id, leaseEpoch }));
 
 const errorName = (error: unknown): string =>
   error instanceof RepoCheckException ? error.reason : error instanceof Error ? error.name : 'unknown';
@@ -220,7 +224,7 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     // A repository with no reader touches its jobs like the worktree phase does — the attempt is recorded, so a
     // repository whose credentials are broken cannot hold the head of every batch forever.
     if (read === null) {
-      await this.touchJobs(jobs.map((job) => job.id));
+      await this.touchJobs(jobAttempts(jobs));
       return { checked: 0, changed: 0 };
     }
     const byPullRequest = new Map<number, RefreshableJobPr[]>();
@@ -246,31 +250,31 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
     jobs: readonly RefreshableJobPr[],
     read: ReadPr,
   ): Promise<{ checked: number; changed: number }> {
-    const ids = jobs.map((job) => job.id);
+    const attempts = jobAttempts(jobs);
     let pr: VcsPrStatus | null;
     try {
       pr = await read(jobs[0].prNumber);
     } catch (error) {
       this.logger.debug(`Fleet PR refresh: job PR ${jobs[0].prNumber} skipped (${errorName(error)})`);
-      await this.touchJobs(ids);
+      await this.touchJobs(attempts);
       return { checked: 0, changed: 0 };
     }
     if (pr === null) {
-      await this.touchJobs(ids);
+      await this.touchJobs(attempts);
       return { checked: 1, changed: 0 };
     }
     const next = mapPrState(pr);
     // The attempt is stored even when the state did not change, so an open pull request rotates behind the rest of
     // the queue instead of filling every batch.
     const stateChanged = jobs.some((job) => job.prState !== next);
-    const written = await this.writeJobs(ids, next);
+    const written = await this.writeJobs(attempts, next);
     return { checked: 1, changed: stateChanged && written > 0 ? 1 : 0 };
   }
 
   /** Stores the read state for every job of one pull request; a failed write costs the rotation, never the pass. */
-  private async writeJobs(ids: readonly string[], prState: string): Promise<number> {
+  private async writeJobs(attempts: readonly JobPrAttempt[], prState: string): Promise<number> {
     try {
-      return await this.jobs.setJobPrState(ids, prState);
+      return await this.jobs.setJobPrState(attempts, prState);
     } catch (error) {
       this.logger.debug(`Fleet PR refresh: job PR state not stored (${errorName(error)})`);
       return 0;
@@ -278,10 +282,10 @@ export class FleetPrStateRefresher implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Records the attempt alone. A failure here only costs rotation, so it is logged, never raised. */
-  private async touchJobs(ids: readonly string[]): Promise<void> {
-    if (ids.length === 0) return;
+  private async touchJobs(attempts: readonly JobPrAttempt[]): Promise<void> {
+    if (attempts.length === 0) return;
     try {
-      await this.jobs.touchJobPrRefresh(ids);
+      await this.jobs.touchJobPrRefresh(attempts);
     } catch (error) {
       this.logger.debug(`Fleet PR refresh: job PR attempt not recorded (${errorName(error)})`);
     }

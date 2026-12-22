@@ -34,6 +34,7 @@ describeIntegration('PrismaFleetJobRepository PR refresh (PG)', () => {
     await repo.update(row.id, { state: command === 'RUN' ? 'ESCALATED' : 'FAILED', finishedAt: new Date() });
     return row.id;
   }
+  const attempt = (id: string, leaseEpoch = 0) => ({ id, leaseEpoch });
 
   it('AC-1: attributes an escalated RUN result URL to its repository PR', async () => {
     const id = await job('ac1', 'RUN', 'https://github.com/acme/app/pull/12');
@@ -77,25 +78,47 @@ describeIntegration('PrismaFleetJobRepository PR refresh (PG)', () => {
 
   it('AC-7: stores PR state and refresh timestamp on a failed job', async () => {
     const id = await job('write-open');
-    expect(await repo.setJobPrState([id], 'open')).toBe(1);
+    expect(await repo.setJobPrState([attempt(id)], 'open')).toBe(1);
     expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id }, select: { prState: true, prRefreshedAt: true } })).toEqual(expect.objectContaining({ prState: 'open', prRefreshedAt: expect.any(Date) }));
   });
 
   it('AC-8: does not store state after the job is queued again', async () => {
     const row = await repo.createJob({ ...base, feature: 'write-queued' });
-    expect(await repo.setJobPrState([row.id], 'merged')).toBe(0);
+    expect(await repo.setJobPrState([attempt(row.id)], 'merged')).toBe(0);
     expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id: row.id }, select: { prState: true } })).toEqual({ prState: null });
   });
 
   it('AC-9: touches refresh timestamp without changing PR state', async () => {
     const id = await job('touch-failed');
-    await repo.touchJobPrRefresh([id]);
+    await repo.touchJobPrRefresh([attempt(id)]);
     expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id }, select: { prState: true, prRefreshedAt: true } })).toEqual({ prState: null, prRefreshedAt: expect.any(Date) });
   });
 
   it('AC-10: does not touch refresh timestamp after the job is queued again', async () => {
     const row = await repo.createJob({ ...base, feature: 'touch-queued' });
-    await repo.touchJobPrRefresh([row.id]);
+    await repo.touchJobPrRefresh([attempt(row.id)]);
     expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id: row.id }, select: { prRefreshedAt: true } })).toEqual({ prRefreshedAt: null });
+  });
+
+  // Branch fix B2: the write fence is the attempt identity (leaseEpoch), not state alone. Requiring a requeue
+  // bumps the epoch, so a stale read from before it cannot write onto the new attempt even after it fails again.
+  it('B2: writes nothing for a candidate whose leaseEpoch was requeued before the answer, and writes for the current attempt', async () => {
+    const id = await job('epoch-fenced', 'RUN', 'https://github.com/acme/app/pull/21');
+    await prisma.fleetJob.update({
+      where: { id }, data: { state: 'QUEUED', finishedAt: null, leaseEpoch: { increment: 1 } },
+    });
+    await prisma.fleetJob.update({ where: { id }, data: { state: 'FAILED', finishedAt: new Date() } });
+    const current = await prisma.fleetJob.findUniqueOrThrow({ where: { id }, select: { leaseEpoch: true } });
+
+    expect(await repo.findRefreshableJobPrs(10)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, leaseEpoch: current.leaseEpoch }),
+    ]));
+    expect(await repo.setJobPrState([attempt(id, current.leaseEpoch - 1)], 'merged')).toBe(0);
+    await repo.touchJobPrRefresh([attempt(id, current.leaseEpoch - 1)]);
+    expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id }, select: { prState: true, prRefreshedAt: true } }))
+      .toEqual({ prState: null, prRefreshedAt: null });
+
+    expect(await repo.setJobPrState([attempt(id, current.leaseEpoch)], 'open')).toBe(1);
+    expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id }, select: { prState: true } })).toEqual({ prState: 'open' });
   });
 });

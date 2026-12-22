@@ -26,7 +26,7 @@ import type { FlowStep } from '../flows/flow-steps';
 import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
-  FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobRuleOverrideSummary, NewFleetJob,
+  FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
   ThreadAssignSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
@@ -138,6 +138,16 @@ const toJob = (r: JobRow): FleetJobRecord => ({
 
 const toCommand = (r: FleetCommandRow): FleetCommandRecord => ({ ...r, type: r.type as FleetCommandType });
 
+/**
+ * attention-resolved-failures branch fix B2: one failed-state predicate per read attempt, keyed by both the
+ * job row and the `leaseEpoch` the pull request was read for. A requeue bumps the epoch, so an old read's
+ * write matches nothing even when the new attempt has failed again by the time the answer arrives.
+ */
+const prAttemptWhere = (attempts: readonly JobPrAttempt[]) =>
+  attempts.map(({ id, leaseEpoch }) => ({
+    id, leaseEpoch, state: { in: ['FAILED', 'ESCALATED', 'CRASHED'] },
+  }));
+
 @Injectable()
 export class PrismaFleetJobRepository implements IFleetJobRepository {
   constructor(private readonly prisma: PrismaService<PrismaClient>) {}
@@ -161,7 +171,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         OR: [{ resultPrUrl: { not: null } }, { feature: { startsWith: 'review-pr-' } }],
       },
       select: {
-        id: true, feature: true, resultPrUrl: true, prState: true, prRefreshedAt: true,
+        id: true, feature: true, resultPrUrl: true, prState: true, prRefreshedAt: true, leaseEpoch: true,
         repo: { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } },
       },
     });
@@ -174,21 +184,25 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     }).slice(0, limit).map(({ prRefreshedAt: _prRefreshedAt, ...row }) => row);
   }
 
-  /** The conditional update fences a refresh read from a concurrent requeue. */
-  async setJobPrState(ids: readonly string[], prState: string): Promise<number> {
-    if (ids.length === 0) return 0;
+  /**
+   * Branch fix B2: the conditional update fences a refresh read from a concurrent requeue by attempt identity,
+   * not state alone. A requeue bumps `leaseEpoch`, so a requeued job that failed again before this old read
+   * returned is a different attempt and receives nothing.
+   */
+  async setJobPrState(attempts: readonly JobPrAttempt[], prState: string): Promise<number> {
+    if (attempts.length === 0) return 0;
     const { count } = await bookkeeping('fleet.job-pr-refresh', () => this.db.fleetJob.updateMany({
-      where: { id: { in: [...ids] }, state: { in: ['FAILED', 'ESCALATED', 'CRASHED'] } },
+      where: { OR: prAttemptWhere(attempts) },
       data: { prState, prRefreshedAt: new Date() },
     }));
     return count;
   }
 
-  /** A failed forge read still advances the attempt timestamp, unless the job was requeued. */
-  async touchJobPrRefresh(ids: readonly string[]): Promise<void> {
-    if (ids.length === 0) return;
+  /** A failed forge read still advances the attempt timestamp, unless that attempt was requeued. */
+  async touchJobPrRefresh(attempts: readonly JobPrAttempt[]): Promise<void> {
+    if (attempts.length === 0) return;
     await bookkeeping('fleet.job-pr-refresh', () => this.db.fleetJob.updateMany({
-      where: { id: { in: [...ids] }, state: { in: ['FAILED', 'ESCALATED', 'CRASHED'] } },
+      where: { OR: prAttemptWhere(attempts) },
       data: { prRefreshedAt: new Date() },
     }));
   }
