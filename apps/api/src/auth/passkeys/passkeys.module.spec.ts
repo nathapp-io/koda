@@ -4,6 +4,8 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { GlobalStubsModule } from '../../common/test-helpers/global-stubs.module';
 import { PasskeyStore } from './passkey.store';
 import { PasskeyStoreModule } from './passkey-store.module';
+import { PASSKEY_CEREMONY } from './passkey-ceremony';
+import { SimpleWebAuthnCeremony } from './simple-webauthn.ceremony';
 import { PasskeysController } from './passkeys.controller';
 import { PasskeysModule } from './passkeys.module';
 
@@ -26,6 +28,7 @@ describe('passkey modules wiring', () => {
     const mod = await Test.createTestingModule({ imports: [GlobalStubsModule, PasskeysModule] }).compile();
     expect(mod.get(PasskeysController)).toBeInstanceOf(PasskeysController);
     expect(mod.get(PasskeyStore)).toBeInstanceOf(PasskeyStore);
+    expect(mod.get(PASSKEY_CEREMONY)).toBeInstanceOf(SimpleWebAuthnCeremony);
     await mod.close();
   });
 });
