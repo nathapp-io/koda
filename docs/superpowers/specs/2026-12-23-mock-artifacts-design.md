@@ -105,7 +105,7 @@ Anti-goals (a failure even if it works)
   could run it (SVG, sniffed HTML)" as an anti-goal. The web app reaches the API through the Nuxt proxy
   (`apps/web/server/api/[...].ts`) with httpOnly cookies, so anything under `/api/...` is same-origin with the
   session.
-- **One hostname per deployment**. No headless browser in the API or runner
+- **One hostname per deployment.** No headless browser in the API or runner
   images; Playwright exists only as a web dev dependency.
 - **Permissions are keys** (`thread.*`, `thread.workspace.*`), with seeded roles as data. Write actions record
   actor type and id, and approval as its own fields (permission and approval redesign, 2026-10-18).
