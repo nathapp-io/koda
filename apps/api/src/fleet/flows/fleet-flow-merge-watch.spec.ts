@@ -23,17 +23,17 @@ const specFile = (sha = 'blob-1'): ForgeFile => ({ sha, size: 12, content: Buffe
 
 const featureA = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-a', flowId: 'flow-1', position: 0, feature: 'a', specPath: SPEC_A,
-  dependsOn: [], state: 'READY', currentStep: null, prNumber: 31, ...over,
+  dependsOn: [], state: 'READY', currentStep: null, prNumber: 31, mockPaths: [], ...over,
 });
 
 const featureB = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-b', flowId: 'flow-1', position: 1, feature: 'b', specPath: SPEC_B,
-  dependsOn: [], state: 'READY', currentStep: null, prNumber: 32, ...over,
+  dependsOn: [], state: 'READY', currentStep: null, prNumber: 32, mockPaths: [], ...over,
 });
 
 const featureC = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-c', flowId: 'flow-1', position: 2, feature: 'c', specPath: SPEC_C,
-  dependsOn: ['a'], state: 'PENDING', currentStep: null, prNumber: null, ...over,
+  dependsOn: ['a'], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
 });
 
 /** A flow that waits for the merge of its first feature. */
@@ -42,7 +42,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   createdByType: 'USER', createdById: 'u1', branch: 'feat/a', specSha: SET_SHA, setSha: SET_SHA,
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'WAITING_MERGE', approvalMode: 'REQUEST', approverId: 'u1',
-  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, stopDetail: null,
+  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT,
   features: [featureA(), featureC()], ...over,
 });

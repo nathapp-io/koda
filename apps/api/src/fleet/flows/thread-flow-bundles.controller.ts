@@ -38,7 +38,7 @@ export class ThreadFlowBundlesController {
   @Requires('fleet.flow.create')
   @ApprovalGated()
   @ApiOperation({ summary: 'Start one already-approved flow per repository pin of a thread (fleet.flow.create)' })
-  @ApiBody({ schema: { type: 'object', required: ['repos', 'roles'], properties: { repos: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['repoId', 'specSha', 'costCapUsd'], properties: { repoId: { type: 'string' }, specSha: { type: 'string', minLength: 40, maxLength: 40, pattern: SPEC_SHA_PATTERN }, costCapUsd: { oneOf: [{ type: 'number' }, { type: 'string' }] } } } }, roles: { type: 'object', required: ['reviewer', 'supervisor'], properties: { reviewer: { type: 'string' }, supervisor: { type: 'string' } } } } } })
+  @ApiBody({ schema: { type: 'object', required: ['repos', 'roles'], properties: { repos: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', required: ['repoId', 'specSha', 'costCapUsd'], properties: { repoId: { type: 'string' }, specSha: { type: 'string', minLength: 40, maxLength: 40, pattern: SPEC_SHA_PATTERN }, costCapUsd: { oneOf: [{ type: 'number' }, { type: 'string' }] } } } }, roles: { type: 'object', required: ['reviewer', 'supervisor'], properties: { reviewer: { type: 'string' }, supervisor: { type: 'string' } } }, ackNoMock: { type: 'boolean' } } } })
   @ApiResponse({ status: 201, type: [FleetFlowDto], description: 'The flows the bundle started, in pin order' })
   @ApiResponse({ status: 202, description: 'Approval request for fleet.flow.start' })
   @ApiResponse({ status: 400, description: 'Invalid flow bundle input' })

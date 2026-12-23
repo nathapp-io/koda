@@ -27,6 +27,33 @@ describe('thread-worktree domain mapping (US-002)', () => {
     expect(mapThreadWorktree(row({ latestSpecUiImpact: stored }), null).latestSpecUiImpact).toBe(expected);
   });
 
+  describe('uiMockGap (mock-flow-checks)', () => {
+    const published = 'a'.repeat(64);
+    const spec = (over: Record<string, unknown> = {}) =>
+      row({ publishedSpecSha256: published, latestSpecSha256: published, latestSpecUiImpact: 'changes', ...over });
+
+    it('reads the latest draft\'s UI impact when it is the published spec', () => {
+      expect(mapThreadWorktree(spec(), null).uiMockGap).toBe('changes');
+      expect(mapThreadWorktree(spec({ latestSpecUiImpact: 'none' }), null).uiMockGap).toBeNull();
+    });
+
+    it('reads the looked-up impact of the published draft when a newer one exists', () => {
+      const newer = spec({ latestSpecSha256: 'b'.repeat(64), latestSpecUiImpact: 'changes' });
+
+      expect(mapThreadWorktree(newer, null, 'none').uiMockGap).toBeNull();
+      expect(mapThreadWorktree(newer, null, null).uiMockGap).toBe('undeclared');
+    });
+
+    it('is null once a mock is committed', () => {
+      expect(mapThreadWorktree(spec({ publishedMockSetSha256: 'c'.repeat(64) }), null).uiMockGap).toBeNull();
+    });
+
+    it('is null for a removed worktree and one with no published spec', () => {
+      expect(mapThreadWorktree(spec({ removedAt: new Date(0), removedReason: 'idle' }), null).uiMockGap).toBeNull();
+      expect(mapThreadWorktree(spec({ specPublished: false }), null).uiMockGap).toBeNull();
+    });
+  });
+
   it('names the repository owner/name and keeps every stored column', () => {
     expect(mapThreadWorktree(row(), null)).toEqual({
       id: 'tw1', threadId: 'T', repoId: 'R', repo: 'acme/app', feature: 'f', baseRef: 'trunk',
@@ -37,6 +64,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
+      uiMockGap: 'undeclared',
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -60,6 +88,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
+      uiMockGap: 'undeclared',
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -160,6 +189,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), latestSpecUiImpact: null, publishedSpecSha256: 'd'.repeat(64),
       prState: 'merged', removedAt: '2026-10-16T12:00:00.000Z', removedReason: 'pr_done', unpublished: false, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
+      uiMockGap: null,
       createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
     });
   });

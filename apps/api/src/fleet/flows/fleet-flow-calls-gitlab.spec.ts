@@ -26,7 +26,7 @@ const TARGET = { feature: 'app', specPath: SPEC_PATH, branch: BRANCH };
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'app', specPath: SPEC_PATH,
-  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
@@ -34,7 +34,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   createdByType: 'USER', createdById: 'u1', branch: BRANCH, specSha: EXPECTED_HEAD,
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'PRE_APPROVED', approverId: 'u1',
-  approvedAt: NOW, approvalRequestId: null, stopReason: null, stopDetail: null,
+  approvedAt: NOW, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: NOW, updatedAt: NOW, features: [feature()], ...over,
 });
 

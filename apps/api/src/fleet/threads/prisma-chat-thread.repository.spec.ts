@@ -1652,6 +1652,49 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(threads[0]?.worktrees.map((row) => row.mocksAhead)).toEqual([false, false]);
   });
 
+  it('mock-flow-checks: get() looks up the published draft only when a newer one exists, once', async () => {
+    const published = 'a'.repeat(64);
+    const rowOf = (over: Record<string, unknown>) => worktreeRow({
+      publishedSpecSha256: published, latestSpecSha256: published, latestSpecUiImpact: 'changes', ...over,
+    });
+    const specVersions = vi.fn(async () => [{ worktreeId: 'tw2', uiImpact: 'none' }]);
+    const worktrees: unknown[] = [rowOf({})];
+    const repo = repositoryOf({
+      chatThread: { findFirst: vi.fn(async () => threadRow({ worktrees })) },
+      fleetJob: { findFirst: vi.fn(async () => null) },
+      threadSpecVersion: { findMany: specVersions },
+      $queryRaw: vi.fn(async () => []),
+    });
+
+    await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+    expect(specVersions).not.toHaveBeenCalled();
+
+    worktrees.push(rowOf({ id: 'tw2', repoId: 'R2', latestSpecSha256: 'b'.repeat(64) }));
+    const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+
+    expect(specVersions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { OR: [{ worktreeId: 'tw2', sha256: published }] },
+    }));
+    expect(thread?.worktrees.map((row) => row.uiMockGap)).toEqual(['changes', null]);
+  });
+
+  it.each([
+    ['the committed set is still the current one', ['inbox-empty', 'inbox'], ['inbox', 'inbox-empty']],
+    ['the set changed since the publish', ['inbox'], []],
+  ])('mock-flow-checks: committedMockSlugs when %s', async (_name, publishedSlugs, expected) => {
+    const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
+    const approved = ['inbox', 'inbox-empty'].map((slug) => ({ ...mock, id: slug, slug }));
+    const repo = repositoryOf({
+      threadWorktree: { findMany: vi.fn(async () => [{
+        repoId: 'R', latestSpecUiImpact: null,
+        publishedMockSetSha256: mockSetOf(approved.filter((each) => publishedSlugs.includes(each.slug))).sha256,
+      }]) },
+      $queryRaw: vi.fn(async () => approved),
+    });
+
+    await expect(repo.committedMockSlugs('T', 'R')).resolves.toEqual(expected);
+  });
+
   it('lockRepo takes the repository row lock, so two feature claims serialize', async () => {
     const queryRaw = vi.fn(async () => []);
     const repo = repositoryOf({ $queryRaw: queryRaw });

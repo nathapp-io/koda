@@ -43,12 +43,12 @@ vi.mock('./flow-step-dispatch', async (importOriginal) => {
 
 const featureA = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-a', flowId: 'flow-1', position: 0, feature: 'a', specPath: SPEC_A,
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
 });
 
 const featureB = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-b', flowId: 'flow-1', position: 1, feature: 'b', specPath: SPEC_B,
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
@@ -57,7 +57,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   setSha: 'a'.repeat(40),
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1',
-  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, stopDetail: null,
+  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT,
   features: [featureA(), featureB()], ...over,
 });

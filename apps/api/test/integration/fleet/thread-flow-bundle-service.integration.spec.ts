@@ -56,7 +56,7 @@ integration('FleetFlowBundleService.start', () => {
     { repoId: r2, specSha: SHA_R2, costCapUsd: '5' },
   ];
   const input = (threadId: string, repos: FlowBundlePin[]): FlowBundleInput => ({
-    projectId: world.projectId, threadId, repos, roles: ROLES,
+    projectId: world.projectId, threadId, repos, roles: ROLES, ackNoMock: false,
   });
   const start = (
     threadId: string,

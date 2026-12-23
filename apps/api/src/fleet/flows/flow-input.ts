@@ -12,6 +12,8 @@ export interface NormalizedFlowInput {
   remoteUrl?: string;
   branch?: string;
   specSha?: string;
+  /** mock-flow-checks, thread entry only: the caller saw the missing-mock notice and started anyway. */
+  ackNoMock?: boolean;
 }
 
 export interface NormalizedNaxFlowInput extends NormalizedFlowInput {
@@ -60,6 +62,12 @@ export function parseFlowRoles(
   return { reviewer: roles.reviewer, supervisor: roles.supervisor };
 }
 
+/** mock-flow-checks: an optional boolean a thread start carries; only `true` acknowledges. */
+export function parseAckNoMock(value: unknown, fail: (property: string) => never): boolean {
+  if (value !== undefined && typeof value !== 'boolean') fail('ackNoMock');
+  return value === true;
+}
+
 /** Validate the fields shared by spec and handoff create bodies. */
 export function parseFlowCommonInput(body: Record<string, unknown>, requireRemote = false): NormalizedFlowCommonInput {
   const roles = parseFlowRoles(body.roles, fail);
@@ -101,6 +109,7 @@ export function parseFlowInput(body: unknown, entry: FlowEntry): NormalizedFlowI
 
   const common = parseFlowCommonInput(body, entry === 'NAX');
   const normalized: NormalizedFlowInput = { features, ...common };
+  if (entry === 'THREAD') normalized.ackNoMock = parseAckNoMock(body.ackNoMock, fail);
   if (entry === 'NAX') {
     const collisionIndex = features.findIndex((feature, index) => index > 0 && common.branch === `feat/${feature.feature}`);
     if (collisionIndex !== -1) fail(`features.${collisionIndex}.feature`);

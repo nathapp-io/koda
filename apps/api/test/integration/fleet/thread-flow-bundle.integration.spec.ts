@@ -8,6 +8,7 @@ import { ApprovalRequestQueries } from '../../../src/approvals/approval-request.
 import { startFlowTool } from '../../../src/fleet/assistant/tools/start-flow-tool';
 import type { ToolContext } from '../../../src/fleet/assistant/assistant-tool.types';
 import { FleetFlowBundleService } from '../../../src/fleet/flows/fleet-flow-bundle.service';
+import { mockSetOf } from '../../../src/fleet/mocks/mock-set';
 import { FleetReposService } from '../../../src/fleet/repos/fleet-repos.service';
 import { ThreadsService } from '../../../src/fleet/threads/threads.service';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
@@ -265,5 +266,94 @@ describeDb('POST /projects/:slug/threads/:id/flow-bundles', () => {
     refusal(response, 'fleet.flows.bundleStale.409', { repoId: r2 });
     expect(await flowRows(threadId)).toEqual([]);
     expect(await db.fleetFlowFeature.count()).toBe(0);
+  });
+
+  describe('mock-flow-checks: the notice recorded at start', () => {
+    const SPEC_SHA256 = 'a'.repeat(64);
+    /** r1 changes UI with no mock; r2 declares no UI change. */
+    const uiThread = async (): Promise<string> => {
+      const threadId = await projectThread();
+      const mark = (repoId: string, latestSpecUiImpact: string) => db.threadWorktree.update({
+        where: { threadId_repoId: { threadId, repoId } },
+        data: { publishedSpecSha256: SPEC_SHA256, latestSpecSha256: SPEC_SHA256, latestSpecUiImpact },
+      });
+      await mark(r1, 'changes');
+      await mark(r2, 'none');
+      return threadId;
+    };
+    const records = async (threadId: string) => (await db.fleetFlow.findMany({
+      where: { threadId }, include: { features: true }, orderBy: { repoId: 'asc' },
+    })).map((flow) => ({
+      repoId: flow.repoId, uiMockGap: flow.uiMockGap, uiMockGapAcked: flow.uiMockGapAcked,
+      mockPaths: flow.features.flatMap((feature) => feature.mockPaths),
+    }));
+    const expected = (acked: boolean) => [
+      { repoId: r1, uiMockGap: 'changes', uiMockGapAcked: acked, mockPaths: [] },
+      { repoId: r2, uiMockGap: null, uiMockGapAcked: false, mockPaths: [] },
+    ];
+
+    it('starts both flows and records the gap on the one that has it', async () => {
+      const threadId = await uiThread();
+
+      const response = await post(threadId, world.tokens.root).expect(201);
+
+      expect(data<FleetFlowDto[]>(response).map((flow) => flow.uiMockGap)).toEqual(['changes', null]);
+      expect(await records(threadId)).toEqual(expected(false));
+    });
+
+    it('records the same values for a start held by approval and decided later', async () => {
+      const threadId = await uiThread();
+      const pending = data<{ id: string }>(await post(threadId, agent.apiKey, body({ ackNoMock: true })).expect(202));
+
+      await request(app.getHttpServer()).post(`/api/approvals/${pending.id}/decisions`)
+        .set({ Authorization: `Bearer ${world.tokens.root}` }).send({ decision: 'approve' }).expect(200);
+
+      expect(await records(threadId)).toEqual(expected(true));
+    });
+
+    it('reads the published draft\'s impact when a newer draft exists', async () => {
+      const threadId = await uiThread();
+      const worktree = await db.threadWorktree.update({
+        where: { threadId_repoId: { threadId, repoId: r1 } },
+        data: { latestSpecSha256: 'b'.repeat(64), latestSpecUiImpact: 'changes' },
+      });
+      await db.threadSpecVersion.create({ data: {
+        worktreeId: worktree.id, version: 1, content: 'spec', sha256: SPEC_SHA256, bytes: 4, uiImpact: 'none',
+      } });
+
+      await post(threadId, world.tokens.root).expect(201);
+
+      expect((await records(threadId)).map((flow) => flow.uiMockGap)).toEqual([null, null]);
+    });
+
+    it('names the committed mocks of a worktree, and records no gap for it', async () => {
+      const threadId = await uiThread();
+      const mock = { slug: 'inbox', version: 1, sha256: 'c'.repeat(64), bytes: 10 };
+      const created = await db.mock.create({ data: {
+        projectId: world.projectId, threadId, slug: mock.slug, title: 'Inbox', latestVersion: 1, approvedVersion: 1,
+        targetRepoIds: [r1], createdByType: 'USER', createdById: world.ids.root,
+        versions: { create: { version: 1, sha256: mock.sha256, bytes: mock.bytes, storageKey: `mocks/${threadId}/inbox/1`, createdByType: 'USER', createdById: world.ids.root } },
+      } });
+      await db.threadWorktree.update({
+        where: { threadId_repoId: { threadId, repoId: r1 } },
+        data: { publishedMockSetSha256: mockSetOf([{ id: created.id, ...mock }]).sha256 },
+      });
+
+      await post(threadId, world.tokens.root, body({ ackNoMock: true })).expect(201);
+
+      expect(await records(threadId)).toEqual([
+        { repoId: r1, uiMockGap: null, uiMockGapAcked: false, mockPaths: [`.nax/features/${FEATURE_R1}/mocks/inbox.html`] },
+        { repoId: r2, uiMockGap: null, uiMockGapAcked: false, mockPaths: [] },
+      ]);
+    });
+
+    it('refuses a non-boolean acknowledgement', async () => {
+      const threadId = await uiThread();
+
+      const response = await post(threadId, world.tokens.root, body({ ackNoMock: 'yes' })).expect(400);
+
+      refusal(response, 'fleet.flowBundleInput.-2', { reason: 'ackNoMock' });
+      expect(await flowRows(threadId)).toEqual([]);
+    });
   });
 });

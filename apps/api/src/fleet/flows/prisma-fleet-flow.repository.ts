@@ -29,7 +29,7 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
     return (client as Record<string, unknown>).fleetFlow as PrismaModelDelegate<FleetFlowRow, string>;
   }
   protected toDomain(row: FleetFlowRow & { features?: FleetFlowFeatureReadRow[] }): FleetFlowRecord {
-    return { ...row, costCapUsd: row.costCapUsd.toFixed(4), spentUsd: row.spentUsd.toFixed(4), entry: row.entry as FleetFlowRecord['entry'], createdByType: row.createdByType as FleetFlowRecord['createdByType'], state: row.state as FleetFlowRecord['state'], approvalMode: row.approvalMode as FleetFlowRecord['approvalMode'], features: [...(row.features ?? [])].sort((a, b) => a.position - b.position).map((feature) => this.toFeature(feature)) };
+    return { ...row, costCapUsd: row.costCapUsd.toFixed(4), spentUsd: row.spentUsd.toFixed(4), entry: row.entry as FleetFlowRecord['entry'], createdByType: row.createdByType as FleetFlowRecord['createdByType'], state: row.state as FleetFlowRecord['state'], approvalMode: row.approvalMode as FleetFlowRecord['approvalMode'], uiMockGap: row.uiMockGap as FleetFlowRecord['uiMockGap'], features: [...(row.features ?? [])].sort((a, b) => a.position - b.position).map((feature) => this.toFeature(feature)) };
   }
   /** The questions and the answers are JSON columns: an array when the column holds one, null when it is empty. */
   private toFeature(row: FleetFlowFeatureReadRow): FleetFlowFeatureRecord {
@@ -46,8 +46,9 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
       setSha: data.specSha,
       pinnedRunnerId: data.pinnedRunnerId ?? null, reviewerRole: data.reviewerRole, supervisorRole: data.supervisorRole,
       costCapUsd: data.costCapUsd, approvalMode: data.approvalMode ?? null,
-      features: { create: data.features.map(({ feature, specPath, dependsOn }, position) => ({
-        position, feature, specPath: posix.normalize(specPath), dependsOn, state: 'PENDING',
+      uiMockGap: data.uiMockGap, uiMockGapAcked: data.uiMockGapAcked,
+      features: { create: data.features.map(({ feature, specPath, dependsOn, mockPaths }, position) => ({
+        position, feature, specPath: posix.normalize(specPath), dependsOn, mockPaths, state: 'PENDING',
         // US-003: the handoff record belongs to the flow's first feature; the read omits it again.
         ...(position === 0 && data.handoff
           ? { handoff: true, handoffRecord: data.handoff.record as unknown as Prisma.InputJsonValue }

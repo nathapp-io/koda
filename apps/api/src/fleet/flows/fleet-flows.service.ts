@@ -22,6 +22,7 @@ import {
   type FleetFlowRecord,
   type IFleetFlowRepository,
 } from './domain/fleet-flow.domain';
+import { flowMockPath, type UiMockGap } from './flow-mock-gap';
 import type { FlowAnswersInput } from './flow-answers';
 import type { NormalizedFlowFeature } from './flow-input';
 
@@ -53,12 +54,23 @@ export interface CreateFlowInput {
    * to the repository — the feature inputs never carry the record itself.
    */
   handoff?: { record: HandoffRecordFile[] };
+  /** mock-flow-checks, thread entry: the caller saw the missing-mock notice and started anyway. */
+  ackNoMock?: boolean;
 }
 
 /** The route's own facts: the project it resolved, and a clock a test can pin. */
 export interface CreateFlowContext { projectId: string; now?: Date }
 
 export interface CreatedFlow { flow: FleetFlowRecord; approvalRequestId: string | null }
+
+/** mock-flow-checks: the mock facts of the thread worktree a flow starts on, read when the flow is created. */
+export interface FlowWorktreeMocks {
+  gap: UiMockGap | null;
+  /** The feature the worktree's mocks are committed under. */
+  feature: string;
+  /** The committed mocks, empty when the set changed since the publish. */
+  slugs: readonly string[];
+}
 
 /** The branch, sha and runner a flow pins: everything an insert needs that the route did not supply. */
 export interface ResolvedFlowTarget {
@@ -68,6 +80,8 @@ export interface ResolvedFlowTarget {
   branch: string;
   specSha: string;
   pinnedRunnerId: string | null;
+  /** Null for a flow that does not start from a thread. */
+  mocks: FlowWorktreeMocks | null;
 }
 
 /** A flow target plus the tick that may start it without an approval. */
@@ -295,6 +309,7 @@ export class FleetFlowsService {
 
   /** The insert both create paths share: the flow and its features, PENDING and unapproved. */
   private insertFlow(target: ResolvedFlowTarget, input: CreateFlowInput, creator: FlowCreator): Promise<FleetFlowRecord> {
+    const uiMockGap = target.mocks?.gap ?? null;
     return this.flows.create({
       projectId: target.projectId,
       repoId: target.repoId,
@@ -309,7 +324,9 @@ export class FleetFlowsService {
       supervisorRole: input.roles.supervisor,
       costCapUsd: input.costCapUsd,
       approvalMode: null,
-      features: input.features,
+      uiMockGap,
+      uiMockGapAcked: uiMockGap !== null && input.ackNoMock === true,
+      features: input.features.map((feature) => ({ ...feature, mockPaths: mockPathsOf(target.mocks, feature.feature) })),
       // The handoff record travels with the flow, never with a feature input.
       ...(input.handoff ? { handoff: input.handoff } : {}),
     });
@@ -373,9 +390,10 @@ export class FleetFlowsService {
     const live = await this.flows.findLiveForThread(thread.id);
     if (live) throw new ConflictAppException({ flowId: live.id }, 'fleet.flows.threadBusy');
     // `lockForFlow` already refused a PROJECT or WORKSPACE thread; this only widens the fields to non-null.
-    const { repoId, feature } = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
+    const { repoId, feature, uiMockGap } = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
 
     return {
+      mocks: { gap: uiMockGap, feature, slugs: await this.threads.committedMockSlugs(thread.id, repoId) },
       projectId: thread.projectId,
       repoId,
       threadId: thread.id,
@@ -414,9 +432,16 @@ export class FleetFlowsService {
       branch: input.branch,
       specSha: input.specSha,
       pinnedRunnerId: null,
+      mocks: null,
       tick: null,
     };
   }
+}
+
+/** The committed mocks a feature can name, sorted: only the feature whose directory holds them. */
+function mockPathsOf(mocks: FlowWorktreeMocks | null, feature: string): string[] {
+  if (mocks === null || mocks.feature !== feature) return [];
+  return mocks.slugs.map((slug) => flowMockPath(feature, slug)).sort();
 }
 
 /**

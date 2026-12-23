@@ -75,6 +75,10 @@ export class ThreadWorktreeDto {
     description: 'Why the last publish left the mocks out; null unless the skipped set is still the current one',
   }) mockSkipReason: string | null;
   @ApiProperty({
+    nullable: true, type: String, enum: ['changes', 'undeclared'],
+    description: 'The notice before a flow start: the published spec changes UI (`changes`) or does not say (`undeclared`) and no mock is committed; null when there is none',
+  }) uiMockGap: 'changes' | 'undeclared' | null;
+  @ApiProperty({
     nullable: true, type: String,
     description: 'When the runner reported this worktree removed, as an ISO instant; null while it is live (worktree-cleanup US-004)',
   }) removedAt: string | null;

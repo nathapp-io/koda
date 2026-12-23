@@ -13,7 +13,7 @@ import {
 } from './fleet-flow-bundle.service';
 import type { FlowBundleApproval, FlowCreator } from './fleet-flows.service';
 import { flowBundleDetails } from './fleet-flow-bundle-details';
-import { isValidCostCapUsd, parseFlowRoles } from './flow-input';
+import { isValidCostCapUsd, parseAckNoMock, parseFlowRoles } from './flow-input';
 
 /** The route variant of the thread bundle write, under the `fleet.flow.start` key it asks for. */
 export const THREAD_FLOW_BUNDLE_VARIANT = 'rest:fleet-thread-flow.bundle';
@@ -27,6 +27,8 @@ const SPEC_SHA_RE = /^[a-f0-9]{40}$/;
 export interface NormalizedFlowBundleInput {
   repos: FlowBundlePin[];
   roles: { reviewer: string; supervisor: string };
+  /** mock-flow-checks: the caller saw the missing-mock notice and started anyway. */
+  ackNoMock: boolean;
 }
 
 /** The route's own input: the project and thread the route resolved, and the parsed body. */
@@ -73,7 +75,7 @@ export function parseFlowBundleInput(body: unknown): NormalizedFlowBundleInput {
     return { repoId, specSha: item.specSha, costCapUsd: String(item.costCapUsd) };
   });
 
-  return { repos: pins, roles: parseFlowRoles(body.roles, fail) };
+  return { repos: pins, roles: parseFlowRoles(body.roles, fail), ackNoMock: parseAckNoMock(body.ackNoMock, fail) };
 }
 
 /**
@@ -120,7 +122,10 @@ export class FleetFlowBundleCommand implements ApprovalCommand<FlowBundleRouteIn
     const context = currentContext();
     if (context === undefined) throw new Error('fleet flow bundle execution needs an action context');
     return this.bundle.start(
-      { projectId: input.projectId, threadId: input.threadId, repos: input.body.repos, roles: input.body.roles },
+      {
+        projectId: input.projectId, threadId: input.threadId,
+        repos: input.body.repos, roles: input.body.roles, ackNoMock: input.body.ackNoMock,
+      },
       creatorOf(context),
       approvalOf(context),
     );

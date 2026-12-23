@@ -486,6 +486,11 @@ export interface ChatThreadRepository {
    */
   listWorktrees(threadId: string): Promise<ThreadWorktreeRecord[]>;
   /**
+   * mock-flow-checks: the slugs of the mocks committed into the live worktree of `repoId`, when its current set is
+   * still the published one; empty otherwise.
+   */
+  committedMockSlugs(threadId: string, repoId: string): Promise<string[]>;
+  /**
    * thread-grow-in-place US-009: the two fields the runner's open-worktree route judges the thread by — its kind
    * (only a PROJECT thread opens worktrees) and whether it is still ACTIVE (an archived thread opens none). Null
    * when the thread row is gone. A kind the column does not know reads as REPO, as every other read maps it.

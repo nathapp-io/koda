@@ -3,6 +3,7 @@ import type { IPageResult } from '@nathapp/nestjs-data';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
 import type { FleetFlowState } from '../flow-states';
 import type { FlowAnswer, FlowQuestion } from '../flow-calls';
+import type { UiMockGap } from '../flow-mock-gap';
 
 export const FLEET_FLOW_REPOSITORY = Symbol('FLEET_FLOW_REPOSITORY');
 
@@ -40,6 +41,8 @@ export interface FleetFlowFeatureRecord {
    * flow: the repository omits it, so only the RUN dispatch reads it (`findHandoffRecord`).
    */
   handoff?: boolean;
+  /** mock-flow-checks: the mock files committed for this feature when the flow was created. */
+  mockPaths: string[];
 }
 
 export interface FleetFlowRecord {
@@ -66,6 +69,9 @@ export interface FleetFlowRecord {
   stopReason: string | null;
   stopDetail?: string | null;
   ticketId?: string | null;
+  /** mock-flow-checks: the missing-mock notice that applied when the flow was created, and whether it was sent. */
+  uiMockGap: UiMockGap | null;
+  uiMockGapAcked: boolean;
   endedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -86,7 +92,9 @@ export interface CreateFleetFlow {
   supervisorRole: string;
   costCapUsd: string;
   approvalMode?: FleetFlowApprovalMode | null;
-  features: Array<Pick<FleetFlowFeatureRecord, 'feature' | 'specPath' | 'dependsOn'>>;
+  uiMockGap: UiMockGap | null;
+  uiMockGapAcked: boolean;
+  features: Array<Pick<FleetFlowFeatureRecord, 'feature' | 'specPath' | 'dependsOn' | 'mockPaths'>>;
   /**
    * US-003: the record a handoff flow carries. The repository writes it onto the flow's first
    * feature (`handoff: true`); the feature inputs never carry it.

@@ -19,6 +19,8 @@ export interface FlowBundleInput {
   threadId: string;
   repos: FlowBundlePin[];
   roles: { reviewer: string; supervisor: string };
+  /** mock-flow-checks: recorded on each flow that starts with a missing-mock gap; never required. */
+  ackNoMock: boolean;
 }
 
 export interface StartedFlowBundle {
@@ -72,7 +74,9 @@ export class FleetFlowBundleService {
 
         // `lockForFlow` already refused a repository the thread has no worktree for; this reads the
         // checkout's own feature and spec path for the flow it starts.
-        const { repoId, feature, specPath } = resolveThreadWorktree(thread.worktrees, pin.repoId);
+        const { repoId, feature, specPath, uiMockGap } = resolveThreadWorktree(thread.worktrees, pin.repoId);
+        // Read here, when the flow is created: a mock may have been committed while the request was held.
+        const slugs = await this.threads.committedMockSlugs(thread.id, repoId);
         flows.push(await this.threadFlows.createApproved({
           projectId: thread.projectId,
           repoId,
@@ -80,6 +84,7 @@ export class FleetFlowBundleService {
           branch: `feat/${feature}`,
           specSha: pin.specSha,
           pinnedRunnerId: thread.runnerId,
+          mocks: { gap: uiMockGap, feature, slugs },
         }, {
           entry: 'THREAD',
           // One feature per flow, the checkout's own spec: a bundle has no shared cap and no
@@ -87,6 +92,7 @@ export class FleetFlowBundleService {
           features: [{ feature, specPath, dependsOn: [] }],
           roles: input.roles,
           costCapUsd: pin.costCapUsd,
+          ackNoMock: input.ackNoMock,
         }, creator, approval));
       }
       return { flows };

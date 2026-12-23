@@ -54,6 +54,8 @@ describeDb('fleet flow features migration (PG)', () => {
     // (`handoff`, `handoffRecord`), so apply their migration before the client read below; the
     // assertions still cover only what the features migration writes.
     await applyMigration(scratch.db, '20261217090000_fleet_flow_handoff');
+    // And the flow mock gap scalars (`uiMockGap`, `uiMockGapAcked`, `mockPaths`) the client selects.
+    await applyMigration(scratch.db, '20270210090000_flow_mock_gap');
   }, 120_000);
 
   afterAll(async () => {

@@ -8,14 +8,14 @@ import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 const NOW = new Date('2026-11-17T12:30:00.000Z');
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'app', specPath: '.nax/features/app/spec.md',
-  dependsOn: [], state: 'READY', currentStep: null, prNumber: 12, ...over,
+  dependsOn: [], state: 'READY', currentStep: null, prNumber: 12, mockPaths: [], ...over,
 });
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX',
   createdByType: 'USER', createdById: 'u1', branch: 'feat/app', specSha: 'spec-sha', setSha: 'spec-sha',
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'WAITING_MERGE', approvalMode: 'REQUEST', approverId: 'u1',
-  approvedAt: NOW, approvalRequestId: null, stopReason: null, stopDetail: null, endedAt: null,
+  approvedAt: NOW, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null, endedAt: null,
   createdAt: NOW, updatedAt: NOW, features: [feature(), feature({ id: 'feature-2', position: 1, feature: 'next', state: 'PENDING', prNumber: null, dependsOn: ['app'] })], ...over,
 });
 

@@ -3,6 +3,7 @@ import { currentContext } from '../../../action-context/action-context';
 import type { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
 import { isValidCostCapUsd, parseFlowRoles } from '../../flows/flow-input';
 import type { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
+import { UI_MOCK_GAP_SENTENCE, type UiMockGap } from '../../flows/flow-mock-gap';
 import { flowBundleDetails } from '../../flows/fleet-flow-bundle-details';
 import type { FleetReposService } from '../../repos/fleet-repos.service';
 import type { FlowCreator } from '../../flows/fleet-flows.service';
@@ -143,14 +144,17 @@ export function startFlowTool(
             threadId: thread.id,
             repos: proposal.repos.map(pin => ({ ...pin })),
             roles: proposal.roles,
+            // An agent is told about a missing mock (below); it does not acknowledge it.
+            ackNoMock: false,
           },
           creatorOf(ctx),
           { approverId, requestId },
         );
-        const names = proposal.repos
-          .map(pin => covered.find(({ worktree }) => worktree.repoId === pin.repoId)?.worktree.repo ?? pin.repoId)
-          .join(', ');
-        return `started ${started.flows.length} flows: ${names}`;
+        const nameOf = (repoId: string): string =>
+          covered.find(({ worktree }) => worktree.repoId === repoId)?.worktree.repo ?? repoId;
+        const names = proposal.repos.map(pin => nameOf(pin.repoId)).join(', ');
+        const notices = started.flows.flatMap(flow => noticeLines(nameOf(flow.repoId), flow.uiMockGap));
+        return [`started ${started.flows.length} flows: ${names}`, ...notices].join('\n');
       } catch (error) {
         const refusal = flowRefusal(error);
         if (refusal === null) throw error;
@@ -269,7 +273,15 @@ async function assertNotBusy(bundle: FleetFlowBundleService, threadId: string, c
   throw new ToolInputError('busy', worktree?.repo ?? worktree?.repoId);
 }
 
-/** The card: one line per repository, the reviewer and supervisor roles, and the total of the caps. */
+/** The missing-mock notice of one repository, as a line; none without a gap. */
+function noticeLines(name: string, gap: UiMockGap | null): string[] {
+  return gap ? [`${name}: ${UI_MOCK_GAP_SENTENCE[gap]}`] : [];
+}
+
+/**
+ * The card: one line per repository, the reviewer and supervisor roles, the total of the caps, and a notice for each
+ * repository that starts without a mock it may need.
+ */
 function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }): string {
   const lines = covered.map(({ worktree, capUnits }) =>
     `${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
@@ -277,6 +289,7 @@ function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervi
   const total = covered.reduce((sum, entry) => sum + entry.capUnits, 0);
   lines.push(`roles reviewer ${roles.reviewer} supervisor ${roles.supervisor}`);
   lines.push(`total $${usdString(total)}`);
+  lines.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
   return lines.join('\n');
 }
 

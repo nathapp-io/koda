@@ -37,6 +37,7 @@ interface WorktreeOptions {
   lastWrite?: ThreadWorktreeRecord['lastWrite'];
   /** worktree-cleanup US-004: an ISO removal instant, so the row is excluded from every cover. */
   removedAt?: string | null;
+  uiMockGap?: ThreadWorktreeRecord['uiMockGap'];
 }
 
 /** One worktree of the thread: published with a matching spec hash unless the caller says otherwise. */
@@ -72,6 +73,7 @@ function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
     removedAt: options.removedAt ?? null,
     removedReason: options.removedAt === undefined || options.removedAt === null ? null : 'pr_done',
     unpublished: false, mocksAhead: false, mockSkipReason: null,
+    uiMockGap: options.uiMockGap ?? null,
     createdAt: new Date('2026-12-18T09:00:00.000Z'),
     updatedAt: new Date('2026-12-18T09:00:00.000Z'),
   };
@@ -619,5 +621,46 @@ describe('koda_start_flow refusal details and card (#679, #681)', () => {
 
     await expect(tool.details?.({ projectId: 'p-web', threadId: 't1', args: {} })).resolves.toBeNull();
     await expect(tool.details?.({ projectId: 'p-web', threadId: 't1', proposal: { repos: [] } })).resolves.toBeNull();
+  });
+});
+
+describe('koda_start_flow mock notice (mock-flow-checks)', () => {
+  const gapThread = () => threadOf({
+    worktrees: [
+      worktree({ repoId: 'r1', repo: 'acme/app', feature: 'add-auth', uiMockGap: 'changes' }),
+      worktree({
+        repoId: 'r2', repo: 'acme/lib', feature: 'add-cache', publishedSha: SHA_LIB, publishedSpecSha256: SPEC_HASH_LIB,
+        uiMockGap: 'undeclared',
+      }),
+    ],
+  });
+  const APP = 'acme/app: This spec changes UI and has no approved mock.';
+  const LIB = 'acme/lib: This spec does not say whether it changes UI, and has no approved mock.';
+
+  it('adds one sentence per repository with a gap to the card', async () => {
+    const { tool, context } = harness({ thread: gapThread() });
+
+    const text = await previewOf(tool, context, {});
+
+    expect(text.split('\n')).toEqual(expect.arrayContaining([APP, LIB]));
+  });
+
+  it('adds no sentence without a gap', async () => {
+    const { tool, context } = harness();
+
+    expect(await previewOf(tool, context, {})).not.toContain('mock');
+  });
+
+  it('starts without acknowledging, and says which created flows have a gap', async () => {
+    const { tool, context, start } = harness({
+      thread: gapThread(),
+      started: { flows: [{ id: 'flow-1', repoId: 'r1', uiMockGap: 'changes' }, { id: 'flow-2', repoId: 'r2', uiMockGap: null }] },
+    });
+    const proposal = await proposalOf(tool, context, {});
+
+    const result = await insideApproval(() => tool.execute(context, {}, proposal));
+
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ ackNoMock: false }), expect.anything(), expect.anything());
+    expect(result).toBe(`started 2 flows: acme/app, acme/lib\n${APP}`);
   });
 });

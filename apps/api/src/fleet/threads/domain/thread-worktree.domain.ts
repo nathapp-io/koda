@@ -1,6 +1,7 @@
 import type { Prisma } from '../../../generated/prisma/client';
 import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { WorktreeRemovalReason } from '../../common/protocol';
+import { mockCommitted, uiMockGapOf, type UiMockGap } from '../../flows/flow-mock-gap';
 import { mocksAhead } from '../../mocks/mock-set';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
 import { toSpecUiImpact, type SpecUiImpact } from './spec-ui-impact';
@@ -81,6 +82,8 @@ export interface ThreadWorktreeRecord {
    * already the published one.
    */
   mockSkipReason: string | null;
+  /** mock-flow-checks: the published spec may change UI and no mock is committed; null when there is no notice. */
+  uiMockGap: UiMockGap | null;
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;
   updatedAt: Date;
@@ -156,11 +159,38 @@ export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields, curre
     || (currentMockSet !== null && mocksAhead(currentMockSet, row));
 }
 
+/** The columns that say which spec was published and which draft is newest. */
+type PublishedSpecFields = Pick<
+  ThreadWorktreeRow,
+  'specPublished' | 'publishedSpecSha256' | 'latestSpecSha256' | 'removedAt'
+>;
+
+/**
+ * mock-flow-checks: whether the published spec's UI impact is on a stored draft other than the newest one, so the
+ * worktree columns cannot answer it and the caller has to look that draft up.
+ */
+export function needsPublishedSpecLookup(row: PublishedSpecFields): boolean {
+  return !row.removedAt && row.specPublished
+    && (row.publishedSpecSha256 ?? null) !== null && row.publishedSpecSha256 !== row.latestSpecSha256;
+}
+
+/** mock-flow-checks: the notice for a flow started on this worktree now; null without a published spec. */
+function uiMockGapFor(row: ThreadWorktreeRow, lookedUp: SpecUiImpact | null): UiMockGap | null {
+  if (row.removedAt || !row.specPublished) return null;
+  const sha = row.publishedSpecSha256 ?? null;
+  const uiImpact = sha !== null && sha === row.latestSpecSha256 ? toSpecUiImpact(row.latestSpecUiImpact) : lookedUp;
+  return uiMockGapOf({ uiImpact, mockCommitted: mockCommitted(row) });
+}
+
 /**
  * One stored worktree as the API answers it. Synchronous by design: every thread read loads its worktrees in the
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
-export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string | null): ThreadWorktreeRecord {
+export function mapThreadWorktree(
+  row: ThreadWorktreeRow,
+  currentMockSet: string | null,
+  publishedUiImpact: SpecUiImpact | null = null,
+): ThreadWorktreeRecord {
   const {
     repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason,
     specRefusalReason: storedSpecRefusalReason, specRefusalBytes: storedSpecRefusalBytes,
@@ -196,6 +226,7 @@ export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string
     mockSkipReason: removedAt === null && currentMockSet !== null && mockSkipSetSha256 === currentMockSet
       && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256: null })
       ? mockSkipReason : null,
+    uiMockGap: uiMockGapFor(row, publishedUiImpact),
   };
 }
 

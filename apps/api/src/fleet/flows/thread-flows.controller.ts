@@ -25,7 +25,7 @@ export class ThreadFlowsController {
   @Requires('fleet.flow.create')
   @ApprovalGated()
   @ApiOperation({ summary: 'Create a fleet flow from a published repository thread (fleet.flow.create)' })
-  @ApiBody({ schema: { type: 'object', required: ['features', 'roles', 'costCapUsd'], properties: { features: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', required: ['feature', 'specPath'], properties: { feature: { type: 'string' }, specPath: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } } } }, roles: { type: 'object', required: ['reviewer', 'supervisor'], properties: { reviewer: { type: 'string' }, supervisor: { type: 'string' } } }, costCapUsd: { oneOf: [{ type: 'number' }, { type: 'string' }] } } } })
+  @ApiBody({ schema: { type: 'object', required: ['features', 'roles', 'costCapUsd'], properties: { features: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', required: ['feature', 'specPath'], properties: { feature: { type: 'string' }, specPath: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } } } }, roles: { type: 'object', required: ['reviewer', 'supervisor'], properties: { reviewer: { type: 'string' }, supervisor: { type: 'string' } } }, costCapUsd: { oneOf: [{ type: 'number' }, { type: 'string' }] }, ackNoMock: { type: 'boolean' } } } })
   @ApiResponse({ status: 201, type: FleetFlowDto })
   @ApiResponse({ status: 202, description: 'Approval request for fleet.flow.create' })
   @ApiResponse({ status: 400, description: 'Invalid flow input' })

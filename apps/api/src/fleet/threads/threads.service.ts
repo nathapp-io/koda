@@ -175,6 +175,11 @@ export class ThreadsService {
     return { ...thread, publishedSha: worktree.publishedSha };
   }
 
+  /** mock-flow-checks: the mocks a flow started on this worktree can name (`ChatThreadRepository`). */
+  committedMockSlugs(threadId: string, repoId: string): Promise<string[]> {
+    return this.threads.committedMockSlugs(threadId, repoId);
+  }
+
   setPreApproval(projectId: string, threadId: string, userId: string, costCapUsd: string): Promise<ChatThreadRecord> {
     const preApproval: ThreadPreApproval = { userId, at: new Date().toISOString(), costCapUsd };
     return this.threads.setPreApproval(projectId, threadId, preApproval);
