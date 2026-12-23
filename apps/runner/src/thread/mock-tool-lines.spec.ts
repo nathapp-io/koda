@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { isMockReadTool, isMockWriteTool, isUnidentifiedCall, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
+import {
+  isMockReadTool, isMockWriteTool, isUnidentifiedCall, mockToolFromInput, OMITTED_UNIDENTIFIED, redactMockToolInput,
+  redactMockToolResult, TRUSTED_TOOL_NAMES, withheldResultMarker,
+} from './mock-tool-lines';
+import { buildProjectThreadTools, buildThreadTools } from './tools';
+import type { ThreadToolContext } from './tools/types';
 
 describe('mock tool lines', () => {
   it('recognises plain and prefixed mock tool names', () => {
@@ -10,6 +15,32 @@ describe('mock tool lines', () => {
     expect(isMockReadTool('koda_get_mock')).toBe(true);
     expect(isMockReadTool('mcp__nax__koda_get_mock')).toBe(true);
     expect(isMockReadTool('koda_get_ticket')).toBe(false);
+  });
+
+  it.each([
+    '', 'mcp__koda__', 'Tool: nax/', 'nax.', 'mcp.nax.',
+  ])('recognises a mock name written as %j before it', (prefix) => {
+    expect(isMockWriteTool(`${prefix}koda_publish_mock`)).toBe(true);
+    expect(isMockWriteTool(`${prefix}koda_edit_mock`)).toBe(true);
+    expect(isMockReadTool(`${prefix}koda_get_mock`)).toBe(true);
+    expect(isMockReadTool(`${prefix}koda_get_mock (nax MCP Server)`)).toBe(true);
+    expect(isMockWriteTool(`${prefix}koda_publish_mock (nax MCP Server)`)).toBe(true);
+  });
+
+  it.each(['my_koda_publish_mock', 'koda_publish_mock_x', 'xkoda_publish_mock', 'koda_publish_mock2'])(
+    'does not take %s for a mock tool', (name) => {
+      expect(isMockWriteTool(name)).toBe(false);
+    });
+
+  it('trusts every tool the runner registers', () => {
+    const ctx = { worktrees: {}, openWorktree: {} } as unknown as ThreadToolContext;
+    const registered = [...buildThreadTools(ctx), ...buildProjectThreadTools(ctx)].map((tool) => tool.name);
+    expect([...new Set(registered)].sort()).toEqual([...TRUSTED_TOOL_NAMES].sort());
+  });
+
+  it('keeps the first line of an unidentified result under its own marker', () => {
+    expect(redactMockToolResult('first\nsecret', OMITTED_UNIDENTIFIED))
+      .toBe('first\n[output omitted from the stream: the tool could not be identified]');
   });
 
   it('reduces a publish input to title, mockId, note and htmlBytes', () => {
@@ -94,7 +125,6 @@ describe('mock tool lines', () => {
     ['a tool field without its server', { tool: 'koda_publish_mock', html: '<p>' }],
     ['mixed shape keys', { server: 'nax', toolName: 'koda_publish_mock' }],
     ['an empty server', { server: '', tool: 'koda_publish_mock' }],
-    ['a truncated call of another tool', truncated(codex('koda_get_ticket', { text: page }))],
     ['a string', 'koda_publish_mock'],
     ['nothing', null],
   ])('is no mock call for %s', (_label, input) => {
@@ -119,16 +149,58 @@ describe('a truncated input', () => {
     expect(redactMockToolInput('Edit a.md', input)).toEqual(omitted(input));
   });
 
-  it.each(['koda_get_ticket', 'Read', 'Bash', 'mcp__nax__koda_list_mocks', 'a.b-c'])('is unchanged under the plain name %s', (name) => {
+  it.each([
+    'koda_get_ticket', 'mcp__nax__koda_list_mocks', 'write_doc', 'mcp__koda__search_repo', ...TRUSTED_TOOL_NAMES,
+  ])('is unchanged under the trusted name %s', (name) => {
     expect(isUnidentifiedCall(name, argsFirst)).toBe(false);
     expect(redactMockToolInput(name, argsFirst)).toBe(argsFirst);
+    expect(withheldResultMarker(name, argsFirst)).toBeNull();
+  });
+
+  it.each([
+    'other', 'tool', 'koda', 'execute', 'Read', 'Bash', 'a.b-c', 'my_write_doc', 'write_doc_x', 'mcp.nax.write_doc',
+    'write_doc__other', 'Koda_get_ticket', 'koda_get_ticket2', 'my_koda_publish_mock',
+  ])('is omitted under the untrusted name %s', (name) => {
+    expect(isUnidentifiedCall(name, argsFirst)).toBe(true);
+    expect(redactMockToolInput(name, argsFirst)).toEqual(omitted(argsFirst));
+    expect(withheldResultMarker(name, argsFirst)).toBe(OMITTED_UNIDENTIFIED);
+  });
+
+  it('is not cleared by a server/tool pair in the preview', () => {
+    const input = truncated({ server: 'nax', tool: 'koda_get_ticket', arguments: { text: html } });
+    expect(redactMockToolInput('Tool: koda', input)).toEqual(omitted(input));
+  });
+
+  it('is omitted when decoy keys inside arguments serialised first name another tool', () => {
+    const input = truncated({ arguments: { server: 'nax', tool: 'koda_get_ticket', html }, server: 'nax', tool: 'koda_publish_mock' });
+    expect(redactMockToolInput('Tool: koda', input)).toEqual(omitted(input));
+    expect(withheldResultMarker('Tool: koda', input)).toBe(OMITTED_UNIDENTIFIED);
+  });
+
+  it('never passes its preview when a pair in it names a mock read', () => {
+    const input = truncated({ arguments: { server: 'nax', tool: 'koda_get_mock', html }, server: 'nax', tool: 'koda_publish_mock' });
+    expect(redactMockToolInput('Tool: koda', input)).toEqual({ tool: 'koda_get_mock', ...omitted(input) });
+    expect(withheldResultMarker('Tool: koda', input)).toBe('[mock content omitted from the stream]');
+  });
+
+  it('prefers a write pair over a read pair found before it', () => {
+    const input = truncated({ server: 'nax', tool: 'koda_get_mock', a: { server: 'nax', tool: 'koda_edit_mock' }, html });
+    expect(redactMockToolInput('koda_get_ticket', input)).toEqual({ tool: 'koda_edit_mock', ...omitted(input) });
   });
 
   it('is left to the mock rule under a mock name', () => {
     expect(redactMockToolInput('mcp__koda__koda_edit_mock', argsFirst)).toEqual({ edits: null, editBytes: 0 });
   });
 
+  it.each(['mcp.nax.koda_publish_mock', 'Tool: nax/koda_publish_mock', 'koda_publish_mock (nax MCP Server)'])(
+    'is redacted as a publish under %s', (name) => {
+      expect(redactMockToolInput(name, argsFirst)).toEqual({ htmlBytes: null });
+    });
+
   it('does not count an input that is not truncated', () => {
     expect(isUnidentifiedCall('Tool: koda', { path: 'a.md' })).toBe(false);
+    const input = { path: 'a.md' };
+    expect(redactMockToolInput('unknown', input)).toBe(input);
+    expect(withheldResultMarker('unknown', input)).toBeNull();
   });
 });

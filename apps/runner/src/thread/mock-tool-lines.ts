@@ -2,13 +2,22 @@
  * What the thread stream may carry of the mock tools. A mock's HTML stays between the agent and the API: a
  * stream line keeps the call's identity and sizes, never the page or the edit text.
  */
-const WRITE_TOOLS = ['koda_publish_mock', 'koda_edit_mock'];
+const PUBLISH_TOOL = 'koda_publish_mock';
+const WRITE_TOOLS = [PUBLISH_TOOL, 'koda_edit_mock'];
 const READ_TOOL = 'koda_get_mock';
 const FIELD_MAX_CHARS = 200;
 const RESULT_MAX_CHARS = 300;
 const OMITTED = '[mock content omitted from the stream]';
-/** A name that is a tool's identifier, so it says which tool ran; a display title does not. */
-const PLAIN_NAME = /^[A-Za-z0-9_.-]+$/;
+export const OMITTED_UNIDENTIFIED = '[output omitted from the stream: the tool could not be identified]';
+/**
+ * The thread tools the runner registers (`tools/`). A cut input is shown only under one of these, or under a
+ * koda tool's name; nothing else about a call (its name's syntax, its preview) clears it.
+ */
+export const TRUSTED_TOOL_NAMES: readonly string[] = [
+  'list_files', 'search_repo', 'load_skill', 'read_skill_file', 'write_doc', 'delete_doc', 'koda_open_worktree',
+];
+/** The koda tools the API defines and the runner proxies. */
+const KODA_TOOL_NAME = /^koda_[a-z_]+$/;
 /**
  * The keys an ACP backend names a tool-host call by in the call's input (Codex, then Cursor), as
  * `@nathapp/nax-agent-acp`'s `own-tool-calls` reads them. Its display name for the call is not verified.
@@ -18,22 +27,31 @@ const CALL_SHAPES = [
   { server: 'providerIdentifier', tool: 'toolName' },
 ] as const;
 
-/** True for the tool's own name, or a backend's prefixed form of it (`mcp__<server>__<tool>`). */
-function isTool(name: string, tool: string): boolean {
-  return name === tool || name.endsWith(`__${tool}`);
+/**
+ * True when `tool` stands in `name` as a whole token: at either end, next to a character no identifier holds, or
+ * after the `__` of a backend's prefixed form (`mcp__<server>__<tool>`).
+ */
+function namesTool(name: string, tool: string): boolean {
+  return new RegExp(`(?:(?<![A-Za-z0-9_])|(?<=__))${tool}(?![A-Za-z0-9_])`).test(name);
 }
 
 export function isMockWriteTool(name: string): boolean {
-  return WRITE_TOOLS.some((tool) => isTool(name, tool));
+  return WRITE_TOOLS.some((tool) => namesTool(name, tool));
 }
 
 export function isMockReadTool(name: string): boolean {
-  return isTool(name, READ_TOOL);
+  return namesTool(name, READ_TOOL);
 }
 
 function mockKind(name: string): 'write' | 'read' | null {
   if (isMockWriteTool(name)) return 'write';
   return isMockReadTool(name) ? 'read' : null;
+}
+
+/** Whether a name, plain or as its last `__` segment, is a known tool that is not a mock tool. */
+function isTrustedName(name: string): boolean {
+  const tool = name.slice(name.lastIndexOf('__') === -1 ? 0 : name.lastIndexOf('__') + 2);
+  return mockKind(name) === null && (TRUSTED_TOOL_NAMES.includes(tool) || KODA_TOOL_NAME.test(tool));
 }
 
 /** The string values `key` takes in the JSON text of a cut-off input; escaped quotes (file content) never match. */
@@ -60,23 +78,32 @@ function calledTools(input: unknown): string[] {
   });
 }
 
-/** The mock tool an input of one of the call shapes names, or null. */
-function mockToolName(input: unknown): string | null {
-  return calledTools(input).find((tool) => mockKind(tool) !== null) ?? null;
+/** The mock tools an input of one of the call shapes names, a write before a read. */
+function mockToolNames(input: unknown): string[] {
+  const tools = calledTools(input);
+  return [...tools.filter(isMockWriteTool), ...tools.filter(isMockReadTool)];
 }
 
-/**
- * A cut input that may be a mock call: the name is a display title, not a tool identifier, and the cut left no
- * server/tool pair (arguments serialised first push it out). It is treated as both a mock write and a mock read.
- */
+/** An input the ACP client replaced because it was over its byte cap. */
+function isCutInput(input: unknown): boolean {
+  return isPlainObject(input) && input.truncated === true;
+}
+
+/** A cut input that neither names a mock tool nor came under a trusted name: it may hold anything. */
 export function isUnidentifiedCall(name: string, input: unknown): boolean {
-  return isPlainObject(input) && input.truncated === true && !PLAIN_NAME.test(name) && calledTools(input).length === 0;
+  return isCutInput(input) && mockKind(name) === null && mockToolNames(input).length === 0 && !isTrustedName(name);
 }
 
 /** Whether an input names a mock tool call by its shape, and which kind. */
 export function mockToolFromInput(input: unknown): 'write' | 'read' | null {
-  const name = mockToolName(input);
-  return name === null ? null : mockKind(name);
+  const [tool] = mockToolNames(input);
+  return tool === undefined ? null : mockKind(tool);
+}
+
+/** What replaces the body of a call's result, or null when the result may be streamed. */
+export function withheldResultMarker(name: string, input: unknown): string | null {
+  if (isMockReadTool(name) || mockToolNames(input).some(isMockReadTool)) return OMITTED;
+  return isUnidentifiedCall(name, input) ? OMITTED_UNIDENTIFIED : null;
 }
 
 /** Cuts by code point, so a surrogate pair is never split. */
@@ -121,20 +148,32 @@ function serializedBytes(input: unknown): number | null {
   }
 }
 
+/** An input replaced whole: the mock tool it names, if it names one, and its size. */
+function omittedInput(tool: string | undefined, input: unknown): Record<string, unknown> {
+  const named = tool === undefined ? {} : { tool: cutTo(tool, FIELD_MAX_CHARS) };
+  return { ...named, omitted: true, inputBytes: serializedBytes(input) };
+}
+
+/**
+ * The input of a call that is not named a mock write. It is omitted when its shape names a mock write, or when it
+ * is cut and is not known to be safe: a pair read from a cut preview never lets the preview through.
+ */
+function redactOtherInput(name: string, input: unknown): unknown {
+  const [tool] = mockToolNames(input);
+  if (tool !== undefined && isMockWriteTool(tool)) return omittedInput(tool, input);
+  if (isMockReadTool(name)) return input;
+  if (isCutInput(input) && (tool !== undefined || !isTrustedName(name))) return omittedInput(tool, input);
+  return input;
+}
+
 /**
  * A write tool's input reduced to names and sizes. One that is not a plain object is omitted whole, since its
- * content cannot be told apart, and so is a write recognised only by its input's shape, or a cut input that
- * cannot be identified. Any other tool's input comes back as it was.
+ * content cannot be told apart. Any other tool's input comes back as it was unless `redactOtherInput` omits it.
  */
 export function redactMockToolInput(name: string, input: unknown): unknown {
-  if (!isMockWriteTool(name)) {
-    if (isUnidentifiedCall(name, input)) return { omitted: true, inputBytes: serializedBytes(input) };
-    const tool = mockToolName(input);
-    if (tool === null || !isMockWriteTool(tool)) return input;
-    return { tool: cutTo(tool, FIELD_MAX_CHARS), omitted: true, inputBytes: serializedBytes(input) };
-  }
-  if (!isPlainObject(input)) return { omitted: true, inputBytes: serializedBytes(input) };
-  if (isTool(name, 'koda_publish_mock')) {
+  if (!isMockWriteTool(name)) return redactOtherInput(name, input);
+  if (!isPlainObject(input)) return omittedInput(undefined, input);
+  if (namesTool(name, PUBLISH_TOOL)) {
     const htmlBytes = typeof input.html === 'string' ? utf8Bytes(input.html) : null;
     return { ...shortFields(input, ['title', 'mockId', 'note']), htmlBytes };
   }
@@ -146,9 +185,9 @@ export function redactMockToolInput(name: string, input: unknown): unknown {
   };
 }
 
-/** A mock read result's first line (its header), then a marker in place of the page. */
-export function redactMockToolResult(text: string): string {
+/** A withheld result's first line (a mock read's header), then a marker in place of the rest. */
+export function redactMockToolResult(text: string, marker: string = OMITTED): string {
   const end = text.indexOf('\n');
   const first = end === -1 ? text : text.slice(0, end);
-  return `${cutTo(first, RESULT_MAX_CHARS)}\n${OMITTED}`;
+  return `${cutTo(first, RESULT_MAX_CHARS)}\n${marker}`;
 }

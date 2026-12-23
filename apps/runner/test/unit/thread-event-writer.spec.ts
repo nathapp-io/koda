@@ -244,6 +244,7 @@ describe('ThreadEventWriter (US-007)', () => {
 
 describe('ThreadEventWriter mock tool lines', () => {
   const marker = '\n[mock content omitted from the stream]';
+  const unidentified = '\n[output omitted from the stream: the tool could not be identified]';
   const html = `<!doctype html>${'x'.repeat(500 * 1024)}`;
   const call = (callId: string, name: string, input: unknown) => ({ type: 'tool_call', ...base, callId, name, input });
   const result = (callId: string, preview: string, isError = false) => ({ type: 'tool_result', ...base, callId, isError, preview });
@@ -313,7 +314,35 @@ describe('ThreadEventWriter mock tool lines', () => {
     expect(content).not.toContain('<!doctype');
     const [first, second] = await readLines(path);
     expect(first?.input).toEqual({ omitted: true, inputBytes: Buffer.byteLength(JSON.stringify(input)) });
-    expect(second?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
+    expect(second?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${unidentified}`);
+  });
+
+  test.each(['other', 'tool', 'koda', 'execute', 'mcp.nax.koda_publish_mock'])('passes no html of a truncated args-first call named %s', async (name) => {
+    const { path, writer } = warnedWriter();
+    const preview = JSON.stringify({ arguments: { html: `<!doctype html>${'secret '.repeat(3000)}` } }).slice(0, 8192);
+    writer.event(call('c1', name, { truncated: true, preview }));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('secret');
+    expect(content).not.toContain('<!doctype');
+  });
+
+  test.each(['koda_get_ticket', 'write_doc'])('leaves a truncated %s call and its result as they came', async (name) => {
+    const { path, writer } = warnedWriter();
+    const events = [call('c1', name, { truncated: true, preview: '{"path":"a.md","text":"words' }), result('c1', 'title\nbody')];
+    for (const event of events) writer.event(event);
+    expect(await readFile(path, 'utf8')).toBe(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+  });
+
+  test('marks each result of a shared call id by the call it answers', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event(call('c1', 'execute', { truncated: true, preview: '{}' }));
+    writer.event(result('c1', page));
+    writer.event(result('c1', page));
+    const previews = (await readLines(path)).filter((line) => line.type === 'tool_result').map((line) => line.preview);
+    expect(previews).toEqual([
+      `mock m1 v2: chars 0-5000 of 20000${marker}`, `mock m1 v2: chars 0-5000 of 20000${unidentified}`,
+    ]);
   });
 
   test('still recognises a koda_get_mock result after many other calls in the turn', async () => {
