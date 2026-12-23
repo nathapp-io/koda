@@ -1731,6 +1731,8 @@
       "tabCount": "Mocks ({count})",
       "empty": "No mocks yet. Ask the agent to show you.",
       "card": "Mock: {title}, v{version}",
+      "openCountOne": "1 open comment",
+      "openCountMany": "{n} open comments",
       "expiredShort": "removed",
       "expired": "This version was removed to save space.",
       "notFound": "This mock does not exist, or you cannot open it.",

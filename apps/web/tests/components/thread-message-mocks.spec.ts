@@ -115,6 +115,23 @@ describe('ThreadMessage mock cards', () => {
     app.unmount()
   })
 
+  test.each([[1, '1 open comment'], [2, '2 open comments']])('shows and describes the open count %i', (openComments, words) => {
+    const app = mountMessage([entry()], { mocks: [mockDto({ openComments })] })
+    const [card] = cards(app)
+    expect(card.props['aria-label']).toBe('Mock: Inbox row, v1')
+    expect(textOf(card)).toContain(words)
+    const ids = String(card.props['aria-describedby']).split(' ')
+    const described = ids.map(id => textOf(app.find(`[id="${id}"]`)[0]))
+    expect(described).toEqual(['note 1', words])
+    app.unmount()
+  })
+
+  test('says nothing about comments when none is open', () => {
+    const app = mountMessage([entry()], { mocks: [mockDto({ openComments: 0 })] })
+    expect(textOf(cards(app)[0])).not.toContain('open comment')
+    app.unmount()
+  })
+
   test('has no description when there is neither a note nor a removal', () => {
     const app = mountMessage([entry()], { mocks: [mockDto({ versions: [mockVersion(1, { note: '' })] })] })
     expect(cards(app)[0].props['aria-describedby']).toBeUndefined()

@@ -7,6 +7,7 @@ const props = defineProps<{ slug: string; mocks: MockDto[] }>()
 const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
+const openCount = (n: number): string => t(n === 1 ? 'fleet.mocks.openCountOne' : 'fleet.mocks.openCountMany', { n })
 </script>
 
 <template>
@@ -23,6 +24,7 @@ const dates = useLocalDates(i18n)
         <span class="font-semibold">{{ mock.title }}</span>
         <span class="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">v{{ mock.latestVersion }}</span>
         <time class="block text-xs text-muted-foreground" :datetime="mock.updatedAt">{{ dates.dateTime(mock.updatedAt) }}</time>
+        <span v-if="mock.openComments > 0" class="block text-xs text-muted-foreground">{{ openCount(mock.openComments) }}</span>
       </NuxtLink>
     </li>
   </ul>

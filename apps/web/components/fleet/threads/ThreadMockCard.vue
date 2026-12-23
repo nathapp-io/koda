@@ -8,8 +8,13 @@ const { t } = useI18n()
 // The link's label replaces its content for a screen reader, so the rest is given as its description.
 const noteId = useId()
 const expiredId = useId()
+const countId = useId()
+const openCount = computed(() => props.mock.openComments > 0
+  ? t(props.mock.openComments === 1 ? 'fleet.mocks.openCountOne' : 'fleet.mocks.openCountMany', { n: props.mock.openComments })
+  : null)
 const describedBy = computed(() =>
-  [props.version.note ? noteId : null, props.version.expired ? expiredId : null].filter(Boolean).join(' ') || undefined)
+  [props.version.note ? noteId : null, props.version.expired ? expiredId : null, openCount.value ? countId : null]
+    .filter(Boolean).join(' ') || undefined)
 </script>
 
 <template>
@@ -26,6 +31,7 @@ const describedBy = computed(() =>
       <span class="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">v{{ props.version.version }}</span>
       <span v-if="props.version.expired" :id="expiredId" class="ml-2 text-xs text-muted-foreground">{{ t('fleet.mocks.expiredShort') }}</span>
       <span v-if="props.version.note" :id="noteId" class="block text-xs text-muted-foreground">{{ props.version.note }}</span>
+      <span v-if="openCount" :id="countId" class="block text-xs text-muted-foreground">{{ openCount }}</span>
     </span>
   </NuxtLink>
 </template>

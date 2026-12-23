@@ -1731,6 +1731,8 @@
       "tabCount": "原型（{count}）",
       "empty": "还没有原型。让代理做一个给你看。",
       "card": "原型：{title}，v{version}",
+      "openCountOne": "1 条未解决的评论",
+      "openCountMany": "{n} 条未解决的评论",
       "expiredShort": "已移除",
       "expired": "为节省空间，此版本已被移除。",
       "notFound": "该原型不存在，或你无权打开。",
