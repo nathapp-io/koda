@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { useMockManage } from '~/composables/useMockManage'
 import { apiPath } from '~/lib/api-path'
 import type { MockDto } from '~/lib/mock-types'
@@ -44,6 +44,33 @@ const onRename = async (): Promise<void> => {
   if (await rename(title.value)) renaming.value = false
 }
 
+type FocusableRef = { $el?: { focus?: () => void } } | null
+const menuButton = ref<FocusableRef>(null)
+const focusMenuButton = (): void => menuButton.value?.$el?.focus?.()
+
+let chosen: (() => unknown) | null = null
+const choose = (action: () => unknown): void => { chosen = action }
+
+/**
+ * A choice runs once the menu has closed, with focus back on its button. A dialog opened before that is dismissed
+ * when the closing menu hands the focus back.
+ */
+const onMenuClosed = (event: Event): void => {
+  const action = chosen
+  chosen = null
+  if (!action) return
+  event.preventDefault()
+  focusMenuButton()
+  void action()
+}
+
+/** The button is disabled while the change runs, which drops its focus. */
+const changeStatus = async (change: () => Promise<unknown>): Promise<void> => {
+  await change()
+  await nextTick()
+  focusMenuButton()
+}
+
 const count = (key: 'versions' | 'comments', n: number): string =>
   t(`fleet.mocks.manage.${key}${n === 1 ? 'One' : 'Many'}`, { n })
 
@@ -66,21 +93,21 @@ const onDelete = async (): Promise<void> => {
   <div v-if="props.canManage" class="flex flex-wrap items-center gap-2" data-testid="mock-manage">
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
-        <Button type="button" variant="outline" size="sm" data-testid="mock-manage-menu" :disabled="busy">
+        <Button ref="menuButton" type="button" variant="outline" size="sm" data-testid="mock-manage-menu" :disabled="busy">
           {{ t('fleet.mocks.manage.menu') }}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem v-if="!archived" data-testid="mock-rename" @select="openRename">
+      <DropdownMenuContent align="end" @close-auto-focus="onMenuClosed">
+        <DropdownMenuItem v-if="!archived" data-testid="mock-rename" @select="choose(openRename)">
           {{ t('fleet.mocks.manage.rename') }}
         </DropdownMenuItem>
-        <DropdownMenuItem v-if="!archived" data-testid="mock-archive" @select="archive">
+        <DropdownMenuItem v-if="!archived" data-testid="mock-archive" @select="choose(() => changeStatus(archive))">
           {{ t('fleet.mocks.manage.archive') }}
         </DropdownMenuItem>
-        <DropdownMenuItem v-if="archived" data-testid="mock-restore" @select="restore">
+        <DropdownMenuItem v-if="archived" data-testid="mock-restore" @select="choose(() => changeStatus(restore))">
           {{ t('fleet.mocks.manage.restore') }}
         </DropdownMenuItem>
-        <DropdownMenuItem data-testid="mock-delete" @select="onDelete">
+        <DropdownMenuItem data-testid="mock-delete" @select="choose(onDelete)">
           {{ t('fleet.mocks.manage.delete') }}
         </DropdownMenuItem>
       </DropdownMenuContent>

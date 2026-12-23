@@ -894,6 +894,16 @@ describe('mock viewer page: approval while the page is still reading', () => {
   })
 })
 
+/** The menu runs a choice as it closes. */
+const chooseFromMenu = async (app: Mounted, id: string): Promise<void> => {
+  const select = byTestId(app, id).props.onSelect as () => void
+  select()
+  const content = app.one('[data-stub="dropdown-menu-content"]')
+  if (!content) throw new Error('the mock has no menu')
+  ;(content.props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+  await flush()
+}
+
 describe('mock viewer page: managing the mock', () => {
   const manager = ['mock.read', 'mock.comment', 'mock.manage', 'mock.approve', 'thread.message.send']
   const archived = (): MockDto => ({ ...threeVersions(), status: 'ARCHIVED' })
@@ -920,8 +930,7 @@ describe('mock viewer page: managing the mock', () => {
     await click(byTestId(app, 'mock-comment-mode'))
     post.mockImplementationOnce(async () => { setDto(archived()); return {} })
 
-    ;(byTestId(app, 'mock-archive').props.onSelect as () => void)()
-    await flush()
+    await chooseFromMenu(app, 'mock-archive')
 
     expect(post).toHaveBeenCalledWith('/projects/acme/mocks/m1/archive', {})
     expect(app.textOf(byTestId(app, 'mock-archived'))).toContain('Archived')
@@ -955,8 +964,7 @@ describe('mock viewer page: managing the mock', () => {
       confirm: async (options) => { bodies.push(String(options.body)); return false },
     })
 
-    ;(byTestId(app, 'mock-delete').props.onSelect as () => void)()
-    await flush()
+    await chooseFromMenu(app, 'mock-delete')
 
     expect(bodies[0]).toContain(expected)
   })
@@ -972,8 +980,7 @@ describe('mock viewer page: managing the mock', () => {
       confirm: async (options) => { bodies.push(String(options.body)); return false },
     })
 
-    ;(byTestId(app, 'mock-delete').props.onSelect as () => void)()
-    await flush()
+    await chooseFromMenu(app, 'mock-delete')
 
     expect(bodies[0]).toContain('and 2 comments.')
   })

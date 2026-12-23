@@ -58,9 +58,22 @@ const byTestId = (app: Mounted, id: string): FakeNode => {
   if (!found) throw new Error(`not rendered: ${id}`)
   return found
 }
-const select = async (app: Mounted, id: string): Promise<void> => {
+const choose = async (app: Mounted, id: string): Promise<void> => {
   (byTestId(app, id).props.onSelect as () => void)()
   await flush()
+}
+/** What the menu does as it closes; says whether it was told to leave focus alone. */
+const closeMenu = async (app: Mounted): Promise<boolean> => {
+  const content = app.one('[data-stub="dropdown-menu-content"]')
+  if (!content) throw new Error('the menu has no close handler')
+  let prevented = false
+  ;(content.props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => { prevented = true } })
+  await flush()
+  return prevented
+}
+const select = async (app: Mounted, id: string): Promise<void> => {
+  await choose(app, id)
+  await closeMenu(app)
 }
 const type = async (app: Mounted, value: string): Promise<void> => {
   (byTestId(app, 'mock-rename-input').props['onUpdate:modelValue'] as (v: string) => void)(value)
@@ -87,6 +100,23 @@ describe('MockManageMenu', () => {
   ])('offers what a mock with status %s takes', (status, items) => {
     const { app } = mountMenu({ mock: mockDto({ status }) })
     expect(offered(app)).toEqual(items)
+  })
+
+  test.each(['mock-rename', 'mock-archive', 'mock-delete'])('%s waits for the menu to close, then takes the focus over', async (item) => {
+    const { app, post, confirm } = mountMenu({ agree: false })
+    await choose(app, item)
+    // A dialog opened now would be dismissed when the closing menu hands focus back to its button.
+    expect(maybe(app, 'mock-rename-input')).toBeUndefined()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+
+    expect(await closeMenu(app)).toBe(true)
+    expect(post.mock.calls.length + confirm.mock.calls.length + (maybe(app, 'mock-rename-input') ? 1 : 0)).toBe(1)
+  })
+
+  test('leaves focus to the menu when it closes without a choice', async () => {
+    const { app } = mountMenu()
+    expect(await closeMenu(app)).toBe(false)
   })
 
   test('renames with the title the person typed, reloads and closes the dialog', async () => {
