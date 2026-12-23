@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { committedEffect, withCommittedEffects } from '../../common/committed-effects';
 import { ThreadUndeliveredHooks } from './thread-undelivered-hooks';
+import { ThreadMessageCreatedHooks } from './thread-message-created-hooks';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { threadModeKey } from './thread-mode';
 import threadMessages from '../../i18n/en/threads.json';
@@ -202,6 +203,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     private readonly permissions: PermissionService,
     private readonly emitter?: EventEmitter2,
     private readonly undelivered?: ThreadUndeliveredHooks,
+    private readonly created?: ThreadMessageCreatedHooks,
   ) {}
 
   private readonly logger = new Logger(PrismaChatThreadRepository.name);
@@ -1362,6 +1364,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           authorType: actorTypeFor(input.userId),
           clientMessageId: input.clientMessageId, content: input.text,
         } });
+        if (input.scope.kind !== 'workspace') {
+          await this.created?.run({ threadId: thread.id, messageId: messageRow.id, clientMessageId: input.clientMessageId });
+        }
         await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { lastActivityAt: new Date() } });
         // thread-images US-005: the images attach in this transaction, after the message row exists and before the
         // command or the job, so the message and its images commit together.

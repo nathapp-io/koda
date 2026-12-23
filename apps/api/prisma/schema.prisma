@@ -1989,6 +1989,7 @@ model MockComment {
   resolvedById   String?
   sentAt         DateTime?
   sentMessageId  String?
+  pendingSendId  String?   // clientMessageId of a held send that carries the comment
   createdAt      DateTime  @default(now())
   editedAt       DateTime?
   deletedAt      DateTime?
@@ -2000,6 +2001,7 @@ model MockComment {
   @@index([mockId, parentId, createdAt])
   @@index([mockId, resolvedAt])
   @@index([sentMessageId])
+  @@index([pendingSendId])
 }
 
 /// Fleet S5a §1: one THREAD job's input (1:1, like FleetConfigEdit for config jobs).

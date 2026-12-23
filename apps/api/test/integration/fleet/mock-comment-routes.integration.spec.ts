@@ -17,6 +17,8 @@ import { MocksService } from '../../../src/fleet/mocks/mocks.service';
 import { ThreadEventBus } from '../../../src/live/thread-event-bus';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import { seedWaitPolicy } from '../../../src/approvals/test-helpers/approval-fixtures';
+import { PermissionCache } from '../../../src/permissions/permission-cache';
 import { bootHttpApp, resetThrottle, data, loginToken, TEST_PASSWORD_HASH } from '../../helpers/http-app';
 import { seedFleetHttpAgent, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
@@ -133,7 +135,7 @@ describeIntegration('mock comment routes (PG)', () => {
     expect(listed[0]).toEqual({
       id: top.id, mockId, version: 1, parentId: null, body: 'Make it blue', anchor: ANCHOR,
       author: { type: 'USER', id: world.ids.dev, name: dev.name?.trim() || dev.email.split('@')[0] },
-      resolvedAt: null, resolvedBy: null, sentAt: null, createdAt: expect.any(String), editedAt: null, deleted: false,
+      resolvedAt: null, resolvedBy: null, sentAt: null, pendingSend: false, createdAt: expect.any(String), editedAt: null, deleted: false,
       replies: [
         expect.objectContaining({ body: 'Agreed', author: { type: 'USER', id: meiId, name: 'Mei' }, replies: [] }),
         expect.objectContaining({ body: 'Done', author: { type: 'AGENT', id: agent.id, name: agentRow.name } }),
@@ -520,6 +522,28 @@ describeIntegration('mock comment routes (PG)', () => {
       expect(data(held)).toMatchObject({ permissionKey: 'thread.message.send', projectId: world.projectId });
       expect(await messages()).toEqual([]);
       expect(await unmarked()).toBe(true);
+    });
+
+    it('marks the comments of a held send when the request is approved', async () => {
+      const first = await add({ body: 'Make it blue' });
+      const second = await add({ body: 'Bigger title' });
+      await grantRole(prisma, { type: 'USER', id: world.ids.root }, 'mock-sender', world.projectId);
+      await app.get(PermissionCache).invalidate();
+      await seedWaitPolicy(prisma, 'thread.message.send', world.projectId);
+      const listed = async () => (await list(readOnlyToken)).map((row) => [row.id, row.pendingSend, row.sentAt !== null]);
+
+      const ask = data<{ id: string }>(await send(senderAgent.apiKey).expect(202));
+
+      expect(await listed()).toEqual([[first.id, true, false], [second.id, true, false]]);
+      const counted = await request(server).get(`/api/projects/web/mocks/${mockId}`).set(as(readOnlyToken)).expect(200);
+      expect(data(counted)).toMatchObject({ unsentComments: 2 });
+      await request(server).post(`/api/approvals/${ask.id}/decisions`).set(as(world.tokens.root)).send({ decision: 'approve' }).expect(200);
+
+      const [message, ...rest] = await messages();
+      expect(rest).toEqual([]);
+      expect(await listed()).toEqual([[first.id, false, true], [second.id, false, true]]);
+      expect((await rows()).map((row) => [row.sentMessageId, row.pendingSendId])).toEqual([[message.id, null], [message.id, null]]);
+      expect((await send(senderAgent.apiKey).expect(409)).body.message).toContain('no open comments to send');
     });
   });
 });

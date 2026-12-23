@@ -74,10 +74,29 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return rows.map(toThread);
   }
 
+  async markPending(commentIds: readonly string[], sendId: string): Promise<void> {
+    await this.db.mockComment.updateMany({
+      where: { id: { in: [...commentIds] }, sentAt: null },
+      data: { pendingSendId: sendId },
+    });
+  }
+
+  async markDelivered(
+    { threadId, messageId, clientMessageId }: { threadId: string; messageId: string; clientMessageId: string },
+    at: Date,
+  ): Promise<number> {
+    // A client message id is unique per thread only, so the mock's thread is part of the match.
+    const { count } = await this.db.mockComment.updateMany({
+      where: { pendingSendId: clientMessageId, sentAt: null, mock: { threadId } },
+      data: { sentAt: at, sentMessageId: messageId, pendingSendId: null },
+    });
+    return count;
+  }
+
   async markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number> {
     const { count } = await this.db.mockComment.updateMany({
       where: { id: { in: [...commentIds] }, sentAt: null },
-      data: { sentAt: at, sentMessageId: messageId },
+      data: { sentAt: at, sentMessageId: messageId, pendingSendId: null },
     });
     return count;
   }
@@ -86,7 +105,7 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     if (messageIds.length === 0) return 0;
     const { count } = await this.db.mockComment.updateMany({
       where: { sentMessageId: { in: [...messageIds] } },
-      data: { sentAt: null, sentMessageId: null },
+      data: { sentAt: null, sentMessageId: null, pendingSendId: null },
     });
     return count;
   }
@@ -120,6 +139,7 @@ function toComment(row: MockCommentRow): MockCommentRecord {
     resolvedByType: row.resolvedByType,
     resolvedById: row.resolvedById,
     sentAt: row.sentAt,
+    pendingSendId: row.pendingSendId,
     createdAt: row.createdAt,
     editedAt: row.editedAt,
     deletedAt: row.deletedAt,

@@ -26,6 +26,8 @@ export type CommentView = {
   resolvedAt: Date | null;
   resolvedBy: Actor | null;
   sentAt: Date | null;
+  /** A held send carries the comment and its message does not exist yet. */
+  pendingSend: boolean;
   createdAt: Date;
   editedAt: Date | null;
   deleted: boolean;
@@ -190,6 +192,16 @@ export class MockCommentsService {
     return this.comments.markSent(commentIds, messageId, at);
   }
 
+  /** For the sender, whose send is held: the comments wait for the message of that id. */
+  async markPending(commentIds: string[], sendId: string): Promise<void> {
+    await bookkeeping('mock.comment-pending', () => this.comments.markPending(commentIds, sendId));
+  }
+
+  /** The message a held send waited for now exists: its comments are sent. Answers how many. */
+  async markDelivered(message: { threadId: string; messageId: string; clientMessageId: string }): Promise<number> {
+    return bookkeeping('mock.comment-delivered', () => this.comments.markDelivered(message, new Date()));
+  }
+
   /** The messages will never reach the agent: their comments are unsent again. Answers how many. */
   async unmarkForMessages(messageIds: readonly string[]): Promise<number> {
     return bookkeeping('mock.comment-unsent', () => this.comments.unmarkForMessages(messageIds));
@@ -267,6 +279,7 @@ function toView(row: MockCommentRecord, replies: CommentView[] = []): CommentVie
     resolvedAt: row.resolvedAt,
     resolvedBy: row.resolvedById === null ? null : { type: row.resolvedByType as Actor['type'], id: row.resolvedById },
     sentAt: row.sentAt,
+    pendingSend: row.pendingSendId !== null && row.sentAt === null,
     createdAt: row.createdAt,
     editedAt: row.editedAt,
     deleted,

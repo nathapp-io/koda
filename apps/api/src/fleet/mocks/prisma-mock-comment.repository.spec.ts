@@ -15,7 +15,7 @@ describe('PrismaMockCommentRepository.unmarkForMessages', () => {
 
     expect(updateMany.mock.calls).toEqual([[{
       where: { sentMessageId: { in: ['message-1', 'message-2'] } },
-      data: { sentAt: null, sentMessageId: null },
+      data: { sentAt: null, sentMessageId: null, pendingSendId: null },
     }]]);
   });
 
@@ -23,5 +23,42 @@ describe('PrismaMockCommentRepository.unmarkForMessages', () => {
     expect(await repo.unmarkForMessages([])).toBe(0);
 
     expect(updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('PrismaMockCommentRepository held sends', () => {
+  const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+  const repo = new PrismaMockCommentRepository(
+    { client: { mockComment: { updateMany } } } as unknown as PrismaService<PrismaClient>,
+  );
+  const at = new Date('2026-01-01T00:00:00Z');
+
+  beforeEach(() => updateMany.mockClear());
+
+  it('records the held send on the named comments that are not sent', async () => {
+    await repo.markPending(['comment-1', 'comment-2'], 'mock-send-abc');
+
+    expect(updateMany.mock.calls).toEqual([[{
+      where: { id: { in: ['comment-1', 'comment-2'] }, sentAt: null },
+      data: { pendingSendId: 'mock-send-abc' },
+    }]]);
+  });
+
+  it('marks what waits on a send, in that thread only, with one statement', async () => {
+    expect(await repo.markDelivered({ threadId: 'thread-1', messageId: 'message-1', clientMessageId: 'mock-send-abc' }, at)).toBe(2);
+
+    expect(updateMany.mock.calls).toEqual([[{
+      where: { pendingSendId: 'mock-send-abc', sentAt: null, mock: { threadId: 'thread-1' } },
+      data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null },
+    }]]);
+  });
+
+  it('clears a stale held send when a direct send marks the comment', async () => {
+    await repo.markSent(['comment-1'], 'message-1', at);
+
+    expect(updateMany.mock.calls).toEqual([[{
+      where: { id: { in: ['comment-1'] }, sentAt: null },
+      data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null },
+    }]]);
   });
 });

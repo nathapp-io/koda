@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { KeyedAsyncLock } from '@nathapp/nestjs-common';
+import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
@@ -11,6 +12,7 @@ import { UNDELIVERED_MESSAGE_STATUSES } from '../threads/thread-undelivered-hook
 import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
 import { MockCommentsService, type CommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
+import { MOCK_SEND_ID_PREFIX } from './mock-send-id';
 import { MockException } from './mock.exception';
 
 /** Messages tried for one call, each but the first replacing one that was discarded or errored. */
@@ -24,7 +26,8 @@ type SendResult = { sent: number; messageId: string };
 /**
  * Hands a mock's open comments to the thread's agent: one message, sent as the caller through the same gate and
  * command as their own message. Comments are marked sent only once that message is accepted, and never for a
- * message that was discarded or errored. One that dies later gives its comments back (`MockCommentUnsendHook`).
+ * message that was discarded or errored. One that dies later gives its comments back (`MockCommentUnsendHook`). A
+ * held send is recorded on its comments, which are marked when its message is created (`MockCommentDeliveredHook`).
  *
  * No `Mock` row lock is held across the send: the thread send commits its own transaction and then wakes the runner
  * and places the job, which an outer transaction would run before the commit. Instead sends of one mock run one at a
@@ -56,8 +59,9 @@ export class MockCommentSendService {
     if (open.length === 0) throw new MockException(409, 'mocks.nothingToSend');
 
     const text = composeSendText(mock, await this.authored(open));
-    const messageId = await this.deliver(project, mock.threadId, mockId, text);
-    const sent = await this.markSent(project.id, mock, open.map((comment) => comment.id), messageId);
+    const ids = open.map((comment) => comment.id);
+    const messageId = await this.deliver(project, mock, ids, text);
+    const sent = await this.markSent(project.id, mock, ids, messageId);
     this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
     return { sent, messageId };
   }
@@ -66,13 +70,20 @@ export class MockCommentSendService {
    * The thread deduplicates on `clientMessageId` whatever became of the message, so a discarded or errored one
    * comes back as it is. It will never reach the agent: the text is sent again under an id that names it.
    */
-  private async deliver(project: SendingProject, threadId: string, mockId: string, text: string): Promise<string> {
+  private async deliver(
+    project: SendingProject,
+    mock: { id: string; threadId: string },
+    ids: string[],
+    text: string,
+  ): Promise<string> {
     let deadId: string | undefined;
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
-      const { message } = await sendThreadMessage(this.routeGate, project, threadId, {
-        text,
-        clientMessageId: clientMessageIdOf(mockId, text, deadId),
-      });
+      const clientMessageId = clientMessageIdOf(mock.id, text, deadId);
+      const { message } = await sendThreadMessage(this.routeGate, project, mock.threadId, { text, clientMessageId })
+        .catch(async (error: unknown) => {
+          if (error instanceof ApprovalPending) await this.comments.markPending(ids, clientMessageId);
+          throw error;
+        });
       if (!UNDELIVERED_MESSAGE_STATUSES.includes(message.status)) return message.id;
       deadId = message.id;
     }
@@ -113,9 +124,8 @@ export class MockCommentSendService {
   }
 }
 
-/** The thread accepts `[A-Za-z0-9_-]{1,64}` only. */
 function clientMessageIdOf(mockId: string, text: string, deadId?: string): string {
   const parts = deadId === undefined ? [mockId, text] : [mockId, text, deadId];
   const digest = createHash('sha256').update(parts.join('\n')).digest('hex');
-  return `mock-send-${digest.slice(0, 32)}`;
+  return `${MOCK_SEND_ID_PREFIX}${digest.slice(0, 32)}`;
 }

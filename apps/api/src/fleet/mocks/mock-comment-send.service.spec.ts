@@ -41,6 +41,7 @@ function world(count = 2) {
       state.open = state.open.filter((row) => !marking.includes(row.id));
       return marking.length;
     }),
+    markPending: vi.fn(async (_ids: readonly string[], _sendId: string) => undefined),
     principalNames: vi.fn(async () => new Map([['user-kl', 'KL']])),
   };
   const deliver = async (call: { input: unknown }) => {
@@ -183,6 +184,28 @@ describe('MockCommentSendService', () => {
     expect(state.marked).toEqual([]);
     expect(state.audits).toEqual([]);
     expect(state.events).toEqual([]);
+  });
+
+  it('remembers a held send on exactly the comments it composed, under the id of that attempt', async () => {
+    const w = world(52);
+    w.run.mockResolvedValueOnce({ status: 'pending', request: { id: 'approval-1' } } as never);
+
+    await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+
+    const [[{ input }]] = w.run.mock.calls as unknown as [[{ input: SentInput }]];
+    expect(w.comments.markPending.mock.calls).toEqual([[
+      w.state.open.slice(0, 50).map((row) => row.id), input.message.clientMessageId,
+    ]]);
+  });
+
+  it('remembers nothing for a send that was accepted or refused', async () => {
+    const w = world();
+    w.run.mockRejectedValueOnce(new ForbiddenAppException({}, 'permissions'));
+    await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ForbiddenAppException);
+
+    await w.service.send(PROJECT, MOCK_ID);
+
+    expect(w.comments.markPending).not.toHaveBeenCalled();
   });
 
   it('answers 409 mocks.nothingToSend when no open unsent comment exists', async () => {

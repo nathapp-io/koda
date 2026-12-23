@@ -23,6 +23,8 @@ export interface MockCommentRecord {
   resolvedByType: string | null;
   resolvedById: string | null;
   sentAt: Date | null;
+  /** The client message id of a held send that carries the comment. */
+  pendingSendId: string | null;
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
@@ -55,6 +57,10 @@ export interface MockCommentRepository {
   findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
   /** The open comments not yet sent, oldest first. */
   listOpenUnsent(mockId: string, limit: number): Promise<MockCommentWithReplies[]>;
+  /** Records the held send on those not sent. */
+  markPending(commentIds: readonly string[], sendId: string): Promise<void>;
+  /** Marks the unsent comments of that thread's mocks that wait on the send, and answers how many that was. */
+  markDelivered(message: { threadId: string; messageId: string; clientMessageId: string }, at: Date): Promise<number>;
   /** Marks those not marked before, and answers how many that was. */
   markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number>;
   /** Unmarks the comments sent as any of those messages, and answers how many that was. */

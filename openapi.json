@@ -34887,6 +34887,10 @@
             "nullable": true,
             "description": "When the comment was sent to the agent"
           },
+          "pendingSend": {
+            "type": "boolean",
+            "description": "A send held for approval carries the comment; it is not sent yet"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -34918,6 +34922,7 @@
           "resolvedAt",
           "resolvedBy",
           "sentAt",
+          "pendingSend",
           "createdAt",
           "editedAt",
           "deleted",

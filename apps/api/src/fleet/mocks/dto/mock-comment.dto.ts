@@ -82,6 +82,8 @@ export class MockCommentDto {
   resolvedBy: MockCommentPrincipalDto | null;
   @ApiProperty({ type: Date, nullable: true, description: 'When the comment was sent to the agent' })
   sentAt: Date | null;
+  @ApiProperty({ description: 'A send held for approval carries the comment; it is not sent yet' })
+  pendingSend: boolean;
   @ApiProperty({ type: Date })
   createdAt: Date;
   @ApiProperty({ type: Date, nullable: true })

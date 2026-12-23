@@ -17,6 +17,8 @@ const EXPECTED_REASON_IDS = [
   'runner.command-ack',
   'thread.input-ack',
   'thread.waiting-refused',
+  'mock.comment-pending',
+  'mock.comment-delivered',
   'mock.comment-unsent',
   'runner.event-log',
   'runner.fence-abandon',

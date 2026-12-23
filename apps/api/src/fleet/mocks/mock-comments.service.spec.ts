@@ -28,7 +28,7 @@ class FakeComments implements MockCommentRepository {
     this.nextId += 1;
     const created: MockCommentRecord = {
       ...row, id: `comment-${this.nextId}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.nextId)),
-      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, editedAt: null, deletedAt: null,
+      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, editedAt: null, deletedAt: null,
     };
     this.rows = [...this.rows, created];
     return created;
@@ -65,7 +65,7 @@ class FakeComments implements MockCommentRepository {
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
     const marked = this.rows.filter((row) => commentIds.includes(row.id) && row.sentAt === null).length;
     this.rows = this.rows.map((row) =>
-      commentIds.includes(row.id) && row.sentAt === null ? { ...row, sentAt, sentMessageId } as MockCommentRecord : row,
+      commentIds.includes(row.id) && row.sentAt === null ? { ...row, sentAt, sentMessageId, pendingSendId: null } as MockCommentRecord : row,
     );
     return marked;
   }
@@ -73,7 +73,7 @@ class FakeComments implements MockCommentRepository {
     const sent = (row: MockCommentRecord) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
     const marked = this.rows.filter(sent).length;
     this.rows = this.rows.map((row) =>
-      sent(row) ? { ...row, sentAt: null, sentMessageId: null } as MockCommentRecord : row,
+      sent(row) ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null } as MockCommentRecord : row,
     );
     return marked;
   }
@@ -151,7 +151,7 @@ describe('MockCommentsService', () => {
 
     expect(created).toEqual({
       id: 'comment-1', mockId: 'mock-1', version: 2, parentId: null, author: KL, body: 'Make it blue', anchor: ANCHOR,
-      resolvedAt: null, resolvedBy: null, sentAt: null, createdAt: expect.any(Date), editedAt: null, deleted: false, replies: [],
+      resolvedAt: null, resolvedBy: null, sentAt: null, pendingSend: false, createdAt: expect.any(Date), editedAt: null, deleted: false, replies: [],
     });
     expect(await svc.list('project-1', 'mock-1')).toEqual([created]);
   });
