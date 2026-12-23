@@ -70,7 +70,7 @@ Changed while building feature 2; all are Claude's calls. Sections 5.1, 5.2 and 
 
 Decided while planning and building feature 3; all are Claude's calls.
 
-- **Only approval is gated.** `mock.approve` can require a second approver; `mock.manage` cannot, because rename, archive and restore are reversible and delete is confirmed in the web. Both keys have an own-row form.
+- **Only approval is gated.** A policy on `mock.approve` holds an agent's approval for a person to confirm (a person's own approval takes effect at once); `mock.manage` takes no policy, because rename, archive and restore are reversible and delete is confirmed in the web. Both keys have an own-row form.
 - **Seeded roles.** Every seeded role that may publish its own threads gets `mock.approve.own` and `mock.manage.own`; roles with `*` have both; the seeded Agent role gets neither.
 - **No agent tool and no CLI command.** An agent that holds the key approves over the HTTP route; `koda_list_mocks` shows the approved version.
 - **Approval survives archive.** It cannot be changed until the mock is restored.
@@ -83,6 +83,7 @@ Decided while planning and building feature 3; all are Claude's calls.
 - **A withdrawal is tied to the version the person confirmed** (`?version=`, else 409 `mocks.approvalChanged`).
 - **A request that could not run is refused before it is held** for approval.
 - **A manager's delete of a comment is audited under `mock.manage`.**
+- **Management lives in the viewer.** Rename, archive, restore and delete (5.7) are in the viewer's Manage menu; the project Mocks page lists only.
 
 ## 2. Goals, non-goals, anti-goals
 

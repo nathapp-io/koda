@@ -30,7 +30,7 @@
 
 ## Decisions this plan makes beyond the spec
 
-1. **`mock.approve` is approvable and ownable; `mock.manage` is ownable and not approvable.** Approve and withdraw go through `ApprovalRouteGate`, so an admin's policy can require a second approver for an agent's or anyone's approval. Rename, archive and restore are reversible, and delete is confirmed in the web; gating four more routes was judged not worth it. Cost if wrong: four route commands to add later.
+1. **`mock.approve` is approvable and ownable; `mock.manage` is ownable and not approvable.** Approve and withdraw go through `ApprovalRouteGate`, so an admin's policy can require a second approver for an agent's or anyone's approval (as built: the policy holds an agent's approval only; a signed-in person's own call satisfies every mode, because these routes do not set `askEvenForHumans`). Rename, archive and restore are reversible, and delete is confirmed in the web; gating four more routes was judged not worth it. Cost if wrong: four route commands to add later.
 2. **Seeded roles:** every seeded role that holds `thread.publish.own` (directly or through `thread.*.own`) gains `mock.approve.own` and `mock.manage.own`. Roles holding `*` already have both. The seeded Agent role gains nothing; an admin binds a role to an agent as elsewhere.
 3. **No agent tool and no CLI command.** REPO and PROJECT threads already offer 32 tools. An agent that holds the key approves over the HTTP route with its API key. `koda_list_mocks` gains the approved version in its existing line.
 4. **Approval survives archive.** Archiving the approved mock keeps the mark; it cannot be changed until the mock is restored.
