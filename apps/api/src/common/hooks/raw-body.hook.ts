@@ -33,11 +33,13 @@ export function registerRawBodyHook(
   fastify: FastifyInstance,
   options: { maxBytes?: number } = {},
 ): void {
-  const maxBytes = options.maxBytes ?? DEFAULT_RAW_BODY_LIMIT_BYTES
-
   fastify.addHook('preParsing', async (request, reply, payload) => {
     const ct = String((request['headers'] as Record<string, unknown> | undefined)?.['content-type'] ?? '')
     if (!ct.includes('application/json')) return payload
+
+    // A route that declares its own limit (`route-body-limit.hook.ts`) is held to that one.
+    const routeLimit = (request['routeOptions'] as { bodyLimit?: number } | undefined)?.bodyLimit
+    const maxBytes = options.maxBytes ?? routeLimit ?? DEFAULT_RAW_BODY_LIMIT_BYTES
 
     const chunks: Buffer[] = []
     let totalBytes = 0

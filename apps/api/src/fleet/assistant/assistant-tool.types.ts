@@ -19,6 +19,8 @@ export interface ToolContext {
   actor: UserPrincipal | AgentPrincipal;
   threadId: string | null;
   jobId: string | null;
+  /** The provider's id of this call, the replay key beside `jobId`; null for a caller that has none (MCP). */
+  toolCallId: string | null;
   now: Date;
   /** Masks secrets, then wraps the text in this call's fence. Every user-written field goes through it. */
   data(text: string): string;
@@ -114,7 +116,10 @@ export class ToolForbiddenError extends Error {
   }
 }
 
-/** 2b1-D2: an approved tool failed partway; `text` is the outcome and quotes what it already wrote. */
+/**
+ * 2b1-D2: an approved tool failed partway; `text` is the outcome and quotes what it already wrote. A tool that runs
+ * without approval throws it too, for a refusal the agent can act on.
+ */
 export class ToolActionError extends Error {
   constructor(readonly text: string) {
     super(text);

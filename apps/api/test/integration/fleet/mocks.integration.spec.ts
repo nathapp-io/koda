@@ -8,12 +8,15 @@ import { canRunDbTests } from '../../helpers/test-environment';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
+import { MOCK_LIMITS } from '../../../src/fleet/mocks/mock-rules';
 import { CallRef, MocksService, Published } from '../../../src/fleet/mocks/mocks.service';
 import { resetDb } from '../../helpers/reset-db';
-import { bootHttpApp } from '../../helpers/http-app';
-import { FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { bootHttpApp, data } from '../../helpers/http-app';
+import { FleetHttpWorld, enrollRunner, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { ThreadJobSeed, seedThreadJobFor } from '../../helpers/thread-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -30,6 +33,8 @@ describeIntegration('fleet mocks service (PG)', () => {
   let threadId: string;
   let artifactDir: string;
   let savedArtifactDir: string | undefined;
+  let savedThreadsEnabled: string | undefined;
+  let job: ThreadJobSeed;
 
   const call = (toolCallId: string): CallRef => ({ threadId, projectId: world.projectId, jobId: 'mocks-job', toolCallId });
   const actor = () => ({ type: 'USER' as const, id: world.ids.dev });
@@ -41,11 +46,16 @@ describeIntegration('fleet mocks service (PG)', () => {
     savedArtifactDir = process.env.FLEET_ARTIFACT_DIR;
     artifactDir = mkdtempSync(join(tmpdir(), 'koda-mocks-'));
     process.env.FLEET_ARTIFACT_DIR = artifactDir;
+    savedThreadsEnabled = process.env.FLEET_THREADS_ENABLED;
+    process.env.FLEET_THREADS_ENABLED = 'true';
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false, listen: false });
     prisma = fixtureDb(app);
     world = await seedFleetHttpWorld(app.getHttpServer(), prisma);
     svc = app.get(MocksService, { strict: false });
+    const runner = await enrollRunner(app.getHttpServer(), world.tokens.root, 'mocks-runner');
+    await prisma.runner.update({ where: { id: runner.runnerId }, data: { protocolVersion: 4, enabled: true, lastSeenAt: new Date() } });
+    job = await seedThreadJobFor(prisma, world, { runnerId: runner.runnerId, apiKey: runner.apiKey }, { feature: 'mocks' });
   }, 120_000);
 
   afterAll(async () => {
@@ -54,6 +64,8 @@ describeIntegration('fleet mocks service (PG)', () => {
     } finally {
       if (savedArtifactDir === undefined) delete process.env.FLEET_ARTIFACT_DIR;
       else process.env.FLEET_ARTIFACT_DIR = savedArtifactDir;
+      if (savedThreadsEnabled === undefined) delete process.env.FLEET_THREADS_ENABLED;
+      else process.env.FLEET_THREADS_ENABLED = savedThreadsEnabled;
       rmSync(artifactDir, { recursive: true, force: true });
     }
   });
@@ -117,5 +129,42 @@ describeIntegration('fleet mocks service (PG)', () => {
     expect(listed[0].versions.map((v) => v.version)).toEqual([2, 1]);
     expect((await asDev(() => svc.readHtml(world.projectId, mockId))).html).toBe(HTML.replace('one', 'two'));
     expect(await prisma.auditEntry.count({ where: { resourceId: mockId, key: 'mock.create' } })).toBe(2);
+  });
+
+  describe('through the runner tool route', () => {
+    const callTool = (toolCallId: string, input: unknown) =>
+      request(app.getHttpServer())
+        .post(`/api/fleet/runner/jobs/${job.jobId}/tools/koda_publish_mock?leaseEpoch=1`)
+        .set({ Authorization: `Bearer ${job.runnerKey}` })
+        .send({ toolCallId, input });
+
+    /** A document of exactly the size limit, filled with `unit`. */
+    const fullSize = (unit: string): string => {
+      const head = '<!doctype html>';
+      return head + unit.repeat(MOCK_LIMITS.maxBytes).slice(0, MOCK_LIMITS.maxBytes - head.length);
+    };
+
+    // JSON escapes a quote and a newline to two bytes each, so the second body is about twice the document.
+    it.each([
+      ['plain text', 'a'],
+      ['quotes and newlines', '"\n'],
+    ])('stores a mock of the size limit made of %s', async (label, unit) => {
+      const html = fullSize(unit);
+      expect(Buffer.byteLength(html)).toBe(524_288);
+
+      const res = await callTool(`size-${label}`, { title: 'Big', html }).expect(200);
+
+      const result = data<{ content: string; isError: boolean }>(res);
+      expect(result.isError).toBe(false);
+      expect(result.content).toMatch(/^mock \S+ v1: big(-\d+)? \(524288 bytes\)$/);
+    });
+
+    it('audits a tool publish on behalf of the person the thread belongs to', async () => {
+      const res = await callTool('audited', { title: 'Audited', html: HTML }).expect(200);
+
+      const mockId = data<{ content: string }>(res).content.split(' ')[1];
+      const entry = await prisma.auditEntry.findFirstOrThrow({ where: { resourceId: mockId, key: 'mock.create' } });
+      expect(entry).toMatchObject({ actorType: 'SYSTEM', actorId: 'assistant', onBehalfOfType: 'USER', onBehalfOfId: world.ids.dev });
+    });
   });
 });

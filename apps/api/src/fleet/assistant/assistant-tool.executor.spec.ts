@@ -515,3 +515,21 @@ describe('waiting gate DI wiring', () => {
     expect(tool.execute).not.toHaveBeenCalled();
   });
 });
+
+describe('a read-kind tool that refuses inside execute (mocks-core)', () => {
+  it.each([
+    [new ToolActionError('mock tools need a thread ghp_abcdefghijklmnopqrstuvwxyz0123456789'), 'mock tools need a thread [masked]', 'error'],
+    [new ToolInputError('html', 'not_html'), 'invalid_input: html: not_html', 'invalid_input'],
+  ])('answers the refusal as data: %s', async (error, content, outcome) => {
+    const { executor, rows } = setup(makeTool({ execute: async () => { throw error; } }));
+    expect(await executor.execute(call())).toEqual({ content, isError: true });
+    expect(rows[0]).toMatchObject({ outcome, isError: true });
+  });
+
+  it('hands the tool the call id of the provider', async () => {
+    let seen: string | null | undefined;
+    const { executor } = setup(makeTool({ execute: async (ctx: ToolContext) => { seen = ctx.toolCallId; return 'ok'; } }));
+    await executor.execute(call({ toolCallId: 'call-7' }));
+    expect(seen).toBe('call-7');
+  });
+});

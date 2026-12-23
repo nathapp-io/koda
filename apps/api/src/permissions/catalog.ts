@@ -70,9 +70,6 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
-  // mocks-core: the surfaces arrive in later tasks, which remove these two entries.
-  'mock.read',
-  'mock.create',
   // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
   // left this list.
   // thread-mcp US-007 declared `project.mcp.connect` on the OAuth Connect route, so it left this list.

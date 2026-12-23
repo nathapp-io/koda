@@ -327,7 +327,7 @@ describeIntegration('fleet assistant runner tool route (PG, US-005)', () => {
     const res = await sync(koda.apiKey, { capabilities: threadCaps({ kodaTools: true, projectThreads: true }) });
 
     const thread = assignOf(res, jobId).thread as { kodaTools: Array<{ name: string }> };
-    // thread-spec-panel-flow US-008: a REPO thread's catalog ends with koda_start_flow.
+    // thread-spec-panel-flow US-008 and mocks-core: a REPO thread's catalog ends with koda_start_flow and the mock tools.
     const expected = kodaToolDescriptorsFor('REPO');
     expect(thread.kodaTools.map((tool) => tool.name)).toEqual(expected.map((tool) => tool.name));
   });

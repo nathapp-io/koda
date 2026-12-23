@@ -235,6 +235,7 @@ export class AssistantToolExecutor {
       actor: scope.actor,
       threadId: caller.origin.kind === 'thread' ? caller.origin.threadId : null,
       jobId: caller.origin.kind === 'thread' ? caller.origin.jobId : null,
+      toolCallId: call.toolCallId,
       now: new Date(),
       data: (text) => fenceData(maskSecrets(text), token),
       can: (key) => this.can(scope.actor, key, scope.id),
@@ -244,6 +245,9 @@ export class AssistantToolExecutor {
       return { outcome: 'ok', content: await tool.execute(ctx, scope.input), projectId: scope.id };
     } catch (error) {
       if (error instanceof NotFoundAppException) return { ...refusal('not_found', 'not_found'), projectId: scope.id };
+      // mocks-core: a tool that writes without approval refuses from `execute`, so its refusal is data here too.
+      if (error instanceof ToolInputError) return { ...refusal('invalid_input', error.refusalText), projectId: scope.id };
+      if (error instanceof ToolActionError) return { ...refusal('error', capText(maskSecrets(error.text), RESULT_CAP_BYTES)), projectId: scope.id };
       this.logger.error(`koda tool ${name} failed for job ${call.jobId}`, error instanceof Error ? error.stack : String(error));
       return { ...refusal('error', `error: ${name} failed`), projectId: scope.id };
     }

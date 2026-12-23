@@ -20,6 +20,7 @@ import { ThreadsModule } from '../threads/threads.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { RepoFilesModule } from '../repo-config/repo-files.module';
 import { LogsModule } from '../logs/logs.module';
+import { MocksModule } from '../mocks/mocks.module';
 import { RunnersModule } from '../runners/runners.module';
 import { SyncModule } from '../sync/sync.module';
 import { ASSISTANT_ACTION_REQUEST_REPOSITORY } from './requests/assistant-action-request.domain';
@@ -42,6 +43,7 @@ import { FleetWriteTools } from './tools/fleet-write-tools';
 import { FleetFlowWriteTools } from './tools/fleet-flow-write-tools';
 import { KnowledgeTools } from './tools/knowledge-tools';
 import { MemoryWriteTools } from './tools/memory-write-tools';
+import { MockTools } from './tools/mock-tools';
 import { TicketTools } from './tools/ticket-tools';
 import { TicketWriteTools } from './tools/ticket-write-tools';
 import { WorkspaceTools } from './tools/workspace-tools';
@@ -74,6 +76,8 @@ import { WorkspaceTools } from './tools/workspace-tools';
     FlowsModule,
     // The flow bundle card names each pinned repository as `owner/name` through the repos service.
     FleetReposModule,
+    // mocks-core: the four mock tools publish, edit and read through MocksService.
+    MocksModule,
   ],
   controllers: [RunnerToolController, McpController],
   providers: [
@@ -110,6 +114,8 @@ import { WorkspaceTools } from './tools/workspace-tools';
     // S5b 2b1 US-006: the memory write group. `koda_add_memory` registers on init (2b1-D8) and upserts through
     // the repository MemoryModule already exports.
     MemoryWriteTools,
+    // mocks-core: the mock tools. They write at once, with no approval, and register on init.
+    MockTools,
     AssistantToolCommands,
   ],
   exports: [AssistantToolRegistry, AssistantToolExecutor],

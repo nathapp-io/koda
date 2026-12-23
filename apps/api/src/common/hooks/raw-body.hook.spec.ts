@@ -138,3 +138,27 @@ describe('registerRawBodyHook', () => {
     await expect(rejected).rejects.toMatchObject({ statusCode: 413 })
   })
 })
+
+describe('registerRawBodyHook: a route with its own body limit', () => {
+  const run = async (routeLimit: number | undefined, bytes: number) => {
+    const recorder: CapturedPayload = { hook: async () => undefined }
+    registerRawBodyHook(makeFastify(recorder) as never)
+    const request = {
+      ...makeRequest({ 'content-type': 'application/json' }),
+      ...(routeLimit === undefined ? {} : { routeOptions: { bodyLimit: routeLimit } }),
+    }
+    return recorder.hook(request, replySpy(), asPayload(Buffer.alloc(bytes, 'a')))
+  }
+
+  it('accepts a body over the default cap on a route that allows it', async () => {
+    await expect(run(DEFAULT_RAW_BODY_LIMIT_BYTES * 2, DEFAULT_RAW_BODY_LIMIT_BYTES + 1)).resolves.toBeDefined()
+  })
+
+  it('refuses a body over the route limit', async () => {
+    await expect(run(DEFAULT_RAW_BODY_LIMIT_BYTES * 2, DEFAULT_RAW_BODY_LIMIT_BYTES * 2 + 1)).rejects.toMatchObject({ statusCode: 413 })
+  })
+
+  it('keeps the default cap for a route that names none', async () => {
+    await expect(run(undefined, DEFAULT_RAW_BODY_LIMIT_BYTES + 1)).rejects.toMatchObject({ statusCode: 413 })
+  })
+})

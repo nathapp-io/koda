@@ -27,9 +27,6 @@ describe('permission contract checker', () => {
     'member.remove',
     'fleet.job.shell.escalate',
     'fleet.budget.override',
-    // mocks-core: pending until the mock tool and read routes declare them.
-    'mock.read',
-    'mock.create',
     // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` tool, so it is no
     // longer pending.
     // thread-mcp US-007 declared `project.mcp.connect` on the Connect route, so it is no longer pending.
