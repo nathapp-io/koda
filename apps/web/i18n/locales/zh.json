@@ -1726,6 +1726,17 @@
     }
   },
   "fleet": {
+    "mocks": {
+      "expired": "为节省空间，此版本已被移除。",
+      "notFound": "该原型不存在，或你无权打开。",
+      "error": "原型加载失败。",
+      "frameLabel": "锁定框架：无网络，无法访问 koda",
+      "backToThread": "返回线程",
+      "width": "宽度",
+      "fit": "自适应",
+      "version": "版本",
+      "newVersion": "v{n} 已就绪"
+    },
     "flows": {
       "stopReason": {
         "step_failed": "步骤失败",

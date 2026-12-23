@@ -1726,6 +1726,17 @@
     }
   },
   "fleet": {
+    "mocks": {
+      "expired": "This version was removed to save space.",
+      "notFound": "This mock does not exist, or you cannot open it.",
+      "error": "The mock could not be loaded.",
+      "frameLabel": "Locked frame: no network, no koda access",
+      "backToThread": "Back to the thread",
+      "width": "Width",
+      "fit": "Fit",
+      "version": "Version",
+      "newVersion": "v{n} is ready"
+    },
     "flows": {
       "stopReason": {
         "step_failed": "Step failed",
