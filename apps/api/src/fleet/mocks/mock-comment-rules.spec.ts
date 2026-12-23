@@ -480,3 +480,52 @@ describe('composeSendText when the labels do not fit', () => {
     expect(quoted(withShort[0]).length).toBeGreaterThan(quoted(withLong[0]).length);
   });
 });
+
+describe('invisible characters by Unicode property', () => {
+  const invisible = [
+    '\u{AD}', '\u{34F}', '\u{61C}', '\u{115F}', '\u{180E}', '\u{200B}', '\u{200E}', '\u{202E}', '\u{2060}',
+    '\u{2061}', '\u{2062}', '\u{2063}', '\u{2064}', '\u{2066}', '\u{3164}', '\u{FE00}', '\u{FEFF}', '\u{FFA0}',
+    '\u{FFF9}', '\u{FFFA}', '\u{FFFB}', '\u{E0001}', '\u{E0041}', '\u{E0100}', '\uD800', '\uDC00',
+  ];
+  const kept = ['\u{200C}', '\u{200D}', '\u{FE0E}', '\u{FE0F}'];
+  const family = '\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{2764}\u{FE0F}';
+  const sent = (title: string, author: string, body = 'Fine.'): string =>
+    composeSendText({ id: 'm1', title }, [{ ...comment('c1', body), author }]);
+
+  it.each(invisible)('refuses an anchor text containing %j', (char) => {
+    expect(parseAnchor({ ...base, text: `a${char}b` })).toEqual({ ok: false, field: 'text' });
+  });
+
+  it.each(invisible)('removes %j from a comment body', (char) => {
+    expect(cleanCommentBody(`a${char}b`)).toBe('ab');
+  });
+
+  it.each(invisible)('removes %j from the title and the author', (char) => {
+    const text = sent(`In${char}box`, `Me${char}i`);
+
+    expect(text).toContain('on the mock "Inbox" (mock m1).');
+    expect(linesOf(text)).toEqual(['1. [c1] v1, whole mock, by Mei: Fine.']);
+  });
+
+  it.each([...kept, family])('keeps %j in a body, an author, a title and an anchor text', (value) => {
+    const mixed = `a${value}b`;
+    const text = sent(mixed, mixed, mixed);
+
+    expect(cleanCommentBody(mixed)).toBe(mixed);
+    expect(text).toContain(`on the mock "${mixed}" (mock m1).`);
+    expect(linesOf(text)).toEqual([`1. [c1] v1, whole mock, by ${mixed}: ${mixed}`]);
+    expect(parseAnchor({ ...base, text: mixed })).toEqual({ ok: true, anchor: { ...base, text: mixed } });
+    expect(anchorLabel({ ...base, text: mixed })).toBe(`body "${mixed}"`);
+  });
+
+  it('keeps the visible Arabic format characters in a body', () => {
+    const body = 'a\u{600}\u{605}\u{6DD}b';
+
+    expect(cleanCommentBody(body)).toBe(body);
+    expect(sent('t', 'KL', body).endsWith(`: ${body}`)).toBe(true);
+  });
+
+  it('removes invisible characters from a body it sends', () => {
+    expect(linesOf(sent('t', 'KL', 'de\u{E0041}le\u{FE00}te'))).toEqual(['1. [c1] v1, whole mock, by KL: delete']);
+  });
+});

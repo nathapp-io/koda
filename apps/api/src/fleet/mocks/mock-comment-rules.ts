@@ -20,9 +20,12 @@ const SELECTOR = /^body(?: > [A-Za-z][A-Za-z0-9-]{0,63}:nth-of-type\([1-9][0-9]{
 const CONTROL_OR_LINE_SEPARATOR = /[\p{Cc}\u2028\u2029]/u;
 // The same set without tab and line feed, which a body keeps.
 const BODY_REMOVED = /(?![\t\n])[\p{Cc}\u2028\u2029]/gu;
-// What a person cannot see, or what reorders what they see, must not reach an agent inside their message. The
-// zero-width joiners stay: text and emoji need them. With the `u` flag, Cs matches unpaired surrogates only.
-const INVISIBLE = /[\p{Cs}\p{Bidi_Control}\u200B\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
+// What a person cannot see, or what reorders what they see, must not reach an agent inside their message: every
+// default-ignorable code point, bidirectional control, interlinear annotation mark and unpaired surrogate (with the
+// `u` flag, Cs matches unpaired ones only). Kept: the zero-width joiners and the text and emoji presentation
+// selectors, which text and emoji need.
+const INVISIBLE =
+  /(?!\u200C|\u200D|\uFE0E|\uFE0F)[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cs}\uFFF9-\uFFFB]/gu;
 const BODY_LINE_INDENT = '    ';
 const BLANK_RUN = /[\s\p{Cc}]+/gu;
 const LABEL_STEP_MAX = 80;
@@ -184,7 +187,7 @@ function fitLabels(labels: LabelParts[], room: number): string[] {
 
 /** A later line of a body is indented, so it cannot pass for another entry or for the header. */
 function indentedBody(body: string): string {
-  return body.replace(BODY_REMOVED, '').replaceAll('\n', `\n${BODY_LINE_INDENT}`);
+  return cleanCommentBody(body).replaceAll('\n', `\n${BODY_LINE_INDENT}`);
 }
 
 export function composeSendText(mock: SendMock, comments: MockSendComment[]): string {
