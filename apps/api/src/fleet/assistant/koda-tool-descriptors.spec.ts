@@ -573,6 +573,8 @@ describe('mocks-core: the mock tools', () => {
     }
     expect(edit?.description).toContain('exactly once');
     expect(get?.description).toContain('untrusted');
-    expect(get?.description).toContain('cut');
+    expect(get?.description).toContain('pages');
+    expect(get?.description).toContain('offset');
+    expect(get?.inputSchema).toMatchObject({ properties: { offset: { type: 'integer', minimum: 0 } } });
   });
 });

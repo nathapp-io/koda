@@ -8,6 +8,9 @@ export const MOCK_LIMITS = {
   activePerThread: 200,
   maxEdits: 50,
   editTextMax: 100_000,
+  // Characters of one `koda_get_mock` page. At 3 bytes each at most, a page with its fence and header lines stays
+  // under the 16,384-byte cap of a tool result.
+  getPageChars: 5_000,
 } as const;
 
 const SLUG_MAX = 60;

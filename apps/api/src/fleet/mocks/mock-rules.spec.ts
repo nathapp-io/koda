@@ -9,7 +9,7 @@ describe('MOCK_LIMITS', () => {
       versionsKept: 50,
       activePerThread: 200,
       maxEdits: 50,
-      editTextMax: 100_000,
+      editTextMax: 100_000, getPageChars: 5_000,
     });
   });
 });

@@ -14,7 +14,7 @@ const MOCK_ID_MAX = 64;
 
 interface PublishInput { title: string; html: string; mockId?: string; note?: string }
 interface EditInput { mockId: string; edits: MockEdit[]; note?: string }
-interface GetInput { mockId: string; version?: number }
+interface GetInput { mockId: string; version?: number; offset: number }
 
 /**
  * mocks-core: the four mock tools of a REPO or PROJECT thread. None is of kind `write`: a mock is a preview file, so
@@ -45,7 +45,12 @@ export class MockTools implements OnModuleInit {
       descriptor: KODA_EDIT_MOCK, key: 'mock.create',
       parse(raw) {
         const obj = asRecord(raw);
-        return { mockId: mockIdOf(obj['mockId']), edits: editsOf(obj['edits']), ...noteOf(obj['note']) };
+        const mockId = mockIdOf(obj['mockId']);
+        const edits = editsOf(obj['edits']);
+        // Refused here, so an oversized call answers the agent rather than meeting the route's body limit.
+        const size = edits.reduce((sum, e) => sum + e.oldText.length + e.newText.length, 0);
+        if (size > MOCK_LIMITS.maxBytes) throw new ToolInputError('edits', 'total size');
+        return { mockId, edits, ...noteOf(obj['note']) };
       },
       execute: async (ctx, input) => {
         const call = callRef(ctx);
@@ -70,12 +75,22 @@ export class MockTools implements OnModuleInit {
         return {
           mockId: mockIdOf(obj['mockId']),
           ...(version === undefined ? {} : { version: versionOf(version) }),
+          offset: offsetOf(obj['offset']),
         };
       },
-      execute: async (ctx, { mockId, version }) => {
+      execute: async (ctx, { mockId, version, offset }) => {
         const { projectId } = callRef(ctx);
-        const { html } = await answer(() => this.mocks.readHtml(projectId, mockId, version));
-        return ctx.data(html);
+        const { html, version: stored } = await answer(() => this.mocks.readHtml(projectId, mockId, version));
+        if (offset > html.length) throw new ToolInputError('offset');
+        const end = pageEnd(html, offset);
+        // Only the slice reaches `ctx.data`: its masking patterns must not run over a whole document. A secret
+        // lying across a page boundary is therefore not masked.
+        const lines = [
+          `mock ${mockId} v${stored}: chars ${offset}-${end} of ${html.length}`,
+          ctx.data(html.slice(offset, end)),
+          ...(end < html.length ? [`more: call koda_get_mock with offset ${end}`] : []),
+        ];
+        return lines.join('\n');
       },
     };
     this.registry.register(publish, edit, list, get);
@@ -137,6 +152,19 @@ const noteOf = (value: unknown): { note?: string } =>
 function versionOf(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) throw new ToolInputError('version');
   return value;
+}
+
+function offsetOf(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new ToolInputError('offset');
+  return value;
+}
+
+/** The end (exclusive) of the page at `offset`, moved back one when it would part a surrogate pair. */
+function pageEnd(html: string, offset: number): number {
+  const end = Math.min(offset + MOCK_LIMITS.getPageChars, html.length);
+  // A code point above U+FFFF read at `end - 1` is a pair whose low half is at `end`.
+  return end < html.length && (html.codePointAt(end - 1) ?? 0) > 0xffff ? end - 1 : end;
 }
 
 function editsOf(value: unknown): MockEdit[] {

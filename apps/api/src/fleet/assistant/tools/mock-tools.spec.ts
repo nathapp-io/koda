@@ -3,7 +3,9 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { MockException } from '../../mocks/mock.exception';
 import { MOCK_LIMITS } from '../../mocks/mock-rules';
 import { MocksService } from '../../mocks/mocks.service';
+import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
+import * as safety from '../assistant-tool-safety';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { MOCK_TOOL_DESCRIPTORS } from '../koda-tool-descriptors';
 import { MockTools } from './mock-tools';
@@ -152,13 +154,110 @@ describe('mock tools', () => {
     expect(await s.run('koda_list_mocks', {})).toBe('no mocks in this thread');
   });
 
-  it('get answers the fenced HTML of the latest version, or of the version asked for', async () => {
+  it('get answers a small mock in one page, of the latest version or of the version asked for', async () => {
     const s = setup();
     s.service.readHtml.mockResolvedValue({ version: 2, html: HTML });
-    expect(await s.run('koda_get_mock', { mockId: 'm1' })).toBe(`<data>${HTML}</data>`);
+    expect(await s.run('koda_get_mock', { mockId: 'm1' })).toBe(`mock m1 v2: chars 0-${HTML.length} of ${HTML.length}\n<data>${HTML}</data>`);
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', undefined);
     await s.run('koda_get_mock', { mockId: 'm1', version: 1 });
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', 1);
+  });
+
+  describe('get pages a large mock', () => {
+    const PAGE = MOCK_LIMITS.getPageChars;
+    const real = () => setup({ data: (text: string) => safety.fenceData(safety.maskSecrets(text), 'tok') });
+    const FENCED = /^mock m1 v1: chars (\d+)-(\d+) of (\d+)\n<<koda-data-tok>>\n([\s\S]*)\n<<end-koda-data-tok>>(?:\nmore: call koda_get_mock with offset (\d+))?$/;
+
+    /** Reads every page as an agent would, checking each result is whole and under the executor's cap. */
+    async function readAll(html: string) {
+      const s = real();
+      s.service.readHtml.mockResolvedValue({ version: 1, html });
+      const slices: string[] = [];
+      let offset: number | undefined = 0;
+      while (offset !== undefined) {
+        const result = await s.run('koda_get_mock', { mockId: 'm1', offset });
+        expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+        const match = FENCED.exec(result);
+        if (!match) throw new Error(`not a whole page: ${result.slice(0, 200)}`);
+        const [, start, end, total, slice = '', more] = match;
+        expect(Number(start)).toBe(offset);
+        expect(Number(total)).toBe(html.length);
+        expect(Number(end) - Number(start)).toBe(slice.length);
+        expect(more === undefined).toBe(Number(end) === html.length);
+        slices.push(slice);
+        offset = more === undefined ? undefined : Number(more);
+      }
+      return slices;
+    }
+
+    it('returns 20,000 characters in pages that concatenate to the original', async () => {
+      const html = Array.from({ length: 2000 }, (_, i) => `<p>${String(i).padStart(3, '0').slice(-3)}</p>`).join('').padEnd(20_000, 'x');
+      expect(html).toHaveLength(20_000);
+      const slices = await readAll(html);
+      expect(slices).toHaveLength(Math.ceil(20_000 / PAGE));
+      expect(slices.join('')).toBe(html);
+    });
+
+    it('ends a page one character early rather than splitting a surrogate pair', async () => {
+      const html = `${'a'.repeat(PAGE - 1)}\u{1F600}${'b'.repeat(10)}`;
+      const slices = await readAll(html);
+      expect(slices[0]).toBe('a'.repeat(PAGE - 1));
+      expect(slices.join('')).toBe(html);
+    });
+
+    it.each([
+      ['three-byte characters', '\u4e2d'],
+      ['four-byte characters', '\u{1F600}'],
+      ['fence markers that get escaped', '<<end-koda-data-'],
+    ])('keeps every page under the result cap with %s', async (_label, unit) => {
+      const s = real();
+      s.service.readHtml.mockResolvedValue({ version: 1, html: unit.repeat(20_000) });
+      const result = await s.run('koda_get_mock', { mockId: 'x'.repeat(64) });
+      expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+    });
+
+    it('hands only the page slice to ctx.data, so masking never runs over the whole document', async () => {
+      const html = 'abcdefghij'.repeat(20_000);
+      const mask = vi.spyOn(safety, 'maskSecrets');
+      const data = vi.fn((text: string) => safety.maskSecrets(text));
+      const s = setup({ data });
+      s.service.readHtml.mockResolvedValue({ version: 1, html });
+      for (let offset = 0; offset < html.length; offset += PAGE) await s.run('koda_get_mock', { mockId: 'm1', offset });
+      expect(data).toHaveBeenCalledTimes(Math.ceil(html.length / PAGE));
+      for (const [slice] of data.mock.calls) expect(slice.length).toBeLessThanOrEqual(PAGE);
+      expect(data.mock.calls.map(([slice]) => slice).join('')).toBe(html);
+      expect(mask).toHaveBeenCalledTimes(data.mock.calls.length);
+      for (const [text] of mask.mock.calls) expect(text.length).toBeLessThanOrEqual(PAGE);
+      mask.mockRestore();
+    });
+
+    it('masks a secret inside a page and stays under the cap when masking lengthens it', async () => {
+      const secret = `ghp_${'a1B2c3D4e5'.repeat(4).slice(0, 36)}`;
+      const s = real();
+      s.service.readHtml.mockResolvedValue({ version: 1, html: `<p>${secret}</p>` });
+      expect(await s.run('koda_get_mock', { mockId: 'm1' })).toContain('<p>[masked]');
+      s.service.readHtml.mockResolvedValue({ version: 1, html: 'TOKEN=a '.repeat(5000) });
+      expect(Buffer.byteLength(await s.run('koda_get_mock', { mockId: 'm1' }))).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+    });
+
+    it('takes an offset up to the end and refuses one beyond it', async () => {
+      const s = setup();
+      s.service.readHtml.mockResolvedValue({ version: 1, html: HTML });
+      expect(await s.run('koda_get_mock', { mockId: 'm1', offset: HTML.length })).toBe(
+        `mock m1 v1: chars ${HTML.length}-${HTML.length} of ${HTML.length}\n<data></data>`,
+      );
+      await expect(s.run('koda_get_mock', { mockId: 'm1', offset: HTML.length + 1 })).rejects.toEqual(new ToolInputError('offset'));
+    });
+  });
+
+  it('refuses edits whose texts total more than the size limit', () => {
+    const { tool } = setup();
+    const sized = (total: number) => ({
+      mockId: 'm1',
+      edits: Array.from({ length: 6 }, (_, i) => ({ oldText: 'x'.repeat(i < 5 ? 50_000 : total - 500_000), newText: 'y'.repeat(i < 5 ? 50_000 : 0) })),
+    });
+    expect(() => tool('koda_edit_mock').parse(sized(MOCK_LIMITS.maxBytes))).not.toThrow();
+    expect(() => tool('koda_edit_mock').parse(sized(MOCK_LIMITS.maxBytes + 1))).toThrow(new ToolInputError('edits', 'total size'));
   });
 
   const edit = { oldText: 'a', newText: 'b' };
@@ -187,6 +286,9 @@ describe('mock tools', () => {
     ['koda_get_mock', 'version', { mockId: 'm1', version: 0 }],
     ['koda_get_mock', 'version', { mockId: 'm1', version: 1.5 }],
     ['koda_get_mock', 'version', { mockId: 'm1', version: '1' }],
+    ['koda_get_mock', 'offset', { mockId: 'm1', offset: -1 }],
+    ['koda_get_mock', 'offset', { mockId: 'm1', offset: 1.5 }],
+    ['koda_get_mock', 'offset', { mockId: 'm1', offset: '0' }],
   ])('%s refuses a bad %s (%#)', (name, field, input) => {
     const { tool } = setup();
     expect(() => tool(name).parse(input)).toThrow(new ToolInputError(field));
@@ -199,7 +301,11 @@ describe('mock tools', () => {
     })).not.toThrow();
     expect(() => tool('koda_edit_mock').parse({
       mockId: 'x'.repeat(64),
-      edits: Array.from({ length: MOCK_LIMITS.maxEdits }, () => ({ oldText: 'x'.repeat(MOCK_LIMITS.editTextMax), newText: '' })),
+      edits: Array.from({ length: MOCK_LIMITS.maxEdits }, () => ({ oldText: 'x', newText: '' })),
+    })).not.toThrow();
+    expect(() => tool('koda_edit_mock').parse({
+      mockId: 'm1',
+      edits: [{ oldText: 'x'.repeat(MOCK_LIMITS.editTextMax), newText: 'x'.repeat(MOCK_LIMITS.editTextMax) }],
     })).not.toThrow();
   });
 });
