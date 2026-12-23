@@ -536,6 +536,7 @@ export class ThreadJobRun {
         deps: {
           ...this.deps,
           publishPullRequest: this.prStep(row, thread, { worktree: target.worktree, feature: target.feature }),
+          signal: this.toolLifetime.signal,
         },
         row, thread, writer,
         transition: (to, reason) => this.events.transition(to, reason), halted: () => this.halted,
@@ -701,7 +702,7 @@ export class ThreadJobRun {
         title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(request.reservePr ? { reservePr: true } : {}),
         ...(request.target.repoId === undefined ? {} : { repoId: request.target.repoId }),
-        ...(request.mocks === undefined ? {} : { mocks: threadMockSource(request.mocks, this.deps.host.threadMocks, row) }),
+        ...(request.mocks === undefined ? {} : { mocks: threadMockSource(request.mocks, this.deps.host.threadMocks, row, this.toolLifetime.signal) }),
       }),
       publishPullRequest,
       writer: () => this.writer,

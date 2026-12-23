@@ -386,6 +386,7 @@ function parsePublishedPr(value: unknown): ThreadPublishedPr | undefined {
 // Keyed by the protocol type, so a reason added there does not compile here until it is listed.
 const MOCK_SKIP_REASONS = {
   unsupported: true, fetch_failed: true, checksum_mismatch: true, unsafe_path: true, not_committed: true,
+  too_many_paths: true, write_failed: true,
 } satisfies Record<ThreadMockSkipReason, true>;
 
 const isMockSkipReason = (value: unknown): value is ThreadMockSkipReason =>

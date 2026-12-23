@@ -181,7 +181,7 @@ describe('parseThreadLine published mock fields (mock-publish)', () => {
     expect(parse({ mockSetSha256: digest })).toEqual({ ...bare, mockSetSha256: digest });
   });
 
-  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed'])(
+  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed', 'too_many_paths', 'write_failed'])(
     'keeps the skip reason %s beside the digest of the set it was for', (mockSkip) => {
       expect(parse({ mockSetSha256: digest, mockSkip })).toEqual({ ...bare, mockSetSha256: digest, mockSkip });
     });

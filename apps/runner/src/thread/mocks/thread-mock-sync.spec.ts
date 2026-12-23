@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, readlink, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadMockRef, ThreadMockSet } from '@nathapp/fleet-protocol';
 import { makeTempDirs } from '../../../test/helpers/tmp';
-import { syncThreadMocks } from './thread-mock-sync';
+import { syncThreadMocks, threadMockSource } from './thread-mock-sync';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
@@ -154,5 +154,64 @@ describe('syncThreadMocks', () => {
     });
     expect(result).toEqual({ ok: false, reason: 'unsafe_path' });
     expect(await readdir(join(worktree, 'elsewhere'))).toEqual(['keep.html']);
+  });
+
+  test('admit sees only what would change, and a refusal changes nothing', async () => {
+    const worktree = await worktreeWith({ [`${MOCKS}/same.html`]: 'same', [`${MOCKS}/inbox.html`]: 'old', [`${MOCKS}/old.html`]: 'stale' });
+    const before = await snapshot(worktree);
+    const seen: unknown[] = [];
+    const result = await syncThreadMocks({
+      worktree, feature: FEATURE, set: setOf(ref('same', 'same'), ref('inbox', 'new'), ref('added', 'a')),
+      fetch: fetcher({ same: 'same', inbox: 'new', added: 'a' }),
+      admit: async (changes) => { seen.push(changes); return false; },
+    });
+    expect(result).toEqual({ ok: false, reason: 'too_many_paths' });
+    expect(seen).toEqual([{ writes: [`${MOCKS}/inbox.html`, `${MOCKS}/added.html`], removals: [`${MOCKS}/old.html`] }]);
+    expect(await snapshot(worktree)).toEqual(before);
+  });
+
+  test('a read-only directory is write_failed, for a write and for a removal', async () => {
+    const worktree = await worktreeWith({ [`${MOCKS}/old.html`]: 'stale' });
+    await chmod(join(worktree, MOCKS), 0o500);
+    try {
+      await refuses(worktree, good, fetcher(bodies), 'write_failed');
+      await refuses(worktree, setOf(), fetcher({}), 'write_failed');
+    } finally {
+      await chmod(join(worktree, MOCKS), 0o700);
+    }
+  });
+
+  test('a directory swapped for a symlink just before writing is refused and nothing is written through it', async () => {
+    const worktree = await worktreeWith({ 'elsewhere/keep.html': 'keep', [`${MOCKS}/old.html`]: 'stale' });
+    const result = await syncThreadMocks({
+      worktree, feature: FEATURE, set: good, fetch: fetcher(bodies),
+      admit: async () => {
+        await rename(join(worktree, MOCKS), join(worktree, 'moved'));
+        await symlink(join(worktree, 'elsewhere'), join(worktree, MOCKS));
+        return true;
+      },
+    });
+    expect(result).toEqual({ ok: false, reason: 'unsafe_path' });
+    expect(await readdir(join(worktree, 'elsewhere'))).toEqual(['keep.html']);
+    expect(await readdir(join(worktree, 'moved'))).toEqual(['old.html']);
+  });
+
+  test('removes its own leftover temporary files and nothing that only resembles one', async () => {
+    const uuid = '123e4567-e89b-12d3-a456-426614174000';
+    const own = `.inbox-row.html.${uuid}.tmp`;
+    const others = [`.Inbox.html.${uuid}.tmp`, `inbox.html.${uuid}.tmp`, `.inbox.html.nope.tmp`, `.inbox.md.${uuid}.tmp`];
+    const worktree = await worktreeWith(Object.fromEntries([own, ...others].map((name) => [`${MOCKS}/${name}`, 'x'])));
+    await mkdir(join(worktree, MOCKS, `.dir.html.${uuid}.tmp`));
+    expect((await run(worktree, setOf())).ok).toBe(true);
+    expect((await readdir(join(worktree, MOCKS))).sort()).toEqual([...others, `.dir.html.${uuid}.tmp`].sort());
+  });
+
+  test('the signal reaches the transport', async () => {
+    const signal = new AbortController().signal;
+    const seen: unknown[] = [];
+    const source = threadMockSource(good, { fetch: async (args) => { seen.push(args.signal); return new Uint8Array(); } }, { jobId: 'j', leaseEpoch: 1 }, signal);
+    await source.fetch(good.mocks[0] as ThreadMockRef);
+    expect(source.signal).toBe(signal);
+    expect(seen).toEqual([signal]);
   });
 });

@@ -140,8 +140,11 @@ test('mock-publish: a live publish with a mock set reads each mock through the h
   const input = ctx.calls.at(-1) as { mocks?: { set: unknown; fetch(wanted: unknown): Promise<Uint8Array> } };
   expect(input.mocks?.set).toEqual(mocks);
   await input.mocks?.fetch(ref);
-  expect(read).toEqual([{ jobId: 'thread-publish-1', leaseEpoch: 1, mockId: 'mock_1', version: 3 }]);
+  const signal = (input.mocks as { signal?: AbortSignal } | undefined)?.signal;
+  expect(read).toEqual([{ jobId: 'thread-publish-1', leaseEpoch: 1, mockId: 'mock_1', version: 3, signal }]);
+  expect(signal?.aborted).toBe(false);
   ctx.gate.resolve(); ctx.run.halt(); await startedRun; ctx.journal.close();
+  expect(signal?.aborted).toBe(true);
 });
 
 test('US-006 AC-3, AC-4, AC-5, AC-6: publish acknowledges, passes assignment and writes result', async () => {

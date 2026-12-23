@@ -6,7 +6,7 @@ import { isAllowedThreadDocPath, isThreadMockPath, threadMockPath } from '@natha
 import { sanitizeDiagnostic } from '../diagnostics';
 import type { Git } from '../executor/git';
 import type { RepoMutex } from '../supervisor/repo-mutex';
-import { syncThreadMocks, type SyncThreadMocksInput } from './mocks/thread-mock-sync';
+import { syncThreadMocks, type SyncThreadMocksInput, type ThreadMockChanges, type ThreadMockSyncResult } from './mocks/thread-mock-sync';
 import { THREAD_SPEC_MAX_BYTES } from './thread-spec-upload';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
 
@@ -27,7 +27,7 @@ export interface PublishThreadDocsInput {
   /** PROJECT results name their repository; reserve its serialized bytes before committing. */
   readonly repoId?: string;
   /** mock-publish: the approved mocks to write before committing; absent, the mocks directory is not touched. */
-  readonly mocks?: Pick<SyncThreadMocksInput, 'set' | 'fetch'>;
+  readonly mocks?: Pick<SyncThreadMocksInput, 'set' | 'fetch' | 'signal'>;
 }
 export type PublishThreadDocsResult =
   | {
@@ -82,6 +82,84 @@ async function commitHasMocks(
   return true;
 }
 
+interface DirtyEntry { readonly path: string; readonly untracked: boolean }
+type GitOptions = { readonly cwd: string; readonly timeoutMs: number };
+
+async function dirtyEntries(git: Git, options: GitOptions): Promise<DirtyEntry[]> {
+  const status = await git.ok(['status', '--porcelain', '-z', '--untracked-files=all'], options);
+  const entries = status.split('\0');
+  const dirty: DirtyEntry[] = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!entry) continue;
+    dirty.push({ path: entry.slice(3), untracked: entry.startsWith('??') });
+    if (entry[0] === 'R' || entry[1] === 'R' || entry[0] === 'C' || entry[1] === 'C') index += 1;
+  }
+  return dirty;
+}
+
+/** Which mode-independent paths a publication stages: the allowed docs, and the mocks once their sync succeeded. */
+function isPublishable(path: string, feature: string, withMocks: boolean): boolean {
+  return isAllowedThreadDocPath(path, feature) || (withMocks && isThreadMockPath(path, feature));
+}
+
+/** The dirty paths split into what the publication stages and what it only reports, both sorted. */
+async function sortDirty(
+  input: PublishThreadDocsInput, dirty: readonly string[], withMocks: boolean,
+): Promise<{ paths: string[]; ignored: string[] }> {
+  const paths: string[] = [];
+  const ignored: string[] = [];
+  for (const path of dirty) {
+    let regular = false;
+    const publishable = isPublishable(path, input.feature, withMocks);
+    if (input.mode !== 'read' || publishable) {
+      // #693: a tracked doc that delete_doc removed is staged as a removal. Only allowlisted doc and mock paths: a
+      // deleted code file stays in `ignored`, as before delete_doc existed.
+      try {
+        regular = (await lstat(join(input.worktree, path))).isFile();
+      } catch (error) {
+        regular = isMissing(error) && publishable;
+      }
+    }
+    (regular ? paths : ignored).push(path);
+  }
+  return { paths: paths.sort(), ignored: ignored.sort() };
+}
+
+function lineFits(input: PublishThreadDocsInput, paths: readonly string[], ignored: readonly string[]): boolean {
+  return publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined, input.repoId, input.mocks !== undefined);
+}
+
+/**
+ * mock-publish: whether the line still fits once the sync has made its changes, asked before the sync writes. An
+ * untracked file it removes leaves the status; every other changed path joins it.
+ */
+async function mockChangesFit(input: PublishThreadDocsInput, changes: ThreadMockChanges, options: GitOptions): Promise<boolean> {
+  const dirty = await dirtyEntries(input.git, options);
+  const removed = new Set(changes.removals);
+  const vanishing = new Set(dirty.filter((entry) => entry.untracked && removed.has(entry.path)).map((entry) => entry.path));
+  const union = new Set([...dirty.map((entry) => entry.path), ...changes.writes, ...changes.removals]);
+  const { paths, ignored } = await sortDirty(input, [...union].filter((path) => !vanishing.has(path)), true);
+  return lineFits(input, paths, ignored);
+}
+
+/**
+ * mock-publish: the paths of one publication. After a sync that did not succeed, nothing under the mocks directory is
+ * staged in any mode: it may be half written or behind a symlink. Those files are listed as ignored while the line
+ * has room for them, and left off it otherwise, so they never fail a publication that fits without them.
+ */
+async function publicationPaths(
+  input: PublishThreadDocsInput, synced: ThreadMockSyncResult | undefined, options: GitOptions,
+): Promise<{ paths: string[]; ignored: string[] }> {
+  const dirty = (await dirtyEntries(input.git, options)).map((entry) => entry.path);
+  if (synced === undefined || synced.ok) return sortDirty(input, dirty, synced?.ok === true);
+  const directory = threadMockPath(input.feature, 'x').split('/').slice(0, -1).join('/');
+  const isMockEntry = (path: string): boolean => path === directory || path.startsWith(`${directory}/`);
+  const { paths, ignored } = await sortDirty(input, dirty.filter((path) => !isMockEntry(path)), false);
+  const all = [...ignored, ...dirty.filter(isMockEntry)].sort();
+  return { paths, ignored: lineFits(input, paths, all) ? all : ignored };
+}
+
 export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<PublishThreadDocsResult> {
   const { git, worktree } = input;
   const options = { cwd: worktree, timeoutMs: PUBLISH_GIT_TIMEOUT_MS } as const;
@@ -100,35 +178,10 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
   const release = await input.mutex.acquire(input.repoKey);
   try {
     // Under the publish's mutex and before `git status`, so what the sync wrote and removed is what gets staged.
-    const synced = input.mocks === undefined ? undefined : await syncThreadMocks({ ...input.mocks, worktree, feature: input.feature });
-    const status = await git.ok(['status', '--porcelain', '-z', '--untracked-files=all'], options);
-    const entries = status.split('\0');
-    const dirty: string[] = [];
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index];
-      if (!entry) continue;
-      dirty.push(entry.slice(3));
-      if (entry[0] === 'R' || entry[1] === 'R' || entry[0] === 'C' || entry[1] === 'C') index += 1;
-    }
-
-    const paths: string[] = [];
-    const ignored: string[] = [];
-    for (const path of dirty) {
-      let regular = false;
-      const publishable = isAllowedThreadDocPath(path, input.feature) || isThreadMockPath(path, input.feature);
-      if (input.mode !== 'read' || publishable) {
-        // #693: a tracked doc that delete_doc removed is staged as a removal. Only allowlisted doc and mock paths: a deleted
-        // code file stays in `ignored`, as before delete_doc existed.
-        try {
-          regular = (await lstat(join(worktree, path))).isFile();
-        } catch (error) {
-          regular = isMissing(error) && publishable;
-        }
-      }
-      (regular ? paths : ignored).push(path);
-    }
-    paths.sort();
-    ignored.sort();
+    const synced = input.mocks === undefined ? undefined : await syncThreadMocks({
+      ...input.mocks, worktree, feature: input.feature, admit: (changes) => mockChangesFit(input, changes, options),
+    });
+    const { paths, ignored } = await publicationPaths(input, synced, options);
 
     const head = (await git.ok(['rev-parse', 'HEAD'], options)).trim();
     const ref = `refs/heads/feat/${input.feature}`;
@@ -139,7 +192,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     else throw new Error(existing.stderr || `git show-ref failed (exit ${existing.code})`);
     if (current !== null && current !== head) return { ok: false, reason: 'branch_moved' };
     // `published` is a single protocol line: refuse an unreportable result before changing HEAD or its feature ref.
-    if (!publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined, input.repoId, input.mocks !== undefined)) {
+    if (!lineFits(input, paths, ignored)) {
       return { ok: false, reason: 'git_error', detail: 'publication result exceeds thread stream line limit' };
     }
 
@@ -154,7 +207,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
       await git.ok(['add', '--', ...literalPaths], options);
       const { name, email } = input.identity;
       const title = input.title.replace(/[\r\n]/g, ' ').slice(0, 200);
-      const hasCodePath = paths.some((path) => !isAllowedThreadDocPath(path, input.feature) && !isThreadMockPath(path, input.feature));
+      const hasCodePath = paths.some((path) => !isPublishable(path, input.feature, synced?.ok === true));
       const message = hasCodePath
         ? `feat(${input.feature}): changes from koda thread "${title}"\n\nKoda-Thread: ${input.threadId}`
         : `docs(${input.feature}): spec from koda thread "${title}"\n\nKoda-Thread: ${input.threadId}`;

@@ -176,7 +176,7 @@ export type MockPublishContracts = [
   Expect<Equal<ThreadAssign['mocks'], ThreadMockSet | undefined>>,
   Expect<Equal<ThreadPublishPayload['mocks'], ThreadMockSet | undefined>>,
   Expect<Equal<RunnerCapabilities['threadMocks'], true | undefined>>,
-  Expect<Equal<ThreadMockSkipReason, 'unsupported' | 'fetch_failed' | 'checksum_mismatch' | 'unsafe_path' | 'not_committed'>>,
+  Expect<Equal<ThreadMockSkipReason, 'unsupported' | 'fetch_failed' | 'checksum_mismatch' | 'unsafe_path' | 'not_committed' | 'too_many_paths' | 'write_failed'>>,
 ];
 
 type PublishedLine = Extract<ThreadRunnerLine, { type: 'published' }>;

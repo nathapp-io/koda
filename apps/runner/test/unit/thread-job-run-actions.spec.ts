@@ -21,9 +21,9 @@ const leaseEpoch = 1;
 const tuning = { threadIdleMs: 60_000, threadHeartbeatMs: 30_000, threadWakeGapMs: 0, threadSearchTimeoutMs: 1_000, threadSkillFetchTimeoutMs: 1_000, logDrainTimeoutMs: 1_000, threadCloseTimeoutMs: 10_000, threadRunningAckPollMs: 250, threadRunningAckWaitMs: 0 };
 const threadBase = { threadId: 'thread-1', feature: 'divide', resume: false, instructions: 'help', backend: { kind: 'native' as const, model: 'minimax/MiniMax-M3' }, skills: [], initialMessage: null };
 
-function setup(action: 'PUBLISH' | 'DISCARD', overrides: { worktrees?: ThreadWorktreeOwners; publish?: (input: Record<string, unknown>) => Promise<unknown>; discard?: (input: Record<string, unknown>) => Promise<unknown>; title?: string; git?: Git; mutex?: RepoMutex; mode?: 'read' | 'ask' | 'full' } = {}) {
+function setup(action: 'PUBLISH' | 'DISCARD', overrides: { worktrees?: ThreadWorktreeOwners; publish?: (input: Record<string, unknown>) => Promise<unknown>; discard?: (input: Record<string, unknown>) => Promise<unknown>; title?: string; git?: Git; mutex?: RepoMutex; mode?: 'read' | 'ask' | 'full'; mocks?: ThreadAssign['mocks'] } = {}) {
   const journal = Journal.open(':memory:');
-  const thread: ThreadAssign = { ...threadBase, action, ...(overrides.title === undefined ? {} : { title: overrides.title }), ...(overrides.mode === undefined ? {} : { mode: overrides.mode }) };
+  const thread: ThreadAssign = { ...threadBase, action, ...(overrides.title === undefined ? {} : { title: overrides.title }), ...(overrides.mode === undefined ? {} : { mode: overrides.mode }), ...(overrides.mocks === undefined ? {} : { mocks: overrides.mocks }) };
   const assign = assignFor('THREAD', { jobId, ref: 'refs/heads/main', thread });
   journal.insertJob({ assign, leaseEpoch, repoKey: 'acme/app', jobDir: join(workspaceRoot, '.jobs', jobId) });
   const calls: string[] = [];
@@ -99,6 +99,26 @@ describe('Thread action jobs (US-007)', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ type: 'published', sha: 'bbb', paths: ['docs/a.md'], ignored: [], specPresent: true });
     expect(states(ctx.journal)).toEqual([{ to: 'RUNNING' }, { to: 'UPLOADING' }, { to: 'COMPLETED', reason: 'published' }]);
+    ctx.journal.close();
+  });
+
+  test('mock-publish: a halt aborts the signal of a PUBLISH job\'s mock reads', async () => {
+    let release = (): void => {};
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const ctx = setup('PUBLISH', {
+      mocks: { sha256: 'c'.repeat(64), mocks: [] },
+      publish: async () => { await pending; return { ok: false, reason: 'git_error' }; },
+    });
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    const run = await ctx.run();
+    const starting = run.start('prepare');
+    await waitFor(() => ctx.calls.includes('publish'));
+    const signal = (ctx.observed.publish as { mocks?: { signal?: AbortSignal } }).mocks?.signal;
+    expect(signal?.aborted).toBe(false);
+    run.halt();
+    expect(signal?.aborted).toBe(true);
+    release();
+    await starting;
     ctx.journal.close();
   });
 

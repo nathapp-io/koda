@@ -13,7 +13,7 @@ export interface ThreadMockSet { sha256: string; mocks: ThreadMockRef[] }
 export const THREAD_MOCK_LIMITS = { maxMocks: 200, maxFileBytes: 524_288, slugMaxChars: 60 } as const;
 
 /** Why a publish left the mocks out. */
-export type ThreadMockSkipReason = 'unsupported' | 'fetch_failed' | 'checksum_mismatch' | 'unsafe_path' | 'not_committed';
+export type ThreadMockSkipReason = 'unsupported' | 'fetch_failed' | 'checksum_mismatch' | 'unsafe_path' | 'not_committed' | 'too_many_paths' | 'write_failed';
 
 /** What the API's `mockSlug` and its `-2`, `-3` suffixes can produce: runs of a-z and 0-9 joined by single hyphens. */
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
