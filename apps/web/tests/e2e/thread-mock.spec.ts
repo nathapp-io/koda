@@ -97,6 +97,20 @@ async function expectFocusOnVisibleControl(page: Page): Promise<void> {
   }), { timeout: 5_000 }).toBe('a visible control');
 }
 
+/**
+ * Picks an approval filter and waits for that answer to be on screen. The page shows a loading state, with no rows at
+ * all, while it reads: an absent row means something only once the table or the empty state is back.
+ */
+async function filterByApproval(page: Page, value: 'yes' | 'no', approved: 'true' | 'false'): Promise<void> {
+  const answered = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith(`/projects/${SLUG}/mocks`) && url.searchParams.get('approved') === approved;
+  });
+  await page.getByTestId('mock-list-approved').selectOption(value);
+  expect((await answered).ok()).toBe(true);
+  await expect(page.getByRole('table').or(page.getByText('No mocks match these filters.'))).toBeVisible();
+}
+
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
   await expect.poll(
     () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
@@ -305,11 +319,11 @@ test('thread mock: publish, comments in a locked frame, approval and management'
   await expect(listed.getByRole('cell').nth(0)).toContainText(MOCK_TITLE);
   await expect(listed.getByRole('cell').nth(3)).toHaveText('v3');
   await expect(listed.getByRole('cell').nth(4)).toHaveText('v2');
-  const approval = page.getByTestId('mock-list-approved');
-  await approval.selectOption('no');
-  await page.waitForURL(/approved=/);
+  await filterByApproval(page, 'no', 'false');
   await expect(listed).toHaveCount(0);
-  await approval.selectOption('any');
+  await filterByApproval(page, 'yes', 'true');
+  await expect(listed).toHaveCount(1);
+  await page.getByTestId('mock-list-approved').selectOption('any');
   await listed.getByRole('link', { name: MOCK_TITLE, exact: true }).click();
   await page.waitForURL(new RegExp(`/${SLUG}/mocks/${mockId}\\?v=3$`));
 
@@ -321,7 +335,7 @@ test('thread mock: publish, comments in a locked frame, approval and management'
   await page.getByTestId('mock-rename-save').click();
   await expect(page.getByTestId('mock-rename-form')).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: NEW_TITLE })).toBeVisible();
-  await expectFocusOnVisibleControl(page);
+  await expect(menu).toBeFocused();
 
   // Archive it: read-only, so the version on screen, which is not the approved one, can no longer be approved.
   await expect(page.getByRole('button', { name: 'Approve v3' })).toBeVisible();
@@ -332,7 +346,7 @@ test('thread mock: publish, comments in a locked frame, approval and management'
   await expect(page.getByTestId('mock-approval-state')).toContainText('Approved: v2');
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(menu).toBeEnabled();
-  await expectFocusOnVisibleControl(page);
+  await expect(menu).toBeFocused();
 
   // A dialog opened from the menu stays open until the person answers it.
   await menu.click();
@@ -341,7 +355,7 @@ test('thread mock: publish, comments in a locked frame, approval and management'
   await expect(page.getByRole('menu')).toHaveCount(0);
   await confirm.getByTestId('confirm-dialog-cancel').click();
   await expect(confirm).toHaveCount(0);
-  await expectFocusOnVisibleControl(page);
+  await expect(menu).toBeFocused();
 
   // On a phone neither page scrolls sideways, and the list shows cards instead of the table.
   await page.setViewportSize({ width: 375, height: 812 });
