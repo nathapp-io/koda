@@ -20,9 +20,9 @@ const SELECTOR = /^body(?: > [A-Za-z][A-Za-z0-9-]{0,63}:nth-of-type\([1-9][0-9]{
 const CONTROL_OR_LINE_SEPARATOR = /[\p{Cc}\u2028\u2029]/u;
 // The same set without tab and line feed, which a body keeps.
 const BODY_REMOVED = /(?![\t\n])[\p{Cc}\u2028\u2029]/gu;
-// What a person cannot see must not reach an agent inside their message. Newline, tab and the zero-width
-// joiners stay: text and emoji need them. With the `u` flag, Cs matches unpaired surrogates only.
-const COMMENT_BODY_REMOVED = /(?![\t\n])[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029\u200B\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
+// What a person cannot see, or what reorders what they see, must not reach an agent inside their message. The
+// zero-width joiners stay: text and emoji need them. With the `u` flag, Cs matches unpaired surrogates only.
+const INVISIBLE = /[\p{Cs}\p{Bidi_Control}\u200B\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
 const BODY_LINE_INDENT = '    ';
 const BLANK_RUN = /[\s\p{Cc}]+/gu;
 const LABEL_STEP_MAX = 80;
@@ -44,6 +44,9 @@ type AnchorCheck = { ok: true; anchor: MockAnchor | null } | { ok: false; field:
 
 type SendMock = { id: string; title: string };
 
+/** The id or selector step, and the text written between quotes (empty for none). */
+type LabelParts = { target: string; text: string };
+
 export type MockSendComment = {
   id: string;
   version: number;
@@ -63,6 +66,10 @@ function isElementId(value: unknown): boolean {
   return typeof value === 'string' && value.length <= MOCK_COMMENT_LIMITS.elementIdMax && ELEMENT_ID.test(value);
 }
 
+function withoutInvisible(value: string): string {
+  return value.replace(INVISIBLE, '');
+}
+
 function isFraction(value: unknown): value is number {
   return typeof value === 'number' && value >= 0 && value <= 1;
 }
@@ -76,7 +83,12 @@ export function parseAnchor(raw: unknown): AnchorCheck {
   if (typeof selector !== 'string' || selector.length > MOCK_COMMENT_LIMITS.selectorMax || !SELECTOR.test(selector)) {
     return { ok: false, field: 'selector' };
   }
-  if (typeof text !== 'string' || text.length > MOCK_COMMENT_LIMITS.textMax || CONTROL_OR_LINE_SEPARATOR.test(text)) {
+  if (
+    typeof text !== 'string' ||
+    text.length > MOCK_COMMENT_LIMITS.textMax ||
+    CONTROL_OR_LINE_SEPARATOR.test(text) ||
+    withoutInvisible(text) !== text
+  ) {
     return { ok: false, field: 'text' };
   }
   if (!isFraction(x)) return { ok: false, field: 'x' };
@@ -96,11 +108,11 @@ export function parseAnchor(raw: unknown): AnchorCheck {
 
 /** A comment body as it is stored, before it is trimmed and measured. */
 export function cleanCommentBody(raw: string): string {
-  return raw.replace(COMMENT_BODY_REMOVED, '');
+  return withoutInvisible(raw).replace(BODY_REMOVED, '');
 }
 
 function oneLine(value: string): string {
-  return value.replace(BLANK_RUN, ' ').trim();
+  return withoutInvisible(value).replace(BLANK_RUN, ' ').trim();
 }
 
 /** The first `max` code points, so a surrogate pair is never split. */
@@ -113,14 +125,21 @@ function quotable(value: string): string {
   return value.replaceAll('"', "'");
 }
 
-/** One short line, whatever the anchor holds. */
-export function anchorLabel(anchor: MockAnchor | null): string {
-  if (!anchor) return 'whole mock';
+function labelParts(anchor: MockAnchor | null): LabelParts {
+  if (!anchor) return { target: 'whole mock', text: '' };
   const target = anchor.mockElementId
     ? oneLine(anchor.mockElementId)
     : firstCharacters(oneLine(anchor.selector.split(SELECTOR_STEP).at(-1)), LABEL_STEP_MAX).trim();
-  const text = quotable(oneLine(anchor.text));
+  return { target, text: quotable(oneLine(anchor.text)) };
+}
+
+function formatLabel({ target, text }: LabelParts): string {
   return text ? `${target} "${text}"` : target;
+}
+
+/** One short line, whatever the anchor holds. */
+export function anchorLabel(anchor: MockAnchor | null): string {
+  return formatLabel(labelParts(anchor));
 }
 
 /** The longest prefix of whole code points that fits in `maxBytes` of UTF-8. */
@@ -142,16 +161,25 @@ function cutBody(body: string, share: number): string {
   return prefixWithin(body, share - markBytes) + CUT_MARK;
 }
 
+/** Cuts each part on its own, so the quote around the mock's text is always closed. */
+function cutLabel(parts: LabelParts, maxBytes: number): string {
+  const label = formatLabel(parts);
+  if (Buffer.byteLength(label, 'utf8') <= maxBytes) return label;
+  const target = prefixWithin(parts.target, maxBytes);
+  const textBytes = maxBytes - Buffer.byteLength(`${target} ""`, 'utf8');
+  return formatLabel({ target, text: prefixWithin(parts.text, textBytes).trim() });
+}
+
 /**
- * Labels as they are when every line fits with a cut mark for a body. Otherwise each is cut to an equal share of
- * the bytes left: 50 labels of multi-byte characters can fill the whole message on their own.
+ * Labels as they are when they fit in `room` bytes together. Otherwise each is cut to an equal share of it: 50
+ * labels of multi-byte characters can fill the whole message on their own.
  */
-function fitLabels(labels: string[], bytesWithoutLabels: number): string[] {
-  const room = SEND_MAX_BYTES - bytesWithoutLabels - labels.length * Buffer.byteLength(CUT_MARK, 'utf8');
-  const total = labels.reduce((sum, label) => sum + Buffer.byteLength(label, 'utf8'), 0);
-  if (total <= room) return labels;
+function fitLabels(labels: LabelParts[], room: number): string[] {
+  const whole = labels.map(formatLabel);
+  const total = whole.reduce((sum, label) => sum + Buffer.byteLength(label, 'utf8'), 0);
+  if (total <= room) return whole;
   const share = Math.floor(room / labels.length);
-  return labels.map((label) => prefixWithin(label, share));
+  return labels.map((parts) => cutLabel(parts, share));
 }
 
 /** A later line of a body is indented, so it cannot pass for another entry or for the header. */
@@ -180,13 +208,17 @@ export function composeSendText(mock: SendMock, comments: MockSendComment[]): st
       ),
     ].join('\n');
 
-  const labels = comments.map(({ anchor }) => anchorLabel(anchor));
+  const parts = comments.map(({ anchor }) => labelParts(anchor));
+  const labels = parts.map(formatLabel);
   const bodies = comments.map(({ body }) => indentedBody(body));
   const whole = compose(labels, bodies);
   if (Buffer.byteLength(whole, 'utf8') <= SEND_MAX_BYTES) return whole;
 
   const blanks = comments.map(() => '');
-  const fitted = fitLabels(labels, Buffer.byteLength(compose(blanks, blanks), 'utf8'));
+  const markBytes = Buffer.byteLength(CUT_MARK, 'utf8');
+  // The least a body can take: all of it when it is no longer than the cut mark, else the mark.
+  const bodyFloor = bodies.reduce((sum, body) => sum + Math.min(Buffer.byteLength(body, 'utf8'), markBytes), 0);
+  const fitted = fitLabels(parts, SEND_MAX_BYTES - Buffer.byteLength(compose(blanks, blanks), 'utf8') - bodyFloor);
   const share = Math.floor((SEND_MAX_BYTES - Buffer.byteLength(compose(fitted, blanks), 'utf8')) / count);
   const cut = compose(fitted, bodies.map((body) => cutBody(body, share)));
   if (Buffer.byteLength(cut, 'utf8') > SEND_MAX_BYTES) throw new Error('send text over its limit');

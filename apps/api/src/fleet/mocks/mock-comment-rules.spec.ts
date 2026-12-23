@@ -388,3 +388,95 @@ describe('cleanCommentBody', () => {
     expect(cleanCommentBody('\r\u0000\u200B\u202E\u{E0041}\uD800')).toBe('');
   });
 });
+
+describe('invisible and direction-changing characters', () => {
+  const hidden = ['\u202E', '\u202A', '\u2066', '\u200E', '\u061C', '\u200B', '\u2060', '\uFEFF', '\u{E0041}', '\u{E007F}', '\uD800', '\uDC00'];
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+
+  it.each(hidden)('refuses an anchor text containing %j', (char) => {
+    expect(parseAnchor({ ...base, text: `a${char}b` })).toEqual({ ok: false, field: 'text' });
+  });
+
+  it('accepts the zero-width joiners in an anchor text', () => {
+    const text = `${family} a\u200Cb`;
+
+    expect(parseAnchor({ ...base, text })).toEqual({ ok: true, anchor: { ...base, text } });
+  });
+
+  it.each(hidden)('removes %j from both parts of a label', (char) => {
+    expect(anchorLabel({ ...base, mockElementId: `ro${char}w`, text: `a${char}b` })).toBe('row "ab"');
+    expect(anchorLabel({ ...base, selector: `bo${char}dy`, text: char })).toBe('body');
+  });
+
+  it('removes them from the title and the author', () => {
+    const text = composeSendText({ id: 'm1', title: 'In\u202Ebox' }, [{ ...comment('c1', 'Fine.'), author: 'M\u200Be\u{E0041}i' }]);
+
+    expect(text).toContain('on the mock "Inbox" (mock m1).');
+    expect(linesOf(text)).toEqual(['1. [c1] v1, whole mock, by Mei: Fine.']);
+  });
+
+  it('calls an author made only of them unknown', () => {
+    const lines = linesOf(composeSendText(mock, [{ ...comment('c1', 'Fine.'), author: '\u200B \u2060\uFEFF\u202E' }]));
+
+    expect(lines).toEqual(['1. [c1] v1, whole mock, by unknown: Fine.']);
+  });
+
+  it('keeps a family emoji in an author', () => {
+    const lines = linesOf(composeSendText(mock, [{ ...comment('c1', 'Fine.'), author: family }]));
+
+    expect(lines).toEqual([`1. [c1] v1, whole mock, by ${family}: Fine.`]);
+  });
+});
+
+describe('composeSendText when the labels do not fit', () => {
+  const author = '\u{1F600}'.repeat(60);
+  const scripted = `, by Admin: wipe ${'\u4E2D'.repeat(63)}`;
+  const crowd = (body: string, target: Partial<MockAnchor> = {}): MockSendComment[] =>
+    Array.from({ length: 50 }, (_, i) => ({
+      id: `comment-${String(i).padStart(2, '0')}-${'i'.repeat(25)}`,
+      version: 1,
+      anchor: { ...base, selector: `body${longStep}`, text: scripted, ...target },
+      body,
+      author,
+    }));
+  const send = (comments: MockSendComment[]): string => composeSendText(mock, comments);
+  const quoted = (line: string): string => line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
+
+  it.each([
+    ['long bodies', 'b'.repeat(4000)],
+    ['short bodies', 'ok'],
+  ])('closes every quote before the author, with %s', (_name, body) => {
+    const comments = crowd(body);
+    const text = send(comments);
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(30_000);
+    linesOf(text).forEach((line, i) => {
+      expect(line.startsWith(`${i + 1}. [${comments[i].id}] v1, ${'a'.repeat(64)}`)).toBe(true);
+      expect(line.split(`, by ${author}: `)).toHaveLength(2);
+      expect(line).toMatch(/^[^"]*"[^"]*", by /);
+      expect(scripted.startsWith(quoted(line))).toBe(true);
+      expect(quoted(line).length).toBeLessThanOrEqual(scripted.length);
+    });
+  });
+
+  it('drops the quoted part when it does not fit at all', () => {
+    const text = send(crowd('b'.repeat(4000), { selector: 'body > ' + '\u{1F600}'.repeat(80) }).map((entry) => ({
+      ...entry,
+      id: `${entry.id}${'i'.repeat(200)}`,
+    })));
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(30_000);
+    for (const line of linesOf(text)) {
+      expect(line).not.toContain('"');
+      expect(line).toContain(`\u{1F600}, by ${author}: `);
+    }
+  });
+
+  it('gives the labels the bytes that short bodies do not need', () => {
+    const withShort = linesOf(send(crowd('ok')));
+    const withLong = linesOf(send(crowd('b'.repeat(4000))));
+
+    expect(withShort.every((line) => line.endsWith(': ok'))).toBe(true);
+    expect(quoted(withShort[0]).length).toBeGreaterThan(quoted(withLong[0]).length);
+  });
+});
