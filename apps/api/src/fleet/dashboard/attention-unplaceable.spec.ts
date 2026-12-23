@@ -67,6 +67,32 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
     });
   });
 
+  // #745: the dry-run asks placement's own rules, so it must hand them every field they read.
+  const EXPLORE = { ...QUEUED, command: 'AGENT', agentInput: { name: 'explore', task: 'look around' } } as const;
+  it.each([
+    ['linked to its flow', { flowId: 'flow1', flowStep: 'SPEC_REVIEW' }],
+    ['requeued after its flow stopped', { flowId: null, flowStep: 'SPEC_REVIEW' }],
+  ] as const)('#745: names builtin_explore for a queued explore job %s when no runner can host it', (_name, link) => {
+    const queued = [{ ...EXPLORE, ...link }];
+    const without = [dashRunner({ capabilities: dashCaps({ agentsRun: true }) })];
+    expect(only({ queued, runners: without }).item).toMatchObject({
+      verdict: 'no_fit', severity: 'warning', reasons: [{ runnerName: 'wk-mac', reason: 'builtin_explore' }], reasonsTotal: 1,
+    });
+    const capable = [dashRunner({ capabilities: dashCaps({ agentsRun: true, builtinExplore: true }) })];
+    expect(run({ queued, runners: capable }).items).toEqual([]);
+  });
+
+  it('#745: names bot_rulings for a queued FIX job with rulings when no runner can take them', () => {
+    const prRulings = { headSha: 'abc', rulings: [{ rulingId: 'r', item: 'F1', ruling: 'fix it', by: 'u1', at: DASH_NOW.toISOString() }] };
+    const queued = [{ ...QUEUED, command: 'FIX' as const, prRulings }];
+    const without = [dashRunner({ capabilities: dashCaps({ botReview: true, botFix: true }) })];
+    expect(only({ queued, runners: without }).item).toMatchObject({
+      verdict: 'no_fit', severity: 'warning', reasons: [{ runnerName: 'wk-mac', reason: 'bot_rulings' }], reasonsTotal: 1,
+    });
+    const capable = [dashRunner({ capabilities: dashCaps({ botReview: true, botFix: true, botRulings: true }) })];
+    expect(run({ queued, runners: capable }).items).toEqual([]);
+  });
+
   it('ignores a job younger than FLEET_JOB_QUEUED_WARN_SEC and a job of a soft-deleted project', () => {
     expect(run({ queued: [{ ...QUEUED, queuedAt: secAgo(59) }] }).items).toEqual([]);
     expect(run({ queued: [{ ...QUEUED, projectDeleted: true }], runners: [] }).items).toEqual([]);

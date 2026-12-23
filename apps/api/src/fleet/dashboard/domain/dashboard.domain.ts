@@ -1,4 +1,4 @@
-import type { DashboardJobRow, DashboardRecentRow, DashboardRunnerRow, DashboardScope, PendingSummary } from '../dashboard.types';
+import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardRunnerRow, DashboardScope, PendingSummary } from '../dashboard.types';
 import type { ActiveJobRef } from '../../jobs/domain/fleet-job.domain';
 
 export const DASHBOARD_REPOSITORY = Symbol('DASHBOARD_REPOSITORY');
@@ -17,7 +17,7 @@ export interface IDashboardRepository {
   /** Active jobs in scope, oldest queuedAt first then id; at most `limit`. */
   findActiveJobs(scope: DashboardScope, limit: number): Promise<DashboardJobRow[]>;
   /** The globally oldest QUEUED jobs (any project, soft-deleted included): the window fillRunner scans (D407). */
-  findQueuedWindow(limit: number): Promise<DashboardJobRow[]>;
+  findQueuedWindow(limit: number): Promise<DashboardQueuedJobRow[]>;
   /** Terminal jobs in scope with finishedAt >= finishedSince, newest first then id; at most `limit`. */
   findRecentJobs(scope: DashboardScope, finishedSince: Date, limit: number): Promise<DashboardRecentRow[]>;
   /** Count per active state in scope. States with no job are absent. */

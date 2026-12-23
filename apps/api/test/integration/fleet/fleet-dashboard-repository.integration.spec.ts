@@ -110,6 +110,22 @@ describeIntegration('fleet dashboard repository (PG)', () => {
     expect(window.map((j) => j.projectDeleted)).toEqual([true, false]);
   });
 
+  it('#745: the queued window carries every field placement judges a job by', async () => {
+    const prRulings = { headSha: 'abc', rulings: [{ rulingId: 'r1', item: 'F1', ruling: 'fix it', by: web.adminId, at: '2026-12-23T00:00:00.000Z' }] };
+    const explore = await job(web, { command: 'AGENT', flowStep: 'SPEC_REVIEW', agentInput: { name: 'explore', task: 'look around' } });
+    const fix = await job(web, { command: 'FIX', prRulings });
+    const plain = await job(web);
+    try {
+      const window = await repo.findQueuedWindow(50);
+      const row = (id: string) => window.find((j) => j.id === id);
+      expect(row(explore.id)).toMatchObject({ agentInput: { name: 'explore', task: 'look around' }, flowId: null, flowStep: 'SPEC_REVIEW', prRulings: null });
+      expect(row(fix.id)).toMatchObject({ agentInput: null, flowId: null, flowStep: null, prRulings });
+      expect(row(plain.id)).toMatchObject({ agentInput: null, flowId: null, flowStep: null, prRulings: null });
+    } finally {
+      await prisma.fleetJob.deleteMany({ where: { id: { in: [explore.id, fix.id, plain.id] } } });
+    }
+  });
+
   it('counts active states per scope and lists held refs across projects', async () => {
     expect(Object.fromEntries(await repo.countActiveByState({ kind: 'global' }))).toEqual({ RUNNING: 1, QUEUED: 1 });
     expect(Object.fromEntries(await repo.countActiveByState({ kind: 'project', projectId: web.projectId }))).toEqual({ RUNNING: 1 });
