@@ -7,7 +7,7 @@ import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
 import * as safety from '../assistant-tool-safety';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
-import { MOCK_TOOL_DESCRIPTORS } from '../koda-tool-descriptors';
+import { MOCK_TOOL_DESCRIPTORS } from '../koda-mock-tool-descriptors';
 import { MockTools } from './mock-tools';
 
 const HTML = '<!doctype html><html></html>';
@@ -138,14 +138,36 @@ describe('mock tools', () => {
     expect(s.service.readHtml).not.toHaveBeenCalled();
   });
 
-  it('list answers one fenced line per mock of the thread', async () => {
-    const s = setup();
+  it('list fences all the mocks of the thread once, one line each', async () => {
+    const data = vi.fn((text: string) => `<data>${text}</data>`);
+    const s = setup({ data });
     s.service.listForThread.mockResolvedValue([
       { id: 'm1', title: 'Inbox row', latestVersion: 2 },
       { id: 'm2', title: 'Header', latestVersion: 1 },
     ] as Awaited<ReturnType<MocksService['listForThread']>>);
-    expect(await s.run('koda_list_mocks', {})).toBe('<data>m1 Inbox row v2</data>\n<data>m2 Header v1</data>');
+    expect(await s.run('koda_list_mocks', {})).toBe('<data>m1 Inbox row v2\nm2 Header v1</data>');
+    expect(data).toHaveBeenCalledTimes(1);
     expect(s.service.listForThread).toHaveBeenCalledWith('p1', 't1');
+  });
+
+  it('list keeps the fence whole under the result cap and counts the mocks left out', async () => {
+    const s = setup({ data: (text: string) => safety.fenceData(safety.maskSecrets(text), 'tok') });
+    const lines = Array.from({ length: 200 }, (_, i) => `mock-${String(i).padStart(21, '0')} ${'\u4e2d'.repeat(120)} v1`);
+    s.service.listForThread.mockResolvedValue(
+      lines.map((line) => ({ id: line.split(' ')[0], title: '\u4e2d'.repeat(120), latestVersion: 1 })) as Awaited<
+        ReturnType<MocksService['listForThread']>
+      >,
+    );
+    const result = await s.run('koda_list_mocks', {});
+    expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+    const match = /^<<koda-data-tok>>\n([\s\S]*)\n<<end-koda-data-tok>>\n(\d+) more mocks not shown$/.exec(result);
+    if (!match) throw new Error(`not a whole list: ${result.slice(-200)}`);
+    const shown = (match[1] ?? '').split('\n');
+    expect(shown).toEqual(lines.slice(0, shown.length));
+    expect(Number(match[2])).toBe(200 - shown.length);
+    // No further line would have fitted.
+    const oneMore = safety.fenceData(lines.slice(0, shown.length + 1).join('\n'), 'tok');
+    expect(Buffer.byteLength(`${oneMore}\n${199 - shown.length} more mocks not shown`)).toBeGreaterThan(RESULT_CAP_BYTES);
   });
 
   it('list says so when the thread has no mock', async () => {
@@ -154,10 +176,46 @@ describe('mock tools', () => {
     expect(await s.run('koda_list_mocks', {})).toBe('no mocks in this thread');
   });
 
+  const FENCED = /^mock m1 v(\d+): chars (\d+)-(\d+) of (\d+)\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\5>>(?:\nmore: call koda_get_mock with version (\d+) and offset (\d+))?$/;
+
+  /** One `koda_get_mock` result, checked whole and under the executor's cap. */
+  function page(result: string) {
+    expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+    const match = FENCED.exec(result);
+    if (!match) throw new Error(`not a whole page: ${result.slice(0, 200)}`);
+    const [, version, start, end, total, , slice = '', moreVersion, more] = match;
+    expect(Number(end) - Number(start)).toBe(slice.length);
+    expect(more === undefined).toBe(end === total);
+    if (more !== undefined) {
+      expect(more).toBe(end);
+      expect(moreVersion).toBe(version);
+    }
+    return { start: Number(start), end: Number(end), total: Number(total), slice, more: more === undefined ? undefined : Number(more) };
+  }
+
+  function stored(html: string) {
+    const s = setup();
+    s.service.readHtml.mockResolvedValue({ version: 1, html });
+    const at = async (offset: number) => page(await s.run('koda_get_mock', { mockId: 'm1', offset }));
+    /** Every page from `offset` on, as an agent following the `more:` lines reads them. */
+    const readFrom = async (offset: number) => {
+      const slices: string[] = [];
+      for (let next: number | undefined = offset; next !== undefined;) {
+        const read = await at(next);
+        slices.push(read.slice);
+        next = read.more;
+      }
+      return slices;
+    };
+    return { ...s, at, readFrom };
+  }
+
   it('get answers a small mock in one page, of the latest version or of the version asked for', async () => {
     const s = setup();
     s.service.readHtml.mockResolvedValue({ version: 2, html: HTML });
-    expect(await s.run('koda_get_mock', { mockId: 'm1' })).toBe(`mock m1 v2: chars 0-${HTML.length} of ${HTML.length}\n<data>${HTML}</data>`);
+    const result = await s.run('koda_get_mock', { mockId: 'm1' });
+    expect(page(result)).toEqual({ start: 0, end: HTML.length, total: HTML.length, slice: HTML, more: undefined });
+    expect(result).toContain('mock m1 v2:');
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', undefined);
     await s.run('koda_get_mock', { mockId: 'm1', version: 1 });
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', 1);
@@ -165,44 +223,25 @@ describe('mock tools', () => {
 
   describe('get pages a large mock', () => {
     const PAGE = MOCK_LIMITS.getPageChars;
-    const real = () => setup({ data: (text: string) => safety.fenceData(safety.maskSecrets(text), 'tok') });
-    const FENCED = /^mock m1 v1: chars (\d+)-(\d+) of (\d+)\n<<koda-data-tok>>\n([\s\S]*)\n<<end-koda-data-tok>>(?:\nmore: call koda_get_mock with offset (\d+))?$/;
-
-    /** Reads every page as an agent would, checking each result is whole and under the executor's cap. */
-    async function readAll(html: string) {
-      const s = real();
-      s.service.readHtml.mockResolvedValue({ version: 1, html });
-      const slices: string[] = [];
-      let offset: number | undefined = 0;
-      while (offset !== undefined) {
-        const result = await s.run('koda_get_mock', { mockId: 'm1', offset });
-        expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
-        const match = FENCED.exec(result);
-        if (!match) throw new Error(`not a whole page: ${result.slice(0, 200)}`);
-        const [, start, end, total, slice = '', more] = match;
-        expect(Number(start)).toBe(offset);
-        expect(Number(total)).toBe(html.length);
-        expect(Number(end) - Number(start)).toBe(slice.length);
-        expect(more === undefined).toBe(Number(end) === html.length);
-        slices.push(slice);
-        offset = more === undefined ? undefined : Number(more);
-      }
-      return slices;
-    }
 
     it('returns 20,000 characters in pages that concatenate to the original', async () => {
       const html = Array.from({ length: 2000 }, (_, i) => `<p>${String(i).padStart(3, '0').slice(-3)}</p>`).join('').padEnd(20_000, 'x');
       expect(html).toHaveLength(20_000);
-      const slices = await readAll(html);
+      const slices = await stored(html).readFrom(0);
       expect(slices).toHaveLength(Math.ceil(20_000 / PAGE));
       expect(slices.join('')).toBe(html);
     });
 
     it('ends a page one character early rather than splitting a surrogate pair', async () => {
       const html = `${'a'.repeat(PAGE - 1)}\u{1F600}${'b'.repeat(10)}`;
-      const slices = await readAll(html);
+      const slices = await stored(html).readFrom(0);
       expect(slices[0]).toBe('a'.repeat(PAGE - 1));
       expect(slices.join('')).toBe(html);
+    });
+
+    it('starts a page one character back when the offset is the low half of a surrogate pair', async () => {
+      const read = await stored('ab\u{1F600}cd').at(3);
+      expect(read).toMatchObject({ start: 2, end: 6, slice: '\u{1F600}cd' });
     });
 
     it.each([
@@ -210,54 +249,77 @@ describe('mock tools', () => {
       ['four-byte characters', '\u{1F600}'],
       ['fence markers that get escaped', '<<end-koda-data-'],
     ])('keeps every page under the result cap with %s', async (_label, unit) => {
-      const s = real();
+      const s = setup();
       s.service.readHtml.mockResolvedValue({ version: 1, html: unit.repeat(20_000) });
       const result = await s.run('koda_get_mock', { mockId: 'x'.repeat(64) });
       expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
     });
 
-    it('hands only the page slice to ctx.data, so masking never runs over the whole document', async () => {
-      const html = 'abcdefghij'.repeat(20_000);
+    it('masks the whole document once and pages over the masked text', async () => {
+      const html = `TOKEN=a ${'abcdefghij'.repeat(2_000)}`;
+      const masked = safety.maskSecrets(html);
       const mask = vi.spyOn(safety, 'maskSecrets');
-      const data = vi.fn((text: string) => safety.maskSecrets(text));
-      const s = setup({ data });
-      s.service.readHtml.mockResolvedValue({ version: 1, html });
-      for (let offset = 0; offset < html.length; offset += PAGE) await s.run('koda_get_mock', { mockId: 'm1', offset });
-      expect(data).toHaveBeenCalledTimes(Math.ceil(html.length / PAGE));
-      for (const [slice] of data.mock.calls) expect(slice.length).toBeLessThanOrEqual(PAGE);
-      expect(data.mock.calls.map(([slice]) => slice).join('')).toBe(html);
-      expect(mask).toHaveBeenCalledTimes(data.mock.calls.length);
-      for (const [text] of mask.mock.calls) expect(text.length).toBeLessThanOrEqual(PAGE);
+      const read = await stored(html).at(0);
+      expect(mask.mock.calls).toEqual([[html]]);
+      expect(read).toMatchObject({ total: masked.length, slice: masked.slice(0, PAGE) });
       mask.mockRestore();
     });
 
-    it('masks a secret inside a page and stays under the cap when masking lengthens it', async () => {
-      const secret = `ghp_${'a1B2c3D4e5'.repeat(4).slice(0, 36)}`;
-      const s = real();
-      s.service.readHtml.mockResolvedValue({ version: 1, html: `<p>${secret}</p>` });
-      expect(await s.run('koda_get_mock', { mockId: 'm1' })).toContain('<p>[masked]');
-      s.service.readHtml.mockResolvedValue({ version: 1, html: 'TOKEN=a '.repeat(5000) });
-      expect(Buffer.byteLength(await s.run('koda_get_mock', { mockId: 'm1' }))).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+    const TOKEN_SECRET = `ghp_${'Q7rT9wZ2kL'.repeat(4).slice(0, 36)}`;
+    const PASSWORD = 'Zq8vN3xLp0Rt6Ys2Wd9K';
+    const PEM_BODY = Array.from({ length: 200 }, (_, i) => `K${String(i).padStart(3, '0')}mIIEvQIBADANBgkqhkiG9w0BAQEFAASC`).join('\n');
+    const pem = `-----BEGIN PRIVATE KEY-----\n${PEM_BODY}\n-----END PRIVATE KEY-----`;
+    const filler = (length: number) => '.'.repeat(length);
+
+    it.each([
+      ['an offset inside a token', `<p>${TOKEN_SECRET}</p>`, TOKEN_SECRET, 12],
+      ['an offset just after PASSWORD=', `<p>PASSWORD=${PASSWORD}</p>`, PASSWORD, '<p>PASSWORD='.length],
+      ['an offset inside a PEM body', `<p>${pem}</p>`, PEM_BODY, 100],
+      ['a token straddling a page end', `${filler(PAGE - 10)} ${TOKEN_SECRET} ${filler(100)}`, TOKEN_SECRET, 0],
+      ['a password straddling a page end', `${filler(PAGE - 15)} PASSWORD=${PASSWORD} ${filler(100)}`, PASSWORD, 0],
+      ['a PEM block longer than one page', `${filler(100)}${pem}${filler(PAGE)}`, PEM_BODY, 0],
+    ])('never shows a secret: %s', async (_label, html, secret, offset) => {
+      expect(secret.length).toBeGreaterThanOrEqual(20);
+      const s = stored(html);
+      const slices = await s.readFrom(Math.min(offset, safety.maskSecrets(html).length));
+      const joined = slices.join('');
+      // Not even a fragment of it: every run of 8 of its characters is absent.
+      for (let i = 0; i + 8 <= secret.length; i += 1) {
+        const fragment = secret.slice(i, i + 8);
+        expect(joined.includes(fragment), fragment).toBe(false);
+        for (const slice of slices) expect(slice.includes(fragment), fragment).toBe(false);
+      }
     });
 
-    it('takes an offset up to the end and refuses one beyond it', async () => {
-      const s = setup();
-      s.service.readHtml.mockResolvedValue({ version: 1, html: HTML });
-      expect(await s.run('koda_get_mock', { mockId: 'm1', offset: HTML.length })).toBe(
-        `mock m1 v1: chars ${HTML.length}-${HTML.length} of ${HTML.length}\n<data></data>`,
-      );
-      await expect(s.run('koda_get_mock', { mockId: 'm1', offset: HTML.length + 1 })).rejects.toEqual(new ToolInputError('offset'));
+    it('takes an offset up to the end of the masked text and refuses one beyond it', async () => {
+      const html = `PASSWORD=${PASSWORD}`;
+      const total = safety.maskSecrets(html).length;
+      expect(total).toBeLessThan(html.length);
+      const s = stored(html);
+      expect(await s.at(total)).toMatchObject({ start: total, end: total, slice: '' });
+      await expect(s.run('koda_get_mock', { mockId: 'm1', offset: total + 1 })).rejects.toEqual(new ToolInputError('offset'));
     });
   });
 
-  it('refuses edits whose texts total more than the size limit', () => {
-    const { tool } = setup();
-    const sized = (total: number) => ({
-      mockId: 'm1',
-      edits: Array.from({ length: 6 }, (_, i) => ({ oldText: 'x'.repeat(i < 5 ? 50_000 : total - 500_000), newText: 'y'.repeat(i < 5 ? 50_000 : 0) })),
+  describe('sizes are UTF-8 bytes', () => {
+    /** Three-byte characters padded with ASCII to exactly `bytes`. */
+    const sized = (bytes: number) => '\u4e2d'.repeat(Math.floor(bytes / 3)) + 'a'.repeat(bytes % 3);
+
+    it('publish accepts html of the size limit and refuses one byte more', () => {
+      const { tool } = setup();
+      const parse = (html: string) => tool('koda_publish_mock').parse({ title: 't', html });
+      expect(() => parse(sized(MOCK_LIMITS.maxBytes))).not.toThrow();
+      expect(() => parse(sized(MOCK_LIMITS.maxBytes + 1))).toThrow(new ToolInputError('html', 'too large'));
     });
-    expect(() => tool('koda_edit_mock').parse(sized(MOCK_LIMITS.maxBytes))).not.toThrow();
-    expect(() => tool('koda_edit_mock').parse(sized(MOCK_LIMITS.maxBytes + 1))).toThrow(new ToolInputError('edits', 'total size'));
+
+    it('edit accepts texts totalling the size limit and refuses one byte more', () => {
+      const { tool } = setup();
+      const parse = (total: number) => tool('koda_edit_mock').parse({
+        mockId: 'm1', edits: [{ oldText: sized(300_000), newText: sized(total - 300_000) }],
+      });
+      expect(() => parse(MOCK_LIMITS.maxBytes)).not.toThrow();
+      expect(() => parse(MOCK_LIMITS.maxBytes + 1)).toThrow(new ToolInputError('edits', 'total size'));
+    });
   });
 
   const edit = { oldText: 'a', newText: 'b' };
@@ -267,7 +329,6 @@ describe('mock tools', () => {
     ['koda_publish_mock', 'title', { html: HTML }],
     ['koda_publish_mock', 'html', { title: 't' }],
     ['koda_publish_mock', 'html', { title: 't', html: '' }],
-    ['koda_publish_mock', 'html', { title: 't', html: 'x'.repeat(MOCK_LIMITS.maxBytes + 1) }],
     ['koda_publish_mock', 'mockId', { ...publishInput, mockId: '' }],
     ['koda_publish_mock', 'mockId', { ...publishInput, mockId: 'x'.repeat(65) }],
     ['koda_publish_mock', 'note', { ...publishInput, note: 'x'.repeat(MOCK_LIMITS.noteMax + 1) }],

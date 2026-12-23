@@ -37,8 +37,9 @@ export function registerRawBodyHook(
     const ct = String((request['headers'] as Record<string, unknown> | undefined)?.['content-type'] ?? '')
     if (!ct.includes('application/json')) return payload
 
-    // A route that declares its own limit (`route-body-limit.hook.ts`) is held to that one.
-    const routeLimit = (request['routeOptions'] as { bodyLimit?: number } | undefined)?.bodyLimit
+    // A route that declares its own limit (`route-body-limit.hook.ts`) is held to that one. Only `config` says so:
+    // Fastify fills `routeOptions.bodyLimit` in for every route, from the server's limit when the route has none.
+    const routeLimit = (request['routeOptions'] as { config?: { bodyLimit?: number } } | undefined)?.config?.bodyLimit
     const maxBytes = options.maxBytes ?? routeLimit ?? DEFAULT_RAW_BODY_LIMIT_BYTES
 
     const chunks: Buffer[] = []

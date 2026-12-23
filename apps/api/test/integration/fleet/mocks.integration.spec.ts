@@ -118,6 +118,17 @@ describeIntegration('fleet mocks service (PG)', () => {
     expect((await asDev(() => svc.readHtml(world.projectId, results[0].mockId))).html).toBe(HTML);
   });
 
+  it('lists the most recently updated mock first', async () => {
+    const first = await publish('o1', { title: 'First', html: HTML });
+    const second = await publish('o2', { title: 'Second', html: HTML });
+    const ids = async () => (await asDev(() => svc.listForThread(world.projectId, threadId))).map((m) => m.id);
+    expect(await ids()).toEqual([second.mockId, first.mockId]);
+
+    await publish('o3', { title: 'First', html: HTML, mockId: first.mockId });
+
+    expect(await ids()).toEqual([first.mockId, second.mockId]);
+  });
+
   it('edits a stored mock, lists it, and audits each stored version', async () => {
     const { mockId } = await publish('e1', { title: 'Edited', html: HTML });
 
@@ -157,6 +168,22 @@ describeIntegration('fleet mocks service (PG)', () => {
       const result = data<{ content: string; isError: boolean }>(res);
       expect(result.isError).toBe(false);
       expect(result.content).toMatch(/^mock \S+ v1: big(-\d+)? \(524288 bytes\)$/);
+    });
+
+    it('stores a mock of the size limit whose JSON escapes to six bytes a character', async () => {
+      const html = fullSize('\u0001');
+      expect(Buffer.byteLength(html)).toBe(524_288);
+      expect(JSON.stringify(html).length).toBeGreaterThan(3_000_000);
+
+      const res = await callTool('size-escaped', { title: 'Escaped', html }).expect(200);
+
+      const result = data<{ content: string; isError: boolean }>(res);
+      expect(result.isError).toBe(false);
+      expect(result.content).toMatch(/^mock \S+ v1: escaped \(524288 bytes\)$/);
+    });
+
+    it('refuses a body over the route limit', async () => {
+      await callTool('too-big', { title: 'Too big', html: 'a'.repeat(4_194_304) }).expect(413);
     });
 
     it('audits a tool publish on behalf of the person the thread belongs to', async () => {

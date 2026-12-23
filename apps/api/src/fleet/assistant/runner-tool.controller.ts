@@ -11,10 +11,10 @@ import type { RunnerPrincipal } from '../../auth/principal/koda-principal.types'
 import { RunnerToolService } from './runner-tool.service';
 
 /**
- * mocks-core: `koda_publish_mock` sends a whole document of up to 512 KiB, which JSON escaping can double, past the
- * 1 MiB every other route accepts.
+ * mocks-core: `koda_publish_mock` sends a whole document of up to 512 KiB, which JSON escaping can expand six times
+ * (a control character becomes `\u00XX`), past the 1 MiB every other route accepts.
  */
-const TOOL_CALL_BODY_LIMIT_BYTES = 1_572_864;
+const TOOL_CALL_BODY_LIMIT_BYTES = 4_194_304;
 
 /**
  * Fleet S5b US-005 (1b-R1): the runner's job-scoped koda tool route, the shape of every other runner job route

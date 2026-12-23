@@ -1,6 +1,8 @@
 import type { Mock } from 'vitest';
+import { FastifyAdapter } from '@nestjs/platform-fastify'
 import { Readable } from 'stream'
 import { DEFAULT_RAW_BODY_LIMIT_BYTES, registerRawBodyHook } from './raw-body.hook'
+import { registerRouteBodyLimitHook } from './route-body-limit.hook'
 
 type HookRequest = Record<string, unknown> & { headers: Record<string, string>; rawBody?: Buffer }
 
@@ -140,25 +142,43 @@ describe('registerRawBodyHook', () => {
 })
 
 describe('registerRawBodyHook: a route with its own body limit', () => {
-  const run = async (routeLimit: number | undefined, bytes: number) => {
-    const recorder: CapturedPayload = { hook: async () => undefined }
-    registerRawBodyHook(makeFastify(recorder) as never)
-    const request = {
-      ...makeRequest({ 'content-type': 'application/json' }),
-      ...(routeLimit === undefined ? {} : { routeOptions: { bodyLimit: routeLimit } }),
-    }
-    return recorder.hook(request, replySpy(), asPayload(Buffer.alloc(bytes, 'a')))
+  const SERVER_LIMIT = DEFAULT_RAW_BODY_LIMIT_BYTES * 4
+  const ROUTE_LIMIT = DEFAULT_RAW_BODY_LIMIT_BYTES * 2
+  // A real Fastify instance, so the hooks see the request shape it produces: `routeOptions.bodyLimit` is filled in
+  // for every route from the server's own limit, and only `routeOptions.config` says what a route declared.
+  let server: ReturnType<FastifyAdapter['getInstance']>
+
+  beforeAll(async () => {
+    server = new FastifyAdapter({ bodyLimit: SERVER_LIMIT }).getInstance()
+    registerRouteBodyLimitHook(server as never)
+    registerRawBodyHook(server as never)
+    server.post('/declared', { config: { bodyLimit: ROUTE_LIMIT } }, async () => 'ok')
+    server.post('/plain', async () => 'ok')
+    server.post('/fastify-option-only', { bodyLimit: ROUTE_LIMIT }, async () => 'ok')
+    await server.ready()
+  })
+
+  afterAll(async () => {
+    await server.close()
+  })
+
+  /** The status of posting a JSON body of exactly `bytes`. */
+  const post = async (url: string, bytes: number) => {
+    const payload = JSON.stringify('a'.repeat(bytes - 2))
+    const res = await server.inject({ method: 'POST', url, payload, headers: { 'content-type': 'application/json' } })
+    return res.statusCode
   }
 
-  it('accepts a body over the default cap on a route that allows it', async () => {
-    await expect(run(DEFAULT_RAW_BODY_LIMIT_BYTES * 2, DEFAULT_RAW_BODY_LIMIT_BYTES + 1)).resolves.toBeDefined()
+  it('accepts a body over the default cap on a route that declares a larger one', async () => {
+    await expect(post('/declared', ROUTE_LIMIT)).resolves.toBe(200)
   })
 
-  it('refuses a body over the route limit', async () => {
-    await expect(run(DEFAULT_RAW_BODY_LIMIT_BYTES * 2, DEFAULT_RAW_BODY_LIMIT_BYTES * 2 + 1)).rejects.toMatchObject({ statusCode: 413 })
+  it('refuses a body over the declared limit', async () => {
+    await expect(post('/declared', ROUTE_LIMIT + 1)).resolves.toBe(413)
   })
 
-  it('keeps the default cap for a route that names none', async () => {
-    await expect(run(undefined, DEFAULT_RAW_BODY_LIMIT_BYTES + 1)).rejects.toMatchObject({ statusCode: 413 })
+  it.each(['/plain', '/fastify-option-only'])('keeps the default cap on %s, whatever Fastify allows', async (url) => {
+    await expect(post(url, DEFAULT_RAW_BODY_LIMIT_BYTES)).resolves.toBe(200)
+    await expect(post(url, DEFAULT_RAW_BODY_LIMIT_BYTES + 1)).resolves.toBe(413)
   })
 })

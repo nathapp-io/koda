@@ -1,11 +1,14 @@
+import { randomBytes } from 'node:crypto';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
 import { MockException } from '../../mocks/mock.exception';
 import { MOCK_LIMITS, type MockEdit } from '../../mocks/mock-rules';
 import { MocksService, type Actor, type CallRef, type Published } from '../../mocks/mocks.service';
+import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
-import { KODA_EDIT_MOCK, KODA_GET_MOCK, KODA_LIST_MOCKS, KODA_PUBLISH_MOCK } from '../koda-tool-descriptors';
+import { fenceData, maskSecrets } from '../assistant-tool-safety';
+import { KODA_EDIT_MOCK, KODA_GET_MOCK, KODA_LIST_MOCKS, KODA_PUBLISH_MOCK } from '../koda-mock-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
 
@@ -31,7 +34,7 @@ export class MockTools implements OnModuleInit {
         const obj = asRecord(raw);
         return {
           title: text(obj['title'], 'title', 1, MOCK_LIMITS.titleMax),
-          html: text(obj['html'], 'html', 1, MOCK_LIMITS.maxBytes),
+          html: htmlOf(obj['html']),
           ...(obj['mockId'] === undefined ? {} : { mockId: mockIdOf(obj['mockId']) }),
           ...noteOf(obj['note']),
         };
@@ -48,7 +51,7 @@ export class MockTools implements OnModuleInit {
         const mockId = mockIdOf(obj['mockId']);
         const edits = editsOf(obj['edits']);
         // Refused here, so an oversized call answers the agent rather than meeting the route's body limit.
-        const size = edits.reduce((sum, e) => sum + e.oldText.length + e.newText.length, 0);
+        const size = edits.reduce((sum, e) => sum + utf8Bytes(e.oldText) + utf8Bytes(e.newText), 0);
         if (size > MOCK_LIMITS.maxBytes) throw new ToolInputError('edits', 'total size');
         return { mockId, edits, ...noteOf(obj['note']) };
       },
@@ -64,7 +67,8 @@ export class MockTools implements OnModuleInit {
         const { projectId, threadId } = callRef(ctx);
         const mocks = await this.mocks.listForThread(projectId, threadId);
         if (mocks.length === 0) return 'no mocks in this thread';
-        return mocks.map((mock) => ctx.data(`${mock.id} ${mock.title} v${mock.latestVersion}`)).join('\n');
+        // The service answers the most recently updated mock first, so those are the ones kept.
+        return fitList(mocks.map((mock) => `${mock.id} ${mock.title} v${mock.latestVersion}`), ctx.data);
       },
     };
     const get: AssistantTool<GetInput> = {
@@ -81,14 +85,17 @@ export class MockTools implements OnModuleInit {
       execute: async (ctx, { mockId, version, offset }) => {
         const { projectId } = callRef(ctx);
         const { html, version: stored } = await answer(() => this.mocks.readHtml(projectId, mockId, version));
-        if (offset > html.length) throw new ToolInputError('offset');
-        const end = pageEnd(html, offset);
-        // Only the slice reaches `ctx.data`: its masking patterns must not run over a whole document. A secret
-        // lying across a page boundary is therefore not masked.
+        // Masked as a whole before it is cut, so no page boundary can part a secret from what gives it away.
+        // Offsets and the total are positions in the masked text.
+        const masked = maskSecrets(html);
+        if (offset > masked.length) throw new ToolInputError('offset');
+        const start = pageStart(masked, offset);
+        const end = pageEnd(masked, start);
+        // Fenced here rather than through `ctx.data`, which would mask the slice again and could change its length.
         const lines = [
-          `mock ${mockId} v${stored}: chars ${offset}-${end} of ${html.length}`,
-          ctx.data(html.slice(offset, end)),
-          ...(end < html.length ? [`more: call koda_get_mock with offset ${end}`] : []),
+          `mock ${mockId} v${stored}: chars ${start}-${end} of ${masked.length}`,
+          fenceData(masked.slice(start, end), randomBytes(8).toString('hex')),
+          ...(end < masked.length ? [`more: call koda_get_mock with version ${stored} and offset ${end}`] : []),
         ];
         return lines.join('\n');
       },
@@ -139,6 +146,36 @@ function refusalOf(error: MockException): Error {
   }
 }
 
+const utf8Bytes = (value: string): number => Buffer.byteLength(value, 'utf8');
+
+/** The size limit of a document is in bytes, which the descriptor's `maxLength` (characters) does not bound. */
+function htmlOf(value: unknown): string {
+  if (typeof value !== 'string' || value.length < 1) throw new ToolInputError('html');
+  if (utf8Bytes(value) > MOCK_LIMITS.maxBytes) throw new ToolInputError('html', 'too large');
+  return value;
+}
+
+/**
+ * All the lines in one data fence when that fits the result cap; else as many leading lines as fit, then a line
+ * outside the fence counting the rest.
+ */
+function fitList(lines: readonly string[], fence: (text: string) => string): string {
+  const render = (shown: number): string => {
+    const fenced = fence(lines.slice(0, shown).join('\n'));
+    return shown === lines.length ? fenced : `${fenced}\n${lines.length - shown} more mocks not shown`;
+  };
+  const whole = render(lines.length);
+  if (utf8Bytes(whole) <= RESULT_CAP_BYTES) return whole;
+  let low = 0;
+  let high = lines.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (utf8Bytes(render(middle)) <= RESULT_CAP_BYTES) low = middle;
+    else high = middle - 1;
+  }
+  return render(low);
+}
+
 function text(value: unknown, field: string, min: number, max: number): string {
   if (typeof value !== 'string' || value.length < min || value.length > max) throw new ToolInputError(field);
   return value;
@@ -158,6 +195,11 @@ function offsetOf(value: unknown): number {
   if (value === undefined) return 0;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new ToolInputError('offset');
   return value;
+}
+
+/** `offset`, moved back one when it lands on the low half of a surrogate pair. */
+function pageStart(html: string, offset: number): number {
+  return offset > 0 && (html.codePointAt(offset - 1) ?? 0) > 0xffff ? offset - 1 : offset;
 }
 
 /** The end (exclusive) of the page at `offset`, moved back one when it would part a surrogate pair. */
