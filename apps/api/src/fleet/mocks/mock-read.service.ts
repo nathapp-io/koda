@@ -3,8 +3,9 @@ import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-co
 import type { Readable } from 'node:stream';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import type { MockCommentDto, MockCommentPrincipalDto } from './dto/mock-comment.dto';
-import type { MockDto } from './dto/mock.dto';
+import type { MockDto, MockListDto } from './dto/mock.dto';
 import { MockCommentsService, type CommentActor, type CommentCounts, type CommentView } from './mock-comments.service';
+import type { MockListQuery } from './mock-list-query';
 import { MockException } from './mock.exception';
 import { MocksService, type MockSummary, type VersionSummary } from './mocks.service';
 
@@ -44,6 +45,30 @@ export class MockReadService {
     const counts = await this.comments.counts(projectId, mocks.map((mock) => mock.id));
     const names = await this.approverNames(mocks);
     return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status, names));
+  }
+
+  /**
+   * Project scope shows every REPO and PROJECT thread of the project, and only those threads are offered the tools
+   * that write mocks, so the project id is the whole read rule: there is no thread to check one by one.
+   */
+  async listForProject(projectId: string, { filter, page, limit }: MockListQuery): Promise<MockListDto> {
+    const { rows, total } = await this.mocks.listForProject(projectId, filter, (page - 1) * limit, limit);
+    const counts = await this.comments.counts(projectId, rows.map((row) => row.id));
+    const items = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slug: row.slug,
+      status: row.status,
+      latestVersion: row.latestVersion,
+      approvedVersion: row.approvedVersion,
+      threadId: row.threadId,
+      threadTitle: row.threadTitle,
+      ticketId: row.ticketId,
+      ticketRef: row.ticketRef,
+      openComments: counts.get(row.id)?.open ?? 0,
+      updatedAt: row.updatedAt,
+    }));
+    return { items, total, page, limit };
   }
 
   async get(projectId: string, mockId: string): Promise<MockDto> {

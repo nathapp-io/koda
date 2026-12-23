@@ -9,7 +9,14 @@ import { ARTIFACT_STORE, ArtifactStore } from '../artifacts/artifact-store';
 import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comment.repository';
 import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
 import { MockException } from './mock.exception';
-import { MOCK_REPOSITORY, type MockRecord, type MockRepository, type MockWithVersions } from './mock.repository';
+import {
+  MOCK_REPOSITORY,
+  type MockListFilter,
+  type MockListRow,
+  type MockRecord,
+  type MockRepository,
+  type MockWithVersions,
+} from './mock.repository';
 
 export type Actor = { type: 'USER' | 'AGENT'; id: string };
 export type CallRef = { threadId: string; projectId: string; jobId: string; toolCallId: string };
@@ -94,6 +101,11 @@ export class MocksService {
 
   async listForThread(projectId: string, threadId: string): Promise<(MockSummary & { versions: VersionSummary[] })[]> {
     return (await this.mocks.listByThread(projectId, threadId)).map(toView);
+  }
+
+  /** A page of the mocks of every thread of the project, most recently updated first, and how many match. */
+  async listForProject(projectId: string, filter: MockListFilter, skip: number, take: number): Promise<{ rows: MockListRow[]; total: number }> {
+    return this.mocks.listByProject(projectId, filter, skip, take);
   }
 
   async get(projectId: string, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {

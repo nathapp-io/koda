@@ -18078,6 +18078,117 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks": {
+      "get": {
+        "operationId": "MocksController_listForProject",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "ticketId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "openComments",
+            "required": false,
+            "in": "query",
+            "description": "Only mocks with an open comment",
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "approved",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Default active",
+            "schema": {
+              "enum": [
+                "active",
+                "archived",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.input"
+          },
+          "403": {
+            "description": "Project membership or mock.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the project's mocks, most recently updated first (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/projects/{slug}/mocks/{mockId}": {
       "get": {
         "operationId": "MocksController_get",
@@ -35173,6 +35284,100 @@
           "openComments",
           "unsentComments",
           "threadArchived"
+        ]
+      },
+      "MockListItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ]
+          },
+          "latestVersion": {
+            "type": "number"
+          },
+          "approvedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The approved version; null until one is approved"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "threadTitle": {
+            "type": "string"
+          },
+          "ticketId": {
+            "type": "string",
+            "nullable": true
+          },
+          "ticketRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "KEY-N; null for no ticket or a deleted one"
+          },
+          "openComments": {
+            "type": "number",
+            "description": "Top-level comments that are neither resolved nor deleted"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "status",
+          "latestVersion",
+          "approvedVersion",
+          "threadId",
+          "threadTitle",
+          "ticketId",
+          "ticketRef",
+          "openComments",
+          "updatedAt"
+        ]
+      },
+      "MockListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Most recently updated first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MockListItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "Mocks that match the filters, on all pages"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
         ]
       },
       "MockCommentPrincipalDto": {

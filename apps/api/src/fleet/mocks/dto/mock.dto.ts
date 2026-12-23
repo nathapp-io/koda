@@ -59,3 +59,43 @@ export class MockDto {
   @ApiProperty({ description: "True when the mock's thread is archived" })
   threadArchived: boolean;
 }
+
+/** One mock of the project's list: no versions and no HTML. */
+export class MockListItemDto {
+  @ApiProperty()
+  id: string;
+  @ApiProperty()
+  title: string;
+  @ApiProperty()
+  slug: string;
+  @ApiProperty({ enum: ['ACTIVE', 'ARCHIVED'] })
+  status: string;
+  @ApiProperty()
+  latestVersion: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'The approved version; null until one is approved' })
+  approvedVersion: number | null;
+  @ApiProperty()
+  threadId: string;
+  @ApiProperty()
+  threadTitle: string;
+  @ApiProperty({ type: String, nullable: true })
+  ticketId: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'KEY-N; null for no ticket or a deleted one' })
+  ticketRef: string | null;
+  @ApiProperty({ description: 'Top-level comments that are neither resolved nor deleted' })
+  openComments: number;
+  @ApiProperty({ type: Date })
+  updatedAt: Date;
+}
+
+/** A page of a project's mocks. */
+export class MockListDto {
+  @ApiProperty({ type: [MockListItemDto], description: 'Most recently updated first' })
+  items: MockListItemDto[];
+  @ApiProperty({ description: 'Mocks that match the filters, on all pages' })
+  total: number;
+  @ApiProperty()
+  page: number;
+  @ApiProperty()
+  limit: number;
+}

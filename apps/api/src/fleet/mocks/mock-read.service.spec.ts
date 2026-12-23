@@ -60,3 +60,35 @@ describe('MockReadService approval', () => {
     expect((await reads.get('p1', 'm2')).approvedBy).toEqual({ type: 'USER', id: 'user-kl', name: 'Unknown' });
   });
 });
+
+describe('MockReadService.listForProject', () => {
+  const updatedAt = new Date();
+  const row = {
+    id: 'm1', projectId: 'p1', threadId: 't1', ticketId: 'k1', title: 'Inbox row', slug: 'inbox-row', createdByType: 'USER',
+    createdById: 'user-kl', status: 'ACTIVE', latestVersion: 3, updatedAt, approvedVersion: 2, approvedAt: updatedAt,
+    approvedByType: 'USER', approvedById: 'user-kl', threadTitle: 'Inbox', ticketRef: 'WEB-7',
+  };
+  const other = { ...row, id: 'm2', ticketId: null, ticketRef: null, approvedVersion: null };
+
+  it('presents the rows of the page, counting their open comments in one read', async () => {
+    const mocks = createMock<MocksService>();
+    const comments = createMock<MockCommentsService>();
+    mocks.listForProject.mockResolvedValue({ rows: [row, other], total: 12 });
+    comments.counts.mockResolvedValue(new Map([['m1', { open: 4, unsent: 1 }]]));
+    const reads = new MockReadService(mocks, comments, createMock<ChatThreadRepository>());
+
+    const list = await reads.listForProject('p1', { filter: { status: 'ALL' }, page: 3, limit: 5 });
+
+    expect(mocks.listForProject).toHaveBeenCalledWith('p1', { status: 'ALL' }, 10, 5);
+    expect(comments.counts).toHaveBeenCalledTimes(1);
+    expect(comments.counts).toHaveBeenCalledWith('p1', ['m1', 'm2']);
+    const item = {
+      id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 3, approvedVersion: 2,
+      threadId: 't1', threadTitle: 'Inbox', ticketId: 'k1', ticketRef: 'WEB-7', openComments: 4, updatedAt,
+    };
+    expect(list).toStrictEqual({
+      items: [item, { ...item, id: 'm2', approvedVersion: null, ticketId: null, ticketRef: null, openComments: 0 }],
+      total: 12, page: 3, limit: 5,
+    });
+  });
+});
