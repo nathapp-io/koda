@@ -124,10 +124,11 @@ What was built for the second half of feature 5 (6.1 target repositories, 6.1a, 
 - **The value used at Start** is the published spec's.
 - **The record.** A flow records `uiMockGap` and `uiMockGapAcked`; both thread start paths and the start tool record them, and nothing refuses a start.
 - **The acknowledgement** is `ackNoMock: true` on the start body, sent when a person presses Start anyway.
-- **A re-pin.** A flow that has not started is refreshed when it is re-pinned to a republished spec; a running flow keeps its record.
+- **A re-pin or a re-ask.** A flow's mock record is refreshed whenever the flow is re-pinned or sent back to approval on a republished spec; a flow that keeps running keeps its record.
+- **The flow page line** is neutral ("Without a committed approved mock") in every state, because the API exposes no "ever started" fact.
 - **The sentences** say "no approved mock is committed with it" (the design had "has no approved mock"), because the gap is about what is committed.
 - **Target repositories** are edited from the viewer's Manage menu only, not the approve dialog.
-- **The mock set is per worktree.** Ids of worktrees that are no longer live are ignored, and the default applies when none of the chosen ones is live.
+- **The mock set is per worktree.** Ids of repositories that have no live worktree are ignored, and the default applies when none of the chosen ones is live.
 - **Narrowing** a mock removes its file from a repository at that repository's next publish.
 - **A flow feature snapshots its mock paths** at creation only when the committed set is current.
 - **The PRD review prompt** lists the paths under "Mocks committed on this branch:" with "(named in the spec)" or "(not named in the spec)" by a text match.
@@ -144,6 +145,11 @@ Open points:
 - The check's forge read is awaited, so a slow forge can hold up other flows in the same tick.
 - An empty missing-list does not say whether a check ran.
 - The notice wording differs from the one the owner saw in the design.
+- When the only repository whose spec says `changes` (or the only named target) is removed, the default falls back to
+  every live worktree, so a UI mock can be published to a repository whose spec says `none`. Nothing is stuck; the owner
+  may want to leave `none` worktrees out of the fallback.
+- The `UI impact` value also decides the default mock targets, so a line the parser reads as missing can widen where a
+  mock goes.
 
 ## 2. Goals, non-goals, anti-goals
 
