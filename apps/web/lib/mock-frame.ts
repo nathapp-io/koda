@@ -16,15 +16,16 @@ const MOCK_TOOL_NAMES = ['koda_publish_mock', 'koda_edit_mock'] as const
 const PUBLISHED_LINE = /mock (\S+) v(\d+): [a-z0-9-]+ \(\d+ bytes\)/
 
 /**
- * Koda's own script inside the frame. In a `srcdoc` document `href="#x"` resolves against the embedding page, so a
- * click would navigate the frame away from the mock: cancel it and scroll instead. It reads no data and sends
- * nothing. It must never contain `</script`.
+ * Koda's own script inside the frame. In a `srcdoc` document a link's URL resolves against the embedding page, so a
+ * click on any link would navigate the frame away from the mock and leave a browser error page: cancel every one,
+ * and scroll to the target of an in-page one. It reads no data and sends nothing. It must never contain `</script`.
  */
 export const MOCK_FRAME_HELPER = `document.addEventListener('click', function (event) {
-  var link = event.target instanceof Element ? event.target.closest('a') : null
-  var href = link && link.getAttribute('href')
-  if (!href || href.charAt(0) !== '#') return
+  var link = event.target instanceof Element ? event.target.closest('a[href], area[href]') : null
+  if (!link) return
   event.preventDefault()
+  var href = link.getAttribute('href')
+  if (href.charAt(0) !== '#') return
   var name = href.slice(1)
   if (!name) return
   try { name = decodeURIComponent(name) } catch (error) {}
@@ -50,23 +51,28 @@ export function mockForCall(mocks: MockDto[], callId: string): { mock: MockDto; 
   return null
 }
 
+/** The mock version a publish or edit answer in `preview` names, or null. */
+function mockForLine(mocks: MockDto[], preview: string): { mock: MockDto; version: MockVersionDto } | null {
+  const line = PUBLISHED_LINE.exec(preview)
+  if (!line) return null
+  const mock = mocks.find(candidate => candidate.id === line[1])
+  const version = mock?.versions.find(candidate => candidate.version === Number(line[2]))
+  return mock && version ? { mock, version } : null
+}
+
 /**
- * The mock version a successful transcript entry stored, or null. The stored call id is the transcript's only on the
- * native backend (ACP backends number tool-host calls themselves), so the result line in the preview is the fallback,
- * under any tool name since ACP names are not verified.
+ * The mock version a successful transcript entry stored, or null. The result line in the preview is exact on every
+ * backend and is read first, under any tool name since ACP names are not verified. The call id is the fallback: it
+ * is the transcript's only on the native backend, and it can repeat across jobs.
  */
 export function mockForEntry(
   mocks: MockDto[],
   entry: { callId: string; name: string; isError: boolean | null; preview: string },
 ): { mock: MockDto; version: MockVersionDto } | null {
   if (entry.isError !== false) return null
-  const byCall = isMockToolName(entry.name) ? mockForCall(mocks, entry.callId) : null
-  if (byCall) return byCall
-  const line = PUBLISHED_LINE.exec(entry.preview)
-  if (!line) return null
-  const mock = mocks.find(candidate => candidate.id === line[1])
-  const version = mock?.versions.find(candidate => candidate.version === Number(line[2]))
-  return mock && version ? { mock, version } : null
+  const byLine = mockForLine(mocks, entry.preview)
+  if (byLine) return byLine
+  return isMockToolName(entry.name) ? mockForCall(mocks, entry.callId) : null
 }
 
 /** True for a tool that writes a mock, also under a backend's `<prefix>__` name. */

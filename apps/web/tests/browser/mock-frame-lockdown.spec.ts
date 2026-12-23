@@ -155,12 +155,6 @@ for (const [name, mock] of ESCAPES) {
   })
 }
 
-/** A long page with in-page links; in a `srcdoc` document their URL resolves against the embedding page. */
-const ANCHOR_MOCK = `<!doctype html><body><a id="l" href="#sec"><span>go</span></a><a id="top" href="#">top</a>
-<a id="named" href="#old%20style">named</a><a id="bad" href="#%E0%A4%A">bad</a>
-<div style="height:3000px"></div><h2 id="sec">Section</h2><div style="height:3000px"></div>
-<a name="old style">Old</a><div style="height:3000px"></div>`
-
 const clickByScript = (frame: Frame, id: string) =>
   frame.evaluate(target => document.getElementById(target)?.click(), id)
 
@@ -170,6 +164,37 @@ async function expectMockIntact(page: Page, frame: Frame) {
   await expect(page.frameLocator('iframe').locator('#sec')).toHaveText('Section')
   expect(page.url()).toBe(APP_URL)
 }
+
+for (const href of ['/settings', '', 'http://leak.test/z']) {
+  test(`a clicked link leaves the mock in its frame: href="${href}"`, async ({ page, context, listener }) => {
+    const leaks = await routeHosts(context, `<!doctype html><body><a id="l" href="${href}">go</a><h2 id="sec">Section</h2>`)
+    await page.goto(APP_URL)
+    const frame = await mockFrame(page)
+
+    await page.frameLocator('iframe').locator('#l').click()
+
+    await expectMockIntact(page, frame)
+    expect([...leaks, ...listener.connections]).toEqual([])
+  })
+}
+
+test('a clicked image map area leaves the mock in its frame', async ({ page, context }) => {
+  await routeHosts(context, `<!doctype html><body><h2 id="sec">Section</h2>
+<img usemap="#m" width="100" height="100" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">
+<map name="m"><area shape="rect" coords="0,0,100,100" href="/settings"></map>`)
+  await page.goto(APP_URL)
+  const frame = await mockFrame(page)
+
+  await page.frameLocator('iframe').locator('img').click()
+
+  await expectMockIntact(page, frame)
+})
+
+/** A long page with in-page links; in a `srcdoc` document their URL resolves against the embedding page. */
+const ANCHOR_MOCK = `<!doctype html><body><a id="l" href="#sec"><span>go</span></a><a id="top" href="#">top</a>
+<a id="named" href="#old%20style">named</a><a id="bad" href="#%E0%A4%A">bad</a>
+<div style="height:3000px"></div><h2 id="sec">Section</h2><div style="height:3000px"></div>
+<a name="old style">Old</a><div style="height:3000px"></div>`
 
 for (const how of ['script click', 'real click'] as const) {
   test(`an in-page link scrolls within the mock: ${how}`, async ({ page, context }) => {

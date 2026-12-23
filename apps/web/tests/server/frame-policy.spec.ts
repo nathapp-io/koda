@@ -41,8 +41,20 @@ describe('frame-policy middleware', () => {
     expect((await run()).get('content-security-policy')).toBe(APP_FRAME_POLICY)
   })
 
-  test('leaves a content policy that something else set', async () => {
-    const headers = await run({ 'content-security-policy': "default-src 'self'" })
-    expect([...headers]).toEqual([['content-security-policy', "default-src 'self'"]])
+  test.each([
+    ["default-src 'self'", "default-src 'self'; frame-src 'none'"],
+    ["default-src 'self'; child-src 'self'", "default-src 'self'; child-src 'self'; frame-src 'none'"],
+  ])('adds the frame rule to a content policy without one: %s', async (set, expected) => {
+    const headers = await run({ 'content-security-policy': set })
+    expect([...headers]).toEqual([['content-security-policy', expected]])
+  })
+
+  test.each([
+    "frame-src 'self'",
+    "default-src 'self'; frame-src https://a.test",
+    "default-src 'self';FRAME-SRC 'none'",
+  ])('leaves a content policy that already has a frame rule: %s', async (set) => {
+    const headers = await run({ 'content-security-policy': set })
+    expect([...headers]).toEqual([['content-security-policy', set]])
   })
 })

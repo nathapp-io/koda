@@ -74,6 +74,12 @@ describe('buildMockSrcdoc', () => {
     expect(MOCK_FRAME_HELPER).not.toMatch(/postMessage|fetch|cookie|storage|parent|top\./)
   })
 
+  it('has a helper that cancels a click on any link or area with an href, before it reads the href', () => {
+    expect(MOCK_FRAME_HELPER).toContain("closest('a[href], area[href]')")
+    expect(MOCK_FRAME_HELPER.indexOf('event.preventDefault()')).toBeLessThan(MOCK_FRAME_HELPER.indexOf("charAt(0) !== '#'"))
+    expect(MOCK_FRAME_HELPER.trimEnd().endsWith('}, true)')).toBe(true)
+  })
+
   it('keeps the policy first when the mock carries its own policy or a leading comment', () => {
     const out = buildMockSrcdoc('<!doctype html><!-- hi --><meta http-equiv="Content-Security-Policy" content="default-src *"><p>x</p>')
     expect(out.indexOf(META)).toBeGreaterThanOrEqual(0)
@@ -145,6 +151,10 @@ describe('mockForEntry', () => {
     ['no line', 'done'],
   ])('finds none for %s', (_label, preview) => {
     expect(mockForEntry(mocks, entry({ preview }))).toBeNull()
+  })
+
+  it('takes the version on the result line over the one the call id names', () => {
+    expect(mockForEntry(mocks, entry({ callId: 'mcp-1', preview: line }))).toEqual(found)
   })
 
   it.each([true, null])('finds none while isError is %s', (isError) => {
