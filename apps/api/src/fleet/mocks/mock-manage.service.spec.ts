@@ -339,6 +339,16 @@ describe('MockManageService', () => {
       expect(publish).not.toHaveBeenCalled();
     });
 
+    it('renaming to the title the mock already has writes, audits and publishes nothing', async () => {
+      const first = mock;
+
+      await rename('  Inbox\u202e row  ');
+
+      expect(mock).toBe(first);
+      expect(entries).toEqual([]);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
     it('refuses to rename an archived mock', async () => {
       mock = { ...mock, status: 'ARCHIVED' };
 

@@ -118,7 +118,7 @@ describeIntegration('fleet mock comments service (PG)', () => {
     const parent = await add('parent');
     await add('reply', { parentId: parent.id });
 
-    await asDev(() => svc.remove(actor(), world.projectId, parent.id));
+    await asDev(() => svc.remove(actor(), world.projectId, parent.id, { canComment: true }));
 
     expect(await prisma.mockComment.count({ where: { mockId } })).toBe(2);
     expect(await list()).toEqual([expect.objectContaining({ id: parent.id, deleted: true, body: '' })]);

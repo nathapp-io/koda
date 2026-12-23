@@ -115,7 +115,8 @@ export class MockCommentsController {
     const manage = await this.permissions.can(principal, 'mock.manage', { projectId });
     // `not-owner` is an own-row manager: the service compares the thread's creator.
     const manages = manage.allowed || manage.reason === 'not-owner' ? { canAny: manage.allowed } : undefined;
-    await this.comments.remove(toMockActor(principal), projectId, commentId, manages, comment.allowed);
+    const permissions = { canComment: comment.allowed, manage: manages };
+    await this.comments.remove(toMockActor(principal), projectId, commentId, permissions);
   }
 
   @Put(':commentId/resolved')

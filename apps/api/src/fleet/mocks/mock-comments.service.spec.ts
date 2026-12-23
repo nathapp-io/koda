@@ -218,7 +218,7 @@ describe('MockCommentsService', () => {
     const parent = await add();
     const reply = await add('reply', { parentId: parent.id });
     const gone = await add();
-    await svc.remove(KL, 'project-1', gone.id);
+    await svc.remove(KL, 'project-1', gone.id, { canComment: true });
     const elsewhere = await svc.create(KL, 'project-1', 'mock-2', { version: 1, body: 'x' });
 
     for (const parentId of [reply.id, gone.id, elsewhere.id, 'nope']) {
@@ -245,7 +245,7 @@ describe('MockCommentsService', () => {
     expect(await refusal(add())).toMatchObject({ status: 409, prefix: 'mocks.commentTooMany' });
     expect(repo.rows).toHaveLength(MOCK_COMMENT_LIMITS.perMock);
 
-    await svc.remove(KL, 'project-1', 'comment-2');
+    await svc.remove(KL, 'project-1', 'comment-2', { canComment: true });
     await expect(add()).resolves.toBeDefined();
   });
 
@@ -257,7 +257,7 @@ describe('MockCommentsService', () => {
     expect(written.author).toEqual(assistant);
     expect(await refusal(svc.edit(KL, 'project-1', written.id, 'mine now')))
       .toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
-    expect(await refusal(svc.remove(KL, 'project-1', written.id))).toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+    expect(await refusal(svc.remove(KL, 'project-1', written.id, { canComment: true }))).toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
   });
 
   describe('deleting the comment of another author', () => {
@@ -271,7 +271,7 @@ describe('MockCommentsService', () => {
       const comment = await written();
       threadGet.mockResolvedValue(null);
 
-      await svc.remove(MEI, 'project-1', comment.id, { canAny: true });
+      await svc.remove(MEI, 'project-1', comment.id, { canComment: true, manage: { canAny: true } });
 
       expect(deletedAt(comment.id)).toBeInstanceOf(Date);
       expect(entries.at(-1)).toMatchObject({ key: 'mock.manage', summary: expect.stringContaining('deleted comment') });
@@ -280,7 +280,7 @@ describe('MockCommentsService', () => {
     it('is allowed to an own-row manager on a thread they created, and needs no mock.comment', async () => {
       const comment = await written();
 
-      await svc.remove(MEI, 'project-1', comment.id, { canAny: false }, false);
+      await svc.remove(MEI, 'project-1', comment.id, { canComment: false, manage: { canAny: false } });
 
       expect(deletedAt(comment.id)).toBeInstanceOf(Date);
       expect(threadGet).toHaveBeenCalledWith({ kind: 'project', projectId: 'project-1' }, 'thread-1');
@@ -294,22 +294,22 @@ describe('MockCommentsService', () => {
       const comment = await written();
       threadGet.mockResolvedValue(thread);
 
-      expect(await refusal(svc.remove(MEI, 'project-1', comment.id, { canAny: false }))).toMatchObject(notYours);
+      expect(await refusal(svc.remove(MEI, 'project-1', comment.id, { canComment: true, manage: { canAny: false } }))).toMatchObject(notYours);
       expect(deletedAt(comment.id)).toBeNull();
     });
 
     it('is refused to a commenter who does not manage mocks', async () => {
       const comment = await written();
 
-      expect(await refusal(svc.remove(MEI, 'project-1', comment.id))).toMatchObject(notYours);
+      expect(await refusal(svc.remove(MEI, 'project-1', comment.id, { canComment: true }))).toMatchObject(notYours);
       expect(deletedAt(comment.id)).toBeNull();
     });
 
     it('covers a comment the assistant wrote under the id of the manager, who is not its author', async () => {
       const comment = await written(assistant);
 
-      expect(await refusal(svc.remove(MEI, 'project-1', comment.id))).toMatchObject(notYours);
-      await svc.remove(MEI, 'project-1', comment.id, { canAny: true });
+      expect(await refusal(svc.remove(MEI, 'project-1', comment.id, { canComment: true }))).toMatchObject(notYours);
+      await svc.remove(MEI, 'project-1', comment.id, { canComment: true, manage: { canAny: true } });
 
       expect(deletedAt(comment.id)).toBeInstanceOf(Date);
     });
@@ -317,10 +317,10 @@ describe('MockCommentsService', () => {
     it('keeps the delete of your own comment to mock.comment, even for a manager', async () => {
       const comment = await written();
 
-      await expect(svc.remove(KL, 'project-1', comment.id, { canAny: true }, false)).rejects.toBeInstanceOf(ForbiddenAppException);
+      await expect(svc.remove(KL, 'project-1', comment.id, { canComment: false, manage: { canAny: true } })).rejects.toBeInstanceOf(ForbiddenAppException);
       expect(deletedAt(comment.id)).toBeNull();
 
-      await svc.remove(KL, 'project-1', comment.id, { canAny: true });
+      await svc.remove(KL, 'project-1', comment.id, { canComment: true, manage: { canAny: true } });
       expect(entries.at(-1)).toMatchObject({ key: 'mock.comment' });
     });
   });
@@ -332,7 +332,7 @@ describe('MockCommentsService', () => {
     for (const other of [MEI, { type: 'AGENT', id: KL.id } as const]) {
       expect(await refusal(svc.edit(other, 'project-1', parent.id, 'mine now')))
         .toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
-      expect(await refusal(svc.remove(other, 'project-1', parent.id))).toMatchObject({ prefix: 'mocks.commentNotYours' });
+      expect(await refusal(svc.remove(other, 'project-1', parent.id, { canComment: true }))).toMatchObject({ prefix: 'mocks.commentNotYours' });
     }
     const edited = await svc.edit(KL, 'project-1', parent.id, 'Make it green');
     expect(edited).toMatchObject({ body: 'Make it green', editedAt: expect.any(Date) });
@@ -340,10 +340,10 @@ describe('MockCommentsService', () => {
     expect(await refusal(svc.edit(KL, 'project-1', parent.id, ' ')))
       .toMatchObject({ prefix: 'mocks.commentInvalid', data: { field: 'body' } });
 
-    await svc.remove(KL, 'project-1', parent.id);
+    await svc.remove(KL, 'project-1', parent.id, { canComment: true });
     expect(await refusal(svc.edit(KL, 'project-1', parent.id, 'again')))
       .toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
-    expect(await refusal(svc.remove(KL, 'project-1', parent.id))).toMatchObject({ prefix: 'mocks.commentNotFound' });
+    expect(await refusal(svc.remove(KL, 'project-1', parent.id, { canComment: true }))).toMatchObject({ prefix: 'mocks.commentNotFound' });
     expect(await refusal(svc.setResolved(KL, 'project-1', parent.id, true))).toMatchObject({ prefix: 'mocks.commentNotFound' });
   });
 
@@ -352,15 +352,15 @@ describe('MockCommentsService', () => {
     const reply = await add('reply', { parentId: kept.id }, MEI);
     const lone = await add('lone');
 
-    await svc.remove(KL, 'project-1', kept.id);
-    await svc.remove(KL, 'project-1', lone.id);
+    await svc.remove(KL, 'project-1', kept.id, { canComment: true });
+    await svc.remove(KL, 'project-1', lone.id, { canComment: true });
 
     expect(await svc.list('project-1', 'mock-1')).toEqual([
       expect.objectContaining({ id: kept.id, deleted: true, body: '', anchor: null, replies: [reply] }),
     ]);
     expect(repo.rows).toHaveLength(3);
 
-    await svc.remove(MEI, 'project-1', reply.id);
+    await svc.remove(MEI, 'project-1', reply.id, { canComment: true });
     expect(await svc.list('project-1', 'mock-1')).toEqual([]);
   });
 
@@ -387,7 +387,7 @@ describe('MockCommentsService', () => {
     await repo.markPending([edited.id, removed.id, resolved.id], 'mock-send-abc');
 
     expect(await svc.edit(KL, 'project-1', edited.id, 'new text')).toMatchObject({ pendingSend: false });
-    await svc.remove(KL, 'project-1', removed.id);
+    await svc.remove(KL, 'project-1', removed.id, { canComment: true });
     expect(await svc.setResolved(KL, 'project-1', resolved.id, true)).toMatchObject({ pendingSend: true });
 
     expect(repo.rows.map((row) => row.pendingSendId)).toEqual([null, null, 'mock-send-abc']);
@@ -413,7 +413,7 @@ describe('MockCommentsService', () => {
     const resolved = await add('resolved');
     await svc.setResolved(KL, 'project-1', resolved.id, true);
     const gone = await add('gone');
-    await svc.remove(KL, 'project-1', gone.id);
+    await svc.remove(KL, 'project-1', gone.id, { canComment: true });
     const at = new Date(Date.UTC(2026, 1, 1));
     expect(await svc.markSent([sent.id], 'message-1', at)).toBe(1);
     expect(await svc.markSent([sent.id], 'message-2', new Date())).toBe(0);
@@ -443,7 +443,7 @@ describe('MockCommentsService', () => {
     expect(await refusal(svc.list('project-2', 'mock-1'))).toMatchObject(notFound);
     expect(await refusal(svc.openUnsent('project-2', 'mock-1', 5))).toMatchObject(notFound);
     expect(await refusal(svc.edit(KL, 'project-2', comment.id, 'x'))).toMatchObject(commentNotFound);
-    expect(await refusal(svc.remove(KL, 'project-2', comment.id))).toMatchObject(commentNotFound);
+    expect(await refusal(svc.remove(KL, 'project-2', comment.id, { canComment: true }))).toMatchObject(commentNotFound);
     expect(await refusal(svc.setResolved(KL, 'project-2', comment.id, true))).toMatchObject(commentNotFound);
     expect(await refusal(svc.edit(KL, 'project-1', 'nope', 'x'))).toMatchObject(commentNotFound);
   });
@@ -461,7 +461,7 @@ describe('MockCommentsService', () => {
     const before = repo.rows;
 
     expect(await refusal(svc.edit(KL, 'project-1', id, 'x'))).toMatchObject(archived);
-    expect(await refusal(svc.remove(KL, 'project-1', id))).toMatchObject(archived);
+    expect(await refusal(svc.remove(KL, 'project-1', id, { canComment: true }))).toMatchObject(archived);
     expect(await refusal(svc.setResolved(KL, 'project-1', id, true))).toMatchObject(archived);
     expect(await refusal(svc.setResolved(KL, 'project-1', id, false))).toMatchObject(archived);
     expect(repo.rows).toBe(before);
@@ -495,7 +495,7 @@ describe('MockCommentsService', () => {
     for (const [projectId, commentId] of [['project-2', id], ['project-1', 'nope']]) {
       expect(await refusal(svc.locate(projectId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
     }
-    await svc.remove(KL, 'project-1', id);
+    await svc.remove(KL, 'project-1', id, { canComment: true });
     expect(await refusal(svc.locate('project-1', id))).toMatchObject({ prefix: 'mocks.commentNotFound' });
   });
 
@@ -504,7 +504,7 @@ describe('MockCommentsService', () => {
     await svc.edit(KL, 'project-1', id, 'other secret');
     await svc.setResolved(KL, 'project-1', id, true);
     await svc.setResolved(KL, 'project-1', id, false);
-    await svc.remove(KL, 'project-1', id);
+    await svc.remove(KL, 'project-1', id, { canComment: true });
 
     expect(publish.mock.calls.map(([event]) => [event.type, event.threadId])).toEqual(Array(5).fill(['thread', 'thread-1']));
     const common = { key: 'mock.comment', resourceType: 'mock-comment', resourceId: id, projectId: 'project-1' };

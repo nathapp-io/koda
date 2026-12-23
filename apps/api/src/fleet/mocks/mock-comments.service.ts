@@ -46,6 +46,9 @@ export type UnsentCommentView = CommentView & { sendSeq: number };
 
 export type CommentCounts = { open: number; unsent: number };
 
+/** What the caller of a delete may do: `mock.comment`, and `mock.manage` with its any-row form, else absent. */
+export type CommentDeletePermissions = { canComment: boolean; manage?: { canAny: boolean } };
+
 type NewCommentInput = { version: number; body: string; anchor?: unknown; parentId?: string };
 
 /** What a new comment takes from where it is put: its parent's version, or a checked version and anchor. */
@@ -144,13 +147,12 @@ export class MockCommentsService {
     actor: CommentActor,
     projectId: string,
     commentId: string,
-    manage?: { canAny: boolean },
-    canComment = true,
+    permissions: CommentDeletePermissions,
   ): Promise<void> {
     const { threadId } = await this.audit.audited(
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
-        const key = await this.deletionKey(actor, comment, mock, manage, canComment);
+        const key = await this.deletionKey(actor, comment, mock, permissions);
         await this.comments.update(commentId, { deletedAt: new Date(), pendingSendId: null });
         return { comment, key, threadId: mock.threadId };
       },
@@ -269,8 +271,7 @@ export class MockCommentsService {
     actor: CommentActor,
     comment: MockCommentRecord,
     mock: MockRecord,
-    manage: { canAny: boolean } | undefined,
-    canComment: boolean,
+    { canComment, manage }: CommentDeletePermissions,
   ): Promise<'mock.comment' | 'mock.manage'> {
     if (isAuthor(actor, comment)) {
       if (!canComment) throw new ForbiddenAppException({}, 'permissions');

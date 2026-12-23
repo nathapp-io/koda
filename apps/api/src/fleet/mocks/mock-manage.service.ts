@@ -95,6 +95,7 @@ export class MockManageService {
     await this.change(EDIT, actor, projectId, mockId, canAny, async (mock) => {
       const cleaned = cleanMockTitle(rawTitle);
       if (cleaned.ok === false) throw new MockException(400, 'mocks.titleInvalid');
+      if (cleaned.title === mock.title) return null;
       await this.mocks.setTitle(mockId, cleaned.title);
       return `renamed ${mock.slug}`;
     });

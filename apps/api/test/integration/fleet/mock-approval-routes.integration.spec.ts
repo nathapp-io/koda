@@ -258,12 +258,15 @@ describeIntegration('mock approval routes (PG)', () => {
       await prisma.mock.update({ where: { id: mockId }, data: { status: 'ARCHIVED' } });
       const warn = vi.spyOn(Logger.prototype, 'warn');
 
-      await decide(id).expect(200);
+      try {
+        await decide(id).expect(200);
 
-      // The row stores the error's class only; the refusal it was is named by the engine's warning.
-      expect(await requestRow(id)).toMatchObject({ status: 'failed', result: { error: 'execution-failed', name: 'MockException' } });
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`approval request ${id} failed to execute: mocks.archived`));
-      warn.mockRestore();
+        // The row stores the error's class only; the refusal it was is named by the engine's warning.
+        expect(await requestRow(id)).toMatchObject({ status: 'failed', result: { error: 'execution-failed', name: 'MockException' } });
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`approval request ${id} failed to execute: mocks.archived`));
+      } finally {
+        warn.mockRestore();
+      }
       expect(await row()).toMatchObject(unmarked);
       expect(await audits()).toEqual([]);
     });
