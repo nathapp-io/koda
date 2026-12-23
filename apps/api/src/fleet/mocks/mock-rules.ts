@@ -1,5 +1,3 @@
-/// <reference lib="es2024.string" />
-
 /** Pure rules of a mock: its limits, slug, accepted document and text edits. */
 
 export const MOCK_LIMITS = {
@@ -14,6 +12,8 @@ export const MOCK_LIMITS = {
 
 const SLUG_MAX = 60;
 const DOCUMENT_START = /^\uFEFF?\s*<!doctype html/i;
+// With the u flag a paired surrogate is one code point, so only a lone one matches.
+const LONE_SURROGATE = /\p{Surrogate}/u;
 const OUTSIDE_REF = /(?:src|href)\s*=\s*["']?https?:\/\/|url\(\s*["']?https?:\/\/|@import\s+["']https?:\/\//gi;
 
 export type MockHtmlCheck =
@@ -33,13 +33,14 @@ export function mockSlug(title: string): string {
   const slug = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, SLUG_MAX);
+    .replace(/^-/, '')
+    .slice(0, SLUG_MAX)
+    .replace(/-$/, '');
   return slug || 'mock';
 }
 
 export function checkMockHtml(html: string): MockHtmlCheck {
-  if (!html.isWellFormed()) return { ok: false, reason: 'not_text' };
+  if (LONE_SURROGATE.test(html)) return { ok: false, reason: 'not_text' };
   const bytes = Buffer.byteLength(html, 'utf8');
   if (bytes > MOCK_LIMITS.maxBytes) return { ok: false, reason: 'too_large' };
   if (!DOCUMENT_START.test(html)) return { ok: false, reason: 'not_html' };

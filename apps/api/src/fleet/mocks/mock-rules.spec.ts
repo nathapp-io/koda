@@ -21,6 +21,10 @@ describe('mockSlug', () => {
     expect(mockSlug('收件箱')).toBe('mock');
     expect(mockSlug('a'.repeat(200))).toHaveLength(60);
   });
+
+  it('leaves no trailing dash when the cut falls on a separator', () => {
+    expect(mockSlug(`${'a'.repeat(59)} b`)).toBe('a'.repeat(59));
+  });
 });
 
 describe('checkMockHtml', () => {
@@ -35,6 +39,11 @@ describe('checkMockHtml', () => {
     expect(checkMockHtml('<div>hi</div>')).toEqual({ ok: false, reason: 'not_html' });
     expect(checkMockHtml(doctype + 'x'.repeat(524_288))).toEqual({ ok: false, reason: 'too_large' });
     expect(checkMockHtml(`${doctype}\uD800`)).toEqual({ ok: false, reason: 'not_text' });
+  });
+
+  it('accepts paired surrogates and refuses a lone low one', () => {
+    expect(checkMockHtml(`${doctype}\u{1F600}`)).toMatchObject({ ok: true });
+    expect(checkMockHtml(`${doctype}\uDC00`)).toEqual({ ok: false, reason: 'not_text' });
   });
 
   it('accepts exactly the size limit and refuses one byte more', () => {
