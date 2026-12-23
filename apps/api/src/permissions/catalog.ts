@@ -70,6 +70,9 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
+  // mock-approval-manage: listed until the approve and manage routes declare them.
+  'mock.approve',
+  'mock.manage',
   // mock-comments declared `mock.comment` on the comment routes, so it left this list.
   // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
   // left this list.
@@ -134,6 +137,9 @@ export const OWNABLE_KEYS: ReadonlySet<string> = new Set([
   // admin holds the any-row keys through `*`.
   'fleet.schedule.update',
   'fleet.schedule.delete',
+  // mock-approval-manage: a creator may approve and manage its own mocks.
+  'mock.approve',
+  'mock.manage',
 ]);
 
 /** Keys the design adds on top of the TSV, with the scope it gives them. */
@@ -178,6 +184,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'mock.create': 'project',
   // mock-comments: commenting on a mock, replying and resolving.
   'mock.comment': 'project',
+  // mock-approval-manage: approving a version of a mock.
+  'mock.approve': 'project',
+  // mock-approval-manage: renaming, archiving and deleting a mock.
+  'mock.manage': 'project',
   // C10 US-003: the GLOBAL provider key writes. Their surface arrives in two steps — the create route
   // ships now, the update and delete routes with US-004 — which is why the two later keys are also
   // listed in `PENDING_SURFACE_KEYS` until those routes declare them.
@@ -574,6 +584,8 @@ export const NON_APPROVABLE_KEYS: ReadonlySet<string> = new Set([
   'mock.create',
   // mock-comments: a comment is discussion on a preview and is not approval-gated.
   'mock.comment',
+  // mock-approval-manage: managing a mock is housekeeping on a preview and is not approval-gated.
+  'mock.manage',
 ]);
 
 /** Keys whose decision needs the decider's input, so nobody-asked (`none`) cannot run them. */

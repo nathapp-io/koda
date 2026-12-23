@@ -1932,18 +1932,23 @@ model ChatImage {
 }
 
 model Mock {
-  id            String   @id @default(cuid())
-  projectId     String
-  threadId      String
-  ticketId      String?
-  title         String
-  slug          String
-  createdByType String   // USER | AGENT
-  createdById   String
-  status        String   @default("ACTIVE") // ACTIVE | ARCHIVED
-  latestVersion Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id              String   @id @default(cuid())
+  projectId       String
+  threadId        String
+  ticketId        String?
+  title           String
+  slug            String
+  createdByType   String   // USER | AGENT
+  createdById     String
+  status          String   @default("ACTIVE") // ACTIVE | ARCHIVED
+  latestVersion   Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  // mock-approval-manage: the approved version and who approved it; all four are null until approval.
+  approvedVersion Int?
+  approvedAt      DateTime?
+  approvedByType  String?  // USER | AGENT
+  approvedById    String?
 
   thread   ChatThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
   versions MockVersion[]
