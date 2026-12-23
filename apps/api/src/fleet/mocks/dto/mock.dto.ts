@@ -50,6 +50,8 @@ export class MockDto {
   approvedAt: Date | null;
   @ApiProperty({ type: MockApproverDto, nullable: true })
   approvedBy: MockApproverDto | null;
+  @ApiProperty({ type: [String], description: 'The repositories the mock is aimed at; empty for the default' })
+  targetRepoIds: string[];
   @ApiProperty({ type: [MockVersionDto], description: 'Newest first' })
   versions: MockVersionDto[];
   @ApiProperty({ description: 'Top-level comments that are neither resolved nor deleted' })

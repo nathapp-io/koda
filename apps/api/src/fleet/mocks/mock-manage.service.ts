@@ -8,6 +8,7 @@ import { ARTIFACT_STORE, type ArtifactStore } from '../artifacts/artifact-store'
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { ownsMockThread } from './mock-owner';
 import { MOCK_LIMITS, cleanMockTitle } from './mock-rules';
+import { MAX_TARGET_REPOS, MAX_TARGET_REPO_ID } from './mock-targets';
 import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
 import type { Actor } from './mocks.service';
@@ -107,6 +108,19 @@ export class MockManageService {
     });
   }
 
+  /**
+   * Aims the mock at repositories of its thread; an empty list puts it back on the default. The order of a list says
+   * nothing, so the same repositories in another order change nothing.
+   */
+  async setTargets(actor: Actor, projectId: string, mockId: string, repoIds: string[], canAny: boolean): Promise<void> {
+    await this.change(EDIT, actor, projectId, mockId, canAny, async (mock) => {
+      await this.assertTargets(mock.threadId, repoIds);
+      if (sameIds(mock.targetRepoIds, repoIds)) return null;
+      await this.mocks.setTargets(mockId, repoIds);
+      return `set targets of ${mock.slug} (${repoIds.length})`;
+    });
+  }
+
   async archive(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
     await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
       if (mock.status === 'ARCHIVED') return null;
@@ -182,6 +196,17 @@ export class MockManageService {
     if (row.expiredAt !== null) throw new MockException(410, 'mocks.versionExpired');
   }
 
+  /** Each target is the repository of a live worktree of the thread, named once. */
+  private async assertTargets(threadId: string, repoIds: readonly string[]): Promise<void> {
+    const wellFormed = repoIds.length <= MAX_TARGET_REPOS
+      && new Set(repoIds).size === repoIds.length
+      && repoIds.every((id) => id.length >= 1 && id.length <= MAX_TARGET_REPO_ID);
+    if (!wellFormed) throw new MockException(400, 'mocks.targetInvalid');
+    if (repoIds.length === 0) return;
+    const live = new Set((await this.mocks.listLiveWorktrees(threadId)).map((worktree) => worktree.repoId));
+    if (!repoIds.every((id) => live.has(id))) throw new MockException(400, 'mocks.targetInvalid');
+  }
+
   private async deleteObjects(keys: readonly string[]): Promise<void> {
     for (const key of keys) {
       try {
@@ -205,6 +230,11 @@ export class MockManageService {
   private async onceCommitted(task: AfterCommitTask): Promise<void> {
     if (!this.afterCommit.defer(task)) await task();
   }
+}
+
+/** Whether two lists of distinct ids name the same ids. */
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
 }
 
 function assertNotArchived(mock: MockRecord): void {

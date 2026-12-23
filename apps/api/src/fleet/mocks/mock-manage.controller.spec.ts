@@ -19,7 +19,7 @@ describe('MockManageController', () => {
       get: vi.fn(async () => { order.push('read'); return DTO; }),
     };
     const change = () => vi.fn(async () => { order.push('change'); });
-    const manage = { rename: change(), archive: change(), restore: change(), remove: change() };
+    const manage = { rename: change(), archive: change(), restore: change(), remove: change(), setTargets: change() };
     const permissions = { can: vi.fn().mockResolvedValue({ allowed: true, reason: 'granted' }) };
     const controller = new MockManageController(
       reads as unknown as MockReadService,
@@ -40,9 +40,11 @@ describe('MockManageController', () => {
     await controller.archive('m1', ctx, USER);
     await controller.restore('m1', ctx, USER);
     await controller.remove('m1', ctx, USER);
+    await controller.setTargets('m1', { repoIds: ['r1'] }, ctx, USER);
 
     expect(permissions.can).toHaveBeenCalledWith(USER, 'mock.manage', { projectId: 'p1' });
     expect(manage.rename).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', 'New', canAny);
+    expect(manage.setTargets).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', ['r1'], canAny);
     for (const method of [manage.archive, manage.restore, manage.remove]) {
       expect(method).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', canAny);
     }

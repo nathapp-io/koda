@@ -18966,6 +18966,72 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks/{mockId}/targets": {
+      "put": {
+        "operationId": "MockManageController_setTargets",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMockTargetsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.targetInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the repositories of its thread a mock is published to (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/projects/{slug}/mocks/{mockId}/archive": {
       "post": {
         "operationId": "MockManageController_archive",
@@ -35358,6 +35424,13 @@
               }
             ]
           },
+          "targetRepoIds": {
+            "description": "The repositories the mock is aimed at; empty for the default",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "versions": {
             "description": "Newest first",
             "type": "array",
@@ -35390,6 +35463,7 @@
           "approvedVersion",
           "approvedAt",
           "approvedBy",
+          "targetRepoIds",
           "versions",
           "openComments",
           "unsentComments",
@@ -35751,6 +35825,21 @@
         },
         "required": [
           "title"
+        ]
+      },
+      "SetMockTargetsDto": {
+        "type": "object",
+        "properties": {
+          "repoIds": {
+            "description": "At most 10 repositories of live worktrees of the thread; empty for the default",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "repoIds"
         ]
       },
       "KnowledgeRepoStateDto": {

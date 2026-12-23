@@ -1,5 +1,5 @@
 /**
- * mock-publish: the set of a thread's approved mocks and its digest. Pure (no I/O). The protocol package ships the
+ * mock-publish: the set of approved mocks one worktree of a thread gets (`mocksForWorktree`) and its digest. Pure (no I/O). The protocol package ships the
  * shape only to the API (`import type`), so the digest is computed here.
  */
 import { createHash } from 'node:crypto';

@@ -8,6 +8,7 @@
   "editFailed": { "400": "无法应用第 {index} 处原型修改：{reason}" },
   "notThisThread": { "409": "该原型属于另一个线程" },
   "titleInvalid": { "400": "原型标题须为 1 到 120 个字符的单行文本" },
+  "targetInvalid": { "400": "目标必须是该线程正在处理的仓库：最多 10 个，且不能重复" },
   "archived": { "409": "原型已归档" },
   "tooMany": { "409": "该线程的有效原型过多" },
   "commentNotFound": { "404": "未找到评论" },

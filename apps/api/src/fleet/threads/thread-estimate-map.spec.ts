@@ -8,7 +8,7 @@ describe('thread cost estimate mapping', () => {
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       {} as never, { threadsEnabled: true } as never, {} as never, new ThreadEventBus(), mockPermissionService,
     );
-    const mapThread = (repo as unknown as { mapThread: (row: object, activeJob: null, options: { mockSetSha256: null }) => { estimatedCostUsd?: string | null } }).mapThread.bind(repo);
+    const mapThread = (repo as unknown as { mapThread: (row: object, activeJob: null, options: { mockSets: null }) => { estimatedCostUsd?: string | null } }).mapThread.bind(repo);
     const row = {
       mode: 'read', id: 'T', kind: 'REPO', projectId: 'P', repoId: null, baseRef: null, feature: null,
       title: 'test', createdById: 'U', createdByType: 'USER', runnerId: null, backend: {}, status: 'ACTIVE', archivedAt: null,
@@ -20,6 +20,6 @@ describe('thread cost estimate mapping', () => {
       worktrees: [],
     };
 
-    expect(mapThread(row, null, { mockSetSha256: null }).estimatedCostUsd).toBeNull();
+    expect(mapThread(row, null, { mockSets: null }).estimatedCostUsd).toBeNull();
   });
 });

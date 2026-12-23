@@ -135,7 +135,7 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     expect(jobs.createJob).not.toHaveBeenCalled();
   });
 
-  const APPROVED = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10 }];
+  const APPROVED = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] }];
 
   it('mock-publish: a read thread with no written path publishes when its mocks are ahead', async () => {
     const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [] }, approvedMocks: APPROVED });
@@ -318,6 +318,19 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     await repo.publish('P', 'T', 'U');
     expect(commands[0]?.payload).toEqual({});
     expect(commands[0]).toMatchObject({ mockSetUnsentSha256: mockSetOf(APPROVED).sha256 });
+  });
+
+  it('mock-flow-checks: a publish into a session carries the set of the addressed worktree only', async () => {
+    const aimed = { ...APPROVED[0], id: 'M2', slug: 'aimed', targetRepoIds: ['R2'] };
+    const worktree = (repoId: string) => ({ repoId, writtenPaths: [], specPublished: true });
+    const { repo, commands } = liveRepo({ threadMocks: true }, {
+      thread: { mode: 'full', kind: 'PROJECT', worktrees: [worktree('R'), worktree('R2')] },
+      approvedMocks: [...APPROVED, aimed],
+    });
+
+    await repo.publish('P', 'T', 'U', false, false, 'R');
+
+    expect(commands[0]?.payload).toEqual({ repoId: 'R', mocks: mockSetOf(APPROVED) });
   });
 
   it('mock-publish: sends the empty set only to a worktree that published a set before', async () => {

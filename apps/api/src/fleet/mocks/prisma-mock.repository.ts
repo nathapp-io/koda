@@ -4,6 +4,7 @@ import type { Mock as MockRow, MockVersion as MockVersionRow, Prisma, PrismaClie
 import { readApprovedMocks } from './approved-mocks.queries';
 import type {
   ApprovedMock,
+  LiveWorktree,
   MockApproval,
   MockListFilter,
   MockListRow,
@@ -79,7 +80,14 @@ export class PrismaMockRepository implements MockRepository {
 
   async listApproved(threadId: string): Promise<ApprovedMock[]> {
     const rows = await readApprovedMocks(this.db, [threadId]);
-    return rows.map(({ id, slug, version, sha256, bytes }) => ({ id, slug, version, sha256, bytes }));
+    return rows.map(({ id, slug, version, sha256, bytes, targetRepoIds }) => ({ id, slug, version, sha256, bytes, targetRepoIds }));
+  }
+
+  async listLiveWorktrees(threadId: string): Promise<LiveWorktree[]> {
+    return this.db.threadWorktree.findMany({
+      where: { threadId, removedAt: null },
+      select: { repoId: true, latestSpecUiImpact: true },
+    });
   }
 
   async findVersion(mockId: string, version: number): Promise<MockVersionRecord | null> {
@@ -127,6 +135,10 @@ export class PrismaMockRepository implements MockRepository {
 
   async setTitle(mockId: string, title: string): Promise<void> {
     await this.db.mock.update({ where: { id: mockId }, data: { title } });
+  }
+
+  async setTargets(mockId: string, targetRepoIds: string[]): Promise<void> {
+    await this.db.mock.update({ where: { id: mockId }, data: { targetRepoIds } });
   }
 
   async setStatus(mockId: string, status: 'ACTIVE' | 'ARCHIVED'): Promise<void> {
@@ -197,6 +209,7 @@ function toMock(row: MockRow): MockRecord {
     approvedAt: row.approvedAt,
     approvedByType: row.approvedByType,
     approvedById: row.approvedById,
+    targetRepoIds: row.targetRepoIds,
   };
 }
 

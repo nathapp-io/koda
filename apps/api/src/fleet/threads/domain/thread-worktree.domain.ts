@@ -139,12 +139,12 @@ export type WorktreeUnpublishedFields = Pick<
 /**
  * worktree-cleanup US-005: the archive warning's rule (rule 2). A checkout holds *unpublished work* when it is still
  * live and the owner has written into it (`writtenPaths` is not empty) or its newest uploaded draft is not the
- * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`), or (mock-publish) the thread's
- * mock set is ahead of it. A removed row is history and never counts, so archiving a thread whose worktrees the
+ * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`), or (mock-publish) its mock set
+ * is ahead of it. A removed row is history and never counts, so archiving a thread whose worktrees the
  * runner already cleaned up is never refused.
  *
  * The grouping is the rule itself: `removedAt is null AND (written paths OR a non-null differing latest hash OR mocks
- * ahead)`. `currentMockSet` is the digest of the thread's mock set, or null where it was not read.
+ * ahead)`. `currentMockSet` is the digest of the worktree's mock set, or null where it was not read.
  */
 export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields, currentMockSet: string | null): boolean {
   if ((row.removedAt ?? null) !== null) return false;

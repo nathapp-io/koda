@@ -1958,6 +1958,8 @@ model Mock {
   approvedAt      DateTime?
   approvedByType  String?  // USER | AGENT
   approvedById    String?
+  // mock-flow-checks: the repositories of the thread the mock is published to; empty means the default rule.
+  targetRepoIds   String[]  @default([])
 
   thread   ChatThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
   versions MockVersion[]

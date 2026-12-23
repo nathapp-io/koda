@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
@@ -10,14 +10,14 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { MockDto } from './dto/mock.dto';
-import { RenameMockDto } from './dto/mock-manage.dto';
+import { RenameMockDto, SetMockTargetsDto } from './dto/mock-manage.dto';
 import { toMockActor } from './mock-actor';
 import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
 import type { Actor } from './mocks.service';
 
 /**
- * Renaming, archiving, restoring and deleting a mock. Every route first applies the mock read rule of
+ * Renaming, aiming, archiving, restoring and deleting a mock. Every route first applies the mock read rule of
  * `MockReadService`. `mock.manage` is ownable, so `RequiresGuard` lets an own-row holder through and the service
  * compares the creator of the mock's thread.
  */
@@ -49,6 +49,24 @@ export class MockManageController {
   ) {
     const { actor, canAny } = await this.caller(ctx.project.id, mockId, principal);
     await this.manage.rename(actor, ctx.project.id, mockId, dto.title, canAny);
+    return this.current(ctx.project.id, mockId);
+  }
+
+  @Put('targets')
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('mock.manage')
+  @ApiOperation({ summary: 'Set the repositories of its thread a mock is published to (mock.manage)' })
+  @ApiResponse({ status: 200, type: MockDto })
+  @ApiResponse({ status: 400, description: 'mocks.targetInvalid, or a malformed request' })
+  @ApiResponse({ status: 409, description: 'mocks.archived' })
+  async setTargets(
+    @Param('mockId') mockId: string,
+    @Body() dto: SetMockTargetsDto,
+    @CurrentProject() ctx: ProjectContext,
+    @Principal() principal: KodaPrincipal,
+  ) {
+    const { actor, canAny } = await this.caller(ctx.project.id, mockId, principal);
+    await this.manage.setTargets(actor, ctx.project.id, mockId, dto.repoIds, canAny);
     return this.current(ctx.project.id, mockId);
   }
 

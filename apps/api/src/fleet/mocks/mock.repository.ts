@@ -26,6 +26,8 @@ export interface MockRecord {
   approvedAt: Date | null;
   approvedByType: string | null;
   approvedById: string | null;
+  /** The repositories the mock is aimed at; empty means the default (`mocksForWorktree`). */
+  targetRepoIds: string[];
 }
 
 export interface MockVersionRecord {
@@ -93,6 +95,13 @@ export interface ApprovedMock {
   version: number;
   sha256: string;
   bytes: number;
+  targetRepoIds: string[];
+}
+
+/** A worktree of a thread that has not been removed, as the target rule reads it. */
+export interface LiveWorktree {
+  repoId: string;
+  latestSpecUiImpact: string | null;
 }
 
 export interface MockRepository {
@@ -114,12 +123,14 @@ export interface MockRepository {
   listByThread(projectId: string, threadId: string): Promise<MockWithVersions[]>;
   /** The thread's ACTIVE mocks with an approved version whose bytes are still stored. */
   listApproved(threadId: string): Promise<ApprovedMock[]>;
+  listLiveWorktrees(threadId: string): Promise<LiveWorktree[]>;
   /** The versions whose bytes are still stored, newest first. */
   findUnexpired(mockId: string): Promise<MockVersionRecord[]>;
   markExpired(versionId: string, at: Date): Promise<void>;
   /** Null clears the approval. */
   setApproval(mockId: string, approval: MockApproval | null): Promise<void>;
   setTitle(mockId: string, title: string): Promise<void>;
+  setTargets(mockId: string, targetRepoIds: string[]): Promise<void>;
   setStatus(mockId: string, status: 'ACTIVE' | 'ARCHIVED'): Promise<void>;
   /** The storage keys of the versions whose bytes are still stored. */
   findStorageKeys(mockId: string): Promise<string[]>;

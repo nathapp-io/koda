@@ -109,7 +109,7 @@ class FakeComments implements MockCommentRepository {
 const mockRow = (id: string, over: Partial<MockRecord> = {}): MockRecord => ({
   id, projectId: 'project-1', threadId: 'thread-1', ticketId: null, title: 'Inbox row', slug: id,
   createdByType: 'AGENT', createdById: 'agent-1', status: 'ACTIVE', latestVersion: 2, updatedAt: new Date(),
-  approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null, ...over,
+  approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null, targetRepoIds: [], ...over,
 });
 
 describe('MockCommentsService', () => {

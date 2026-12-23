@@ -7,7 +7,7 @@ import { MOCK_LIMITS } from './mock-rules';
 import type { MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
 import { MockException } from './mock.exception';
 import { MocksService, type CallRef } from './mocks.service';
-import { mockSetOf } from './mock-set';
+import { EMPTY_MOCK_SET_SHA256, mockSetOf } from './mock-set';
 import { Prisma } from '../../generated/prisma/client';
 
 const HTML = '<!doctype html><html><body><p>one</p></body></html>';
@@ -25,6 +25,7 @@ interface State {
 /** In-memory repository whose state `audited` can snapshot and restore, standing in for a rollback. */
 class FakeMocks implements MockRepository {
   state: State = { mocks: [], versions: [] };
+  liveWorktrees = [{ repoId: 'repo-web', latestSpecUiImpact: null as string | null }];
   private nextId = 0;
 
   async findThread(projectId: string, threadId: string) {
@@ -40,7 +41,7 @@ class FakeMocks implements MockRepository {
     this.nextId += 1;
     const mock: MockRecord = {
       ...row, id: `mock-${this.nextId}`, status: 'ACTIVE', latestVersion: 0, updatedAt: new Date(),
-      approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null,
+      approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null, targetRepoIds: [],
     };
     this.state = { ...this.state, mocks: [...this.state.mocks, mock] };
     return mock;
@@ -79,7 +80,10 @@ class FakeMocks implements MockRepository {
       .filter((m) => m.threadId === threadId && m.status === 'ACTIVE' && m.approvedVersion !== null)
       .flatMap((m) => this.state.versions
         .filter((v) => v.mockId === m.id && v.version === m.approvedVersion && v.expiredAt === null)
-        .map((v) => ({ id: m.id, slug: m.slug, version: v.version, sha256: v.sha256, bytes: v.bytes })));
+        .map((v) => ({ id: m.id, slug: m.slug, version: v.version, sha256: v.sha256, bytes: v.bytes, targetRepoIds: m.targetRepoIds })));
+  }
+  async listLiveWorktrees() {
+    return this.liveWorktrees;
   }
   async findUnexpired(mockId: string) {
     return this.newestFirst(mockId).filter((v) => v.expiredAt === null);
@@ -98,6 +102,9 @@ class FakeMocks implements MockRepository {
   }
   async setTitle(mockId: string, title: string) {
     this.update(mockId, { title });
+  }
+  async setTargets(mockId: string, targetRepoIds: string[]) {
+    this.update(mockId, { targetRepoIds });
   }
   async setStatus(mockId: string, status: 'ACTIVE' | 'ARCHIVED') {
     this.update(mockId, { status });
@@ -483,7 +490,7 @@ describe('MocksService', () => {
     expect(await svc.listForThread('project-1', 'thread-1')).toEqual([{
       id: 'mock-1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 1, threadId: 'thread-1', ticketId: 'ticket-9',
       updatedAt: expect.any(Date),
-      approvedVersion: null, approvedAt: null, approvedBy: null,
+      approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
       versions: [{ version: 1, bytes: Buffer.byteLength(HTML), note: '', jobId: 'job-1', toolCallId: 'a', createdAt: expect.any(Date), expired: false }],
     }]);
     expect(await svc.listForThread('project-2', 'thread-1')).toEqual([]);
@@ -502,10 +509,20 @@ describe('MocksService', () => {
     await svc.publish(ACTOR, call('set-2'), { title: 'Draft only', html: HTML });
     await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
 
-    const set = await svc.publishSet('thread-1');
+    const set = await svc.publishSet('thread-1', 'repo-web');
 
     expect(set).toEqual(mockSetOf(await repo.listApproved('thread-1')));
     expect(set.mocks).toMatchObject([{ id: mockId, version: 1 }]);
+  });
+
+  it('leaves out of a worktree set a mock aimed at another repository', async () => {
+    const { mockId } = await seed('aimed-1');
+    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
+    repo.liveWorktrees = [{ repoId: 'repo-web', latestSpecUiImpact: null }, { repoId: 'repo-api', latestSpecUiImpact: null }];
+    await repo.setTargets(mockId, ['repo-api']);
+
+    expect((await svc.publishSet('thread-1', 'repo-web')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
+    expect((await svc.publishSet('thread-1', 'repo-api')).mocks).toMatchObject([{ id: mockId }]);
   });
 });
 

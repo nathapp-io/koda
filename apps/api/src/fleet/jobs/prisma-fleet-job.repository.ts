@@ -15,6 +15,7 @@ import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { readApprovedMocks } from '../mocks/approved-mocks.queries';
+import { mocksForWorktree } from '../mocks/mock-targets';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
 import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
 import { prNumberFor } from '../sync/pr-attribution.service';
@@ -751,14 +752,16 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   async findPublishMockSource(jobId: string): Promise<PublishMockSource | null> {
     const turn = await this.db.fleetThreadTurn.findUnique({ where: { jobId }, select: { threadId: true, repoId: true } });
     if (!turn) return null;
-    // A turn from before `repoId` addresses its thread's only worktree.
-    const worktrees = await this.db.threadWorktree.findMany({
-      where: { threadId: turn.threadId, removedAt: null, ...(turn.repoId ? { repoId: turn.repoId } : {}) },
-      select: { publishedMockSetSha256: true }, take: 2,
+    // All the live worktrees: which mocks one of them gets depends on what the others declare.
+    const live = await this.db.threadWorktree.findMany({
+      where: { threadId: turn.threadId, removedAt: null },
+      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true },
     });
-    if (worktrees.length !== 1) return null;
-    const approved = await readApprovedMocks(this.db, [turn.threadId]);
-    return { approved, publishedMockSetSha256: worktrees[0].publishedMockSetSha256 };
+    // A turn from before `repoId` addresses its thread's only worktree.
+    const addressed = turn.repoId ? live.filter((worktree) => worktree.repoId === turn.repoId) : live;
+    if (addressed.length !== 1) return null;
+    const approved = mocksForWorktree(await readApprovedMocks(this.db, [turn.threadId]), addressed[0], live);
+    return { approved, publishedMockSetSha256: addressed[0].publishedMockSetSha256 };
   }
 
   async recordTurnMockSet(jobId: string, record: { leaseEpoch: number; sha256: string | null; sent: boolean }): Promise<void> {
