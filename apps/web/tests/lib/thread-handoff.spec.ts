@@ -305,11 +305,14 @@ describe('mock-publish: publish in a read thread with no written path', () => {
     ['the mocks are ahead', { mocksAhead: true }],
     ['the runner could not fetch them', { mockSkipReason: 'fetch_failed' }],
     ['the runner cannot write them', { mockSkipReason: 'unsupported' }],
+    ['the mocks folder was not a normal folder', { mockSkipReason: 'unsafe_path' }],
+    ['the repository ignored them', { mockSkipReason: 'not_committed' }],
+    ['the runner could not write them', { mockSkipReason: 'write_failed' }],
   ])('is offered when %s', (_name, over) => {
     expect(handoffActionState(thread(), worktree(over), [], 'publish')).toEqual({ enabled: true, reason: null })
   })
 
-  test.each(['unsafe_path', 'not_committed', 'write_failed', 'a_newer_reason'])('stays blocked after a %s skip', (mockSkipReason) => {
+  test.each(['a_newer_reason'])('stays blocked after a %s skip', (mockSkipReason) => {
     expect(handoffActionState(thread(), worktree({ mockSkipReason }), [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
   })
 })

@@ -72,8 +72,7 @@ describe('publish outcome identity (branch fix B4)', () => {
   })
 })
 
-const RETRY_REASONS = ['unsupported', 'fetch_failed', 'checksum_mismatch', 'too_many_paths']
-const FINAL_REASONS = ['unsafe_path', 'not_committed', 'write_failed']
+const RETRY_REASONS = ['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed', 'too_many_paths', 'write_failed']
 
 describe('mock-publish: the bar step and the mock skip rules', () => {
   const written = [false, true]
@@ -102,16 +101,11 @@ describe('mock-publish: the bar step and the mock skip rules', () => {
     expect(api.sort()).toEqual([...RETRYABLE_MOCK_SKIPS].sort())
   })
 
-  test.each(FINAL_REASONS)('%s moves on to the start step', (reason) => {
-    expect(mockSkipOffersRetry(reason)).toBe(false)
-    expect(bundleBarState([wt({ mockSkipReason: reason })])).toBe('start')
-  })
-
   test.each([null, 'a_newer_reason'])('%s offers no retry', (reason) => {
     expect(mockSkipOffersRetry(reason)).toBe(false)
   })
 
-  test.each([...RETRY_REASONS, ...FINAL_REASONS])('%s has its own message key', (reason) => {
+  test.each(RETRY_REASONS)('%s has its own message key', (reason) => {
     expect(mockSkipMessageKey(reason)).toBe(`fleet.threads.bar.mockSkip.${reason}`)
   })
 

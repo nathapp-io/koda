@@ -2662,10 +2662,10 @@
           "unsupported": "The runner that published cannot write mocks. Update the runner, then publish again.",
           "fetch_failed": "The runner could not fetch the approved mocks, so they were not committed. Publish again.",
           "checksum_mismatch": "A mock did not match its stored checksum, so the mocks were not committed. Publish again.",
-          "unsafe_path": "The mocks folder in the worktree is not a normal folder, so the mocks were not committed.",
-          "not_committed": "The repository ignores .nax/, so the mocks were not committed.",
+          "unsafe_path": "The mocks folder in the worktree is not a normal folder, so the mocks were not committed. Fix the folder, then publish again.",
+          "not_committed": "The repository ignores .nax/, so the mocks were not committed. Change the ignore rule, then publish again.",
           "too_many_paths": "This publish changes too many files to report at once, so the mocks were not committed. Publish again.",
-          "write_failed": "The runner could not write the mocks into the worktree, so they were not committed.",
+          "write_failed": "The runner could not write the mocks into the worktree, so they were not committed. Publish again.",
           "other": "The mocks were not committed at the last publish."
         }
       }

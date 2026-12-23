@@ -555,7 +555,7 @@ describe('mock-publish: the worktree row publishes a mock-only change', () => {
 
   test.each([
     ['fetch_failed', 'The runner could not fetch the approved mocks, so they were not committed. Publish again.', false],
-    ['not_committed', 'The repository ignores .nax/, so the mocks were not committed.', true],
+    ['not_committed', 'The repository ignores .nax/, so the mocks were not committed. Change the ignore rule, then publish again.', false],
     ['a_newer_reason', 'The mocks were not committed at the last publish.', true],
   ])('shows the %s skip line', (mockSkipReason, text, publishDisabled) => {
     const m = mountRow({ mockSkipReason })

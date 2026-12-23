@@ -751,6 +751,9 @@ describe('mock-publish: the approval bar and the mocks', () => {
     ['fetch_failed', 'The runner could not fetch the approved mocks, so they were not committed. Publish again.'],
     ['checksum_mismatch', 'A mock did not match its stored checksum, so the mocks were not committed. Publish again.'],
     ['too_many_paths', 'This publish changes too many files to report at once, so the mocks were not committed. Publish again.'],
+    ['unsafe_path', 'The mocks folder in the worktree is not a normal folder, so the mocks were not committed. Fix the folder, then publish again.'],
+    ['not_committed', 'The repository ignores .nax/, so the mocks were not committed. Change the ignore rule, then publish again.'],
+    ['write_failed', 'The runner could not write the mocks into the worktree, so they were not committed. Publish again.'],
   ])('%s shows its line, offers the start step and a secondary publish', async (reason, text) => {
     const { app, publish, post } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
     expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe(text)
@@ -795,7 +798,17 @@ describe('mock-publish: the approval bar and the mocks', () => {
     app.unmount()
   })
 
-  test('Publish again is not offered while the bar is on Publish, which covers the skipped worktree', async () => {
+  test('on Publish, Publish again is offered for the skipped worktree the primary action does not cover', async () => {
+    const { app, publish } = await mount({ rows: [wt('r1', { writtenPaths: ['spec.md'] }), wt('r2', { mockSkipReason: 'fetch_failed' })] })
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Publish specs')
+    const again = line(app, 'bundle-publish-again') as FakeNode
+    expect(again.props.disabled).toBe(false)
+    await click(again)
+    expect(publish.mock.calls.map(call => call[0])).toEqual(['r2'])
+    app.unmount()
+  })
+
+  test('Publish again is not offered when the primary Publish covers the only skipped worktree', async () => {
     const { app } = await mount({ rows: [wt('r1', { mockSkipReason: 'fetch_failed', writtenPaths: ['spec.md'] })] })
     expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Publish specs')
     expect(line(app, 'bundle-publish-again')).toBeUndefined()
@@ -810,14 +823,9 @@ describe('mock-publish: the approval bar and the mocks', () => {
     app.unmount()
   })
 
-  test.each([
-    ['unsafe_path', 'The mocks folder in the worktree is not a normal folder, so the mocks were not committed.'],
-    ['not_committed', 'The repository ignores .nax/, so the mocks were not committed.'],
-    ['write_failed', 'The runner could not write the mocks into the worktree, so they were not committed.'],
-    ['a_newer_reason', 'The mocks were not committed at the last publish.'],
-  ])('%s shows its line and offers the start step', async (reason, text) => {
-    const { app } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
-    expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe(text)
+  test('a reason from a newer API shows the generic line, offers the start step and no secondary publish', async () => {
+    const { app } = await mount({ rows: [wt('r1', { mockSkipReason: 'a_newer_reason' })] })
+    expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe('The mocks were not committed at the last publish.')
     expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
     expect(line(app, 'bundle-publish-again')).toBeUndefined()
     app.unmount()

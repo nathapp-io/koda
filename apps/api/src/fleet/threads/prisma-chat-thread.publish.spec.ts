@@ -159,18 +159,11 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
   const CURRENT = mockSetOf(APPROVED).sha256;
   const OLDER = 'b'.repeat(64);
 
-  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'too_many_paths'])(
+  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed', 'too_many_paths', 'write_failed'])(
     'mock-publish: a read thread publishes again after a %s skip of the current set', async (reason) => {
       const { repo, jobs } = skipped(reason, CURRENT);
       await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
       expect(jobs.createJob).toHaveBeenCalledTimes(1);
-    });
-
-  it.each(['unsafe_path', 'not_committed', 'write_failed'])(
-    'mock-publish: a %s skip of the current set is still nothing to publish', async (reason) => {
-      const { repo, jobs } = skipped(reason, CURRENT);
-      await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
-      expect(jobs.createJob).not.toHaveBeenCalled();
     });
 
   it('mock-publish: a retryable skip of an older set does not reopen a set that is already published', async () => {
@@ -185,7 +178,7 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     expect(jobs.createJob).not.toHaveBeenCalled();
   });
 
-  it('mock-publish: a final skip of an older set leaves a newer set ahead', async () => {
+  it('mock-publish: a skip of an older set leaves a newer set ahead', async () => {
     const { repo } = skipped('not_committed', OLDER);
     await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
   });
