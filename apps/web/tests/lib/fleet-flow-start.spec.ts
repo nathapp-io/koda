@@ -10,7 +10,7 @@ import type { ThreadDto, ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thre
 
 const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'f-min', baseRef: 'main',
-  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: null, mocksAhead: false, mockSkipReason: null, specPublished: false,
+  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: null, mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null, specPublished: false,
   lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
   handoff: { plan: null, run: null },
   ...over,

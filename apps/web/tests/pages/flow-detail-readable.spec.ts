@@ -17,7 +17,7 @@ const translate = (key: string): string => {
 const hasTranslation = (key: string): boolean => typeof localeValue(key) === 'string'
 const flow = (overrides: Partial<FleetFlowDto> = {}): FleetFlowDto => ({
   id: 'flow-id', projectId: 'p', repoId: 'r', threadId: null, entry: 'THREAD', createdBy: { type: 'USER', id: 'u' }, branch: 'b', specSha: 'sha', pinnedRunnerId: null,
-  roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '1', spentUsd: '0', state: 'COMPLETED', approval: null, stopReason: null, stopDetail: null, endedAt: null,
+  roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '1', spentUsd: '0', state: 'COMPLETED', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null,
   createdAt: '2026-01-02T03:04:05.000Z', features: [], url: '/', ...overrides,
 })
 const overview = (jobs: FleetFlowOverviewDto['jobs'] = []): FleetFlowOverviewDto => ({ repo: null, ticketRef: null, jobs, truncated: false, unknownCostCount: 0 })
@@ -55,7 +55,7 @@ describe('flow detail readable labels', () => {
     expect(valueAt(zh, 'fleet.flows.detail.id')?.trim()).toBeTruthy()
   })
   test('uses feature names as title, removes id from subtitle, and displays id/date details', async () => {
-    const { mounted, header } = await mountPage(flow({ features: [{ feature: 'f17-min3', specPath: '', branch: null, dependsOn: [], state: 'COMPLETED', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null }] }))
+    const { mounted, header } = await mountPage(flow({ features: [{ feature: 'f17-min3', specPath: '', branch: null, dependsOn: [], state: 'COMPLETED', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] }] }))
     expect(header.mock.calls[0]?.[0]).toMatchObject({ title: 'f17-min3', subtitle: expect.not.stringContaining('flow-id') })
     expect(mounted.text()).toContain(translate('fleet.flows.detail.id'))
     expect(mounted.text()).toContain('flow-id')
@@ -119,3 +119,40 @@ describe('R3-29: flow detail links the source thread, shows the id small and lab
   })
 })
 
+describe('mock-flow-checks: a flow started without an approved mock', () => {
+  const line = async (over: Partial<FleetFlowDto>) => {
+    const { mounted } = await mountPage(flow(over))
+    const node = mounted.one('[data-testid="flow-mock-gap"]')
+    const text = node === undefined ? null : mounted.textOf(node)
+    expect(mounted.text()).toContain('flow-id')
+    mounted.unmount()
+    return text
+  }
+
+  test.each([
+    ['changes', false, 'fleet.flows.mocks.startedWithout', 'changes'],
+    ['undeclared', true, 'fleet.flows.mocks.startedWithoutAcked', 'undeclared'],
+  ])('gap %s (acknowledged: %s) is said with its reason', async (uiMockGap, uiMockGapAcked, key, reason) => {
+    expect(await line({ uiMockGap, uiMockGapAcked })).toBe(translate(key))
+    expect(valueAt(en, key)).toContain('{reason}')
+    expect(valueAt(en, `fleet.flows.mocks.reason.${reason}`)).toBeTruthy()
+  })
+
+  test.each([
+    ['no gap', { uiMockGap: null, uiMockGapAcked: false }],
+    ['a newer gap', { uiMockGap: 'a_newer_gap', uiMockGapAcked: true }],
+    ['an older answer without the fields', { uiMockGap: undefined, uiMockGapAcked: undefined }],
+  ])('says nothing for %s', async (_name, over) => {
+    expect(await line(over)).toBeNull()
+  })
+
+  test('has the wording in both locales', () => {
+    expect(valueAt(en, 'fleet.flows.mocks.startedWithout')).toBe('Started without an approved mock: {reason}.')
+    expect(valueAt(en, 'fleet.flows.mocks.startedWithoutAcked')).toBe('Started without an approved mock: {reason} (acknowledged at start).')
+    expect(valueAt(en, 'fleet.flows.mocks.reason.changes')).toBe('the spec changes UI')
+    expect(valueAt(en, 'fleet.flows.mocks.reason.undeclared')).toBe('the spec does not say whether it changes UI')
+    for (const key of ['committed', 'refsMissing', 'startedWithout', 'startedWithoutAcked', 'reason.changes', 'reason.undeclared']) {
+      expect(valueAt(zh, `fleet.flows.mocks.${key}`)?.trim()).toBeTruthy()
+    }
+  })
+})

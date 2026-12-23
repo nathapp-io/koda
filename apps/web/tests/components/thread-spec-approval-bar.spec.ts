@@ -9,7 +9,7 @@ import type { ThreadDetailDto, ThreadWorktreeDto, ThreadWriteResult } from '~/li
 const file = webFile('components', 'fleet', 'threads', 'ThreadSpecApprovalBar.vue')
 const wt = (repoId: string, over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: repoId, threadId: 'th', repoId, repo: `owner/${repoId}`, feature: `f-${repoId}`, baseRef: 'main', specPath: 'spec.md',
-  writtenPaths: [], publishedSha: 'sha', mocksAhead: false, mockSkipReason: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
+  writtenPaths: [], publishedSha: 'sha', mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
   prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null }, latestSpecSha256: 'hash',
   publishedSpecSha256: 'hash', latestSpecVersion: 1, ...over,
 })
@@ -836,5 +836,79 @@ describe('mock-publish: the approval bar and the mocks', () => {
     expect(line(app, 'bundle-mocks-ahead-r1')).toBeUndefined()
     expect(line(app, 'bundle-mock-skip-r1')).toBeUndefined()
     app.unmount()
+  })
+})
+
+describe('mock-flow-checks: the approval bar and a spec with no mock', () => {
+  const CHANGES = 'This spec changes UI and has no approved mock.'
+  const UNDECLARED = 'This spec does not say whether it changes UI, and has no approved mock.'
+  const HINT = 'Publish an approved mock first, or start without one.'
+  const PATH = '/projects/proj/threads/th/flow-bundles'
+  const one = (app: { one: (selector: string) => FakeNode | undefined }, id: string) => app.one(`[data-testid="${id}"]`)
+  const label = (app: Awaited<ReturnType<typeof mount>>['app']) => app.textOf(one(app, 'bundle-action') as FakeNode)
+
+  test.each([
+    ['changes', CHANGES],
+    ['undeclared', UNDECLARED],
+  ])('a %s gap says so, offers Start anyway and sends the acknowledgement', async (uiMockGap, sentence) => {
+    const { app, post } = await mount({ rows: [wt('r1', { uiMockGap })] })
+    expect(app.textOf(one(app, 'bundle-mock-gap-r1') as FakeNode)).toBe(sentence)
+    expect(app.textOf(one(app, 'bundle-mock-gap-hint') as FakeNode)).toBe(HINT)
+    expect(label(app)).toBe('Start anyway')
+    await click(one(app, 'bundle-action'))
+    expect(post.mock.calls).toEqual([[PATH, expect.objectContaining({ ackNoMock: true })]])
+    app.unmount()
+  })
+
+  test.each([[null], ['a_newer_gap']])('gap %s shows no notice and leaves the label and the body as before', async (uiMockGap) => {
+    const { app, post } = await mount({ rows: [wt('r1', { uiMockGap })] })
+    expect(one(app, 'bundle-mock-gap-r1')).toBeUndefined()
+    expect(one(app, 'bundle-mock-gap-hint')).toBeUndefined()
+    expect(label(app)).toBe('Approve & start flow')
+    await click(one(app, 'bundle-action'))
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('ackNoMock')
+    app.unmount()
+  })
+
+  test('one of two worktrees with a gap is named alone, and the one start acknowledges it', async () => {
+    const { app, post } = await mount({ rows: [wt('r1'), wt('r2', { uiMockGap: 'undeclared' })] })
+    expect(one(app, 'bundle-mock-gap-r1')).toBeUndefined()
+    expect(app.textOf(one(app, 'bundle-mock-gap-r2') as FakeNode)).toBe(UNDECLARED)
+    expect(app.find('[data-testid="bundle-mock-gap-hint"]')).toHaveLength(1)
+    expect(label(app)).toBe('Start anyway')
+    await click(one(app, 'bundle-action'))
+    expect(post.mock.calls[0]?.[1]).toHaveProperty('ackNoMock', true)
+    app.unmount()
+  })
+
+  test('a gap of a worktree the start leaves out changes nothing', async () => {
+    const { app, post } = await mount({ rows: [wt('r1'), wt('hidden', { latestSpecVersion: null, uiMockGap: 'changes' })] })
+    expect(label(app)).toBe('Approve & start flow')
+    await click(one(app, 'bundle-action'))
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('ackNoMock')
+    app.unmount()
+  })
+
+  test('the publish step shows no notice and keeps its label', async () => {
+    const { app } = await mount({ rows: [wt('r1', { uiMockGap: 'changes', writtenPaths: ['spec.md'] })] })
+    expect(label(app)).toBe('Publish specs')
+    expect(one(app, 'bundle-mock-gap-r1')).toBeUndefined()
+    expect(one(app, 'bundle-mock-gap-hint')).toBeUndefined()
+    app.unmount()
+  })
+
+  const SITUATIONS: Array<[string, MountOptions]> = [
+    ['a start that is allowed', {}],
+    ['no permission', { keys: [] }],
+    ['a live flow', { flowRecords: Vue.ref([{ id: 'f', repoId: 'r1', state: 'RUNNING' }]) }],
+  ]
+  test.each(SITUATIONS)('no gap value changes whether Start is disabled: %s', async (_name, over) => {
+    const disabled: unknown[] = []
+    for (const uiMockGap of [null, 'changes', 'undeclared', 'a_newer_gap']) {
+      const { app } = await mount({ ...over, rows: [wt('r1', { uiMockGap })] })
+      disabled.push(one(app, 'bundle-action')?.props.disabled)
+      app.unmount()
+    }
+    expect(new Set(disabled).size).toBe(1)
   })
 })

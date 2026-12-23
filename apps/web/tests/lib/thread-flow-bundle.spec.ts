@@ -7,7 +7,7 @@ import type { ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thread-types'
 
 const wt = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: 'tw', threadId: 'th', repoId: 'r', repo: 'owner/repo', feature: 'feat', baseRef: 'main', specPath: 'spec.md',
-  writtenPaths: [], publishedSha: 'abc', mocksAhead: false, mockSkipReason: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
+  writtenPaths: [], publishedSha: 'abc', mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
   prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null },
   latestSpecSha256: 'hash', publishedSpecSha256: 'hash', ...over,
 })
@@ -111,5 +111,15 @@ describe('mock-publish: the bar step and the mock skip rules', () => {
 
   test.each(['a_newer_reason', 'toString', ''])('an unknown reason %j uses the generic key', (reason) => {
     expect(mockSkipMessageKey(reason)).toBe('fleet.threads.bar.mockSkip.other')
+  })
+})
+
+describe('mock-flow-checks: the acknowledgement in the bundle body', () => {
+  const roles = { reviewer: 'rev', supervisor: 'sup' }
+  test.each(['changes', 'undeclared'])('a %s gap in any worktree sends ackNoMock', (uiMockGap) => {
+    expect(bundleBody([wt(), wt({ repoId: 'r2', uiMockGap })], {}, roles)).toHaveProperty('ackNoMock', true)
+  })
+  test.each([null, 'a_newer_gap'])('gap %s sends no ackNoMock key', (uiMockGap) => {
+    expect(bundleBody([wt({ uiMockGap })], {}, roles)).not.toHaveProperty('ackNoMock')
   })
 })

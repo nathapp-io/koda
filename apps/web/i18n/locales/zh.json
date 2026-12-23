@@ -1884,6 +1884,16 @@
       }
     },
     "flows": {
+      "mocks": {
+        "committed": "随规格提交的原型",
+        "refsMissing": "规格中提到、但 PRD 未列出的原型：",
+        "startedWithout": "启动时没有已批准的原型：{reason}。",
+        "startedWithoutAcked": "启动时没有已批准的原型：{reason}（启动时已确认）。",
+        "reason": {
+          "changes": "规格更改了界面",
+          "undeclared": "规格未说明是否更改界面"
+        }
+      },
       "stopReason": {
         "step_failed": "步骤失败",
         "verdict_unreadable": "无法读取判定结果",
@@ -2666,6 +2676,12 @@
         }
       },
       "bar": {
+        "mockGap": {
+          "changes": "此规格更改了界面，但没有已批准的原型。",
+          "undeclared": "此规格未说明是否更改界面，且没有已批准的原型。",
+          "hint": "请先发布已批准的原型，或直接在没有原型的情况下启动。",
+          "startAnyway": "仍然启动"
+        },
         "publishAgain": "重新发布",
         "mocksAhead": "上次发布后，已批准的原型有变更。",
         "mockSkip": {

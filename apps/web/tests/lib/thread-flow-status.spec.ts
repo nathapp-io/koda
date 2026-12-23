@@ -16,7 +16,7 @@ const flow = (id: string, state: string, createdAt: string, overrides: Partial<F
   costCapUsd: '1.00',
   spentUsd: '0.00',
   state,
-  approval: null,
+  approval: null, uiMockGap: null, uiMockGapAcked: false,
   stopReason: null,
   stopDetail: null,
   endedAt: null,
@@ -99,7 +99,7 @@ const feature = (name: string, state: string, currentStep: string | null = null,
   questionsJobId: null,
   questions: null,
   answers: null,
-  answeredAt: null,
+  answeredAt: null, mockPaths: [], mockRefsMissing: [],
   ...overrides,
 })
 

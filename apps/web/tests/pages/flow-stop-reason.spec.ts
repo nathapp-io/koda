@@ -6,7 +6,7 @@ import type { FleetFlowDto } from '~/lib/fleet-flows'
 const flow: FleetFlowDto = {
   id: 'f1', projectId: 'p1', repoId: 'r1', threadId: null, entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' },
   branch: 'main', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'reviewer', supervisor: 'supervisor' },
-  costCapUsd: '10.0000', spentUsd: '1.0000', state: 'STOPPED', approval: null, stopReason: 'verdict_unreadable',
+  costCapUsd: '10.0000', spentUsd: '1.0000', state: 'STOPPED', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: 'verdict_unreadable',
   stopDetail: null, endedAt: null, createdAt: '2026-01-01T00:00:00.000Z', features: [], url: '/acme/flows/f1',
 }
 

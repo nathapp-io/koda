@@ -1,4 +1,5 @@
 import { draftAhead } from './thread-spec-panel'
+import { knownUiMockGap } from './ui-mock-gap'
 import type { ThreadWorktreeDto } from './thread-types'
 
 export type BundleBarStep = 'publish' | 'start'
@@ -92,7 +93,11 @@ export function bundleBody(
   worktrees: readonly ThreadWorktreeDto[],
   caps: Record<string, number>,
   roles: { reviewer: string; supervisor: string },
-): { repos: Array<{ repoId: string; specSha: string; costCapUsd: number }>; roles: { reviewer: string; supervisor: string } } {
+): {
+  repos: Array<{ repoId: string; specSha: string; costCapUsd: number }>
+  roles: { reviewer: string; supervisor: string }
+  ackNoMock?: true
+} {
   return {
     repos: worktrees.map(worktree => ({
       repoId: worktree.repoId,
@@ -100,5 +105,6 @@ export function bundleBody(
       costCapUsd: caps[worktree.repoId] ?? 10,
     })),
     roles,
+    ...(worktrees.some(worktree => knownUiMockGap(worktree.uiMockGap) !== null) ? { ackNoMock: true as const } : {}),
   }
 }

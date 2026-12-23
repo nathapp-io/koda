@@ -18,6 +18,7 @@ import {
   type PublishDispatch,
 } from '~/lib/thread-flow-bundle'
 import { mockSkipMessageKey, mockSkipOffersRetry } from '~/lib/mock-skip'
+import { knownUiMockGap } from '~/lib/ui-mock-gap'
 import { draftWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
@@ -183,6 +184,18 @@ const showStarted = computed(() => started.value && liveFlow.value && step.value
 const startedLine = computed(() => {
   const status = props.flowStatus ?? null
   return t(status === null ? 'fleet.threads.specPanel.bar.started' : flowStatusShortKey(status.kind))
+})
+
+// mock-flow-checks: asked, never a gate. A listed worktree with a gap words the Start step; nothing here disables it.
+const mockGaps = computed(() => new Map(step.value !== 'start' || showStarted.value
+  ? []
+  : worktrees.value.flatMap((worktree) => {
+    const gap = knownUiMockGap(worktree.uiMockGap)
+    return gap === null ? [] : [[worktree.repoId, gap] as const]
+  })))
+const actionKey = computed(() => {
+  if (step.value === 'publish') return 'fleet.threads.specPanel.bar.publish'
+  return mockGaps.value.size > 0 ? 'fleet.threads.bar.mockGap.startAnyway' : 'fleet.threads.specPanel.bar.start'
 })
 
 /** The action control, as a template ref: a component ref gives its public instance, so the element is its `$el`. */
@@ -356,6 +369,7 @@ async function publishAgain(): Promise<void> {
       <p v-if="invalidCapRepos.has(worktree.repoId)" role="alert" class="w-full text-status-rejected" :data-testid="`bundle-cap-error-${worktree.repoId}`">{{ t('fleet.threads.specPanel.bar.capInvalid', { max: BUNDLE_MAX_CAP_USD }) }}</p>
       <p v-if="worktree.mocksAhead" class="w-full text-muted-foreground" :data-testid="`bundle-mocks-ahead-${worktree.repoId}`">{{ t('fleet.threads.bar.mocksAhead') }}</p>
       <p v-if="worktree.mockSkipReason" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-skip-${worktree.repoId}`">{{ t(mockSkipMessageKey(worktree.mockSkipReason)) }}</p>
+      <p v-if="mockGaps.has(worktree.repoId)" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-gap-${worktree.repoId}`">{{ t(`fleet.threads.bar.mockGap.${mockGaps.get(worktree.repoId)}`) }}</p>
     </div>
     <div v-if="needsRoles" class="flex flex-wrap gap-2 text-xs">
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.reviewer') }}
@@ -365,13 +379,14 @@ async function publishAgain(): Promise<void> {
         <input :value="roles.supervisor" type="text" :disabled="archived" data-testid="bundle-supervisor" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.supervisor = ($event.target as HTMLInputElement).value" />
       </label>
     </div>
+    <p v-if="mockGaps.size > 0" class="text-xs text-muted-foreground" data-testid="bundle-mock-gap-hint">{{ t('fleet.threads.bar.mockGap.hint') }}</p>
     <p class="text-xs text-muted-foreground" data-testid="bundle-total">{{ t('fleet.threads.specPanel.bar.total', { total }) }}</p>
     <p v-if="error" role="alert" data-testid="bundle-error">{{ error }}</p>
     <p v-if="waiting" role="status" data-testid="bundle-waiting">{{ t('fleet.threads.specPanel.bar.waiting') }}</p>
     <p v-if="showStarted" role="status" data-testid="bundle-started">{{ startedLine }}</p>
     <p v-if="blockedReason" id="bundle-action-reason" class="text-xs text-muted-foreground" data-testid="bundle-action-reason">{{ t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) }}</p>
     <Button v-if="!showStarted" ref="actionButton" type="button" :disabled="startDisabled" :aria-describedby="blockedReason ? 'bundle-action-reason' : undefined" :title="blockedReason ? t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) : undefined" data-testid="bundle-action" @click="submit">
-      {{ step === 'publish' ? t('fleet.threads.specPanel.bar.publish') : t('fleet.threads.specPanel.bar.start') }}
+      {{ t(actionKey) }}
     </Button>
     <template v-if="retryable.length > 0">
       <p v-if="republishReasonId === 'bundle-publish-again-reason'" id="bundle-publish-again-reason" class="text-xs text-muted-foreground" data-testid="bundle-publish-again-reason">{{ t(`fleet.threads.specPanel.bar.blocked.${republishRefusal}`) }}</p>

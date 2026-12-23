@@ -5,10 +5,12 @@ export interface FlowStartBody {
   features: { feature: string; specPath: string; dependsOn: string[] }[]
   roles: { reviewer: string; supervisor: string }
   costCapUsd: number
+  /** mock-flow-checks: the notice of a missing mock was shown; the API takes `true` or no key. */
+  ackNoMock?: true
 }
 
 /** Convert schema-parsed form values into a detached request body. */
-export function toFlowStartBody(values: FlowStartFormValues): FlowStartBody {
+export function toFlowStartBody(values: FlowStartFormValues, ackNoMock = false): FlowStartBody {
   return {
     features: values.features.map(({ feature, specPath, dependsOn }) => ({
       feature,
@@ -17,5 +19,6 @@ export function toFlowStartBody(values: FlowStartFormValues): FlowStartBody {
     })),
     roles: { reviewer: values.roles.reviewer, supervisor: values.roles.supervisor },
     costCapUsd: Number(values.costCapUsd),
+    ...(ackNoMock ? { ackNoMock: true } : {}),
   }
 }

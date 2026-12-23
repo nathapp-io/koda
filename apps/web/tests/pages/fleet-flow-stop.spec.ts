@@ -9,7 +9,7 @@ const flow = (state = 'RUNNING'): FleetFlowDto => ({
   id: 'flow-1', projectId: 'p-1', repoId: 'r-1', threadId: null, entry: 'THREAD',
   createdBy: { type: 'USER', id: 'creator' }, branch: 'feature/branch', specSha: 'sha', pinnedRunnerId: null,
   roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '10.0000', spentUsd: '2.0000',
-  state, approval: null, stopReason: null, stopDetail: null, endedAt: null,
+  state, approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null,
   createdAt: '2026-01-02T03:04:05.000Z', features: [], url: '/web/flows/flow-1',
 })
 const overview: FleetFlowOverviewDto = { repo: null, ticketRef: null, jobs: [], truncated: false, unknownCostCount: 0 }

@@ -48,3 +48,11 @@ describe('toFlowStartBody', () => {
     expect(toFlowStartBody(input)).toEqual({ features: [{ ...row }], roles: { reviewer: 'm', supervisor: 'm' }, costCapUsd: 2 })
   })
 })
+
+describe('toFlowStartBody: the acknowledgement of a missing mock', () => {
+  test('sends ackNoMock only when the notice was shown', () => {
+    expect(toFlowStartBody(makeValues(), true)).toHaveProperty('ackNoMock', true)
+    expect(toFlowStartBody(makeValues(), false)).not.toHaveProperty('ackNoMock')
+    expect(toFlowStartBody(makeValues())).not.toHaveProperty('ackNoMock')
+  })
+})

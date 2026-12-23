@@ -6,7 +6,7 @@ const flow = (state: string, branch = 'feature/branch'): FleetFlowDto => ({
   id: 'f-1', projectId: 'p-1', repoId: 'r-1', threadId: null, entry: 'THREAD',
   createdBy: { type: 'USER', id: 'creator' }, branch, specSha: 'sha', pinnedRunnerId: null,
   roles: { reviewer: 'review-model', supervisor: 'supervisor-model' }, costCapUsd: '10.0000', spentUsd: '2.5000',
-  state, approval: null, stopReason: null, stopDetail: null, endedAt: null,
+  state, approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null,
   createdAt: '2026-01-02T03:04:05.000Z', features: [], url: '/acme/flows/f-1',
 })
 const overview = (ticketRef: string | null = null): FleetFlowOverviewDto => ({

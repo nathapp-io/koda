@@ -34,7 +34,7 @@ beforeAll(async () => {
   Vue = await import('vue')
 })
 
-const feature: FleetFlowFeatureDto = { feature: 'f1', specPath: '', branch: null, dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, questionsJobId: 'j9', questions: [{ id: 'q1', question: 'First?' }, { id: 'q2', question: 'Second?' }], answers: null, answeredAt: null }
+const feature: FleetFlowFeatureDto = { feature: 'f1', specPath: '', branch: null, dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, questionsJobId: 'j9', questions: [{ id: 'q1', question: 'First?' }, { id: 'q2', question: 'Second?' }], answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] }
 async function setup(answer: jest.Mock, formFeature: FleetFlowFeatureDto = feature) {
   const success = jest.fn(); const error = jest.fn()
   const mounted = helpers.mountSfc(helpers.webFile('components', 'fleet', 'flows', 'FlowAnswerForm.vue'), {

@@ -1884,6 +1884,16 @@
       }
     },
     "flows": {
+      "mocks": {
+        "committed": "Mocks committed with the spec",
+        "refsMissing": "The PRD does not name these mocks the spec names:",
+        "startedWithout": "Started without an approved mock: {reason}.",
+        "startedWithoutAcked": "Started without an approved mock: {reason} (acknowledged at start).",
+        "reason": {
+          "changes": "the spec changes UI",
+          "undeclared": "the spec does not say whether it changes UI"
+        }
+      },
       "stopReason": {
         "step_failed": "Step failed",
         "verdict_unreadable": "Verdict unreadable",
@@ -2666,6 +2676,12 @@
         }
       },
       "bar": {
+        "mockGap": {
+          "changes": "This spec changes UI and has no approved mock.",
+          "undeclared": "This spec does not say whether it changes UI, and has no approved mock.",
+          "hint": "Publish an approved mock first, or start without one.",
+          "startAnyway": "Start anyway"
+        },
         "publishAgain": "Publish again",
         "mocksAhead": "An approved mock has changed since the last publish.",
         "mockSkip": {

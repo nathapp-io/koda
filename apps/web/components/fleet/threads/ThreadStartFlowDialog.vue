@@ -7,6 +7,7 @@ import { buildFlowStartSchema, firstFlowStartIssue, FLOW_COST_CAP_MAX_USD, FLOW_
 import type { FlowStartRow, FlowStartFormValues } from '~/lib/fleet-flow-start-form'
 import { defaultFlowRoles, tickHint } from '~/lib/fleet-flow-start-defaults'
 import { toFlowStartBody } from '~/lib/fleet-flow-start-body'
+import { knownUiMockGap } from '~/lib/ui-mock-gap'
 
 /**
  * One editable row. Dependencies hold a row id, never a feature name: a name is text the user
@@ -33,6 +34,8 @@ const hint = computed(() => tickHint(props.thread.preApproval, Number(values.cos
   userId: props.viewerId,
   isThreadCreator: props.thread.createdById === props.viewerId,
 }))
+/** mock-flow-checks: of the one worktree a REPO thread starts from. Asked, never a gate. */
+const mockGap = computed(() => knownUiMockGap(props.thread.worktrees?.[0]?.uiMockGap))
 function resetRows(): void {
   const idByName = new Map<string, number>()
   rows.value = flowStartRows(props.thread).map(row => {
@@ -80,7 +83,7 @@ function submit(): void {
   const result = schema.safeParse({ features: serializeRows(), roles: values.roles, costCapUsd: values.costCapUsd })
   if (!result.success) { error.value = firstFlowStartIssue(result.error.issues)?.message ?? ''; return }
   error.value = ''
-  emit('submit', toFlowStartBody(result.data))
+  emit('submit', toFlowStartBody(result.data, mockGap.value !== null))
 }
 function addRow(): void { rows.value.push({ id: nextRowId++, feature: '', specPath: '', dependsOn: [] }) }
 </script>
@@ -105,7 +108,11 @@ function addRow(): void { rows.value.push({ id: nextRowId++, feature: '', specPa
       <div class="space-y-1"><Label for="flow-start-cost-cap">{{ t('fleet.flows.start.costCap') }}</Label><Input id="flow-start-cost-cap" type="number" :min="COST_CAP_MIN" :max="COST_CAP_MAX" :step="COST_CAP_STEP" :value="values.costCapUsd" data-testid="flow-start-cost-cap" @input="setFieldValue('costCapUsd', ($event.target as HTMLInputElement).value); changed()" /></div>
       <p data-testid="flow-start-tick-hint" class="text-sm text-muted-foreground">{{ t(`fleet.flows.start.tick.${hint}`) }}</p>
       <p v-if="error" role="alert" class="text-sm text-status-rejected">{{ error }}</p>
-      <Button type="submit" data-testid="flow-start-submit">{{ t('fleet.flows.start.submit') }}</Button>
+      <div v-if="mockGap" role="status" class="space-y-1 text-sm">
+        <p data-testid="flow-start-mock-gap">{{ t(`fleet.threads.bar.mockGap.${mockGap}`) }}</p>
+        <p class="text-muted-foreground">{{ t('fleet.threads.bar.mockGap.hint') }}</p>
+      </div>
+      <Button type="submit" data-testid="flow-start-submit">{{ t(mockGap ? 'fleet.threads.bar.mockGap.startAnyway' : 'fleet.flows.start.submit') }}</Button>
       <Button type="button" data-testid="flow-start-add-row" @click="addRow(); changed()">{{ t('fleet.flows.start.addRow') }}</Button>
       </form>
     </DialogContent>
