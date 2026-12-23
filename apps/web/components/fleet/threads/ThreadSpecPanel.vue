@@ -16,9 +16,10 @@ import type { FlowStatusKind } from '~/lib/thread-flow-status'
  * thread-spec-panel-flow US-009: the read-only spec panel of a thread.
  *
  * One worktree's draft is shown at a time (a switcher when the thread has two or more with a stored draft) through
- * four tabs: the draft as markdown (`renderThreadMarkdown`, the same sanitizer the assistant transcript uses, so
+ * five tabs: the draft as markdown (`renderThreadMarkdown`, the same sanitizer the assistant transcript uses, so
  * agent-steered text can never make the browser fetch a URL), its raw source, the line diff against the published
- * spec, and the thread's flows. The draft's `## Open Questions` sits in an amber block above the tabs, whatever tab
+ * spec, the thread's mocks, and the thread's flows. A thread with mocks and no spec worktree opens on Mocks and is
+ * titled after them. The draft's `## Open Questions` sits in an amber block above the tabs, whatever tab
  * is open, and the Ask buttons quote a heading or an acceptance-criterion line into the composer — the page wires
  * that (`US-010`); here it is only emitted.
  *
@@ -62,8 +63,11 @@ watch(identity, () => {
   if (worktree !== null) void select(worktree)
 }, { immediate: true })
 
-// The local name differs from the `tab` prop, which is only the initial value.
-const activeTab = ref<SpecPanelTab>(props.tab ?? 'spec')
+const mocksOnly = computed(() => worktrees.value.length === 0 && props.mocks.length > 0)
+const titleKey = computed(() => (mocksOnly.value ? 'fleet.mocks.tab' : 'fleet.threads.specPanel.title'))
+
+// The local name differs from the `tab` prop, which is only the initial value. Without one, nobody has chosen yet.
+const activeTab = ref<SpecPanelTab>(props.tab ?? (mocksOnly.value ? 'mocks' : 'spec'))
 watch(activeTab, (value) => { emit('update:tab', value) })
 watch(() => props.tab, (value) => { if (value !== undefined && value !== activeTab.value) activeTab.value = value })
 type FocusTarget = 'header' | 'rail'
@@ -126,12 +130,12 @@ function chooseWorktree(repoId: string): void {
   <aside
     v-if="worktrees.length > 0 || mocks.length > 0"
     :class="['flex min-w-0 flex-col', collapsed && collapsible ? 'w-24 items-center gap-1' : 'gap-3']"
-    :aria-label="t('fleet.threads.specPanel.title')"
+    :aria-label="t(titleKey)"
     data-testid="thread-spec-panel"
   >
     <header v-show="!collapsible || !collapsed" class="flex flex-wrap items-center gap-2">
       <Button v-if="collapsible" ref="toggleButton" type="button" variant="outline" size="sm" data-testid="thread-panel-toggle" :aria-expanded="!collapsed" @click="togglePanel">{{ t(collapsed ? 'fleet.threads.panel.expand' : 'fleet.threads.panel.collapse') }}</Button>
-      <h2 class="text-sm font-medium">{{ t('fleet.threads.specPanel.title') }}</h2>
+      <h2 class="text-sm font-medium">{{ t(titleKey) }}</h2>
       <FleetNativeSelect
         v-if="worktrees.length > 1"
         class="max-w-48"

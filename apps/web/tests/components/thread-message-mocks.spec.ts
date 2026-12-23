@@ -12,6 +12,12 @@ const timelineFile = webFile('components', 'fleet', 'threads', 'ThreadTimeline.v
 const entry = (over: Partial<ToolSummaryEntry> = {}): ToolSummaryEntry =>
   ({ callId: 'call-1', name: 'koda_publish_mock', isError: false, ...over }) as ToolSummaryEntry
 
+/** The timeline and message children these tests do not look into; Vue warns about any it cannot resolve. */
+const unused = Object.fromEntries(
+  ['i18n-t', 'FleetThreadsThreadActionCard', 'FleetThreadsThreadJobCard', 'FleetThreadsThreadQuestionCard', 'FleetThreadsThreadWriteMarker']
+    .map(name => [name, { template: '<span />' }]),
+)
+
 const message = (toolSummary: ToolSummaryEntry[]): ChatMessageDto => ({
   id: 'm1', seq: 1, jobId: 'j1', turnId: 't1', role: 'assistant', authorUserId: null, clientMessageId: null,
   content: '', toolSummary, status: 'complete', errorReason: null, usage: null, costUsd: null, costSource: null,
@@ -21,7 +27,7 @@ const message = (toolSummary: ToolSummaryEntry[]): ChatMessageDto => ({
 function mountMessage(toolSummary: ToolSummaryEntry[], props: { slug?: string; mocks?: MockDto[] } = {}): Mounted {
   return mountSfc(messageFile, {
     props: { message: message(toolSummary), slug: 'web', mocks: [mockDto()], ...props },
-    components: { ...uiStubs, FleetThreadsThreadToolChip: { template: '<span />' } },
+    components: { ...uiStubs, ...unused, FleetThreadsThreadToolChip: { template: '<span />' } },
     alias: {
       '~/lib/thread-markdown': { renderThreadMarkdown: (content: string) => content },
       '~/components/fleet/threads/ThreadToolChip.vue': {
@@ -81,6 +87,23 @@ describe('ThreadMessage mock cards', () => {
     app.unmount()
   })
 
+  test('keeps its short name and describes the note and the removal to a screen reader', () => {
+    const mocks = [mockDto({ versions: [mockVersion(2), mockVersion(1, { expired: true })] })]
+    const app = mountMessage([entry()], { mocks })
+    const [card] = cards(app)
+    expect(card.props['aria-label']).toBe('Mock: Inbox row, v1')
+    const ids = String(card.props['aria-describedby']).split(' ')
+    const described = ids.map(id => textOf(app.find(`[id="${id}"]`)[0]))
+    expect(described).toEqual(['note 1', 'removed'])
+    app.unmount()
+  })
+
+  test('has no description when there is neither a note nor a removal', () => {
+    const app = mountMessage([entry()], { mocks: [mockDto({ versions: [mockVersion(1, { note: '' })] })] })
+    expect(cards(app)[0].props['aria-describedby']).toBeUndefined()
+    app.unmount()
+  })
+
   test('shows no card without a project slug, as in a workspace thread', () => {
     const app = mountMessage([entry()], { slug: '' })
     expect(cards(app)).toHaveLength(0)
@@ -102,6 +125,7 @@ describe('ThreadMessage mock cards', () => {
       },
       components: {
         ...uiStubs,
+        ...unused,
         FleetThreadsThreadMessage: threadMessage,
         FleetThreadsThreadToolChip: { template: '<span />' },
       },

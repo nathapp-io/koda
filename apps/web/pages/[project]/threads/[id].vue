@@ -62,9 +62,12 @@ const { collapsed: specPanelCollapsed } = useThreadPanelState(threadId)
  */
 const specSideWide = ref(false)
 let stopSpecSideWatch: (() => void) | null = null
-/** #702 W-M2: the worktree and tab the spec panel shows, kept across the sheet's remounts. */
+/**
+ * #702 W-M2: the worktree and tab the spec panel shows, kept across the sheet's remounts. No tab means nobody has
+ * chosen one yet, so the panel picks its own.
+ */
 const specRepoId = ref<string | null>(null)
-const specTab = ref<SpecPanelTab>('spec')
+const specTab = ref<SpecPanelTab | undefined>(undefined)
 /** Branch fix B5: "+N more" lists every flow of the thread, not only the selected worktree's repository. */
 const specAllRepos = ref(false)
 const composerHandle = ref<{ insertQuote: (text: string) => void } | null>(null)
@@ -125,7 +128,7 @@ const onFlowStarted = (): void => {
  * cannot start) for "Start again", falling back to the flow list when the control is absent.
  */
 const revealFlowTarget = async (target: 'flow' | 'start'): Promise<void> => {
-  // A panel that is there for its mocks alone has no approval bar to start from.
+  // A panel that is there for its mocks alone is given no approval bar (`#bar` needs a spec), so start from the page.
   if (target === 'start' && !hasSpec.value && focusElement('thread-start-flow')) return
   if (!specAvailable.value) {
     focusElement('thread-flows-panel')
@@ -157,6 +160,8 @@ const onOpenFlowTab = async (): Promise<void> => {
 const hasSpec = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
 /** The side panel (and the phone sheet) is there for a spec, and also for a thread that only has mocks. */
 const specAvailable = computed(() => hasSpec.value || (controller.thread.value !== null && mocks.value.length > 0))
+/** A panel with no spec to show is titled after the mocks it is there for. */
+const mocksOnly = computed(() => specAvailable.value && !hasSpec.value)
 // A worktree choice or leaving the Flow tab restores the panel's ordinary worktree-specific flow list.
 watch(specRepoId, () => { specAllRepos.value = false })
 watch(specTab, (tab) => { if (tab !== 'flow') specAllRepos.value = false })
@@ -437,6 +442,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :runners="options.runners.value"
         :project-slug="slug"
         :spec-available="specAvailable"
+        :mocks-only="mocksOnly"
         :actions="{ isCreator, canManage, canMove, archived: controller.thread.value.archivedAt !== null, maxCostUsd: controller.thread.value.maxCostUsd, worktrees: controller.thread.value.worktrees ?? [], archiveReopen, flowStatus }"
         @open-spec="specSheetOpen = true"
         @end-session="onEndSession"
@@ -538,10 +544,10 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           data-testid="thread-spec-sheet"
           :aria-describedby="undefined"
         >
-          <div class="mb-3 flex items-center justify-between"><DialogTitle class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</DialogTitle><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
+          <div class="mb-3 flex items-center justify-between"><DialogTitle class="text-lg font-semibold">{{ t(mocksOnly ? 'fleet.mocks.tab' : 'fleet.threads.specPanel.title') }}</DialogTitle><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
           <FleetThreadsThreadSpecPanel v-model:repo-id="specRepoId" v-model:tab="specTab" :flow-all-repos="specAllRepos" :mocks="mocks" :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk">
             <template #flow><FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" /></template>
-            <template #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
+            <template v-if="hasSpec" #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
           </FleetThreadsThreadSpecPanel>
         </DialogContent>
       </Dialog>
@@ -568,7 +574,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         <FleetThreadsThreadTodoPanel v-if="showNeedsYouInPanel" :todos="controller.thread.value.todos" />
       </template>
       <template #flow><FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" /></template>
-      <template #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
+      <template v-if="hasSpec" #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
     </FleetThreadsThreadSpecPanel>
     <p v-if="!controller.thread?.value && controller.unavailable?.value" role="status" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.detail.unavailable') }}

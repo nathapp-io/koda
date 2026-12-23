@@ -17,7 +17,7 @@ interface ThreadHeaderActions {
   archiveReopen: number
   flowStatus: ThreadFlowStatus | null
 }
-const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[]; projectSlug?: string; specAvailable?: boolean; actions?: ThreadHeaderActions }>()
+const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[]; projectSlug?: string; specAvailable?: boolean; mocksOnly?: boolean; actions?: ThreadHeaderActions }>()
 const emit = defineEmits<{
   (event: 'open-spec'): void
   (event: 'endSession'): void
@@ -61,7 +61,7 @@ const costLabel = computed(() => {
     <div class="flex flex-wrap items-center gap-2">
       <h1 class="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{{ props.thread.title }}</h1>
       <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{{ featureLabel }}</span>
-      <Button v-if="props.specAvailable" type="button" variant="outline" class="lg:hidden" data-testid="thread-spec-open" @click="emit('open-spec')">{{ t('fleet.threads.specPanel.title') }}</Button>
+      <Button v-if="props.specAvailable" type="button" variant="outline" class="lg:hidden" data-testid="thread-spec-open" @click="emit('open-spec')">{{ t(props.mocksOnly ? 'fleet.mocks.tab' : 'fleet.threads.specPanel.title') }}</Button>
       <span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ props.thread.backend.kind }}<span v-if="props.thread.backend.model"> · {{ props.thread.backend.model }}</span></span>
       <Button v-if="attentionCount" class="ml-auto" size="sm" variant="outline" data-testid="thread-review-jump" @click="jumpToReview">
         {{ t('threadReview.jump', { count: attentionCount }) }}
