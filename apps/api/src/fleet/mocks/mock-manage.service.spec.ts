@@ -269,6 +269,15 @@ describe('MockManageService', () => {
       untouched();
     });
 
+    it('refuses a withdrawal of a version other than the approved one, as the write does', async () => {
+      mock = { ...mock, approvedVersion: 3 };
+      const expecting = (version: number) => svc.assertCanWithdraw(USER, 'project-1', 'mock-1', true, version);
+
+      expect(await refusal(expecting(2))).toEqual({ status: 409, prefix: 'mocks.approvalChanged' });
+      await expect(expecting(3)).resolves.toBe(3);
+      untouched();
+    });
+
     it('forbids an own-row holder on the thread of another person', async () => {
       threadGet.mockResolvedValue({ createdById: 'user-mei', createdByType: 'USER' });
 

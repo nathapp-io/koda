@@ -37,9 +37,29 @@ describe('useMockApproval', () => {
 
   test('withdraws and reloads', async () => {
     const { approval, remove, reload } = setup()
-    await approval.withdraw()
-    expect(remove).toHaveBeenCalledWith(PATH)
+    await expect(approval.withdraw(3)).resolves.toBe(true)
+    expect(remove).toHaveBeenCalledWith(`${PATH}?version=3`)
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  test('keeps the request of a held withdrawal and reloads nothing', async () => {
+    const { approval, remove, reload } = setup()
+    remove.mockResolvedValueOnce(held)
+    await expect(approval.withdraw(3)).resolves.toBe(false)
+    expect(approval.heldRequestId.value).toBe('req7')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  test('stays busy until the mock has been read again', async () => {
+    const { approval, reload } = setup()
+    let release: () => void = () => undefined
+    reload.mockImplementationOnce(() => new Promise<undefined>((resolve) => { release = () => resolve(undefined) }))
+    const change = approval.approve(3)
+    await flush()
+    expect(approval.busy.value).toBe(true)
+    release()
+    await expect(change).resolves.toBe(true)
+    expect(approval.busy.value).toBe(false)
   })
 
   test('keeps the request of a held answer and reloads nothing', async () => {
@@ -53,11 +73,11 @@ describe('useMockApproval', () => {
   test('shows a refusal\'s message, reads the mock again, and clears it on the next try', async () => {
     const { approval, remove, reload } = setup()
     remove.mockRejectedValueOnce(new Error('The approved version of this mock has changed'))
-    await approval.withdraw()
+    await approval.withdraw(3)
     expect(approval.error.value).toBe('The approved version of this mock has changed')
     expect(reload).toHaveBeenCalledTimes(1)
     expect(approval.busy.value).toBe(false)
-    await approval.withdraw()
+    await approval.withdraw(3)
     expect(approval.error.value).toBeNull()
   })
 
@@ -68,7 +88,7 @@ describe('useMockApproval', () => {
     const first = approval.approve(3)
     expect(approval.busy.value).toBe(true)
     await approval.approve(2)
-    await approval.withdraw()
+    await approval.withdraw(3)
     release({})
     await first
     expect(put).toHaveBeenCalledTimes(1)

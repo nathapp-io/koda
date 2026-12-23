@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Param, Put, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Param, Put, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
@@ -13,7 +13,7 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { MockDto } from './dto/mock.dto';
-import { ApproveMockDto } from './dto/mock-approval.dto';
+import { ApproveMockDto, MAX_VERSION, parseExpectedVersion } from './dto/mock-approval.dto';
 import { toMockActor } from './mock-actor';
 import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
@@ -64,18 +64,28 @@ export class MockApprovalController {
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
   @Requires('mock.approve')
   @ApiOperation({ summary: 'Withdraw the approval of a mock (mock.approve)' })
+  @ApiQuery({
+    name: 'version',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: MAX_VERSION },
+    description: 'The approved version the caller expects to withdraw; another one is mocks.approvalChanged',
+  })
   @ApiResponse({ status: 200, type: MockDto })
+  @ApiResponse({ status: 400, description: 'mocks.input: the version is not a positive integer' })
   @ApiResponse({ status: 404, description: 'mocks.notFound' })
   @ApiResponse({ status: 409, description: 'mocks.archived, mocks.notApproved, or mocks.approvalChanged' })
   @ApprovalGated()
   async withdraw(
     @Param('mockId') mockId: string,
+    @Query() query: Record<string, unknown>,
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ) {
-    // The version approved now is frozen into a held request, which then withdraws that one or nothing.
+    const expected = parseExpectedVersion(query.version);
+    // The expected version, else the one approved now, is frozen into a held request, which then withdraws that one
+    // or nothing.
     return this.change(ctx, mockId, principal, MOCK_ROUTE_VARIANTS.withdraw, (actor, canAny) =>
-      this.manage.assertCanWithdraw(actor, ctx.project.id, mockId, canAny));
+      this.manage.assertCanWithdraw(actor, ctx.project.id, mockId, canAny, expected));
   }
 
   private async change(

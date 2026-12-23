@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs'
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
-import { nextTick } from 'vue'
+import { defineComponent, getCurrentInstance, h, nextTick, onMounted } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
@@ -30,18 +30,33 @@ interface Setup {
   canApprove?: boolean
   openCount?: number
   agree?: boolean
+  button?: unknown
 }
+
+/** A button whose element records its test id when it is focused. */
+const focusRecordingButton = (focused: string[]) => defineComponent({
+  inheritAttrs: false,
+  setup(_props, { attrs, slots }) {
+    const self = getCurrentInstance()
+    onMounted(() => {
+      Object.assign(self?.proxy?.$el as object, { focus: () => { focused.push(String(attrs['data-testid'])) } })
+    })
+    return () => h('x-button', { ...attrs, 'data-stub': 'button' }, slots.default?.())
+  },
+})
 
 function mountBar(setup: Setup = {}) {
   const put = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const remove = jest.fn(async (_path: string): Promise<unknown> => ({}))
   const confirm = jest.fn(async (_options: { title: string; body?: string; confirmLabel?: string }) => setup.agree ?? true)
+  const reload = jest.fn(async (): Promise<void> => undefined)
   const app = mountSfc(barFile, {
     props: {
+      reload,
       slug: 'web', mock: setup.mock ?? mockDto(), version: setup.version === undefined ? 2 : setup.version,
       canApprove: setup.canApprove ?? true, openCount: setup.openCount ?? 0,
     },
-    components: uiStubs,
+    components: setup.button ? { ...uiStubs, Button: setup.button } : uiStubs,
     globals: {
       useI18n: enI18n,
       useApi: () => ({ $api: { put, delete: remove } }),
@@ -49,7 +64,7 @@ function mountBar(setup: Setup = {}) {
     },
   })
   mounted = app
-  return { app, put, remove, confirm }
+  return { app, put, remove, confirm, reload }
 }
 
 const maybe = (app: Mounted, id: string): FakeNode | undefined => app.one(`[data-testid="${id}"]`)
@@ -96,7 +111,21 @@ describe('MockApprovalBar', () => {
 
   test('shows nothing when nothing is approved and nothing can be done', () => {
     const { app } = mountBar({ canApprove: false })
-    expect(maybe(app, 'mock-approval')).toBeUndefined()
+    expect(app.textOf(byTestId(app, 'mock-approval'))).toBe('')
+    expect(byTestId(app, 'mock-approval').props.class).toBe('sr-only')
+  })
+
+  test('keeps the status element on the page, so that a change of the approval is announced', async () => {
+    const { app } = mountBar()
+    const status = byTestId(app, 'mock-approval-status')
+    expect(status.props.role).toBe('status')
+    expect(app.textOf(status)).toBe('')
+
+    app.setProps({ mock: approved(2) })
+    await flush()
+
+    expect(byTestId(app, 'mock-approval-status')).toBe(status)
+    expect(app.textOf(status)).toBe('Approved: v2 by Mei')
   })
 
   test.each([
@@ -112,11 +141,11 @@ describe('MockApprovalBar', () => {
     [1, '1 comment is still open. v2 replaces v1 as the approved version.'],
     [0, 'v2 replaces v1 as the approved version.'],
   ])('the confirm states %i open and which version replaces which', async (openCount, body) => {
-    const { app, put, confirm } = mountBar({ mock: approved(1), openCount })
+    const { app, put, confirm, reload } = mountBar({ mock: approved(1), openCount })
     await click(byTestId(app, 'mock-approve'))
     expect(confirm).toHaveBeenCalledWith({ title: 'Approve v2?', body, confirmLabel: 'Approve v2' })
     expect(put).toHaveBeenCalledWith(PATH, { version: 2 })
-    expect(app.emitted('changed')).toHaveLength(1)
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   test('the first approval is worded as such', async () => {
@@ -134,7 +163,7 @@ describe('MockApprovalBar', () => {
       confirmLabel: 'Withdraw approval',
       destructive: true,
     })
-    expect(remove).toHaveBeenCalledWith(PATH)
+    expect(remove).toHaveBeenCalledWith(`${PATH}?version=2`)
   })
 
   test('changes nothing when the confirm is refused', async () => {
@@ -144,28 +173,119 @@ describe('MockApprovalBar', () => {
   })
 
   test('a held answer shows the inbox link and marks nothing; the notice goes once the approval changes', async () => {
-    const { app, put } = mountBar()
+    const { app, put, reload } = mountBar()
     put.mockResolvedValueOnce({ id: 'req7', permissionKey: 'mock.approve', status: 'pending' })
     await click(byTestId(app, 'mock-approve'))
     expect(app.textOf(byTestId(app, 'mock-approval-held'))).toContain('Waiting for approval')
     expect(byTestId(app, 'mock-approval-pending-link').props.to).toBe('/web/approvals?id=req7')
     expect(maybe(app, 'mock-approval-state')).toBeUndefined()
-    expect(maybe(app, 'mock-approve')).toBeDefined()
-    expect(app.emitted('changed')).toHaveLength(0)
+    expect(byTestId(app, 'mock-approve').props.disabled).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
 
-    app.setProps({ mock: approved(2) })
+    app.setProps({ mock: approved(1) })
+    await flush()
+    expect(maybe(app, 'mock-approval-held')).toBeUndefined()
+    expect(byTestId(app, 'mock-approve').props.disabled).toBe(false)
+  })
+
+  test('a held withdrawal keeps the approval, shows the inbox link and offers no second request', async () => {
+    const { app, remove, reload } = mountBar({ mock: approved(2) })
+    remove.mockResolvedValueOnce({ id: 'req8', permissionKey: 'mock.approve', status: 'pending' })
+
+    await click(byTestId(app, 'mock-withdraw'))
+
+    expect(byTestId(app, 'mock-approval-pending-link').props.to).toBe('/web/approvals?id=req8')
+    expect(app.textOf(byTestId(app, 'mock-approval-state'))).toBe('Approved: v2 by Mei')
+    expect(byTestId(app, 'mock-withdraw').props.disabled).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
+
+    app.setProps({ mock: mockDto() })
     await flush()
     expect(maybe(app, 'mock-approval-held')).toBeUndefined()
   })
 
+  test('sends the version the dialog showed, whatever is approved by the time it is confirmed', async () => {
+    const { app, remove, confirm } = mountBar({ mock: approved(2) })
+    let answer: (ok: boolean) => void = () => undefined
+    confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve }))
+
+    await click(byTestId(app, 'mock-withdraw'))
+    app.setProps({ mock: approved(1) })
+    await flush()
+    answer(true)
+    await flush()
+
+    expect(remove).toHaveBeenCalledWith(`${PATH}?version=2`)
+  })
+
+  test('is disabled from the click until the mock has been read again, then focuses the new control', async () => {
+    const focused: string[] = []
+    const { app, put, reload, confirm } = mountBar({ button: focusRecordingButton(focused) })
+    let answer: (ok: boolean) => void = () => undefined
+    confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve }))
+    let read: () => void = () => undefined
+    reload.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      read = () => { app.setProps({ mock: approved(2) }); resolve() }
+    }))
+
+    await click(byTestId(app, 'mock-approve'))
+    expect(byTestId(app, 'mock-approve').props.disabled).toBe(true)
+    expect(put).not.toHaveBeenCalled()
+
+    answer(true)
+    await flush()
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(byTestId(app, 'mock-approve').props.disabled).toBe(true)
+
+    read()
+    await flush()
+
+    expect(byTestId(app, 'mock-withdraw').props.disabled).toBe(false)
+    expect(focused).toEqual(['mock-withdraw'])
+  })
+
+  test('a refused confirm leaves the button usable again', async () => {
+    const { app } = mountBar({ agree: false })
+    await click(byTestId(app, 'mock-approve'))
+    expect(byTestId(app, 'mock-approve').props.disabled).toBe(false)
+  })
+
   test('shows a refusal\'s message', async () => {
-    const { app, put } = mountBar()
+    const { app, put, reload } = mountBar()
     put.mockRejectedValueOnce(new Error('Mock version expired'))
     await click(byTestId(app, 'mock-approve'))
     const error = byTestId(app, 'mock-approval-error')
     expect(app.textOf(error)).toBe('Mock version expired')
     expect(error.props.role).toBe('alert')
-    expect(app.emitted('changed')).toHaveLength(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([
+    ['another version is shown', { version: 1 }],
+    ['the approval changes', { mock: approved(1) }],
+    ['the mock is archived', { mock: mockDto({ status: 'ARCHIVED' }) }],
+  ])('drops the refusal once %s', async (_name, next: Record<string, unknown>) => {
+    const { app, put } = mountBar()
+    put.mockRejectedValueOnce(new Error('Mock version expired'))
+    await click(byTestId(app, 'mock-approve'))
+
+    app.setProps(next)
+    await flush()
+
+    expect(maybe(app, 'mock-approval-error')).toBeUndefined()
+  })
+
+  test('keeps a refusal through the read that follows it, and through an unchanged re-read', async () => {
+    const { app, put, reload } = mountBar({ mock: approved(1) })
+    put.mockRejectedValueOnce(new Error('Mock version expired'))
+    // The refusal is explained by what the read shows: another approval.
+    reload.mockImplementationOnce(async () => { app.setProps({ mock: mockDto() }) })
+
+    await click(byTestId(app, 'mock-approve'))
+    app.setProps({ mock: mockDto({ updatedAt: '2026-12-21T00:00:00.000Z' }) })
+    await flush()
+
+    expect(app.textOf(byTestId(app, 'mock-approval-error'))).toBe('Mock version expired')
   })
 
   test('takes the approver\'s name as text', () => {

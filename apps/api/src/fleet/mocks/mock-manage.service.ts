@@ -84,10 +84,16 @@ export class MockManageService {
   }
 
   /** As `assertCanApprove`, for `withdrawApproval`; answers the approved version the caller is withdrawing. */
-  async assertCanWithdraw(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<number> {
+  async assertCanWithdraw(
+    actor: Actor,
+    projectId: string,
+    mockId: string,
+    canAny: boolean,
+    expectedVersion?: number,
+  ): Promise<number> {
     const mock = await this.accessible(actor, projectId, await this.mocks.findById(mockId), canAny);
     assertNotArchived(mock);
-    return withdrawableVersion(mock);
+    return withdrawableVersion(mock, expectedVersion);
   }
 
   /** The slug stays, so links and file names made from it still hold. */

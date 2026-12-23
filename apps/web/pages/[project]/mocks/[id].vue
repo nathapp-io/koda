@@ -55,6 +55,10 @@ const versionOptions = computed(() => (mock.value?.versions ?? []).map((entry) =
   return { value: String(entry.version), label: entry.note ? `${name} - ${entry.note}` : name }
 }))
 
+// Until the comments have loaded, the mock's own count stands in: a confirm must not leave open comments out.
+const approvalOpenCount = computed(() =>
+  store.state.value === 'ready' ? openCount.value : mock.value?.openComments ?? 0)
+
 const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.value.threadId}` : null)
 </script>
 
@@ -109,8 +113,8 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :mock="mock"
           :version="version"
           :can-approve="canApprove"
-          :open-count="openCount"
-          @changed="refresh"
+          :open-count="approvalOpenCount"
+          :reload="refresh"
         />
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
         <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />

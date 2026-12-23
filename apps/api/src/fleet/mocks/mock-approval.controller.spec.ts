@@ -33,7 +33,7 @@ describe('MockApprovalController', () => {
       permissions as unknown as PermissionService,
     );
     const approve = () => controller.approve('m1', { version: 2 }, ctx, USER);
-    const withdraw = () => controller.withdraw('m1', ctx, USER);
+    const withdraw = (query: Record<string, unknown> = {}) => controller.withdraw('m1', query, ctx, USER);
     return { order, reads, run, manage, permissions, approve, withdraw };
   }
 
@@ -60,6 +60,37 @@ describe('MockApprovalController', () => {
     expect(order).toEqual(['visible', 'precheck', 'gate', 'read']);
   });
 
+  it('withdraw hands the version the caller expects to the precheck and freezes it', async () => {
+    const { withdraw, run, manage } = build();
+    manage.assertCanWithdraw.mockResolvedValue(7);
+
+    await withdraw({ version: '7' });
+
+    expect(manage.assertCanWithdraw).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', true, 7);
+    expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      input: { slug: 'web', projectId: 'p1', mockId: 'm1', version: 7 },
+    }));
+  });
+
+  it.each(['', '0', '-1', '1.5', '01', '1e3', ' 2', 'abc', '2147483648', ['1', '2'], { n: '1' }])(
+    'refuses the expected version %j with mocks.input and opens no request',
+    async (version) => {
+      const { withdraw, run, manage } = build();
+
+      await expect(withdraw({ version })).rejects.toMatchObject({ prefix: 'mocks.input' });
+      expect(manage.assertCanWithdraw).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts the largest version number', async () => {
+    const { withdraw, manage } = build();
+
+    await withdraw({ version: '2147483647' });
+
+    expect(manage.assertCanWithdraw).toHaveBeenCalledWith(ACTOR, 'p1', 'm1', true, 2_147_483_647);
+  });
+
   it('answers 404 for a mock of a hidden thread before any gate call', async () => {
     const { approve, withdraw, run, reads } = build();
     reads.requireVisibleMock.mockRejectedValue(new MockException(404, 'mocks.notFound'));
@@ -81,7 +112,7 @@ describe('MockApprovalController', () => {
 
     expect(permissions.can).toHaveBeenCalledWith(USER, 'mock.approve', { projectId: 'p1' });
     expect(manage.assertCanApprove).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', 2, canAny);
-    expect(manage.assertCanWithdraw).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', canAny);
+    expect(manage.assertCanWithdraw).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', canAny, undefined);
   });
 
   it('opens no request for a change the precheck refuses', async () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useMockApproval } from '~/composables/useMockApproval'
 import { inboxHref } from '~/lib/approval-requests'
 import type { MockDto } from '~/lib/mock-types'
@@ -12,14 +12,13 @@ const props = defineProps<{
   version: number | null
   canApprove: boolean
   openCount: number
+  /** The mock may have changed: the page reads it again. Awaited, so no second change starts from a stale mock. */
+  reload: () => unknown
 }>()
-
-/** The mock may have changed: the page reads it again. */
-const emit = defineEmits<{ changed: [] }>()
 
 const { t } = useI18n()
 const { confirm } = useConfirm()
-const { busy, heldRequestId, error, approve, withdraw } = useMockApproval(props.slug, props.mock.id, () => emit('changed'))
+const { busy, heldRequestId, error, approve, withdraw } = useMockApproval(props.slug, props.mock.id, () => props.reload())
 
 const approved = computed(() => props.mock.approvedVersion)
 const approvedLabel = computed(() => {
@@ -41,6 +40,36 @@ const approvable = computed(() => {
 const heldHref = computed(() => heldRequestId.value === null ? null : inboxHref(props.slug, heldRequestId.value))
 // A decided request shows as a change of the approval: there is nothing left to wait for.
 watch(approved, () => { heldRequestId.value = null })
+// A refusal is about the version and the approval it was made against.
+watch(
+  [() => props.version, () => props.mock.id, () => props.mock.status, approved],
+  () => { error.value = null },
+)
+
+const asking = ref(false)
+/** From the click until the mock has been read again, and while a request made here is held. */
+const locked = computed(() => asking.value || busy.value || heldRequestId.value !== null)
+const visible = computed(() =>
+  approvedLabel.value !== null || approvable.value !== null || heldRequestId.value !== null || error.value !== null)
+
+type FocusableRef = { $el?: { focus?: () => void } } | null
+const approveButton = ref<FocusableRef>(null)
+const withdrawButton = ref<FocusableRef>(null)
+
+/** Asks first. A change that ran hands focus to the button that took the clicked one's place. */
+const ask = async (options: Parameters<typeof confirm>[0], change: () => Promise<boolean>): Promise<void> => {
+  asking.value = true
+  let changed = false
+  try {
+    if (await confirm(options)) changed = await change()
+  } finally {
+    asking.value = false
+  }
+  if (!changed) return
+  await nextTick()
+  const next = withdrawButton.value ?? approveButton.value
+  next?.$el?.focus?.()
+}
 
 /** The open comments, when there are any, ahead of what the change does. */
 const confirmBody = (effect: string): string => {
@@ -54,40 +83,37 @@ const onApprove = async (): Promise<void> => {
   if (next === null) return
   const current = approved.value
   const label = t('fleet.mocks.approval.approve', { n: next })
-  const confirmed = await confirm({
+  await ask({
     title: t('fleet.mocks.approval.approveTitle', { n: next }),
     body: confirmBody(current === null
       ? t('fleet.mocks.approval.becomes', { n: next })
       : t('fleet.mocks.approval.replaces', { n: next, current })),
     confirmLabel: label,
-  })
-  if (confirmed) await approve(next)
+  }, () => approve(next))
 }
 
 const onWithdraw = async (): Promise<void> => {
   const current = approved.value
   if (current === null) return
-  const confirmed = await confirm({
+  await ask({
     title: t('fleet.mocks.approval.withdrawTitle', { n: current }),
     body: confirmBody(t('fleet.mocks.approval.withdrawBody')),
     confirmLabel: t('fleet.mocks.approval.withdraw'),
     destructive: true,
-  })
-  if (confirmed) await withdraw()
+  }, () => withdraw(current))
 }
 </script>
 
 <template>
-  <div
-    v-if="approvedLabel || approvable !== null || heldRequestId !== null || error"
-    class="flex flex-wrap items-center gap-2 text-sm"
-    data-testid="mock-approval"
-  >
-    <p v-if="approvedLabel" class="min-w-0 break-words font-medium" data-testid="mock-approval-state">{{ approvedLabel }}</p>
-    <Button v-if="approvable !== null" type="button" size="sm" data-testid="mock-approve" :disabled="busy" @click="onApprove">
+  <!-- Always mounted: a live region added together with its text is not announced. -->
+  <div :class="visible ? 'flex flex-wrap items-center gap-2 text-sm' : 'sr-only'" data-testid="mock-approval">
+    <div role="status" data-testid="mock-approval-status" :class="approvedLabel ? 'min-w-0' : 'sr-only'">
+      <p v-if="approvedLabel" class="break-words font-medium" data-testid="mock-approval-state">{{ approvedLabel }}</p>
+    </div>
+    <Button v-if="approvable !== null" ref="approveButton" type="button" size="sm" data-testid="mock-approve" :disabled="locked" @click="onApprove">
       {{ t('fleet.mocks.approval.approve', { n: approvable }) }}
     </Button>
-    <Button v-if="canWithdraw" type="button" variant="outline" size="sm" data-testid="mock-withdraw" :disabled="busy" @click="onWithdraw">
+    <Button v-if="canWithdraw" ref="withdrawButton" type="button" variant="outline" size="sm" data-testid="mock-withdraw" :disabled="locked" @click="onWithdraw">
       {{ t('fleet.mocks.approval.withdraw') }}
     </Button>
     <p v-if="heldHref" role="status" class="w-full text-muted-foreground" data-testid="mock-approval-held">

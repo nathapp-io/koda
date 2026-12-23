@@ -18893,6 +18893,17 @@
             }
           },
           {
+            "name": "version",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "description": "The approved version the caller expects to withdraw; another one is mocks.approvalChanged"
+          },
+          {
             "name": "slug",
             "required": true,
             "in": "path",
@@ -18929,6 +18940,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "mocks.input: the version is not a positive integer"
           },
           "403": {
             "description": "Project membership or mock.approve is missing, or an own-row holder did not create the thread"

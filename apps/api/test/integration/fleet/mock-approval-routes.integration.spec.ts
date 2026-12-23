@@ -45,7 +45,8 @@ describeIntegration('mock approval routes (PG)', () => {
   const path = (id = mockId, slug = 'web') => `/api/projects/${slug}/mocks/${id}/approval`;
   const approve = (token: string, version: unknown = 1, id = mockId, slug = 'web') =>
     request(server).put(path(id, slug)).set(as(token)).send({ version } as object);
-  const withdraw = (token: string, id = mockId) => request(server).delete(path(id)).set(as(token));
+  const withdraw = (token: string, id = mockId, query = '') =>
+    request(server).delete(`${path(id)}${query}`).set(as(token));
   const decide = (id: string) => request(server)
     .post(`/api/approvals/${id}/decisions`).set(as(world.tokens.root)).send({ decision: 'approve' });
   const row = (id = mockId) => prisma.mock.findUniqueOrThrow({ where: { id } });
@@ -191,6 +192,28 @@ describeIntegration('mock approval routes (PG)', () => {
     expect(await row(hidden)).toMatchObject(unmarked);
   });
 
+  it('withdraws only the version the caller expects to withdraw', async () => {
+    await approve(adminToken, 2).expect(200);
+
+    const stale = await withdraw(adminToken, mockId, '?version=1').expect(409);
+
+    expect(stale.body.message).toContain('changed');
+    expect(await row()).toMatchObject({ approvedVersion: 2 });
+
+    await withdraw(adminToken, mockId, '?version=2').expect(200);
+    expect(await row()).toMatchObject(unmarked);
+  });
+
+  it('answers 400 for an expected version that is not a positive 32-bit integer', async () => {
+    await approve(adminToken).expect(200);
+
+    for (const query of ['?version=', '?version=0', '?version=-1', '?version=1.5', '?version=one', '?version=2147483648', '?version=1&version=1']) {
+      const res = await withdraw(adminToken, mockId, query);
+      expect([query, res.status]).toEqual([query, 400]);
+    }
+    expect(await row()).toMatchObject({ approvedVersion: 1 });
+  });
+
   describe('with a policy that holds mock.approve', () => {
     beforeEach(async () => { await seedWaitPolicy(prisma, 'mock.approve', world.projectId); });
 
@@ -235,6 +258,27 @@ describeIntegration('mock approval routes (PG)', () => {
     it('fails the held withdrawal when another version was approved before the decision', async () => {
       await approve(adminToken).expect(200);
       const id = data<{ id: string }>(await withdraw(agent.apiKey).expect(202)).id;
+      await approve(adminToken, 2).expect(200);
+
+      await decide(id).expect(200);
+
+      expect(await requestRow(id)).toMatchObject({ status: 'failed' });
+      expect(await row()).toMatchObject({ approvedVersion: 2 });
+    });
+
+    it('opens no request for a withdrawal of a version that is not the approved one', async () => {
+      await approve(adminToken).expect(200);
+      const requests = await prisma.approvalRequest.count();
+
+      await withdraw(agent.apiKey, mockId, '?version=2').expect(409);
+
+      expect(await prisma.approvalRequest.count()).toBe(requests);
+      expect(await row()).toMatchObject({ approvedVersion: 1 });
+    });
+
+    it('fails a held withdrawal of an expected version when another was approved before the decision', async () => {
+      await approve(adminToken).expect(200);
+      const id = data<{ id: string }>(await withdraw(agent.apiKey, mockId, '?version=1').expect(202)).id;
       await approve(adminToken, 2).expect(200);
 
       await decide(id).expect(200);

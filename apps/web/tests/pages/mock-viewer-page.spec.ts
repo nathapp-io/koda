@@ -59,6 +59,9 @@ interface Setup {
   permissions?: string[]
   creatorId?: string
   components?: Record<string, unknown>
+  commentsRead?: () => Promise<MockCommentDto[]>
+  getThread?: () => Promise<unknown>
+  confirm?: (options: { title: string; body?: string }) => Promise<boolean>
 }
 
 const flush = async (): Promise<void> => {
@@ -77,8 +80,8 @@ async function mountPage(setup: Setup = {}) {
   const get = jest.fn(async (path: string, _options?: Record<string, unknown>): Promise<unknown> => {
     const content = /\/versions\/(\d+)\/content$/.exec(path)
     if (content) return (setup.getContent ?? (async n => htmlOf(n)))(Number(content[1]))
-    if (path.endsWith('/comments')) return comments
-    if (path.includes('/threads/')) return { createdById: setup.creatorId ?? 'u1' }
+    if (path.endsWith('/comments')) return setup.commentsRead ? setup.commentsRead() : comments
+    if (path.includes('/threads/')) return setup.getThread ? setup.getThread() : { createdById: setup.creatorId ?? 'u1' }
     return setup.getMock ? setup.getMock() : dto
   })
   let comments = setup.comments ?? []
@@ -101,6 +104,7 @@ async function mountPage(setup: Setup = {}) {
     useRoute: () => route,
     useRouter: () => ({ replace }),
     useAuth: () => ({ refreshSession: async () => 'ok', user: ref({ id: 'u1' }) }),
+    ...(setup.confirm ? { useConfirm: () => ({ confirm: setup.confirm }) } : {}),
   }
   const app = mountSfc(pageFile, {
     globals,
@@ -850,5 +854,32 @@ describe('mock viewer page: approval', () => {
     mine.app.unmount()
     const theirs = await mountPage({ permissions: ['mock.read', 'mock.approve.own'], creatorId: 'u2' })
     expect(maybe(theirs.app, 'mock-approve')).toBeUndefined()
+  })
+})
+
+describe('mock viewer page: approval while the page is still reading', () => {
+  const approver = ['mock.read', 'mock.approve.own']
+
+  test('the open count of the confirm comes from the mock while the comments have not loaded', async () => {
+    const asked: string[] = []
+    const { app } = await mountPage({
+      permissions: ['mock.read', 'mock.approve'],
+      dto: () => ({ ...threeVersions(), openComments: 4 }),
+      commentsRead: () => new Promise<MockCommentDto[]>(() => undefined),
+      confirm: async (options) => { asked.push(String(options.body)); return false },
+    })
+
+    await click(byTestId(app, 'mock-approve'))
+
+    expect(asked).toEqual(['4 comments are still open. v3 becomes the approved version.'])
+  })
+
+  test.each([
+    ['has not answered', () => new Promise<unknown>(() => undefined)],
+    ['failed', async () => { throw apiError(500) }],
+  ])('gives no right to approve while the thread read %s', async (_name, getThread) => {
+    const { app } = await mountPage({ permissions: approver, getThread })
+
+    expect(maybe(app, 'mock-approve')).toBeUndefined()
   })
 })
