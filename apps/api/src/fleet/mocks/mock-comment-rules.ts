@@ -32,7 +32,8 @@ const LABEL_STEP_MAX = 80;
 const SEND_TITLE_MAX = 120;
 const SEND_AUTHOR_MAX = 60;
 const SEND_MAX_BYTES = 30_000;
-const CUT_MARK = ' [cut; read it with koda_list_mock_comments]';
+const cutMark = (commentId: string): string =>
+  ` [cut; read it in full with koda_list_mock_comments and commentId ${commentId}]`;
 
 export type MockAnchor = {
   mockElementId?: string;
@@ -157,11 +158,25 @@ function prefixWithin(text: string, maxBytes: number): string {
   return text.slice(0, end);
 }
 
-/** Cuts a body to its share of bytes, the cut mark included. A body no longer than the mark is never cut. */
-function cutBody(body: string, share: number): string {
-  const markBytes = Buffer.byteLength(CUT_MARK, 'utf8');
+/** Cuts a body to its share of bytes, its cut mark included. A body no longer than the mark is never cut. */
+function cutBody(body: string, share: number, mark: string): string {
+  const markBytes = Buffer.byteLength(mark, 'utf8');
   if (Buffer.byteLength(body, 'utf8') <= Math.max(share, markBytes)) return body;
-  return prefixWithin(body, share - markBytes) + CUT_MARK;
+  return prefixWithin(body, share - markBytes) + mark;
+}
+
+/**
+ * The largest share, at most `room` split equally, at which the bodies cut to it fit in `room` bytes together. A mark
+ * names its comment, so marks differ in length: a share under a mark's length still costs the whole mark.
+ */
+function bodyShare(bodies: string[], marks: string[], room: number): number {
+  const sizes = bodies.map((body) => Buffer.byteLength(body, 'utf8'));
+  const markSizes = marks.map((mark) => Buffer.byteLength(mark, 'utf8'));
+  const taken = (share: number): number =>
+    sizes.reduce((sum, size, index) => sum + Math.min(size, Math.max(share, markSizes[index])), 0);
+  let share = Math.floor(room / bodies.length);
+  while (share > 0 && taken(share) > room) share -= 1;
+  return share;
 }
 
 /** Cuts each part on its own, so the quote around the mock's text is always closed. */
@@ -218,12 +233,15 @@ export function composeSendText(mock: SendMock, comments: MockSendComment[]): st
   if (Buffer.byteLength(whole, 'utf8') <= SEND_MAX_BYTES) return whole;
 
   const blanks = comments.map(() => '');
-  const markBytes = Buffer.byteLength(CUT_MARK, 'utf8');
-  // The least a body can take: all of it when it is no longer than the cut mark, else the mark.
-  const bodyFloor = bodies.reduce((sum, body) => sum + Math.min(Buffer.byteLength(body, 'utf8'), markBytes), 0);
+  const marks = comments.map(({ id }) => cutMark(id));
+  // The least a body can take: all of it when it is no longer than its cut mark, else the mark.
+  const bodyFloor = bodies.reduce(
+    (sum, body, index) => sum + Math.min(Buffer.byteLength(body, 'utf8'), Buffer.byteLength(marks[index], 'utf8')),
+    0,
+  );
   const fitted = fitLabels(parts, SEND_MAX_BYTES - Buffer.byteLength(compose(blanks, blanks), 'utf8') - bodyFloor);
-  const share = Math.floor((SEND_MAX_BYTES - Buffer.byteLength(compose(fitted, blanks), 'utf8')) / count);
-  const cut = compose(fitted, bodies.map((body) => cutBody(body, share)));
+  const share = bodyShare(bodies, marks, SEND_MAX_BYTES - Buffer.byteLength(compose(fitted, blanks), 'utf8'));
+  const cut = compose(fitted, bodies.map((body, index) => cutBody(body, share, marks[index])));
   if (Buffer.byteLength(cut, 'utf8') > SEND_MAX_BYTES) throw new Error('send text over its limit');
   return cut;
 }

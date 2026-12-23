@@ -15,12 +15,13 @@ import { asRecord } from './tool-input';
 /** The descriptor's bound on `mockId` and `commentId`. */
 const ID_MAX = 64;
 const REPLIES_SHOWN_MAX = 10;
-const CUT_MARK = ' [cut]';
 const LATER_LINE_INDENT = '    ';
+/** For a comment whose whole view would pass the result cap with the longer indent. */
+const SHORT_INDENT = '\t';
 /** Room kept under the result cap for the header line, the `more:` line and their newlines. */
 const FRAME_BYTES = 512;
 
-interface ListInput { mockId: string; open: boolean; page: number }
+interface ListInput { mockId: string; open: boolean; page: number; commentId?: string }
 /** At least one of `body` and `resolve` is set; the parser refuses a call with neither. */
 interface ReplyInput { commentId: string; body?: string; resolve: boolean }
 
@@ -34,15 +35,14 @@ export class MockCommentTools implements OnModuleInit {
   onModuleInit(): void {
     const list: AssistantTool<ListInput> = {
       descriptor: KODA_LIST_MOCK_COMMENTS, key: 'mock.read',
-      parse(raw) {
-        const obj = asRecord(raw);
-        return { mockId: idOf(obj['mockId'], 'mockId'), open: openOf(obj['open']), page: pageOf(obj['page']) };
-      },
-      execute: async (ctx, { mockId, open, page }) => {
+      parse: listInputOf,
+      execute: async (ctx, { mockId, open, page, commentId }) => {
         const { projectId } = callRef(ctx);
         const all = await answer(() => this.comments.list(projectId, mockId));
+        const token = randomBytes(8).toString('hex');
+        if (commentId !== undefined) return fullComment(mockId, all, commentId, token);
         const shown = open ? all.filter((comment) => !comment.deleted && comment.resolvedAt === null) : all;
-        return listPage(mockId, shown, page, randomBytes(8).toString('hex'));
+        return listPage(mockId, shown, { open, page }, token);
       },
     };
     const reply: AssistantTool<ReplyInput> = {
@@ -120,7 +120,12 @@ function invalidField(field: unknown): ToolInputError | null {
  * One page of the list. A page holds at most `listPage` top-level comments, and fewer when their text would pass the
  * result cap; the pages are cut from the whole list, so the same comments give the same pages on every call.
  */
-function listPage(mockId: string, comments: readonly CommentView[], page: number, token: string): string {
+function listPage(
+  mockId: string,
+  comments: readonly CommentView[],
+  asked: { open: boolean; page: number },
+  token: string,
+): string {
   const fence = (groups: readonly string[]): string => fenceData(groups.join('\n'), token);
   const fits = (groups: readonly string[]): boolean => Buffer.byteLength(fence(groups), 'utf8') <= RESULT_CAP_BYTES - FRAME_BYTES;
   const pages = comments
@@ -131,56 +136,103 @@ function listPage(mockId: string, comments: readonly CommentView[], page: number
       return joins ? [...done.slice(0, -1), [...last, group]] : [...done, [group]];
     }, []);
   const total = Math.max(1, pages.length);
-  if (page > total) throw new ToolInputError('page');
+  // The open list shrinks as comments are resolved, so a page that is gone is not the agent's mistake.
+  if (asked.page > total && !asked.open) throw new ToolInputError('page');
+  const page = Math.min(asked.page, total);
 
   const header = `mock ${mockId}: ${comments.length} comments, page ${page} of ${total}`;
   const groups = pages[page - 1];
   if (groups === undefined) return header;
-  const more = page < total ? [`more: call koda_list_mock_comments with page ${page + 1}`] : [];
+  const left = pages.slice(page).reduce((sum, rest) => sum + rest.length, 0);
+  const more = page < total ? [moreLine(asked.open, left, page + 1)] : [];
   // Fenced here rather than through `ctx.data`, which would mask the joined text again as a whole.
   return [header, fence(groups), ...more].join('\n');
 }
 
-/** A top-level comment and as many of its first replies as are allowed and fit a page. */
+function moreLine(open: boolean, left: number, next: number): string {
+  if (!open) return `more: call koda_list_mock_comments with page ${next}`;
+  return (
+    `more: ${left} more open comments. If you resolved the ones above, call koda_list_mock_comments with open true ` +
+    `and page 1 again; otherwise use page ${next}.`
+  );
+}
+
+/** A top-level comment and as many of its newest replies as are allowed and fit a page. */
 function groupOf(comment: CommentView, fits: (groups: readonly string[]) => boolean): string {
-  const top = topLine(comment);
-  const replies = comment.replies.slice(0, REPLIES_SHOWN_MAX).map(replyLine);
+  const form: LineForm = { body: (body) => cutBodyOf(body, comment.id), indent: LATER_LINE_INDENT };
+  const top = topLine(comment, form);
+  const replies = comment.replies.slice(-REPLIES_SHOWN_MAX).map((reply) => replyLine(reply, form));
   const render = (count: number): string => {
     const left = comment.replies.length - count;
-    return [top, ...replies.slice(0, count), ...(left > 0 ? [`  ... ${left} more replies`] : [])].join('\n');
+    const earlier = left > 0 ? [`  ... ${left} earlier replies; pass commentId ${comment.id} to read them`] : [];
+    return [top, ...earlier, ...replies.slice(replies.length - count)].join('\n');
   };
   let count = replies.length;
   while (count > 0 && !fits([render(count)])) count -= 1;
   return render(count);
 }
 
+/**
+ * One comment with no body cut, named by its own id or a reply's. The oldest replies are left out when the whole would
+ * pass the result cap; the top-level body never is, so a body of many short lines takes the shorter indent instead.
+ */
+function fullComment(mockId: string, comments: readonly CommentView[], commentId: string, token: string): string {
+  const comment = comments.find((top) => top.id === commentId || top.replies.some((reply) => reply.id === commentId));
+  if (!comment) throw new NotFoundAppException({}, 'mocks.commentNotFound');
+  const total = comment.replies.length;
+  const header = `mock ${mockId}: comment ${comment.id}, ${total} replies`;
+  const render = (count: number, indent: string): string => {
+    const form: LineForm = { body: maskSecrets, indent };
+    const left = total - count;
+    const earlier = left > 0 ? [`  ... ${left} earlier replies not shown`] : [];
+    const replies = comment.replies.slice(left).map((reply) => replyLine(reply, form));
+    return `${header}\n${fenceData([topLine(comment, form), ...earlier, ...replies].join('\n'), token)}`;
+  };
+  const fits = (result: string): boolean => Buffer.byteLength(result, 'utf8') <= RESULT_CAP_BYTES;
+  const indent = fits(render(0, LATER_LINE_INDENT)) ? LATER_LINE_INDENT : SHORT_INDENT;
+  let count = total;
+  while (count > 0 && !fits(render(count, indent))) count -= 1;
+  return render(count, indent);
+}
+
+/** How a view writes a body: what of it is shown, and what its later lines start with. */
+interface LineForm { body: (body: string) => string; indent: string }
+
 /*
  * The head of a line and the body after it are masked apart. Masked together, an element named `password-input` would
- * read as a secret's key and hide the first word of the comment on it.
+ * read as a secret's key and hide the first word of the comment on it. A body's later lines are indented, so none can
+ * pass for another comment.
  */
-function topLine(comment: CommentView): string {
+function topLine(comment: CommentView, form: LineForm): string {
   const { id, version } = comment;
   if (comment.deleted) return `[${id}] v${version} deleted`;
   const state = comment.resolvedAt === null ? 'open' : 'resolved';
   const head = `[${id}] v${version} ${state} by ${authorOf(comment)}, ${anchorLabel(comment.anchor)}`;
-  return `${maskSecrets(head)}: ${bodyOf(comment.body)}`;
+  return `${maskSecrets(head)}: ${indented(form.body(comment.body), form.indent)}`;
 }
 
-function replyLine(reply: CommentView): string {
-  return `  ${maskSecrets(`[${reply.id}] by ${authorOf(reply)}`)}: ${bodyOf(reply.body)}`;
+function replyLine(reply: CommentView, form: LineForm): string {
+  return `  ${maskSecrets(`[${reply.id}] by ${authorOf(reply)}`)}: ${indented(form.body(reply.body), form.indent)}`;
 }
 
 const authorOf = ({ author }: CommentView): string => `${author.type.toLowerCase()}:${author.id}`;
 
-/**
- * A comment's body as listed: masked before it is cut, so a cut cannot part a secret from what gives it away, and with
- * its later lines indented, so none can pass for another comment.
- */
-function bodyOf(body: string): string {
+const indented = (body: string, indent: string): string => body.replaceAll('\n', `\n${indent}`);
+
+/** A body as listed: masked before it is cut, so a cut cannot part a secret from what gives it away. */
+function cutBodyOf(body: string, topId: string): string {
   const characters = Array.from(maskSecrets(body));
   const max = MOCK_COMMENT_LIMITS.listBodyMax;
-  const cut = characters.length > max ? `${characters.slice(0, max).join('')}${CUT_MARK}` : characters.join('');
-  return cut.replaceAll('\n', `\n${LATER_LINE_INDENT}`);
+  if (characters.length <= max) return characters.join('');
+  return `${characters.slice(0, max).join('')} [cut; pass commentId ${topId} to read it in full]`;
+}
+
+function listInputOf(raw: unknown): ListInput {
+  const obj = asRecord(raw);
+  const mockId = idOf(obj['mockId'], 'mockId');
+  // One comment is asked for by id: `open` and `page` choose among many, and are ignored.
+  if (obj['commentId'] !== undefined) return { mockId, open: false, page: 1, commentId: idOf(obj['commentId'], 'commentId') };
+  return { mockId, open: openOf(obj['open']), page: pageOf(obj['page']) };
 }
 
 function textOf(value: unknown, field: string, max: number): string {

@@ -1,6 +1,6 @@
 import { MOCK_COMMENT_LIMITS, MockAnchor, MockSendComment, anchorLabel, composeSendText, parseAnchor, cleanCommentBody } from './mock-comment-rules';
 
-const CUT = ' [cut; read it with koda_list_mock_comments]';
+const cutMark = (id: string): string => ` [cut; read it in full with koda_list_mock_comments and commentId ${id}]`;
 const base = { selector: 'body', text: '', x: 0, y: 0, frameWidth: 1 };
 
 const comment = (id: string, body: string): MockSendComment => ({ id, version: 1, anchor: null, body, author: 'KL' });
@@ -252,7 +252,7 @@ describe('composeSendText', () => {
     const emoji = '\u{1F600}';
     const anchor: MockAnchor = { selector: selector500, text: '\u4E2D'.repeat(80), x: 1, y: 1, frameWidth: 10000 };
     const worst: MockSendComment[] = Array.from({ length: 50 }, (_, i) => ({
-      id: `comment-${String(i).padStart(2, '0')}-${'i'.repeat(25)}`,
+      id: `comment-${String(i).padStart(2, '0')}-${'i'.repeat(53)}`,
       version: 10000,
       anchor,
       body: emoji.repeat(4000),
@@ -281,7 +281,7 @@ describe('composeSendText', () => {
     it('gives each body the cut mark alone when no share is left for it', () => {
       const text = compose();
 
-      expect(linesOf(text).every((line) => line.endsWith(`: ${CUT}`))).toBe(true);
+      linesOf(text).forEach((line, i) => expect(line.endsWith(`: ${cutMark(worst[i].id)}`)).toBe(true));
       expect(text).not.toMatch(/\p{Surrogate}/u);
     });
 
@@ -312,7 +312,7 @@ describe('composeSendText', () => {
     const text = composeSendText(mock, [comment('c1', 'a'.repeat(30_001 - overhead))]);
 
     expect(Buffer.byteLength(text, 'utf8')).toBe(30_000);
-    expect(text.endsWith(`a${CUT}`)).toBe(true);
+    expect(text.endsWith(`a${cutMark('c1')}`)).toBe(true);
   });
 
   it('cuts 50 long bodies so the whole stays within 30,000 bytes', () => {
@@ -323,7 +323,7 @@ describe('composeSendText', () => {
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(30_000);
     expect(Buffer.byteLength(text, 'utf8')).toBeGreaterThan(30_000 - 50);
     expect(linesOf(text)).toHaveLength(50);
-    expect(linesOf(text).every((line) => line.endsWith(`a${CUT}`))).toBe(true);
+    linesOf(text).forEach((line, i) => expect(line.endsWith(`a${cutMark(`c${i + 1}`)}`)).toBe(true));
   });
 
   it.each(['\u{1F600}', 'a\u{1F600}', 'aa\u{1F600}', 'aaa\u{1F600}', '\u4E2D'])(
@@ -334,14 +334,24 @@ describe('composeSendText', () => {
       const text = composeSendText(mock, comments);
 
       expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(30_000);
-      for (const line of linesOf(text)) {
-        const kept = bodyOf(line).slice(0, -CUT.length);
-        expect(line.endsWith(CUT)).toBe(true);
+      for (const [i, line] of linesOf(text).entries()) {
+        const mark = cutMark(`c${i + 1}`);
+        const kept = bodyOf(line).slice(0, -mark.length);
+        expect(line.endsWith(mark)).toBe(true);
         expect(kept).not.toMatch(/\p{Surrogate}/u);
         expect(unit.repeat(1000).startsWith(kept)).toBe(true);
       }
     },
   );
+
+  it('stays within the limit when one id, and so its cut mark, is far longer than the rest', () => {
+    const ids = [...Array.from({ length: 49 }, (_, i) => `c${i + 1}`), 'i'.repeat(3000)];
+
+    const text = composeSendText(mock, ids.map((id) => comment(id, 'a'.repeat(4000))));
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(30_000);
+    linesOf(text).forEach((line, i) => expect(line.endsWith(cutMark(ids[i]))).toBe(true));
+  });
 
   it('keeps a short body whole beside cut ones', () => {
     const comments = [comment('c1', 'short'), ...Array.from({ length: 9 }, (_, i) => comment(`c${i + 2}`, 'a'.repeat(4000)))];
@@ -349,7 +359,7 @@ describe('composeSendText', () => {
     const lines = linesOf(composeSendText(mock, comments));
 
     expect(bodyOf(lines[0])).toBe('short');
-    expect(lines[1].endsWith(CUT)).toBe(true);
+    expect(lines[1].endsWith(cutMark('c2'))).toBe(true);
   });
 
   it('does not mutate its input', () => {
@@ -462,7 +472,7 @@ describe('composeSendText when the labels do not fit', () => {
   it('drops the quoted part when it does not fit at all', () => {
     const text = send(crowd('b'.repeat(4000), { selector: 'body > ' + '\u{1F600}'.repeat(80) }).map((entry) => ({
       ...entry,
-      id: `${entry.id}${'i'.repeat(200)}`,
+      id: `${entry.id}${'i'.repeat(70)}`,
     })));
 
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(30_000);
