@@ -7,7 +7,7 @@ test.describe('Authentication', () => {
     await expect(page).toHaveURL('/login');
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await expect(page.locator('input[type="password"]')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   });
 
   test('successful login redirects to dashboard', async ({ page }) => {
@@ -72,17 +72,17 @@ test.describe('Authentication', () => {
     await page.goto('/login');
     await page.locator('input[type="email"]').fill('wrong@example.com');
     await page.locator('input[type="password"]').fill('wrongpassword');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     // Should stay on login page and keep the sign-in form visible
     await expect(page).toHaveURL('/login');
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   });
 
   test('unauthenticated users are redirected to login from dashboard route', async ({ page }) => {
     await page.goto('/');
     await expect(page).toHaveURL('/login', { timeout: 5000 });
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   });
 
   test('logout clears session and redirects to login', async ({ page }) => {

@@ -97,7 +97,7 @@ test.describe('the reset-password journey', () => {
     await waitForHydration(page)
     await page.locator('input[type="email"]').fill(account.email)
     await page.locator('input[type="password"]').fill(account.password)
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page).not.toHaveURL(/\/login/)
 
     await page.goto(`${webUrl()}/reset-password/${account.resetToken}`)

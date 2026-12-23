@@ -1,0 +1,105 @@
+import { test, expect, type Page } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
+import { createUser, login, E2E_ADMIN } from './fixtures/api-client'
+import { waitForHydration, webLogin } from './fixtures/page-helpers'
+import { webUrl } from './fixtures/password-journeys'
+
+/**
+ * account-passkeys (#734): add a passkey, sign in with it, remove it. Chrome's virtual authenticator
+ * holds the passkey and answers every prompt at once, so the real browser API, the web server and the
+ * API's verification all run.
+ */
+const PASSWORD = 'E2ePassword1!'
+
+async function addVirtualAuthenticator(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+}
+
+/** The virtual authenticator also answers autofill by itself, so the button journeys turn autofill off. */
+async function disableAutofill(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    PublicKeyCredential.isConditionalMediationAvailable = async () => false
+  })
+}
+
+async function openPasskeys(page: Page): Promise<void> {
+  await page.goto(`${webUrl()}/settings/account`)
+  await waitForHydration(page)
+  await page.getByRole('tab', { name: 'Passkeys' }).click()
+}
+
+async function addPasskey(page: Page, name: string): Promise<void> {
+  await openPasskeys(page)
+  await page.getByTestId('account-passkey-add').click()
+  await page.locator('#account-passkey-name').fill(name)
+  await page.locator('#account-passkey-password').fill(PASSWORD)
+  await page.getByTestId('account-passkey-add-submit').click()
+  await expect(page.getByTestId('account-passkey-row')).toContainText(name)
+}
+
+async function openLoginSignedOut(page: Page): Promise<void> {
+  await page.context().clearCookies()
+  await page.goto(`${webUrl()}/login`)
+}
+
+test.describe('the passkey journey', () => {
+  let email: string
+
+  test.beforeEach(async ({ page }) => {
+    email = `passkey-${randomBytes(4).toString('hex')}@koda-e2e.test`
+    const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password)
+    await createUser(token, { email, name: 'Passkey E2E', password: PASSWORD })
+    await addVirtualAuthenticator(page)
+  })
+
+  test('add a passkey, sign in with the button, then remove it', async ({ page }) => {
+    await disableAutofill(page)
+    await webLogin(page, email, PASSWORD)
+    await addPasskey(page, 'E2E laptop')
+    await expect(page.getByTestId('account-passkey-row')).toContainText('Never used')
+
+    await openLoginSignedOut(page)
+    await waitForHydration(page)
+    await page.getByTestId('passkey-sign-in').click()
+    await expect(page).not.toHaveURL(/\/login/)
+
+    // The session is this account's, and the sign-in was recorded on the passkey.
+    await openPasskeys(page)
+    const row = page.getByTestId('account-passkey-row')
+    await expect(row).toContainText('E2E laptop')
+    await expect(row).toContainText('Last used')
+
+    await page.getByTestId('account-passkey-remove').click()
+    await page.locator('#account-passkey-remove-password').fill(PASSWORD)
+    await page.getByTestId('account-passkey-remove-submit').click()
+    await expect(page.getByTestId('account-passkeys-empty')).toBeVisible()
+
+    // The authenticator still holds the key, but the server no longer accepts it.
+    await openLoginSignedOut(page)
+    await waitForHydration(page)
+    await page.getByTestId('passkey-sign-in').click()
+    await expect(page.getByTestId('login-error')).toHaveText('That passkey did not work. Try again or use your password.')
+    await expect(page).toHaveURL(/\/login/)
+  })
+
+  test('browser autofill signs in without the button', async ({ page }) => {
+    await webLogin(page, email, PASSWORD)
+    await addPasskey(page, 'E2E autofill')
+
+    await openLoginSignedOut(page)
+    await expect(page).not.toHaveURL(/\/login/)
+    await openPasskeys(page)
+    await expect(page.getByTestId('account-passkey-row')).toContainText('Last used')
+  })
+})

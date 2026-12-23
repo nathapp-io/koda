@@ -378,6 +378,23 @@ describe('login page passkey autofill', () => {
     expect(toast.success).toHaveBeenCalledTimes(1)
   })
 
+  test('login middleware that resumes before the sign-in settles still shows the success message', async () => {
+    const verification = deferred<unknown>()
+    const probe = deferred<unknown>()
+    const fetch = jest.fn(() => probe.promise).mockReturnValueOnce(verification.promise)
+    const first = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
+    first.mounted.unmount()
+    const { enter, toast } = loginMiddleware()
+    const navigation = enter()
+    expect(fetch).toHaveBeenLastCalledWith('/api/auth/me')
+    // No await in between: the middleware reads the attempt after setSession() but before issuing() resumes.
+    probe.resolve({ user: null })
+    verification.resolve({ user: { id: 'user' } })
+    await expect(navigation).resolves.toBe('/demo/fleet')
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith(en.toast.loggedIn)
+  })
+
   test.each([401, 403])('a late refresh rejection (%i) cannot undo a replacement passkey session', async statusCode => {
     const verification = deferred<unknown>()
     const refresh = deferred<unknown>()
