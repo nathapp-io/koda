@@ -82,7 +82,11 @@ export interface ThreadWorktreeRecord {
    * already the published one.
    */
   mockSkipReason: string | null;
-  /** mock-flow-checks: the published spec may change UI and no mock is committed; null when there is no notice. */
+  /**
+   * mock-flow-checks: the published spec may change UI and no mock is committed; null when there is no notice. Can be
+   * wrong where the published draft's UI impact was not looked up (records mapped with the default): while the newest
+   * draft is not the published one, such a read takes the published spec as undeclared.
+   */
   uiMockGap: UiMockGap | null;
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;

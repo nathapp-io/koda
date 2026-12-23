@@ -35,7 +35,7 @@ function setup(state: FleetFlowRecord['state'] = 'PENDING') {
   flows.updateSha.mockImplementation(async (_id, specSha) => { row = { ...row, specSha }; return row; });
   const threads = createMock<ThreadsService>();
   threads.lockForFlowTransition.mockImplementation(async () => {
-    order.push('thread'); return { id: 'T', projectId: 'P', publishedSha: NEW } as ChatThreadRecord;
+    order.push('thread'); return { id: 'T', projectId: 'P', publishedSha: NEW, worktrees: [] } as unknown as ChatThreadRecord;
   });
   const asks = createMock<ApprovalAskService>();
   asks.open.mockResolvedValue({ status: 'pending', request: { id: 'new' } } as never);
@@ -65,6 +65,8 @@ describe('FleetFlowsService shared reapproval', () => {
     }, now);
     expect(s.flows.reask).toHaveBeenCalledWith('F', { specSha: NEW, approvalRequestId: 'new' });
     expect(changed).toBe(s.row());
+    // The advance service re-asks running flows through this: their mock record stays as they started with it.
+    expect(s.flows.updateMockRecord).not.toHaveBeenCalled();
     expect(s.audit.record).toHaveBeenCalledOnce();
     expect(s.activity.record).toHaveBeenCalledOnce();
   });

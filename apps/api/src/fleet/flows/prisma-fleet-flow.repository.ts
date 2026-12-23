@@ -6,7 +6,7 @@ import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from 
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
 import { Prisma, type FleetFlow as FleetFlowRow, type FleetFlowFeature as FleetFlowFeatureRow, type PrismaClient } from '../../generated/prisma/client';
 import { canTransitionFlow, FleetFlowState, isLiveFlowState } from './flow-states';
-import { FlowTransitionError, type CreateFleetFlow, type FleetFlowFeatureRecord, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
+import { FlowTransitionError, type CreateFleetFlow, type FleetFlowFeatureRecord, type FlowMockRecord, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
 import { handoffRecordOf } from '../common/handoff-record';
 import type { FlowAnswer, FlowQuestion } from './flow-calls';
 
@@ -135,6 +135,12 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
     });
     if (!result) throw new FlowTransitionError(id, 'missing', 'same-state');
     return result;
+  }
+  async updateMockRecord(id: string, { uiMockGap, uiMockGapAcked, features }: FlowMockRecord): Promise<void> {
+    await this.prisma.client.fleetFlow.update({ where: { id }, data: {
+      uiMockGap, uiMockGapAcked,
+      features: { update: features.map((feature) => ({ where: { id: feature.id }, data: { mockPaths: feature.mockPaths } })) },
+    } });
   }
   stop(id: string, reason: string, now: Date, detail?: string | null): Promise<FleetFlowRecord> {
     return this.transition(id, FleetFlowState.STOPPED, { state: FleetFlowState.STOPPED, stopReason: reason, stopDetail: detail ?? null, endedAt: now });

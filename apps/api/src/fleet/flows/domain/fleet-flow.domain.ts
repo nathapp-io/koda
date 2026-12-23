@@ -102,6 +102,13 @@ export interface CreateFleetFlow {
   handoff?: { record: HandoffRecordFile[] };
 }
 
+/** mock-flow-checks: what a flow records about the mocks of its worktree, per flow and per feature. */
+export interface FlowMockRecord {
+  uiMockGap: UiMockGap | null;
+  uiMockGapAcked: boolean;
+  features: Array<Pick<FleetFlowFeatureRecord, 'id' | 'mockPaths'>>;
+}
+
 export class FlowTransitionError extends Error {
   constructor(readonly flowId: string, readonly from: string, readonly to: string) {
     super(`Cannot transition flow ${flowId} from ${from} to ${to}`);
@@ -135,6 +142,8 @@ export interface IFleetFlowRepository {
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<FleetFlowRecord>;
   reask(id: string, data: { specSha: string; approvalRequestId: string }): Promise<FleetFlowRecord>;
   updateSha(id: string, specSha: string): Promise<FleetFlowRecord>;
+  /** mock-flow-checks: replaces the mock record of a flow that is re-pinned before it starts. */
+  updateMockRecord(id: string, data: FlowMockRecord): Promise<void>;
   stop(id: string, reason: string, now: Date, detail?: string | null): Promise<FleetFlowRecord>;
   /**
    * Stores the answers a human gave to the review the feature waits on, and resumes the flow. The

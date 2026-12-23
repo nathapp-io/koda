@@ -11,6 +11,7 @@ import type { ThreadLine } from '../../src/fleet/threads/ingest/thread-line';
 import { BudgetEvaluator } from '../../src/fleet/budgets/budget-evaluator';
 import { ApprovalAskService } from '../../src/approvals/approval-ask.service';
 import { runWithActionContext } from '../../src/action-context/action-context';
+import { mockSetOf } from '../../src/fleet/mocks/mock-set';
 import { fixtureDb, withTestActor } from '../helpers/action-context';
 import { insertRunner, seedFleetBase } from '../helpers/fleet-fixtures';
 import { bootHttpApp } from '../helpers/http-app';
@@ -261,5 +262,70 @@ integration('thread publication -> flow respec', () => {
     expect(await db.threadIngestCursor.findUniqueOrThrow({ where: { jobId_leaseEpoch: { jobId, leaseEpoch: 1 } } })).toMatchObject({ offset: 123n });
     expect((await db.fleetJob.findUniqueOrThrow({ where: { id: jobId } })).costSpentUsd.toString()).toBe('0.25');
     expect(signal).toHaveBeenCalledWith(['global', `project:${projectId}`, `repo:${repoId}`, `runner:${runnerId}`]);
+  });
+
+  describe('mock-flow-checks: a re-pin before the start refreshes the mock record', () => {
+    const MOCK_PATH = '.nax/features/flow/mocks/inbox.html';
+    const mock = { slug: 'inbox', version: 1, sha256: 'c'.repeat(64), bytes: 10 };
+    /** Approves one mock and records its set as published, as a publish that committed it would. */
+    const commitMock = async () => {
+      const created = await db.mock.create({ data: {
+        projectId, threadId, slug: mock.slug, title: 'Inbox', latestVersion: 1, approvedVersion: 1,
+        targetRepoIds: [repoId], createdByType: 'USER', createdById: creatorId,
+        versions: { create: { version: 1, sha256: mock.sha256, bytes: mock.bytes, storageKey: `mocks/${threadId}/inbox/1`, createdByType: 'USER', createdById: creatorId } },
+      } });
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedMockSetSha256: mockSetOf([{ id: created.id, ...mock }]).sha256 } });
+    };
+    const dropMock = async () => {
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedMockSetSha256: null } });
+    };
+    const record = async (id: string) => {
+      const row = await db.fleetFlow.findUniqueOrThrow({ where: { id }, include: { features: true } });
+      return { specSha: row.specSha, state: row.state, uiMockGap: row.uiMockGap, uiMockGapAcked: row.uiMockGapAcked, mockPaths: row.features.flatMap((feature) => feature.mockPaths) };
+    };
+    const acknowledge = (id: string) => db.fleetFlow.update({ where: { id }, data: { uiMockGapAcked: true } });
+
+    it.each([['PENDING', false, [PATH]], ['APPROVED that is re-asked', true, [PATH]], ['APPROVED that keeps its approval', true, [MOCK_PATH]]] as const)(
+      'clears the gap and lists the mock on a %s flow', async (_name, approved, paths) => {
+        const flow = await create(approved);
+        await acknowledge(flow.id);
+        expect(await record(flow.id)).toMatchObject({ uiMockGap: 'undeclared', mockPaths: [] });
+        await commitMock();
+        await publishEvent([...paths]);
+        expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
+      });
+
+    it('records the gap and drops the paths when the mock is no longer committed', async () => {
+      await commitMock();
+      const flow = await create();
+      expect(await record(flow.id)).toMatchObject({ uiMockGap: null, mockPaths: [MOCK_PATH] });
+      await dropMock();
+      await publishEvent();
+      expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+    });
+
+    it('keeps the acknowledgement while the gap is unchanged', async () => {
+      const flow = await create();
+      await acknowledge(flow.id);
+      await publishEvent();
+      expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'undeclared', uiMockGapAcked: true });
+    });
+
+    it('drops the acknowledgement when the gap becomes a different one', async () => {
+      const flow = await create();
+      await acknowledge(flow.id);
+      const sha256 = 'd'.repeat(64);
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { latestSpecSha256: sha256, publishedSpecSha256: sha256, latestSpecUiImpact: 'changes' } });
+      await publishEvent();
+      expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'changes', uiMockGapAcked: false });
+    });
+
+    it('leaves a RUNNING flow as it started', async () => {
+      const flow = await create(true);
+      await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING' } });
+      await commitMock();
+      await publishEvent();
+      expect(await record(flow.id)).toEqual({ specSha: OLD, state: 'RUNNING', uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+    });
   });
 });

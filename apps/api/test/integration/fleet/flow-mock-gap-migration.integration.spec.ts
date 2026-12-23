@@ -3,7 +3,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
  * mock-flow-checks: the additive columns a flow records its missing-mock notice and committed mock paths in. A flow
  * written before the migration reads as one with no notice and no paths.
  *
- * Run: cd apps/api && bun run test:scoped test/integration/permissions/flow-mock-gap-migration.integration.spec.ts
+ * Run: cd apps/api && bun run test:scoped test/integration/fleet/flow-mock-gap-migration.integration.spec.ts
  */
 import { applyMigration, scratchSchemaBefore, type ScratchSchema } from '../../helpers/migration-schema';
 
