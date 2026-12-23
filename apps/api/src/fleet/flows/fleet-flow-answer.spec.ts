@@ -10,7 +10,7 @@ function record(over: Partial<FleetFlowRecord> = {}): FleetFlowRecord {
     approvedAt: null, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, endedAt: null,
     createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'),
     features: [{ id: 'feature-1', flowId: 'flow', position: 0, feature: 'feature', specPath: 'feature.md', dependsOn: [],
-      state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], questionsJobId: 'j1', questions: [{ id: '2', question: 'Q2' }, { id: '4', question: 'Q4' }] }],
+      state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], questionsJobId: 'j1', questions: [{ id: '2', question: 'Q2' }, { id: '4', question: 'Q4' }] }],
     ...over,
   };
 }
@@ -49,8 +49,8 @@ describe('FleetFlowsService.answer', () => {
   });
 
   it('answers the currently waiting feature, not a previously answered review feature', async () => {
-    const previous = { id: 'previous', flowId: 'flow', position: 0, feature: 'previous', specPath: 'previous.md', dependsOn: [], state: 'RUNNING', currentStep: null, prNumber: null, mockPaths: [], questionsJobId: 'old-job', questions: [{ id: '1', question: 'old' }] };
-    const waiting = { id: 'current', flowId: 'flow', position: 1, feature: 'current', specPath: 'current.md', dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], questionsJobId: 'j1', questions: [{ id: '2', question: 'Q2' }, { id: '4', question: 'Q4' }] };
+    const previous = { id: 'previous', flowId: 'flow', position: 0, feature: 'previous', specPath: 'previous.md', dependsOn: [], state: 'RUNNING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], questionsJobId: 'old-job', questions: [{ id: '1', question: 'old' }] };
+    const waiting = { id: 'current', flowId: 'flow', position: 1, feature: 'current', specPath: 'current.md', dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], questionsJobId: 'j1', questions: [{ id: '2', question: 'Q2' }, { id: '4', question: 'Q4' }] };
     const { service, flows } = setup(record({ features: [previous, waiting] }));
     await service.answer('project', 'flow', answers, actor);
     expect(flows.recordAnswers).toHaveBeenCalledWith('flow', 'current', expect.any(Object));
@@ -70,7 +70,7 @@ describe('FleetFlowsService.answer', () => {
   });
 
   it('AC-7: rejects a waiting feature without questions', async () => {
-    const { service, flows } = setup(record({ features: [{ id: 'feature-1', flowId: 'flow', position: 0, feature: 'feature', specPath: 'feature.md', dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], questionsJobId: 'j1', questions: null }] }));
+    const { service, flows } = setup(record({ features: [{ id: 'feature-1', flowId: 'flow', position: 0, feature: 'feature', specPath: 'feature.md', dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], questionsJobId: 'j1', questions: null }] }));
     await expect(service.answer('project', 'flow', answers, actor)).rejects.toMatchObject({ status: 409, response: { prefix: 'fleet.flows.notWaiting' } });
     expect(flows.recordAnswers).not.toHaveBeenCalled();
   });

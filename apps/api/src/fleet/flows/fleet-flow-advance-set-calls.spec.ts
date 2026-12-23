@@ -25,12 +25,12 @@ const FINDING_B = { id: 'F2', class: 'minor', summary: 'Missing edge case', fix:
 
 const featureA = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-a', flowId: 'flow-1', position: 0, feature: 'a', specPath: SPEC_A,
-  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const featureB = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-b', flowId: 'flow-1', position: 1, feature: 'b', specPath: SPEC_B,
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({

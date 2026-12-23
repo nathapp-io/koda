@@ -26,7 +26,7 @@ const TARGET = { feature: 'app', specPath: SPEC_PATH, branch: BRANCH };
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'app', specPath: SPEC_PATH,
-  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({

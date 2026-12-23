@@ -11,7 +11,7 @@ const open = {
 };
 const feature = {
   id: 'feature-a', flowId: 'flow-a', position: 0, feature: 'a', specPath: '.nax/features/a/spec.md',
-  dependsOn: [], state: 'READY' as const, currentStep: null, prNumber: 31, mockPaths: [],
+  dependsOn: [], state: 'READY' as const, currentStep: null, prNumber: 31, mockPaths: [], mockRefsMissing: [],
 };
 const flow = (features = [feature]): FleetFlowRecord => ({
   id: 'flow-a', projectId: 'p1', repoId: 'repo-a', threadId: null, entry: 'NAX',
@@ -21,7 +21,7 @@ const flow = (features = [feature]): FleetFlowRecord => ({
   approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null, endedAt: null, createdAt: START, updatedAt: START,
   features: features.length === 0 ? [] : [...features, {
     id: 'feature-next', flowId: 'flow-a', position: 1, feature: 'next', specPath: '.nax/features/next/spec.md',
-    dependsOn: ['a'], state: 'PENDING' as const, currentStep: null, prNumber: null, mockPaths: [],
+    dependsOn: ['a'], state: 'PENDING' as const, currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [],
   }],
 });
 

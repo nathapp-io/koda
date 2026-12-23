@@ -32,6 +32,7 @@ import { FLEET_FLOW_STEP_REPOSITORY } from './domain/fleet-flow-step.domain';
 import { PrismaFleetFlowStepRepository } from './prisma-fleet-flow-step.repository';
 import { FleetFlowAdvanceService } from './fleet-flow-advance.service';
 import { FleetFlowCallsService } from './fleet-flow-calls.service';
+import { FlowMockRefsService } from './flow-mock-refs.service';
 import { FleetFlowTicker } from './fleet-flow.ticker';
 import { OutboxModule } from '../../outbox/outbox.module';
 import { FleetTicketsModule } from '../tickets/fleet-tickets.module';
@@ -57,6 +58,7 @@ import { FleetFlowStopTicketSubscriber } from './fleet-flow-stop-ticket.subscrib
     { provide: FLEET_FLOW_STEP_REPOSITORY, useExisting: PrismaFleetFlowStepRepository },
     FleetFlowAdvanceService,
     FleetFlowCallsService,
+    FlowMockRefsService,
     FleetFlowTicker,
     FleetFlowStopTicketSubscriber,
   ],

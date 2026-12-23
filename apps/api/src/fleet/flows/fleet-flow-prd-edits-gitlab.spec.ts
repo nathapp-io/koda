@@ -23,7 +23,7 @@ const TARGET = { feature: 'f', specPath: PATH, branch: BRANCH };
 const PRD = JSON.stringify({ userStories: [{ id: 'US-001', acceptanceCriteria: ['old criterion'] }] });
 const edit: FlowPrdEdit = { story: 'US-001', op: 'replace_ac', old: 'old criterion', new: 'new criterion' };
 const action = (edits: FlowPrdEdit[] = [edit]): ApplyPrdEditsAction => ({ kind: 'apply_prd_edits', jobId: 'j-prd', edits, accepted: [] });
-const feature = (): FleetFlowFeatureRecord => ({ id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: PATH, dependsOn: [], state: 'RUNNING', currentStep: 'PRD_REVIEW', prNumber: null, mockPaths: [] });
+const feature = (): FleetFlowFeatureRecord => ({ id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: PATH, dependsOn: [], state: 'RUNNING', currentStep: 'PRD_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [] });
 const flow = (): FleetFlowRecord => ({ id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX', createdByType: 'USER', createdById: 'u1', branch: BRANCH, specSha: BASE, pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000', spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'PRE_APPROVED', approverId: 'u1', approvedAt: NOW, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null, endedAt: null, createdAt: NOW, updatedAt: NOW, features: [feature()] });
 const forgeFile = (text: string, lastCommitId = LAST_COMMIT_ID): ForgeFile & { lastCommitId: string } => ({ sha: `blob-${lastCommitId}`, size: Buffer.byteLength(text), content: Buffer.from(text), lastCommitId });
 interface Options {

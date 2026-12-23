@@ -43,12 +43,12 @@ vi.mock('./flow-step-dispatch', async (importOriginal) => {
 
 const featureA = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-a', flowId: 'flow-1', position: 0, feature: 'a', specPath: SPEC_A,
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const featureB = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-b', flowId: 'flow-1', position: 1, feature: 'b', specPath: SPEC_B,
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
@@ -185,6 +185,7 @@ function build(opts: Options = {}) {
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     { claimHead: vi.fn(), markDispatched: vi.fn(), release: vi.fn() } as never, testFleetConfig(),
     calls as never, outbox as never, rulings as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
   );
   return { service, row, flows, steps, repos, activity, audit, txManager, jobs, permissions, flowService,
     github, calls, outbox, rulings };

@@ -3,7 +3,7 @@ import { awaitedFeatures, failureStopFeature } from './fleet-flow-feature-passes
 
 const feature = (position: number, state: string): FleetFlowFeatureRecord => ({
   id: `f${position}`, flowId: 'flow', position, feature: `feature-${position}`, specPath: 'spec.md',
-  dependsOn: [], state, currentStep: null, prNumber: null, mockPaths: [],
+  dependsOn: [], state, currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [],
 });
 const flow = (state: string, features: FleetFlowFeatureRecord[]): FleetFlowRecord => ({
   id: 'flow', projectId: 'p', repoId: 'r', threadId: null, entry: 'NAX', createdByType: 'USER',

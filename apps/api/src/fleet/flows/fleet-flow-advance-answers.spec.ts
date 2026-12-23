@@ -15,7 +15,7 @@ const FINDINGS = [
 ];
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX',

@@ -8,7 +8,7 @@ import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 const NOW = new Date('2026-11-17T12:30:00.000Z');
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'app', specPath: '.nax/features/app/spec.md',
-  dependsOn: [], state: 'READY', currentStep: null, prNumber: 12, mockPaths: [], ...over,
+  dependsOn: [], state: 'READY', currentStep: null, prNumber: 12, mockPaths: [], mockRefsMissing: [], ...over,
 });
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX',
@@ -74,7 +74,7 @@ function build(options: { state?: FleetFlowRecord['state']; merged?: boolean; st
     } as never,
     testFleetConfig(), { apply: vi.fn(), applyPrdEdits: vi.fn() } as never, outbox as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
-    gitlabCredentials as never, gitlab as never,
+    gitlabCredentials as never, gitlab as never, { checkMockRefs: vi.fn() } as never,
   );
   return { service, flows, steps, repos, activity, audit, outbox, gitlab, gitlabCredentials, github, repo, inTransaction: () => inTransaction };
 }

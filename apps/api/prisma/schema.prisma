@@ -1673,6 +1673,7 @@ model FleetFlowFeature {
   handoff      Boolean @default(false) // US-003: the feature was handed over from a chat run
   handoffRecord Json? // US-003: the handoff record (the run's result.json and ledger.md); read only for the RUN dispatch
   mockPaths     String[] @default([]) // mock-flow-checks: the mocks committed for the feature when the flow was created
+  mockRefsMissing String[] @default([]) // mock-flow-checks: committed mocks the spec names that the PRD dropped
 
   flow FleetFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
 

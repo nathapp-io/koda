@@ -17,7 +17,7 @@ function flowRecord(over: Partial<FleetFlowRecord> = {}): FleetFlowRecord {
     approverId: null, approvedAt: null, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, ticketId: null, endedAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'), updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     features: [{ id: 'feat-1', flowId: 'flow-1', position: 0, feature: 'f14-min', specPath: 'docs/f14.md',
-      dependsOn: [], state: 'RUNNING', currentStep: 'RUN', prNumber: null, mockPaths: [] }],
+      dependsOn: [], state: 'RUNNING', currentStep: 'RUN', prNumber: null, mockPaths: [], mockRefsMissing: [] }],
     ...over,
   };
 }

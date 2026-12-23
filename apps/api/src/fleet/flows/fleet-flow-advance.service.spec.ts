@@ -48,7 +48,7 @@ const SPEC_FINDING = { id: 'F1', class: 'minor', summary: 'Missing AC', fix: 'ad
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
@@ -217,6 +217,7 @@ function build(opts: HarnessOptions = {}) {
     activity as never, audit as never, txManager as never, jobs as never, permissions as never,
     flowService as never, github as never, reviews as never, config, { apply: vi.fn() } as never, outbox as never,
     rulings as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
   );
   /** Every write the pass could make; each AC's "writes nothing" claim holds over all of them. */
   const wrote = (): boolean => [

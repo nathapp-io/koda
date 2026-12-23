@@ -23,17 +23,17 @@ const specFile = (sha = 'blob-1'): ForgeFile => ({ sha, size: 12, content: Buffe
 
 const featureA = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-a', flowId: 'flow-1', position: 0, feature: 'a', specPath: SPEC_A,
-  dependsOn: [], state: 'READY', currentStep: null, prNumber: 31, mockPaths: [], ...over,
+  dependsOn: [], state: 'READY', currentStep: null, prNumber: 31, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const featureB = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-b', flowId: 'flow-1', position: 1, feature: 'b', specPath: SPEC_B,
-  dependsOn: [], state: 'READY', currentStep: null, prNumber: 32, mockPaths: [], ...over,
+  dependsOn: [], state: 'READY', currentStep: null, prNumber: 32, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const featureC = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-c', flowId: 'flow-1', position: 2, feature: 'c', specPath: SPEC_C,
-  dependsOn: ['a'], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], ...over,
+  dependsOn: ['a'], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 /** A flow that waits for the merge of its first feature. */

@@ -1,7 +1,9 @@
 import type { NathApplication } from '@nathapp/nestjs-app';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { FleetFlowsService } from '../../../src/fleet/flows/fleet-flows.service';
 import { FleetFlowTicker } from '../../../src/fleet/flows/fleet-flow.ticker';
+import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { FLOW_REVIEW_CAPS, insertRunner, seedFleetBase } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
@@ -64,5 +66,28 @@ integration('mock facts of a thread flow PRD review (PG)', () => {
     expect(task).toContain(`Mocks committed on this branch:\n- ${UNNAMED} (not named in the spec)`);
     expect(task).toContain(`- ${NAMED} (named in the spec)`);
     expect(task).not.toContain('SPEC-TEXT');
+
+    // koda's own check after the review: the spec names one mock, and the PRD on the PLAN head dropped it.
+    const github = app.get(GitHubAppClient);
+    const inTransaction: boolean[] = [];
+    vi.spyOn(github, 'mintReadOnlyToken').mockResolvedValue({ token: 'test-read-token', expiresAt: now });
+    const getFile = vi.spyOn(github, 'getFile').mockImplementation(async () => {
+      inTransaction.push(app.get<ITransactionManager>(TRANSACTION_MANAGER).isInTransaction());
+      return { sha: 'blob', size: 2, content: Buffer.from('{}') };
+    });
+    await db.fleetJob.update({ where: { id: review.id }, data: {
+      state: 'COMPLETED', finishedAt: new Date(now.getTime() + 1_000),
+      agentResult: { status: 'completed', output: JSON.stringify({ findings: [], prdEdits: [] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false },
+    } });
+
+    await app.get(FleetFlowTicker).tick(new Date(now.getTime() + 2_000));
+
+    expect(await db.fleetJob.count({ where: { flowId: flow.id, flowStep: 'RUN' } })).toBe(1);
+    expect(getFile).toHaveBeenCalledExactlyOnceWith('test-read-token', 'acme', expect.any(String), `.nax/features/${FEATURE}/prd.json`, SHA);
+    expect(inTransaction).toEqual([false]);
+    expect(await db.fleetFlowFeature.findUniqueOrThrow({ where: { id: flowFeature.id } })).toMatchObject({ mockRefsMissing: [NAMED] });
+    expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ state: 'RUNNING', stopReason: null });
+    getFile.mockRestore();
+    vi.mocked(github.mintReadOnlyToken).mockRestore();
   });
 });

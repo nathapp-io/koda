@@ -28,7 +28,7 @@ const OPEN_ITEMS: FleetJobWorkflowItem[] = [
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'RUNNING', currentStep: 'RULE', prNumber: 12, mockPaths: [], ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'RULE', prNumber: 12, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({

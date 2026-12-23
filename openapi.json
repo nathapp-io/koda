@@ -36335,6 +36335,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "mockRefsMissing": {
+            "description": "Committed mocks the spec names that the PRD no longer does, as found after the latest PRD review",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -36342,7 +36349,8 @@
           "specPath",
           "dependsOn",
           "state",
-          "mockPaths"
+          "mockPaths",
+          "mockRefsMissing"
         ]
       },
       "FleetFlowDto": {

@@ -76,6 +76,7 @@ export class FleetFlowFeatureDto {
   @ApiPropertyOptional({ type: () => [FleetFlowAnswerDto], nullable: true }) declare answers: FleetFlowAnswerDto[] | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare answeredAt: string | null;
   @ApiProperty({ type: [String], description: 'The mock files committed for this feature when the flow was created' }) declare mockPaths: string[];
+  @ApiProperty({ type: [String], description: 'Committed mocks the spec names that the PRD no longer does, as found after the latest PRD review' }) declare mockRefsMissing: string[];
 
   static from(feature: FleetFlowFeatureRecord): FleetFlowFeatureDto {
     return Object.assign(new FleetFlowFeatureDto(), {
@@ -86,6 +87,7 @@ export class FleetFlowFeatureDto {
       answers: feature.answers?.map((answer) => ({ id: answer.id, answer: answer.answer })) ?? null,
       answeredAt: iso(feature.answeredAt ?? null),
       mockPaths: feature.mockPaths,
+      mockRefsMissing: feature.mockRefsMissing,
     });
   }
 }

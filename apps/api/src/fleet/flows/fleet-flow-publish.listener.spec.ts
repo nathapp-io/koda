@@ -23,7 +23,7 @@ function setup(state: FleetFlowRecord['state'] = 'PENDING') {
     costCapUsd: '25', spentUsd: '0', state, approvalMode: state === 'APPROVED' ? 'REQUEST' : null,
     approverId: state === 'APPROVED' ? 'human' : null, approvedAt: state === 'APPROVED' ? new Date(0) : null,
     approvalRequestId: 'old', stopReason: null, uiMockGap: null, uiMockGapAcked: false, endedAt: null, createdAt: new Date(0), updatedAt: new Date(0),
-    features: [{ id: 'feature', flowId: 'F', position: 0, feature: 'flow', specPath: PATH, dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [] }],
+    features: [{ id: 'feature', flowId: 'F', position: 0, feature: 'flow', specPath: PATH, dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [] }],
   };
   const order: string[] = [];
   const flows = createMock<IFleetFlowRepository>();

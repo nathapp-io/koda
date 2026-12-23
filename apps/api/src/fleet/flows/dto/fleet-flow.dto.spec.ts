@@ -33,11 +33,11 @@ const record = (overrides: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   features: [
     {
       id: 'feature-2', flowId: 'flow-1', position: 1, feature: 'flow-b', specPath: '.nax/features/flow-b/spec.md',
-      dependsOn: ['flow-a'], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [],
+      dependsOn: ['flow-a'], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [],
     },
     {
       id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md',
-      dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, mockPaths: [],
+      dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, mockPaths: [], mockRefsMissing: [],
     },
   ],
   ...overrides,
@@ -65,8 +65,8 @@ describe('FleetFlowDto', () => {
       endedAt: null,
       createdAt: CREATED_AT.toISOString(),
       features: [
-        { feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [] },
-        { feature: 'flow-b', specPath: '.nax/features/flow-b/spec.md', dependsOn: ['flow-a'], state: 'PENDING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [] },
+        { feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [], mockRefsMissing: [] },
+        { feature: 'flow-b', specPath: '.nax/features/flow-b/spec.md', dependsOn: ['flow-a'], state: 'PENDING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [], mockRefsMissing: [] },
       ],
       url: '/web/flows/flow-1',
     });
@@ -113,7 +113,7 @@ describe('FleetFlowDto', () => {
 
   const feature = (overrides: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
     id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md',
-    dependsOn: [], state: 'WAITING_ANSWER', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [],
+    dependsOn: [], state: 'WAITING_ANSWER', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [],
     ...overrides,
   });
 
@@ -130,7 +130,7 @@ describe('FleetFlowDto', () => {
       feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', branch: null, dependsOn: [], state: 'WAITING_ANSWER',
       currentStep: 'SPEC_REVIEW', prNumber: null,
       questionsJobId: 'j1', questions: [{ id: '2', question: 'Q1' }], answers: [{ id: '2', answer: 'A1' }],
-      answeredAt: ANSWERED_AT.toISOString(), mockPaths: [],
+      answeredAt: ANSWERED_AT.toISOString(), mockPaths: [], mockRefsMissing: [],
     });
   });
 

@@ -142,6 +142,9 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
       features: { update: features.map((feature) => ({ where: { id: feature.id }, data: { mockPaths: feature.mockPaths } })) },
     } });
   }
+  async updateMockRefsMissing(featureId: string, mockRefsMissing: string[]): Promise<void> {
+    await this.prisma.client.fleetFlowFeature.update({ where: { id: featureId }, data: { mockRefsMissing } });
+  }
   stop(id: string, reason: string, now: Date, detail?: string | null): Promise<FleetFlowRecord> {
     return this.transition(id, FleetFlowState.STOPPED, { state: FleetFlowState.STOPPED, stopReason: reason, stopDetail: detail ?? null, endedAt: now });
   }
