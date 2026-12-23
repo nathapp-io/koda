@@ -3,6 +3,9 @@
  * text is untrusted: it only decides the fixed parenthesis of each path and is never copied into the block.
  */
 
+/** Heads the path lines in the prompt. Not part of the block, so fitting never counts it as a path. */
+export const FLOW_MOCK_FACTS_HEADING = 'Mocks committed on this branch:';
+
 export const FLOW_MOCK_FACTS_INSTRUCTION = 'If the spec names a mock path in a story and the PRD story does not, report it as a fidelity finding and restore the reference in a PRD edit. A committed mock that no spec story names is at most a minor.';
 
 const MAX_PATHS = 20;

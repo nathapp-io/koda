@@ -1294,13 +1294,14 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     it('reads no spec for a flow without a thread', async () => {
       const { h, task } = await prdReview({ entry: 'NAX', threadId: null }, [MOCK], MOCK);
       expect(h.threads.publishedSpecContent).not.toHaveBeenCalled();
-      expect(task).toContain(`- ${MOCK}\n`);
+      expect(task).toContain(`\n\nMocks committed on this branch:\n- ${MOCK}\n\n`);
     });
 
     it('reads no spec for a feature without mocks', async () => {
       const { h, task } = await prdReview({ entry: 'THREAD', threadId: 'thread-1' }, []);
       expect(h.threads.publishedSpecContent).not.toHaveBeenCalled();
       expect(task).not.toContain('/mocks/');
+      expect(task).not.toContain('Mocks committed on this branch:');
     });
   });
 

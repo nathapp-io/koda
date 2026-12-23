@@ -295,6 +295,30 @@ integration('thread publication -> flow respec', () => {
         expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
       });
 
+    it.each([['APPROVED', true], ['PENDING', false]] as const)(
+      'refreshes a %s flow already pinned to the published sha, and changes nothing else', async (state, approved) => {
+        const flow = await create(approved);
+        await acknowledge(flow.id);
+        // The advance service can re-pin an unstarted flow before the publish listener runs.
+        await db.fleetFlow.update({ where: { id: flow.id }, data: { specSha: NEW } });
+        await commitMock();
+        await publishEvent();
+        expect(await record(flow.id)).toEqual({ specSha: NEW, state, uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
+        expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ approvalRequestId: flow.approvalRequestId, approvalMode: flow.approvalMode, approvedAt: flow.approvedAt });
+        // A second delivery finds the record current and writes nothing.
+        await publishEvent();
+        expect(await db.auditEntry.findMany({ where: { key: 'system.flow.respec' } })).toMatchObject([{ actorType: 'SYSTEM', resourceId: flow.id }]);
+        expect(await db.fleetActivity.count({ where: { action: 'flow.respec' } })).toBe(0);
+      });
+
+    it('leaves a RUNNING flow already pinned to the published sha as it started', async () => {
+      const flow = await create(true);
+      await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING', specSha: NEW } });
+      await commitMock();
+      await publishEvent();
+      expect(await record(flow.id)).toEqual({ specSha: NEW, state: 'RUNNING', uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+    });
+
     it('records the gap and drops the paths when the mock is no longer committed', async () => {
       await commitMock();
       const flow = await create();

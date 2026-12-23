@@ -61,7 +61,7 @@ integration('mock facts of a thread flow PRD review (PG)', () => {
 
     const review = await db.fleetJob.findFirstOrThrow({ where: { flowId: flow.id, flowStep: 'PRD_REVIEW' } });
     const { task } = review.agentInput as { task: string };
-    expect(task).toContain(`- ${UNNAMED} (not named in the spec)`);
+    expect(task).toContain(`Mocks committed on this branch:\n- ${UNNAMED} (not named in the spec)`);
     expect(task).toContain(`- ${NAMED} (named in the spec)`);
     expect(task).not.toContain('SPEC-TEXT');
   });

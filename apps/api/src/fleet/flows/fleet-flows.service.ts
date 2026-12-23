@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException, type IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
@@ -216,8 +217,13 @@ export class FleetFlowsService {
       const thread = await this.threads.lockForFlowTransition(target.projectId, event.threadId, target.repoId);
       const flow = await this.flows.lockById(target.id);
       if (!thread || !flow || flow.projectId !== target.projectId || flow.threadId !== event.threadId || flow.repoId !== event.repoId) return;
-      if (event.sha !== thread.publishedSha || event.sha === flow.specSha) return;
+      if (event.sha !== thread.publishedSha) return;
       if (flow.state !== 'PENDING' && flow.state !== 'APPROVED') return;
+      // The advance service may have re-pinned the flow first; only its mock record can still be behind.
+      if (event.sha === flow.specSha) {
+        if (await this.refreshMockRecord(flow, thread)) await this.auditRespec(flow, 'flow mock record refreshed');
+        return;
+      }
 
       // Paths describe only this publication, not any intervening ones. A stale/skipped event
       // (including an earlier line of this same committed batch) may have changed a spec, so
@@ -240,16 +246,22 @@ export class FleetFlowsService {
   /**
    * The missing-mock notice and the mock paths of a flow that is re-pinned before it starts, read as creation reads
    * them. The acknowledgement stands only for the notice it was given to. A removed checkout leaves the record as is.
+   * Writes only a record that differs, and says whether it did.
    */
-  private async refreshMockRecord(flow: FleetFlowRecord, thread: FlowThreadRecord): Promise<void> {
+  private async refreshMockRecord(flow: FleetFlowRecord, thread: FlowThreadRecord): Promise<boolean> {
     const worktree = thread.worktrees.find((row) => row.repoId === flow.repoId && row.removedAt === null);
-    if (!worktree) return;
+    if (!worktree) return false;
     const mocks = await this.worktreeMocks(thread.id, worktree);
-    await this.flows.updateMockRecord(flow.id, {
+    const record = {
       uiMockGap: mocks.gap,
       uiMockGapAcked: mocks.gap !== null && mocks.gap === flow.uiMockGap && flow.uiMockGapAcked,
       features: flow.features.map(({ id, feature }) => ({ id, mockPaths: mockPathsOf(mocks, feature) })),
-    });
+    };
+    const unchanged = record.uiMockGap === flow.uiMockGap && record.uiMockGapAcked === flow.uiMockGapAcked
+      && record.features.every(({ mockPaths }, index) => isDeepStrictEqual(mockPaths, flow.features[index].mockPaths));
+    if (unchanged) return false;
+    await this.flows.updateMockRecord(flow.id, record);
+    return true;
   }
 
   private async worktreeMocks(threadId: string, worktree: ThreadWorktreeRecord): Promise<FlowWorktreeMocks> {
@@ -275,11 +287,14 @@ export class FleetFlowsService {
     return changed;
   }
 
-  private async recordRespec(flow: FleetFlowRecord): Promise<void> {
-    await this.audit.record({
-      key: 'system.flow.respec', resourceType: 'flow', resourceId: flow.id, projectId: flow.projectId,
-      summary: 'flow spec republished',
+  private auditRespec(flow: FleetFlowRecord, summary: string): Promise<unknown> {
+    return this.audit.record({
+      key: 'system.flow.respec', resourceType: 'flow', resourceId: flow.id, projectId: flow.projectId, summary,
     });
+  }
+
+  private async recordRespec(flow: FleetFlowRecord): Promise<void> {
+    await this.auditRespec(flow, 'flow spec republished');
     await this.activity.record({
       actorType: 'SYSTEM', actorId: 'flow', action: 'flow.respec', entityType: 'flow',
       entityId: flow.id, projectId: flow.projectId, payload: { flowId: flow.id, state: flow.state },

@@ -1,5 +1,5 @@
 import { AGENT_TASK_MAX_LENGTH } from '../common/agent-jobs';
-import { fitMockFacts, FLOW_MOCK_FACTS_INSTRUCTION } from './flow-mock-facts';
+import { fitMockFacts, FLOW_MOCK_FACTS_HEADING, FLOW_MOCK_FACTS_INSTRUCTION } from './flow-mock-facts';
 
 export type FlowStep = 'SPEC_REVIEW' | 'PLAN' | 'PRD_REVIEW' | 'RUN' | 'REVIEW' | 'RULE' | 'FIX';
 
@@ -61,12 +61,14 @@ function setReviewInstruction(specPath: string, feature: string, setSpecPaths: r
 }
 
 /**
- * The mock facts and their instruction, within `room` characters: whole lines are dropped to fit, and both are left
- * out when not one path fits.
+ * The headed mock facts and their instruction, within `room` characters: whole lines are dropped to fit, and all of
+ * it is left out when not one path fits.
  */
 function mockSection(facts: string, room: number): string {
-  const fitted = fitMockFacts(facts, room - `\n\n\n\n${FLOW_MOCK_FACTS_INSTRUCTION}`.length);
-  return fitted === '' ? '' : `\n\n${fitted}\n\n${FLOW_MOCK_FACTS_INSTRUCTION}`;
+  const head = `\n\n${FLOW_MOCK_FACTS_HEADING}\n`;
+  const tail = `\n\n${FLOW_MOCK_FACTS_INSTRUCTION}`;
+  const fitted = fitMockFacts(facts, room - head.length - tail.length);
+  return fitted === '' ? '' : `${head}${fitted}${tail}`;
 }
 
 export function buildReviewTask(
