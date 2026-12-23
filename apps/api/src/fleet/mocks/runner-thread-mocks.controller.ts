@@ -45,6 +45,11 @@ export class RunnerThreadMocksController {
     @Res() reply: BinaryReply,
   ) {
     const result = await this.mocks.readForRunner(runner.id, jobId, leaseEpoch, mockId, version);
-    return reply.type('application/octet-stream').header('X-Content-Type-Options', 'nosniff').send(result);
+    return reply
+      .type('application/octet-stream')
+      // A fixed name: the runner names the file in the repository itself.
+      .header('Content-Disposition', 'attachment; filename="mock.html"')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(result);
   }
 }

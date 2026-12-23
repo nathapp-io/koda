@@ -24,7 +24,7 @@ function setup(job: Partial<typeof JOB> | null = {}, mock: Partial<Record<keyof 
   return { read, body, jobRow, jobs, rows, mocks, fence };
 }
 
-const notFound = { response: { code: 404 }, prefix: 'threads.imageNotFound' };
+const notFound = { response: { code: 404 }, prefix: 'mocks.notFound' };
 
 describe('RunnerThreadMocksService.readForRunner', () => {
   it('answers the bytes of the approved version to the lease holder', async () => {
@@ -37,48 +37,20 @@ describe('RunnerThreadMocksService.readForRunner', () => {
     expect(fence.abandon).not.toHaveBeenCalled();
   });
 
-  it('serves an ASSIGNED job too', async () => {
-    const { read, body } = setup({ state: 'ASSIGNED' });
+  // The refusals themselves are covered once, in sync/read-fenced-thread-job.spec.ts; these two prove the wiring.
+  it('answers 404 with the mock key for a job that is not a thread job', async () => {
+    const { read, mocks } = setup({ command: 'RUN' });
 
-    await expect(read()).resolves.toBe(body);
-  });
-
-  it.each([
-    ['a missing job', null],
-    ['a job that is not a thread job', { command: 'RUN' }],
-  ])('answers 404 for %s', async (_name, job) => {
-    const { read, mocks } = setup(job);
-
-    await expect(read()).rejects.toMatchObject({ status: 404 });
+    await expect(read()).rejects.toMatchObject(notFound);
     expect(mocks.readContent).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, '', ' ', 'x', '1.5', '-1'])('answers 409 for the lease epoch %j without abandoning', async (leaseEpoch) => {
-    const { read, fence, mocks } = setup();
+  it('looks up no mock for a stale lease, and queues the abandon', async () => {
+    const { read, fence, jobRow, rows } = setup();
 
-    await expect(read({ leaseEpoch })).rejects.toMatchObject({ status: 409 });
-    expect(fence.abandon).not.toHaveBeenCalled();
-    expect(mocks.readContent).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['another runner', { runnerId: 'runner-2' }, 'runner-2', 3],
-    ['a stale lease epoch', { leaseEpoch: '2' }, 'runner-1', 2],
-  ])('answers 409 to %s and queues the abandon', async (_name, over, runnerId, epoch) => {
-    const { read, fence, jobRow, rows, mocks } = setup();
-
-    await expect(read(over)).rejects.toMatchObject({ status: 409 });
-    expect(fence.abandon).toHaveBeenCalledWith(runnerId, jobRow, epoch);
+    await expect(read({ leaseEpoch: '2' })).rejects.toMatchObject({ prefix: 'fleet.jobState' });
+    expect(fence.abandon).toHaveBeenCalledWith('runner-1', jobRow, 2);
     expect(rows.findById).not.toHaveBeenCalled();
-    expect(mocks.readContent).not.toHaveBeenCalled();
-  });
-
-  it('answers 409 for a terminal job', async () => {
-    const { read, rows, mocks } = setup({ state: 'COMPLETED' });
-
-    await expect(read()).rejects.toMatchObject({ status: 409 });
-    expect(rows.findById).not.toHaveBeenCalled();
-    expect(mocks.readContent).not.toHaveBeenCalled();
   });
 
   it.each([

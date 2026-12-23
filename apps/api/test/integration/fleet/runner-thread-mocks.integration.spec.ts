@@ -80,6 +80,7 @@ describeIntegration('runner thread mock read (PG, mock-publish)', () => {
     expect(sha256(body)).toBe(stored.sha256);
     expect(response.headers['content-type']).toBe('application/octet-stream');
     expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['content-disposition']).toBe('attachment; filename="mock.html"');
   };
 
   beforeAll(async () => {
@@ -129,7 +130,10 @@ describeIntegration('runner thread mock read (PG, mock-publish)', () => {
 
     const response = await read(second.jobId, first.mockId).expect(404);
 
-    expect(response.body.message).toContain('Image not found');
+    const missing = await read(second.jobId, 'missing-mock').expect(404);
+
+    expect(response.body.message).toContain('Mock not found');
+    expect(missing.body.message).toBe(response.body.message);
   });
 
   it('an archived mock and a malformed version answer 404', async () => {
@@ -139,6 +143,13 @@ describeIntegration('runner thread mock read (PG, mock-publish)', () => {
     await prisma.mock.update({ where: { id: mockId }, data: { status: 'ARCHIVED' } });
 
     await read(jobId, mockId).expect(404);
+  });
+
+  it('an approved version whose bytes have expired answers 410', async () => {
+    const { jobId, mockId } = await createJobWithMock();
+    await prisma.mockVersion.updateMany({ where: { mockId, version: 1 }, data: { expiredAt: new Date() } });
+
+    await read(jobId, mockId).expect(410);
   });
 
   it('another runner and a stale lease answer 409', async () => {
