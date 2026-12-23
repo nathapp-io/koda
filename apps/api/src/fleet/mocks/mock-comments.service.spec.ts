@@ -243,6 +243,17 @@ describe('MockCommentsService', () => {
     await expect(add()).resolves.toBeDefined();
   });
 
+  it('refuses a person the edit and delete of a reply the assistant wrote for them', async () => {
+    const parent = await add();
+    const assistant = { type: 'ASSISTANT', id: KL.id } as const;
+    const written = await svc.create(assistant, 'project-1', 'mock-1', { version: 1, body: 'Done', parentId: parent.id });
+
+    expect(written.author).toEqual(assistant);
+    expect(await refusal(svc.edit(KL, 'project-1', written.id, 'mine now')))
+      .toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+    expect(await refusal(svc.remove(KL, 'project-1', written.id))).toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+  });
+
   it('lets only the author edit; sets editedAt; refuses a deleted comment', async () => {
     const parent = await add();
     await add('reply', { parentId: parent.id }, MEI);
@@ -483,6 +494,19 @@ describe('MockCommentsService', () => {
 
       await svc.create(AGENT, 'project-1', 'mock-1', { version: 1, body: 'Which blue?', parentId: id });
 
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it('keeps a sent comment sent when the assistant replies to it, resolves it or reopens it for a person', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+      const assistant = { type: 'ASSISTANT', id: MEI.id } as const;
+
+      await svc.create(assistant, 'project-1', 'mock-1', { version: 1, body: 'Done', parentId: id });
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+
+      await svc.setResolved(assistant, 'project-1', id, true);
+      await svc.setResolved(assistant, 'project-1', id, false);
       expect(marks(id)).toEqual([true, 'message-1', null, 0]);
     });
 

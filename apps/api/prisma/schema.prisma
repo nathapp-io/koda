@@ -1980,7 +1980,7 @@ model MockComment {
   mockId         String
   version        Int
   parentId       String?
-  authorType     String    // USER | AGENT
+  authorType     String    // USER | AGENT | ASSISTANT
   authorId       String
   body           String    @db.Text
   anchor         Json?

@@ -53,8 +53,11 @@ export class ResolveMockCommentDto {
 }
 
 export class MockCommentPrincipalDto {
-  @ApiProperty({ enum: ['USER', 'AGENT'] })
-  type: 'USER' | 'AGENT';
+  @ApiProperty({
+    enum: ['USER', 'AGENT', 'ASSISTANT'],
+    description: "ASSISTANT is a thread's assistant acting for a person: the id and name are that person's",
+  })
+  type: 'USER' | 'AGENT' | 'ASSISTANT';
   @ApiProperty()
   id: string;
   @ApiProperty({ description: 'Display name; "Unknown" when the user or agent no longer exists' })

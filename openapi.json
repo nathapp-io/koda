@@ -34774,9 +34774,11 @@
           "type": {
             "enum": [
               "USER",
-              "AGENT"
+              "AGENT",
+              "ASSISTANT"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "ASSISTANT is a thread's assistant acting for a person: the id and name are that person's"
           },
           "id": {
             "type": "string"

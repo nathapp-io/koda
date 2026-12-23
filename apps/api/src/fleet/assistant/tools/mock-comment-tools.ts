@@ -1,15 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
+import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
 import { MockException } from '../../mocks/mock.exception';
 import { anchorLabel, MOCK_COMMENT_LIMITS } from '../../mocks/mock-comment-rules';
-import { MockCommentsService, type CommentView } from '../../mocks/mock-comments.service';
+import { MockCommentsService, type CommentActor, type CommentView } from '../../mocks/mock-comments.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { fenceData, maskSecrets } from '../assistant-tool-safety';
 import { KODA_LIST_MOCK_COMMENTS, KODA_REPLY_MOCK_COMMENT } from '../koda-mock-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
-import { actorOf, callRef } from './mock-tools';
+import { callRef } from './mock-tools';
 import { asRecord } from './tool-input';
 
 /** The descriptor's bound on `mockId` and `commentId`. */
@@ -56,7 +57,7 @@ export class MockCommentTools implements OnModuleInit {
   /** Replies, resolves, or both: the reply first, so a comment is never resolved without the answer given for it. */
   private async answerComment(ctx: ToolContext, { commentId, body, resolve }: ReplyInput): Promise<string> {
     const { projectId } = callRef(ctx);
-    const actor = actorOf(ctx);
+    const actor = commentActorOf(ctx);
     const markResolved = () => answer(() => this.comments.setResolved(actor, projectId, commentId, true));
     if (body === undefined) {
       await markResolved();
@@ -85,6 +86,11 @@ export class MockCommentTools implements OnModuleInit {
     this.logger.error('resolving a mock comment after its reply failed', error instanceof Error ? error.stack : String(error));
     return 'unexpected error';
   }
+}
+
+/** A thread's tool call carries its requester's identity, so under a person it is the assistant that writes. */
+function commentActorOf({ actor }: ToolContext): CommentActor {
+  return { type: isAgentPrincipal(actor) ? 'AGENT' : 'ASSISTANT', id: actor.id };
 }
 
 /** Runs one service call, turning its refusals into the ones the executor answers as data. */

@@ -12,6 +12,7 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
+import { AssistantToolExecutor } from '../../../src/fleet/assistant/assistant-tool.executor';
 import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
 import { MocksService } from '../../../src/fleet/mocks/mocks.service';
 import { ThreadEventBus } from '../../../src/live/thread-event-bus';
@@ -468,6 +469,24 @@ describeIntegration('mock comment routes (PG)', () => {
         expect(again.messageId).not.toBe(first.messageId);
         expect(await contentOf(again.messageId)).toBe(await contentOf(first.messageId));
         expect(await messages()).toHaveLength(2);
+      });
+
+      it("records the reply tool's answer in a person's turn as the assistant's, and keeps the comment sent", async () => {
+        const comment = await add();
+        const first = await sendOk();
+        const { jobId } = await prisma.chatMessage.findUniqueOrThrow({ where: { id: first.messageId } });
+
+        const answered = await app.get(AssistantToolExecutor, { strict: false }).execute({
+          jobId: jobId as string, toolCallId: `reply-${++calls}`, name: 'koda_reply_mock_comment',
+          input: { commentId: comment.id, body: 'Done', resolve: true },
+        });
+
+        expect(answered.isError).toBe(false);
+        const [read] = await list();
+        const author = { type: 'ASSISTANT', id: world.ids.dev, name: expect.any(String) };
+        expect(read).toMatchObject({ sentAt: expect.any(String), resolvedBy: author });
+        expect(read.replies).toEqual([expect.objectContaining({ body: 'Done', author })]);
+        expect(await marks(comment.id)).toEqual([true, first.messageId, 0]);
       });
 
       it("keeps a comment sent on an agent's reply, and returns it to unsent on a person's", async () => {

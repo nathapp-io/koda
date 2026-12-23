@@ -61,6 +61,10 @@ Changed while building feature 2; all are Claude's calls. Sections 5.1, 5.2 and 
   An agent's reply or resolve never does this. Section 5.5 has the rules.
 - **A send can wait for approval.** When the sender's message needs approval, the comments show as waiting
   and become sent when the message is delivered.
+- **The assistant is its own author type.** `authorType` and `resolvedByType` can be `ASSISTANT`, the thread's
+  assistant acting for a person; the id is that person's. A thread tool call runs with the requester's
+  identity, so without it the assistant's reply would be shown as the person's and would return the comment to
+  unsent.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -192,7 +196,7 @@ A second choice, Claude's call: **how the agent hands the HTML over.**
 | `id`, `mockId` | |
 | `versionId` | the version it was written on |
 | `parentId` | nullable; a reply points at a top-level comment (one level of replies) |
-| `authorType`, `authorId` | USER or AGENT |
+| `authorType`, `authorId` | USER, AGENT or ASSISTANT (the thread's assistant acting for a person; the id is that person's) |
 | `body` | 1..4000 chars, plain text, shown as written (no Markdown); invisible and direction-control characters are removed on save |
 | `anchor` | Json, nullable (a comment about the whole mock has none); section 5.5 |
 | `resolvedAt`, `resolvedByType`, `resolvedById` | top-level comments only |

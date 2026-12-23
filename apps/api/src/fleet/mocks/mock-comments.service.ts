@@ -15,16 +15,19 @@ import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
 import { MocksService, type Actor } from './mocks.service';
 
+/** Who writes or resolves a comment. `ASSISTANT` is a thread's assistant, and its id is the person it acted for. */
+export type CommentActor = Actor | { type: 'ASSISTANT'; id: string };
+
 export type CommentView = {
   id: string;
   mockId: string;
   version: number;
   parentId: string | null;
-  author: Actor;
+  author: CommentActor;
   body: string;
   anchor: MockAnchor | null;
   resolvedAt: Date | null;
-  resolvedBy: Actor | null;
+  resolvedBy: CommentActor | null;
   sentAt: Date | null;
   /** A held send carries the comment and its message does not exist yet. */
   pendingSend: boolean;
@@ -82,7 +85,7 @@ export class MockCommentsService {
     );
   }
 
-  async create(actor: Actor, projectId: string, mockId: string, input: NewCommentInput): Promise<CommentView> {
+  async create(actor: CommentActor, projectId: string, mockId: string, input: NewCommentInput): Promise<CommentView> {
     const { row, threadId } = await this.audit.audited(
       async () => {
         const mock = await this.mockRows.lockById(mockId);
@@ -112,7 +115,7 @@ export class MockCommentsService {
     return toView(row);
   }
 
-  async edit(actor: Actor, projectId: string, commentId: string, body: string): Promise<CommentView> {
+  async edit(actor: CommentActor, projectId: string, commentId: string, body: string): Promise<CommentView> {
     const { view, threadId } = await this.audit.audited(
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
@@ -130,7 +133,7 @@ export class MockCommentsService {
   }
 
   /** Soft: the row stays, and so do its replies. */
-  async remove(actor: Actor, projectId: string, commentId: string): Promise<void> {
+  async remove(actor: CommentActor, projectId: string, commentId: string): Promise<void> {
     const { threadId } = await this.audit.audited(
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
@@ -144,7 +147,7 @@ export class MockCommentsService {
   }
 
   /** Changes nothing when the comment is already as asked, so the first resolver stays recorded. */
-  async setResolved(actor: Actor, projectId: string, commentId: string, resolved: boolean): Promise<CommentView> {
+  async setResolved(actor: CommentActor, projectId: string, commentId: string, resolved: boolean): Promise<CommentView> {
     const { view, threadId, changed } = await this.audit.audited(
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
@@ -266,7 +269,7 @@ function checkedBody(raw: unknown): string {
   return body;
 }
 
-function assertAuthor(actor: Actor, comment: MockCommentRecord): void {
+function assertAuthor(actor: CommentActor, comment: MockCommentRecord): void {
   if (comment.authorType !== actor.type || comment.authorId !== actor.id) {
     throw new MockException(403, 'mocks.commentNotYours');
   }
@@ -288,11 +291,11 @@ function toView(row: MockCommentRecord, replies: CommentView[] = []): CommentVie
     mockId: row.mockId,
     version: row.version,
     parentId: row.parentId,
-    author: { type: row.authorType as Actor['type'], id: row.authorId },
+    author: { type: row.authorType as CommentActor['type'], id: row.authorId },
     body: deleted ? '' : row.body,
     anchor: deleted ? null : row.anchor,
     resolvedAt: row.resolvedAt,
-    resolvedBy: row.resolvedById === null ? null : { type: row.resolvedByType as Actor['type'], id: row.resolvedById },
+    resolvedBy: row.resolvedById === null ? null : { type: row.resolvedByType as CommentActor['type'], id: row.resolvedById },
     sentAt: row.sentAt,
     pendingSend: row.pendingSendId !== null && row.sentAt === null,
     createdAt: row.createdAt,

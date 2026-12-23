@@ -4,9 +4,9 @@ import type { Readable } from 'node:stream';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import type { MockCommentDto, MockCommentPrincipalDto } from './dto/mock-comment.dto';
 import type { MockDto } from './dto/mock.dto';
-import { MockCommentsService, type CommentCounts, type CommentView } from './mock-comments.service';
+import { MockCommentsService, type CommentActor, type CommentCounts, type CommentView } from './mock-comments.service';
 import { MockException } from './mock.exception';
-import { MocksService, type Actor, type MockSummary, type VersionSummary } from './mocks.service';
+import { MocksService, type MockSummary, type VersionSummary } from './mocks.service';
 
 /** A version path parameter: digits only, and a positive 32-bit integer once read. */
 const VERSION_PATH = /^[1-9][0-9]{0,9}$/;
@@ -110,7 +110,7 @@ function toDto({ versions, ...mock }: MockWithVersions, counts: CommentCounts | 
 }
 
 function toCommentDto(view: CommentView, names: ReadonlyMap<string, string>): MockCommentDto {
-  const named = ({ type, id }: Actor): MockCommentPrincipalDto => ({ type, id, name: names.get(id) ?? UNKNOWN_NAME });
+  const named = ({ type, id }: CommentActor): MockCommentPrincipalDto => ({ type, id, name: names.get(id) ?? UNKNOWN_NAME });
   return {
     ...view,
     author: named(view.author),

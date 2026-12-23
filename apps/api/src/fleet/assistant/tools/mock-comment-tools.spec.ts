@@ -464,7 +464,7 @@ describe('mock comment tools', () => {
   });
 
   describe('koda_reply_mock_comment', () => {
-    it('replies on the comment\'s mock at its version, as the caller', async () => {
+    it('replies on the comment\'s mock at its version, as the agent whose turn it is', async () => {
       const s = setup({ actor: { actorType: 'agent', id: 'a1' } as ToolContext['actor'], threadId: 'another-thread' });
       s.service.locate.mockResolvedValue({ mockId: 'm7', version: 3 });
       s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
@@ -495,6 +495,20 @@ describe('mock comment tools', () => {
     });
   });
 
+  describe('koda_reply_mock_comment author', () => {
+    it.each([
+      ['user', 'ASSISTANT'],
+      ['agent', 'AGENT'],
+    ] as const)('records a %s turn as %s, for the reply and for the resolve', async (actorType, type) => {
+      const s = setup({ actor: { actorType, id: 'x1' } as ToolContext['actor'] });
+      s.service.locate.mockResolvedValue({ mockId: 'm1', version: 1 });
+      s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
+      await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done', resolve: true });
+      expect(s.service.create).toHaveBeenCalledWith({ type, id: 'x1' }, 'p1', 'm1', { version: 1, body: 'done', parentId: 'c1' });
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type, id: 'x1' }, 'p1', 'c1', true);
+    });
+  });
+
   describe('koda_reply_mock_comment with resolve', () => {
     function ready(over: Partial<ToolContext> = {}) {
       const s = setup(over);
@@ -509,7 +523,7 @@ describe('mock comment tools', () => {
     it('resolves alone as the caller, adds no reply and answers the same line each time', async () => {
       const s = ready();
       for (let i = 0; i < 2; i += 1) expect(await call(s, { resolve: true })).toBe('comment c1: resolved');
-      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'p1', 'c1', true);
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, 'p1', 'c1', true);
       expect(s.service.create).not.toHaveBeenCalled();
       expect(s.service.locate).not.toHaveBeenCalled();
     });
