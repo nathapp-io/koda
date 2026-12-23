@@ -15,8 +15,8 @@ describe('uiMockGapOf', () => {
 
   it('words each gap as the notice table does', () => {
     expect(UI_MOCK_GAP_SENTENCE).toEqual({
-      changes: 'This spec changes UI and has no approved mock.',
-      undeclared: 'This spec does not say whether it changes UI, and has no approved mock.',
+      changes: 'This spec changes UI, and no approved mock is committed with it.',
+      undeclared: 'This spec does not say whether it changes UI, and no approved mock is committed with it.',
     });
   });
 });

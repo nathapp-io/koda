@@ -50,13 +50,23 @@ function onAnswered(pending?: boolean): void { emit('answered', pending) }
     </div>
     <div v-if="feature.mockPaths?.length" class="space-y-1 text-sm">
       <p class="text-muted-foreground">{{ t('fleet.flows.mocks.committed') }}</p>
-      <ul class="space-y-1">
+      <ul
+        class="max-h-40 space-y-1 overflow-y-auto"
+        tabindex="0"
+        :aria-label="t('fleet.flows.mocks.committed')"
+        data-testid="flow-feature-mocks"
+      >
         <li v-for="path in feature.mockPaths" :key="path" data-testid="flow-feature-mock" class="break-all font-mono text-xs">{{ path }}</li>
       </ul>
     </div>
     <div v-if="feature.mockRefsMissing?.length" class="space-y-1 text-sm">
       <p>{{ t('fleet.flows.mocks.refsMissing') }}</p>
-      <ul class="space-y-1">
+      <ul
+        class="max-h-40 space-y-1 overflow-y-auto"
+        tabindex="0"
+        :aria-label="t('fleet.flows.mocks.refsMissing')"
+        data-testid="flow-feature-mocks-missing"
+      >
         <li v-for="path in feature.mockRefsMissing" :key="path" data-testid="flow-feature-mock-missing" class="break-all font-mono text-xs">{{ path }}</li>
       </ul>
     </div>

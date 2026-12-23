@@ -37,6 +37,11 @@ const prErrorDetail = computed(() => props.worktree.lastWrite?.kind === 'publish
 /** worktree-cleanup US-009: a removed row names why it went; an absent reason reads as the idle-TTL removal. */
 const removedNotice = computed(() => t(`fleet.threads.worktrees.removed.${props.worktree.removedReason === 'pr_done' ? 'prDone' : 'idle'}`))
 const refusalNotice = computed(() => specRefusalNotice(props.worktree))
+/** mock-flow-checks: what the latest spec draft says about UI; nothing for a missing line or a newer value. */
+const uiImpact = computed(() => {
+  const value = props.worktree.latestSpecUiImpact
+  return value === 'changes' || value === 'none' ? value : null
+})
 /** Branch fix B5: the draft banner's Discard, offered to a creator when the stale banner is not already showing one. */
 const draftDiscardOpen = ref(false)
 /** mock-publish: a mock-only change is not a draft, so the banner and its discard dialog name the mock. */
@@ -58,6 +63,7 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       <span class="font-medium" data-testid="thread-worktree-repo">{{ repoLabel }}</span>
       <code class="rounded bg-muted px-1.5 py-0.5 text-xs" data-testid="thread-worktree-branch">{{ t('fleet.threads.worktrees.branch', { feature: props.worktree.feature }) }}</code>
       <span class="text-xs text-muted-foreground" data-testid="thread-worktree-written">{{ t('fleet.threads.worktrees.writtenFiles', { count: props.worktree.writtenPaths.length }) }}</span>
+      <span v-if="uiImpact" class="rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground" data-testid="thread-worktree-ui-impact">{{ t(`fleet.threads.worktrees.uiImpact.${uiImpact}`) }}</span>
       <!-- worktree-cleanup US-009: a removed worktree says why it went and offers nothing to act on. -->
       <span v-if="worktreeRemoved(props.worktree)" role="status" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
       <span v-if="refusalNotice" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-spec-refused">{{ t(refusalNotice.key, refusalNotice.params ?? {}) }}</span>

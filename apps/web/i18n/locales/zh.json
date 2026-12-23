@@ -1831,6 +1831,7 @@
         "explain": "未选择仓库时，原型会发布到该线程中规格声明改动界面的所有仓库；若没有任何仓库声明，则发布到全部仓库。",
         "removal": "不再接收此原型的仓库，会在该仓库下次发布时删除原型文件。",
         "gone": "此原型原先指定的仓库在该线程中已不再打开。",
+        "lost": "你选择的某个仓库在该线程中已不再打开。请检查列表后重新保存。",
         "publishedTo": "发布到：{names}"
       },
       "manage": {
@@ -1887,8 +1888,10 @@
       "mocks": {
         "committed": "随规格提交的原型",
         "refsMissing": "规格中提到、但 PRD 未列出的原型：",
-        "startedWithout": "启动时没有已批准的原型：{reason}。",
-        "startedWithoutAcked": "启动时没有已批准的原型：{reason}（启动时已确认）。",
+        "startedWithout": "启动时没有已提交的已批准原型：{reason}。",
+        "startedWithoutAcked": "启动时没有已提交的已批准原型：{reason}（启动时已确认）。",
+        "willStartWithout": "启动时将没有已提交的已批准原型：{reason}。",
+        "willStartWithoutAcked": "启动时将没有已提交的已批准原型：{reason}（启动时已确认）。",
         "reason": {
           "changes": "规格更改了界面",
           "undeclared": "规格未说明是否更改界面"
@@ -2596,6 +2599,10 @@
         "title": "工作树",
         "branch": "feat/{feature}",
         "writtenFiles": "已写入 {count} 个文件",
+        "uiImpact": {
+          "changes": "界面：有改动",
+          "none": "界面：无改动"
+        },
         "draft": {
           "title": "草稿尚未发布",
           "body": "此工作树中有尚未发布的更改。归档线程会丢弃这些更改。",
@@ -2677,8 +2684,8 @@
       },
       "bar": {
         "mockGap": {
-          "changes": "此规格更改了界面，但没有已批准的原型。",
-          "undeclared": "此规格未说明是否更改界面，且没有已批准的原型。",
+          "changes": "此规格更改了界面，但没有随之提交的已批准原型。",
+          "undeclared": "此规格未说明是否更改界面，且没有随之提交的已批准原型。",
           "hint": "请先发布已批准的原型，或直接在没有原型的情况下启动。",
           "startAnyway": "仍然启动"
         },

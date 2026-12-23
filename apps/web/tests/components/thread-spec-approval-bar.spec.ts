@@ -840,8 +840,8 @@ describe('mock-publish: the approval bar and the mocks', () => {
 })
 
 describe('mock-flow-checks: the approval bar and a spec with no mock', () => {
-  const CHANGES = 'This spec changes UI and has no approved mock.'
-  const UNDECLARED = 'This spec does not say whether it changes UI, and has no approved mock.'
+  const CHANGES = 'This spec changes UI, and no approved mock is committed with it.'
+  const UNDECLARED = 'This spec does not say whether it changes UI, and no approved mock is committed with it.'
   const HINT = 'Publish an approved mock first, or start without one.'
   const PATH = '/projects/proj/threads/th/flow-bundles'
   const one = (app: { one: (selector: string) => FakeNode | undefined }, id: string) => app.one(`[data-testid="${id}"]`)

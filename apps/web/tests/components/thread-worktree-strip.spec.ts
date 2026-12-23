@@ -565,3 +565,21 @@ describe('mock-publish: the worktree row publishes a mock-only change', () => {
     m.app.unmount()
   })
 })
+
+describe('mock-flow-checks: the UI impact chip of a row', () => {
+  const chips = (latestSpecUiImpact: unknown): string[] => {
+    const { app } = mountStrip({ thread: thread({ worktrees: [worktree({ latestSpecUiImpact: latestSpecUiImpact as 'none' | null })] }) })
+    const texts = app.find('[data-testid="thread-worktree-ui-impact"]').map(node => app.textOf(node))
+    app.unmount()
+    return texts
+  }
+
+  test.each([['changes', 'UI: changes'], ['none', 'UI: none']])('shows %s as text', (value, text) => {
+    expect(chips(value)).toEqual([text])
+  })
+
+  test.each([['nothing is set', null], ['an older answer lacks the field', undefined], ['the value is newer than the page', 'maybe']])(
+    'shows no chip when %s', (_name, value) => {
+      expect(chips(value)).toEqual([])
+    })
+})

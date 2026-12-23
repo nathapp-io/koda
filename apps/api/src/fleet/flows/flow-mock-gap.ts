@@ -9,8 +9,8 @@ export type UiMockGap = 'changes' | 'undeclared';
 
 /** The notice for each gap, as `koda_start_flow` words it. */
 export const UI_MOCK_GAP_SENTENCE: Record<UiMockGap, string> = {
-  changes: 'This spec changes UI and has no approved mock.',
-  undeclared: 'This spec does not say whether it changes UI, and has no approved mock.',
+  changes: 'This spec changes UI, and no approved mock is committed with it.',
+  undeclared: 'This spec does not say whether it changes UI, and no approved mock is committed with it.',
 };
 
 /** `uiImpact` is the published spec's; null when it has no `UI impact:` line. */

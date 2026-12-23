@@ -37,8 +37,8 @@ describe('mock-flow-checks: the single-flow start of a spec with no mock', () =>
   const label = (app: ReturnType<typeof mount>) => app.textOf(app.one('[data-testid="flow-start-submit"]') as never)
 
   test.each([
-    ['changes', 'This spec changes UI and has no approved mock.'],
-    ['undeclared', 'This spec does not say whether it changes UI, and has no approved mock.'],
+    ['changes', 'This spec changes UI, and no approved mock is committed with it.'],
+    ['undeclared', 'This spec does not say whether it changes UI, and no approved mock is committed with it.'],
   ])('a %s gap says so, offers Start anyway and emits the acknowledgement', async (uiMockGap, sentence) => {
     const app = mount(gapThread(uiMockGap))
     expect(gapText(app)).toBe(sentence)

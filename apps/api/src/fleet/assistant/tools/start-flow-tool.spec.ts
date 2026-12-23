@@ -634,8 +634,8 @@ describe('koda_start_flow mock notice (mock-flow-checks)', () => {
       }),
     ],
   });
-  const APP = 'acme/app: This spec changes UI and has no approved mock.';
-  const LIB = 'acme/lib: This spec does not say whether it changes UI, and has no approved mock.';
+  const APP = 'acme/app: This spec changes UI, and no approved mock is committed with it.';
+  const LIB = 'acme/lib: This spec does not say whether it changes UI, and no approved mock is committed with it.';
 
   it('adds one sentence per repository with a gap to the card', async () => {
     const { tool, context } = harness({ thread: gapThread() });

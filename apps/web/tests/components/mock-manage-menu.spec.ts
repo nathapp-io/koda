@@ -302,6 +302,9 @@ describe('MockManageMenu: target repositories', () => {
   }
   const state = (app: Mounted): unknown[] =>
     ['mock-targets-default', 'mock-target-r1', 'mock-target-r2'].map(id => isChecked(app, id))
+  const state3 = (app: Mounted): unknown[] =>
+    ['mock-targets-default', 'mock-target-r1', 'mock-target-r3'].map(id => isChecked(app, id))
+  const LOST = 'A repository you chose is no longer open in the thread. Check the list and save again.'
 
   test.each([
     ['one live worktree', { repos: [API] }],
@@ -483,9 +486,51 @@ describe('MockManageMenu: target repositories', () => {
     expect(maybe(app, 'mock-target-r2')).toBeUndefined()
     expect([isChecked(app, 'mock-target-r1'), isChecked(app, 'mock-target-r3')]).toEqual([true, false])
     expect(app.textOf(byTestId(app, 'mock-targets-error'))).toBe('A target must be a repository this thread is working in')
+    expect(app.textOf(byTestId(app, 'mock-targets-lost'))).toBe(LOST)
+
+    await toggle(app, 'r3', true)
+    await save(app)
+    expect(put).toHaveBeenLastCalledWith(`${PATH}/targets`, { repoIds: ['r1', 'r3'] })
+  })
+
+  test.each([
+    ['a repository box', async (app: Mounted) => { await toggle(app, 'r3', true) }],
+    ['the default, although it is already chosen', async (app: Mounted) => {
+      (byTestId(app, 'mock-targets-default').props.onClick as () => void)()
+      await flush()
+    }],
+  ])('saves nothing after a chosen repository closed, until the person clicks %s', async (_name, choice) => {
+    const THIRD = { repoId: 'r3', name: 'acme/cli' }
+    const { app, put, reloadRepos } = mountMenu({ repos: [API, WEB, THIRD] })
+    put.mockRejectedValueOnce(new ApiError(400, 'A target must be a repository this thread is working in', undefined, 400))
+    reloadRepos.mockImplementationOnce(async () => { app.setProps({ repos: [API, THIRD] }) })
+    await select(app, 'mock-targets')
+    await toggle(app, 'r2', true)
+    await save(app)
+    expect(state3(app)).toEqual([true, false, false])
+    expect(app.textOf(byTestId(app, 'mock-targets-lost'))).toBe(LOST)
+    expect(byTestId(app, 'mock-targets-save').props.disabled).toBe(true)
 
     await save(app)
-    expect(put).toHaveBeenLastCalledWith(`${PATH}/targets`, { repoIds: ['r1'] })
+    expect(put).toHaveBeenCalledTimes(1)
+
+    await choice(app)
+    expect(maybe(app, 'mock-targets-lost')).toBeUndefined()
+    expect(byTestId(app, 'mock-targets-save').props.disabled).toBe(false)
+    await save(app)
+    expect(put).toHaveBeenCalledTimes(2)
+  })
+
+  test('says nothing when the repository that closed was not chosen', async () => {
+    const { app } = mountMenu({ repos: [API, WEB, { repoId: 'r3', name: 'acme/cli' }] })
+    await select(app, 'mock-targets')
+    await toggle(app, 'r1', true)
+
+    app.setProps({ repos: [API, WEB] })
+    await flush()
+
+    expect(maybe(app, 'mock-targets-lost')).toBeUndefined()
+    expect(byTestId(app, 'mock-targets-save').props.disabled).toBe(false)
   })
 
   test('does not read the repositories again after a save that was not refused as a bad target', async () => {

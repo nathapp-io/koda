@@ -77,6 +77,20 @@ describe('mock-flow-checks: the mocks of a feature', () => {
     m.unmount()
   })
 
+  test('scrolls a long list inside its own box, reachable by keyboard and named', () => {
+    const paths = Array.from({ length: 200 }, (_, index) => `a/${index}.html`)
+    const m = mountSection({ feature: { ...feature, mockPaths: paths, mockRefsMissing: paths } }, true)
+    for (const [id, label] of [['flow-feature-mocks', COMMITTED], ['flow-feature-mocks-missing', MISSING]]) {
+      const list = m.one(`[data-testid="${id}"]`)
+      expect(list?.props.tabindex).toBe('0')
+      expect(list?.props['aria-label']).toBe(label)
+      expect(String(list?.props.class)).toContain('max-h-40')
+      expect(String(list?.props.class)).toContain('overflow-y-auto')
+    }
+    expect(m.find('[data-testid="flow-feature-mock"]')).toHaveLength(200)
+    m.unmount()
+  })
+
   test.each([
     ['empty lists', { mockPaths: [], mockRefsMissing: [] }],
     ['an older answer without the lists', { mockPaths: undefined, mockRefsMissing: undefined }],
