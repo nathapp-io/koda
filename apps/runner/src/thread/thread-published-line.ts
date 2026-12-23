@@ -6,7 +6,9 @@ import { THREAD_PR_LIMITS, THREAD_PUBLICATION_LIMITS, THREAD_STREAM_LIMITS, type
  * feature ref: the event writer's own size guard runs after the commit, and can only report
  * `publish_failed` for a commit that already exists.
  */
-export function publishedLineFits(paths: readonly string[], ignored: readonly string[], pr?: ThreadPublishedPr, repoId?: string): boolean {
+export function publishedLineFits(
+  paths: readonly string[], ignored: readonly string[], pr?: ThreadPublishedPr, repoId?: string, mocks?: boolean,
+): boolean {
   const { maxPaths, maxPathChars } = THREAD_PUBLICATION_LIMITS;
   if (paths.length > maxPaths || ignored.length > maxPaths ||
     [...paths, ...ignored].some((path) => path.length < 1 || path.length > maxPathChars)) return false;
@@ -27,6 +29,8 @@ export function publishedLineFits(paths: readonly string[], ignored: readonly st
     specSha256: 'f'.repeat(64),
     ...(pr === undefined ? {} : { pr }),
     ...(repoId === undefined ? {} : { repoId }),
+    // mock-publish: a sent set is echoed on the line, with the longest skip reason reserved.
+    ...(mocks === true ? { mockSetSha256: 'f'.repeat(64), mockSkip: 'checksum_mismatch' } : {}),
   };
   return Buffer.byteLength(`${JSON.stringify(worstCase)}\n`, 'utf8') <= THREAD_STREAM_LIMITS.lineMaxBytes;
 }

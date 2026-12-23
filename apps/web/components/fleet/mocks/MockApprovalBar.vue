@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useMockApproval } from '~/composables/useMockApproval'
+import { apiPath } from '~/lib/api-path'
 import { inboxHref } from '~/lib/approval-requests'
 import type { MockDto } from '~/lib/mock-types'
 
@@ -49,7 +50,12 @@ watch(
 const asking = ref(false)
 /** From the click until the mock has been read again, and while a request made here is held. */
 const locked = computed(() => asking.value || busy.value || heldRequestId.value !== null)
-const visible = computed(() =>
+/** An approval was changed from this page: the repository has it only after the thread is published. */
+const changedHere = ref(false)
+const publishHint = computed(() =>
+  changedHere.value && props.mock.status !== 'ARCHIVED' && !props.mock.threadArchived)
+const threadHref = computed(() => apiPath`/${props.slug}/threads/${props.mock.threadId}`)
+const visible = computed(() => publishHint.value ||
   approvedLabel.value !== null || approvable.value !== null || heldRequestId.value !== null || error.value !== null)
 
 type FocusableRef = { $el?: { focus?: () => void } } | null
@@ -65,7 +71,9 @@ const ask = async (options: Parameters<typeof confirm>[0], change: () => Promise
   } finally {
     asking.value = false
   }
-  if (changed) await focusAction()
+  if (!changed) return
+  changedHere.value = true
+  await focusAction()
 }
 
 const focusAction = async (): Promise<void> => {
@@ -125,6 +133,15 @@ const onWithdraw = async (): Promise<void> => {
     <Button v-if="canWithdraw" ref="withdrawButton" type="button" variant="outline" size="sm" data-testid="mock-withdraw" :disabled="locked" @click="onWithdraw">
       {{ t('fleet.mocks.approval.withdraw') }}
     </Button>
+    <!-- Always mounted, like the approval status above, so that the hint is announced. -->
+    <div role="status" data-testid="mock-publish-status" :class="publishHint ? 'w-full text-muted-foreground' : 'sr-only'">
+      <p v-if="publishHint" data-testid="mock-publish-hint">
+        {{ t('fleet.mocks.approval.publishHint') }}
+        <NuxtLink :to="threadHref" data-testid="mock-publish-hint-link" class="text-link underline">
+          {{ t('fleet.mocks.approval.publishHintLink') }}
+        </NuxtLink>
+      </p>
+    </div>
     <p v-if="heldHref" role="status" class="w-full text-muted-foreground" data-testid="mock-approval-held">
       {{ t('fleet.mocks.approval.held') }}
       <NuxtLink :to="heldHref" data-testid="mock-approval-pending-link" class="text-link underline">

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { Mock as MockRow, MockVersion as MockVersionRow, Prisma, PrismaClient } from '../../generated/prisma/client';
+import { readApprovedMocks } from './approved-mocks.queries';
 import type {
+  ApprovedMock,
   MockApproval,
   MockListFilter,
   MockListRow,
@@ -73,6 +75,11 @@ export class PrismaMockRepository implements MockRepository {
       include: { mock: { select: { slug: true } } },
     });
     return row === null ? null : { mockId: row.mockId, slug: row.mock.slug, version: row.version, bytes: row.bytes };
+  }
+
+  async listApproved(threadId: string): Promise<ApprovedMock[]> {
+    const rows = await readApprovedMocks(this.db, [threadId]);
+    return rows.map(({ id, slug, version, sha256, bytes }) => ({ id, slug, version, sha256, bytes }));
   }
 
   async findVersion(mockId: string, version: number): Promise<MockVersionRecord | null> {

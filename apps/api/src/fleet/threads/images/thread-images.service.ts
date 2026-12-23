@@ -12,11 +12,9 @@ import { ARTIFACT_STORE, ArtifactStore } from '../../artifacts/artifact-store';
 import { CHAT_IMAGE_REPOSITORY, ChatImageRepository } from './chat-image.repository';
 import { imageDimensions, sniffImage, type ImageMime } from './image-sniff';
 import { ThreadImageException } from './thread-image.exception';
-import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
-import { FleetJobState } from '../../../common/enums';
 import { FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../../jobs/domain/fleet-job.domain';
 import { FenceService } from '../../sync/fence.service';
-import { isThreadKind } from '../../common/thread-jobs';
+import { readFencedThreadJob } from '../../sync/read-fenced-thread-job';
 
 /** The scope an upload belongs to: a project's id, or null for a workspace upload. */
 export interface ThreadImageScope {
@@ -89,33 +87,13 @@ export class ThreadImagesService {
 
   /** Read only an image attached to the fenced THREAD job's conversation. */
   async readForRunner(runnerId: string, jobId: string, leaseEpochRaw: string | undefined, imageId: string): Promise<Readable> {
-    const outcome = await this.txManager.run(async () => {
-      const job = await this.jobs.lockById(jobId);
-      if (!job || !isThreadKind(job.command)) return { kind: 'missing' as const };
-
-      const leaseEpoch = Number(leaseEpochRaw);
-      if (leaseEpochRaw === undefined || leaseEpochRaw.trim() === '' || !Number.isInteger(leaseEpoch) || leaseEpoch < 0) {
-        return { kind: 'invalid-lease' as const };
-      }
-      if (!this.fence.holds(job, runnerId, leaseEpoch)) {
-        await this.fence.abandon(runnerId, job, leaseEpoch);
-        return { kind: 'fenced' as const };
-      }
-      if (job.state !== FleetJobState.ASSIGNED && job.state !== FleetJobState.RUNNING) {
-        return { kind: 'state' as const, state: job.state };
-      }
-      const image = await this.images.findAttachedForJob(jobId, imageId);
-      if (!image) return { kind: 'image-missing' as const };
-      if (image.expiredAt !== null) return { kind: 'expired' as const };
-      return { kind: 'ok' as const, storageKey: image.storageKey };
-    });
-
-    if (outcome.kind === 'missing' || outcome.kind === 'image-missing') throw new NotFoundAppException({}, 'threads.imageNotFound');
-    if (outcome.kind === 'invalid-lease') throw new ConflictAppException({}, 'fleet.jobState');
-    if (outcome.kind === 'fenced') throw new ConflictAppException({}, 'fleet.jobState');
-    if (outcome.kind === 'state') throw new ConflictAppException({ state: outcome.state }, 'fleet.jobState');
-    if (outcome.kind === 'expired') throw new ThreadImageException(410, 'threads.imageExpired');
-    return this.getOrExpired(outcome.storageKey);
+    const image = await readFencedThreadJob(
+      { txManager: this.txManager, jobs: this.jobs, fence: this.fence },
+      { runnerId, jobId, leaseEpochRaw, notFound: () => new NotFoundAppException({}, 'threads.imageNotFound') },
+      () => this.images.findAttachedForJob(jobId, imageId),
+    );
+    if (image.expiredAt !== null) throw new ThreadImageException(410, 'threads.imageExpired');
+    return this.getOrExpired(image.storageKey);
   }
 
   /**

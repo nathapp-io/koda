@@ -12,7 +12,7 @@ import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
  * Plan or Run. Each row owns its checkout's state and posts its own repository; the strip only forwards what the row
  * emitted, so the page's handlers stay the single place that calls the controller.
  */
-const props = defineProps<{ thread: ThreadDetailDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string; flowStatus?: ThreadFlowStatus | null }>()
+const props = defineProps<{ thread: ThreadDetailDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string; flowStatus?: ThreadFlowStatus | null; barRepoIds?: readonly string[] }>()
 const emit = defineEmits<{
   (event: 'publish', payload: { repoId: string; openPr: boolean }): void
   (event: 'discard', payload: { repoId: string }): void
@@ -41,6 +41,7 @@ const capped = computed(() => worktrees.value.length >= 2)
       :is-creator="props.isCreator"
       :slug="props.slug"
       :flow-status="props.flowStatus"
+      :listed-in-bar="props.barRepoIds?.includes(worktree.repoId) ?? false"
       @publish="emit('publish', $event)"
       @discard="emit('discard', $event)"
       @plan="emit('plan', $event)"

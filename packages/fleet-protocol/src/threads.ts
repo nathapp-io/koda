@@ -1,4 +1,6 @@
 /** Fleet S5a §1, §3: chat thread job kind, command types and wire payloads. The API mirrors the runtime values in apps/api/src/fleet/common/thread-jobs.ts. */
+import type { ThreadMockSet, ThreadMockSkipReason } from './thread-mocks';
+
 export const THREAD_JOB_KIND = 'THREAD' as const;
 
 export function isThreadKind(command: string): command is typeof THREAD_JOB_KIND {
@@ -217,7 +219,9 @@ export type ThreadPublishedPr =
   | { url: string; number: number; created: boolean }
   | { error: ThreadPrError; detail?: string };
 
-export type ThreadPublishPayload = { repoId?: string } | { repoId?: string; openPr: true; prBody: string };
+export type ThreadPublishPayload =
+  | { repoId?: string; mocks?: ThreadMockSet }
+  | { repoId?: string; openPr: true; prBody: string; mocks?: ThreadMockSet };
 
 export const THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 } as const;
 
@@ -230,6 +234,8 @@ export interface ThreadAssign {
   openPr?: true;
   /** PR description, present with openPr. */
   prBody?: string;
+  /** mock-publish: the approved mocks a PUBLISH writes; only for a runner advertising `threadMocks`. */
+  mocks?: ThreadMockSet;
   /** Fleet S5b 1a-R1: `REPO`, `PROJECT` or `WORKSPACE`; absent means `REPO` (older API). `WORKSPACE`: a personal
    *  thread, no checkout, no project repositories. */
   kind?: ChatThreadKind;
@@ -362,6 +368,14 @@ export const THREAD_MCP_CATALOG_LIMITS = {
 } as const;
 export const THREAD_INPUT_EXPANDED_LIMITS = { maxMentions: 50, refMaxChars: 1200, noteMaxChars: 300 } as const;
 
+/**
+ * What a publish did with the mocks. `mockSetSha256` echoes the digest of the set the runner was sent; `mockSkip` is
+ * beside it only when the runner did not commit that set. Both absent: no set was sent.
+ */
+export type ThreadPublishedMocks =
+  | { mockSetSha256: string; mockSkip?: ThreadMockSkipReason }
+  | { mockSetSha256?: never; mockSkip?: never };
+
 /** Lines the runner writes itself; other stream lines are nax-agent SessionEvents. */
 export type ThreadRunnerLine =
   | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true; staleRepoIds?: string[] }
@@ -377,7 +391,7 @@ export type ThreadRunnerLine =
   | { type: 'steer_result'; at: string; messageId: string; applied: boolean }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
   | { type: 'write_doc'; at: string; path: string; bytes: number; repoId?: string }
-  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string; pr?: ThreadPublishedPr; repoId?: string }
+  | ({ type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string; pr?: ThreadPublishedPr; repoId?: string } & ThreadPublishedMocks)
   | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason; repoId?: string }
   | ThreadMcpStatusLine
   | ThreadMcpCatalogLine

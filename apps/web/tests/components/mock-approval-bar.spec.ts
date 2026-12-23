@@ -311,3 +311,67 @@ describe('MockApprovalBar', () => {
     expect(readFileSync(barFile, 'utf8')).not.toMatch(/v-html|innerHTML/)
   })
 })
+
+describe('MockApprovalBar: the publish hint', () => {
+  const HINT = 'mock-publish-hint'
+
+  test('is absent for an approval made before this page was opened', () => {
+    const { app } = mountBar({ mock: approved(2) })
+    expect(maybe(app, HINT)).toBeUndefined()
+  })
+
+  test('follows an approval made here, with a link to the thread and no publish action', async () => {
+    const { app } = mountBar()
+    await click(byTestId(app, 'mock-approve'))
+    expect(app.textOf(byTestId(app, HINT))).toContain('Publish the thread to commit this to the repository.')
+    expect(byTestId(app, 'mock-publish-hint-link').props.to).toBe('/web/threads/th1')
+  })
+
+  test('follows a withdrawal made here', async () => {
+    const { app } = mountBar({ mock: approved(2) })
+    await click(byTestId(app, 'mock-withdraw'))
+    expect(maybe(app, HINT)).toBeDefined()
+  })
+
+  test.each([
+    ['the confirm is refused', { agree: false }],
+    ['the thread is archived', { mock: mockDto({ threadArchived: true }) }],
+  ])('is absent when %s', async (_name, setup: Setup) => {
+    const { app } = mountBar(setup)
+    await click(byTestId(app, 'mock-approve'))
+    expect(maybe(app, HINT)).toBeUndefined()
+  })
+
+  test('is absent while the request is held, and after a refusal', async () => {
+    const held = mountBar()
+    held.put.mockResolvedValueOnce({ id: 'req7', permissionKey: 'mock.approve', status: 'pending' })
+    await click(byTestId(held.app, 'mock-approve'))
+    expect(maybe(held.app, HINT)).toBeUndefined()
+    held.app.unmount()
+
+    const refused = mountBar()
+    refused.put.mockRejectedValueOnce(new Error('Mock version expired'))
+    await click(byTestId(refused.app, 'mock-approve'))
+    expect(maybe(refused.app, HINT)).toBeUndefined()
+  })
+
+  test('appears inside a status region that was already on the page, so that it is announced', async () => {
+    const { app } = mountBar()
+    const region = byTestId(app, 'mock-publish-status')
+    expect(region.props.role).toBe('status')
+    expect(app.textOf(region)).toBe('')
+
+    await click(byTestId(app, 'mock-approve'))
+
+    expect(byTestId(app, 'mock-publish-status')).toBe(region)
+    expect(app.textOf(region)).toContain('Publish the thread to commit this to the repository.')
+  })
+
+  test('goes once the mock is archived', async () => {
+    const { app } = mountBar()
+    await click(byTestId(app, 'mock-approve'))
+    app.setProps({ mock: approved(2, { status: 'ARCHIVED' }) })
+    await flush()
+    expect(maybe(app, HINT)).toBeUndefined()
+  })
+})

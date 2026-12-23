@@ -3,6 +3,7 @@ import type {
   ConfigEditPayload, DoneWorktree, EnrollRequest, EnrollResponse, RunnerIdentity, SyncRequest, SyncResponse, ThreadOpenWorktreeResponse,
   ThreadSpecRefusalReportResponse, ThreadSpecRefusedReason, ThreadSpecVersionUploadResponse,
 } from '@nathapp/fleet-protocol';
+import { THREAD_MOCK_LIMITS } from '@nathapp/fleet-protocol';
 import type { PutLogAnswer, PutLogArgs, PutLogOutcome } from '../logs/types';
 import { errorMessage } from '../errors';
 
@@ -36,6 +37,7 @@ const LOG_PUT_TIMEOUT_MS = 60_000;
 /** S5b §1: a proxied koda tool call that has not answered in 30 s is over; the proxy reports it as unavailable. */
 const KODA_TOOL_TIMEOUT_MS = 30_000;
 const THREAD_IMAGE_TIMEOUT_MS = 30_000;
+const THREAD_MOCK_TIMEOUT_MS = 30_000;
 /** US-012: opening a worktree is one API transaction (a row, an audit record); 30 s is a backstop, like the tool call. */
 const OPEN_WORKTREE_TIMEOUT_MS = 30_000;
 /** US-004: one spec upload is one API transaction writing a row, so it gets the open-worktree backstop too. */
@@ -138,6 +140,32 @@ export class ServerClient {
       throw new ServerError(response.status, body || response.statusText, body || null);
     }
     return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /**
+   * mock-publish: the approved version of one thread mock, fenced like the image read. The body is read in pieces and
+   * dropped once it passes the mock size limit, so an over-long answer is never buffered.
+   */
+  async getThreadMock(args: { jobId: string; leaseEpoch: number; mockId: string; version: number; signal?: AbortSignal }): Promise<Uint8Array> {
+    const path = `/fleet/runner/jobs/${encodeURIComponent(args.jobId)}/thread-mocks/${encodeURIComponent(args.mockId)}/versions/${args.version}`;
+    const url = `${this.url(path)}?leaseEpoch=${args.leaseEpoch}`;
+    const response = await this.send(url, { method: 'GET', headers: this.bearer() }, THREAD_MOCK_TIMEOUT_MS, args.signal);
+    if (response.status !== 200) {
+      const body = await response.text().catch(() => '');
+      throw new ServerError(response.status, body || response.statusText, body || null);
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body?.getReader();
+    for (let read = await reader?.read(); read !== undefined && !read.done; read = await reader?.read()) {
+      size += read.value.byteLength;
+      if (size > THREAD_MOCK_LIMITS.maxFileBytes) {
+        await reader?.cancel().catch(() => undefined);
+        throw new ServerError(response.status, `mock body is over ${THREAD_MOCK_LIMITS.maxFileBytes} bytes`, null);
+      }
+      chunks.push(read.value);
+    }
+    return new Uint8Array(Buffer.concat(chunks));
   }
 
   /** Revalidate a retained offer; old APIs and transport failures must fail closed at the prune caller. */

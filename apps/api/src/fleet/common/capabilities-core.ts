@@ -259,7 +259,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropReporter): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadSteer, workspaceThreads, worktreeCleanup, botReview, botFix, botRulings, providerVault, agentsRun, builtinExplore } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadMocks, threadSteer, workspaceThreads, worktreeCleanup, botReview, botFix, botRulings, providerVault, agentsRun, builtinExplore } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -301,6 +301,8 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
   if (threadMcpOAuth !== undefined && threadMcpOAuth !== true) fail('threadMcpOAuth');
   // thread-publish-pr: strict capability flag; absent on runners without thread PR publishing support.
   if (threadPublishPr !== undefined && threadPublishPr !== true) fail('threadPublishPr');
+  // mock-publish: strict capability flag; absent on runners that cannot write a publish's mocks.
+  if (threadMocks !== undefined && threadMocks !== true) fail('threadMocks');
   // thread-steer: strict capability flag; absent on runners that cannot hand a text to the running turn.
   if (threadSteer !== undefined && threadSteer !== true) fail('threadSteer');
   // Fleet PR review: strict capability flag, absent on older runners.
@@ -352,6 +354,7 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(threadMcpComposer === true ? { threadMcpComposer: true as const } : {}),
     ...(threadMcpOAuth === true ? { threadMcpOAuth: true as const } : {}),
     ...(threadPublishPr === true ? { threadPublishPr: true as const } : {}),
+    ...(threadMocks === true ? { threadMocks: true as const } : {}),
     ...(threadSteer === true ? { threadSteer: true as const } : {}),
     ...(workspaceThreads === true ? { workspaceThreads: true as const } : {}),
     // worktree-cleanup US-003: the runner prunes done and idle thread worktrees and reports its housekeeping.

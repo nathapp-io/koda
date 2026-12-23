@@ -19069,6 +19069,80 @@
         ]
       }
     },
+    "/api/fleet/runner/jobs/{jobId}/thread-mocks/{mockId}/versions/{version}": {
+      "get": {
+        "operationId": "RunnerThreadMocksController_read",
+        "parameters": [
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "leaseEpoch",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mock bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Runner-only route; runner.mock.read is required"
+          },
+          "404": {
+            "description": "Job is missing or not a THREAD job, or this is not the approved version of an active mock of the job thread"
+          },
+          "409": {
+            "description": "Stale lease, another runner holds the job, or job is not ASSIGNED/RUNNING"
+          },
+          "410": {
+            "description": "Mock version has expired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the approved version of a thread mock for the current runner lease holder",
+        "tags": [
+          "fleet-runner"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",
@@ -31729,7 +31803,16 @@
           },
           "unpublished": {
             "type": "boolean",
-            "description": "Whether the checkout holds work the owner has not published: a live worktree with written paths, or whose newest draft differs from the published spec (worktree-cleanup US-004)"
+            "description": "Whether the checkout holds work the owner has not published: a live worktree with written paths, whose newest draft differs from the published spec (worktree-cleanup US-004), or whose mocks are ahead"
+          },
+          "mocksAhead": {
+            "type": "boolean",
+            "description": "Whether the thread's approved mocks differ from what this live worktree last published or skipped"
+          },
+          "mockSkipReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the last publish left the mocks out; null unless the skipped set is still the current one"
           },
           "removedAt": {
             "type": "string",
@@ -31777,6 +31860,8 @@
           "prReviewError",
           "specRefusal",
           "unpublished",
+          "mocksAhead",
+          "mockSkipReason",
           "removedAt",
           "removedReason",
           "createdAt",

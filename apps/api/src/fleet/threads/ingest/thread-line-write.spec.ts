@@ -170,3 +170,33 @@ describe('parseThreadLine published specSha256 (US-003)', () => {
     });
   });
 });
+
+describe('parseThreadLine published mock fields (mock-publish)', () => {
+  const digest = 'e'.repeat(64);
+  const parse = (fields: Record<string, unknown>) =>
+    parseThreadLine(JSON.stringify({ type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: true, ...fields }));
+  const bare = { type: 'published', sha: SHA40, paths: [], ignored: [], specPresent: true };
+
+  it('keeps the digest of the set the runner wrote', () => {
+    expect(parse({ mockSetSha256: digest })).toEqual({ ...bare, mockSetSha256: digest });
+  });
+
+  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed', 'too_many_paths', 'write_failed'])(
+    'keeps the skip reason %s beside the digest of the set it was for', (mockSkip) => {
+      expect(parse({ mockSetSha256: digest, mockSkip })).toEqual({ ...bare, mockSetSha256: digest, mockSkip });
+    });
+
+  it.each([
+    ['a reason without a digest', { mockSkip: 'fetch_failed' }],
+    ['a short digest', { mockSetSha256: 'e'.repeat(63) }],
+    ['an uppercase digest', { mockSetSha256: 'E'.repeat(64) }],
+    ['a null digest', { mockSetSha256: null }],
+    ['an unknown reason', { mockSetSha256: digest, mockSkip: 'because' }],
+    ['a reason that is not a string', { mockSetSha256: digest, mockSkip: 1 }],
+    ['an inherited property as a reason', { mockSetSha256: digest, mockSkip: 'toString' }],
+    ['a null reason', { mockSetSha256: digest, mockSkip: null }],
+    ['a malformed digest beside a reason', { mockSetSha256: 'x', mockSkip: 'fetch_failed' }],
+  ])('keeps the line and neither field for %s', (_name, fields) => {
+    expect(parse(fields)).toEqual(bare);
+  });
+});

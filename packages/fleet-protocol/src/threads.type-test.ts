@@ -7,6 +7,8 @@ import type {
   RunnerCapabilities,
   ThreadAnswerPayload,
   ThreadAssign,
+  ThreadMockSet,
+  ThreadMockSkipReason,
   ThreadOpenWorktreeRefusal,
   ThreadOpenWorktreeRequest,
   ThreadOpenWorktreeResponse,
@@ -131,7 +133,7 @@ type WorktreeStrings = Expect<Equal<ThreadWorktreeAssign[keyof Pick<ThreadWorktr
 type WorktreeForge = Expect<Equal<Pick<ThreadWorktreeAssign, 'provider' | 'host'>, { provider?: 'github' | 'gitlab'; host?: string }>>;
 type AssignWorktrees = Expect<Equal<ThreadAssign['worktrees'], ThreadWorktreeAssign[] | undefined>>;
 type AssignTargetRepoId = Expect<Equal<ThreadAssign['targetRepoId'], string | undefined>>;
-type PublishPayload = Expect<Equal<ThreadPublishPayload, { repoId?: string } | { repoId?: string; openPr: true; prBody: string }>>;
+type PublishPayload = Expect<Equal<ThreadPublishPayload, { repoId?: string; mocks?: ThreadMockSet } | { repoId?: string; openPr: true; prBody: string; mocks?: ThreadMockSet }>>;
 type Refusal = Expect<Equal<ThreadOpenWorktreeRefusal, 'thread_not_project' | 'repo_unknown' | 'repo_not_fetchable' | 'feature_invalid' | 'baseRef_invalid' | 'forbidden' | 'worktree_exists' | 'feature_taken' | 'worktree_limit'>>;
 type WorktreeLimit = Expect<Equal<typeof THREAD_LIMITS['maxWorktrees'], 100>>;
 type ThreadLimits = Expect<Equal<typeof THREAD_LIMITS, {
@@ -167,3 +169,20 @@ const writeLines: ThreadRunnerLine[] = [
 ];
 const capabilities: RunnerCapabilities = { nax: { version: '1', protocols: ['native'] }, sandbox: { available: true, probedAt: '' }, profiles: {}, credentials: [], tools: { git: true, gh: true, glab: true }, executors: ['host'], threadWorktrees: true };
 void [capabilities, worktreeAssign, worktreeResponse, unknownWorktreeRefusal, writeLines];
+
+// ---- mock-publish: the mocks a thread publish carries ----
+
+export type MockPublishContracts = [
+  Expect<Equal<ThreadAssign['mocks'], ThreadMockSet | undefined>>,
+  Expect<Equal<ThreadPublishPayload['mocks'], ThreadMockSet | undefined>>,
+  Expect<Equal<RunnerCapabilities['threadMocks'], true | undefined>>,
+  Expect<Equal<ThreadMockSkipReason, 'unsupported' | 'fetch_failed' | 'checksum_mismatch' | 'unsafe_path' | 'not_committed' | 'too_many_paths' | 'write_failed'>>,
+];
+
+type PublishedLine = Extract<ThreadRunnerLine, { type: 'published' }>;
+const publishedBase = { type: 'published', at: '', sha: '', paths: [], ignored: [], specPresent: false } satisfies PublishedLine;
+export const publishedWithMocks: PublishedLine = { ...publishedBase, mockSetSha256: 'a' };
+export const publishedSkippingMocks: PublishedLine = { ...publishedBase, mockSetSha256: 'a', mockSkip: 'unsupported' };
+export const publishedWithoutMocks: PublishedLine = publishedBase;
+// @ts-expect-error -- a skip names the set it was for
+export const publishedSkippingNoSet: PublishedLine = { ...publishedBase, mockSkip: 'unsupported' };

@@ -1,6 +1,7 @@
 import type { Prisma } from '../../../generated/prisma/client';
 import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { WorktreeRemovalReason } from '../../common/protocol';
+import { mocksAhead } from '../../mocks/mock-set';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
 
 /**
@@ -63,9 +64,20 @@ export interface ThreadWorktreeRecord {
   removedReason: WorktreeRemovalReason | null;
   /**
    * worktree-cleanup US-004: the checkout holds work the owner has not published — a live row with written paths,
-   * or a live row whose newest draft hash differs from the published spec hash. A removed row never counts.
+   * a live row whose newest draft hash differs from the published spec hash, or (mock-publish) one whose mocks are
+   * ahead. A removed row never counts.
    */
   unpublished: boolean;
+  /**
+   * mock-publish: the thread's approved mocks differ from what this live checkout last published or skipped. False
+   * where the thread's set was not read (runner and ingest reads, which never answer a person).
+   */
+  mocksAhead: boolean;
+  /**
+   * mock-publish: why the last publish left the current mock set out; null once the set changes, or when that set is
+   * already the published one.
+   */
+  mockSkipReason: string | null;
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;
   updatedAt: Date;
@@ -94,6 +106,10 @@ export interface ThreadWorktreeRow {
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
   publishedSpecSha256: string | null;
+  /** mock-publish: the mock set the last publish wrote, and the set a publish left out and why. */
+  publishedMockSetSha256: string | null;
+  mockSkipReason: string | null;
+  mockSkipSetSha256: string | null;
   prState: string | null;
   removedAt: Date | null;
   /** The column is a plain string; `mapThreadWorktree` narrows it to the two reasons this API writes. */
@@ -107,39 +123,44 @@ export interface ThreadWorktreeRow {
 }
 
 /**
- * worktree-cleanup US-005: the columns the unpublished-work rule reads — a stored row, or the same four fields read
+ * worktree-cleanup US-005: the columns the unpublished-work rule reads — a stored row, or the same fields read
  * on their own by the archive check, which never loads the whole worktree list.
  */
 export type WorktreeUnpublishedFields = Pick<
   ThreadWorktreeRow,
-  'writtenPaths' | 'latestSpecSha256' | 'publishedSpecSha256' | 'removedAt'
+  'writtenPaths' | 'latestSpecSha256' | 'publishedSpecSha256' | 'removedAt' | 'publishedMockSetSha256' | 'mockSkipSetSha256'
 >;
 
 /**
  * worktree-cleanup US-005: the archive warning's rule (rule 2). A checkout holds *unpublished work* when it is still
  * live and the owner has written into it (`writtenPaths` is not empty) or its newest uploaded draft is not the
- * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`). A removed row is history and
- * never counts, so archiving a thread whose worktrees the runner already cleaned up is never refused.
+ * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`), or (mock-publish) the thread's
+ * mock set is ahead of it. A removed row is history and never counts, so archiving a thread whose worktrees the
+ * runner already cleaned up is never refused.
  *
- * The grouping is the rule itself: `removedAt is null AND (written paths OR a non-null differing latest hash)`.
+ * The grouping is the rule itself: `removedAt is null AND (written paths OR a non-null differing latest hash OR mocks
+ * ahead)`. `currentMockSet` is the digest of the thread's mock set, or null where it was not read.
  */
-export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields): boolean {
+export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields, currentMockSet: string | null): boolean {
   if ((row.removedAt ?? null) !== null) return false;
   const writtenPaths = row.writtenPaths ?? [];
   const latestSpecSha256 = row.latestSpecSha256 ?? null;
   const publishedSpecSha256 = row.publishedSpecSha256 ?? null;
-  return writtenPaths.length > 0 || (latestSpecSha256 !== null && latestSpecSha256 !== publishedSpecSha256);
+  return writtenPaths.length > 0
+    || (latestSpecSha256 !== null && latestSpecSha256 !== publishedSpecSha256)
+    || (currentMockSet !== null && mocksAhead(currentMockSet, row));
 }
 
 /**
  * One stored worktree as the API answers it. Synchronous by design: every thread read loads its worktrees in the
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
-export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord {
+export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string | null): ThreadWorktreeRecord {
   const {
     repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason,
     specRefusalReason: storedSpecRefusalReason, specRefusalBytes: storedSpecRefusalBytes,
-    specRefusedAt: storedSpecRefusedAt, ...rest
+    specRefusedAt: storedSpecRefusedAt,
+    publishedMockSetSha256, mockSkipReason, mockSkipSetSha256, ...rest
   } = row;
   const removedAt = storedRemovedAt ?? null;
   const removedReason: WorktreeRemovalReason | null =
@@ -162,7 +183,13 @@ export function mapThreadWorktree(row: ThreadWorktreeRow): ThreadWorktreeRecord 
     // worktree-cleanup US-004: the persistence instant as an ISO string; null while the checkout is live.
     removedAt: removedAt === null ? null : removedAt.toISOString(),
     // Unpublished work: the same rule the archive route refuses on (US-005).
-    unpublished: worktreeHasUnpublishedWork({ ...row, removedAt }),
+    unpublished: worktreeHasUnpublishedWork({ ...row, removedAt }, currentMockSet),
+    mocksAhead: removedAt === null && currentMockSet !== null
+      && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256 }),
+    // A skip counts only while the current set was skipped and is still not the published one.
+    mockSkipReason: removedAt === null && currentMockSet !== null && mockSkipSetSha256 === currentMockSet
+      && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256: null })
+      ? mockSkipReason : null,
   };
 }
 

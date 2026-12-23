@@ -1,4 +1,4 @@
-import { THREAD_PR_LIMITS, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
+import { THREAD_PR_LIMITS, parseThreadMockSet, type ThreadMockSet, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import { runThreadPrStep, type ThreadPrRepo } from './thread-publish-pr';
 import type { ThreadPublishInput, ThreadPublishResult } from './thread-job-run';
@@ -31,6 +31,8 @@ export interface ThreadPublishRequest {
   readonly reservePr: boolean;
   /** The command's validated PR body; present exactly when the request asked for a PR. */
   readonly prBody?: string;
+  /** mock-publish: the command's validated mock set; absent when it sent none. */
+  readonly mocks?: ThreadMockSet;
   readonly target: ThreadPublishTarget;
 }
 
@@ -146,15 +148,20 @@ export class ThreadLivePublish {
   }
 }
 
-/** The `THREAD_PUBLISH` payload: `{}`, optional `repoId`, and optionally `openPr: true` with a body of 1..maxBodyChars. */
-function readPublishRequest(payload: unknown): { reservePr: boolean; prBody?: string; repoId?: string } | null {
+/**
+ * The `THREAD_PUBLISH` payload: `{}`, optional `repoId` and `mocks`, and optionally `openPr: true` with a body of
+ * 1..maxBodyChars.
+ */
+function readPublishRequest(payload: unknown): { reservePr: boolean; prBody?: string; repoId?: string; mocks?: ThreadMockSet } | null {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
   const value = payload as Record<string, unknown>;
   const keys = Object.keys(value);
-  if (keys.some((key) => !['repoId', 'openPr', 'prBody'].includes(key))) return null;
-  const { repoId, openPr, prBody } = value;
+  if (keys.some((key) => !['repoId', 'openPr', 'prBody', 'mocks'].includes(key))) return null;
+  const { repoId, openPr, prBody, mocks } = value;
   if (repoId !== undefined && (typeof repoId !== 'string' || repoId.length === 0)) return null;
-  const named = repoId === undefined ? {} : { repoId };
+  const set = mocks === undefined ? undefined : parseThreadMockSet(mocks);
+  if (set === null) return null;
+  const named = { ...(repoId === undefined ? {} : { repoId }), ...(set === undefined ? {} : { mocks: set }) };
   if (!keys.includes('openPr') && !keys.includes('prBody')) return { reservePr: false, ...named };
   if (openPr !== true || typeof prBody !== 'string' || prBody.length < 1 || prBody.length > THREAD_PR_LIMITS.maxBodyChars) return null;
   return { reservePr: true, prBody, ...named };

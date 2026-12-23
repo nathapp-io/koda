@@ -301,6 +301,8 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         threadMcpComposer: true,
         threadMcpOAuth: true,
         threadPublishPr: true,
+        // mock-publish: this runner writes a thread's approved mocks into the worktree on PUBLISH.
+        threadMocks: true,
         threadSteer: true,
         // US-004: this runner uploads each worktree's drafted spec to the API, so a thread may show the draft.
         threadSpecVersions: true,

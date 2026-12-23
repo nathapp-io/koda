@@ -54,6 +54,8 @@ function fixture(action: 'SESSION' | 'PUBLISH' | 'DISCARD', runners: PlacementRu
     findActiveLoads: vi.fn(async () => []),
     findQueuedPage: vi.fn(async () => [{ id: 'j1', queuedAt: NOW }]),
     findThreadAssign: vi.fn(async () => threadAssign(action)),
+    findPublishMockSource: vi.fn(async () => null),
+    recordTurnMockSet: vi.fn(async () => undefined),
     createCommand: vi.fn(async () => {
       expect(currentBookkeepingReason()).toBe('fleet.placement');
       return {};

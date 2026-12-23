@@ -1819,7 +1819,9 @@
         "withdrawTitle": "Withdraw the approval of v{n}?",
         "withdrawBody": "No version of this mock will be approved.",
         "held": "Waiting for approval. Nothing changes until the request is approved.",
-        "dismissHeld": "Dismiss"
+        "dismissHeld": "Dismiss",
+        "publishHint": "Publish the thread to commit this to the repository.",
+        "publishHintLink": "Open the thread"
       },
       "manage": {
         "menu": "Manage",
@@ -2403,7 +2405,8 @@
         "moveConfirm": "Move thread",
         "movePendingApproval": "The move waits for approval request {id}.",
         "actionPendingApproval": "The action waits for approval request {id}.",
-        "confirm": "Confirm"
+        "confirm": "Confirm",
+        "unpublishedMock": "An approved mock is not published"
       },
       "question": {
         "placeholder": "Answer the question…",
@@ -2581,6 +2584,11 @@
         "removed": {
           "prDone": "Removed: feature done",
           "idle": "Removed: idle 14 days"
+        },
+        "mockDraft": {
+          "title": "Mock not published",
+          "body": "An approved mock has not been published to this repository. It cannot be published once the thread is archived.",
+          "discardBody": "Discard the unpublished changes in this worktree? The mock stays approved and unpublished."
         }
       },
       "kodaTools": {
@@ -2645,6 +2653,20 @@
           "reviewer": "Reviewer model",
           "supervisor": "Supervisor model",
           "rolesRequired": "Enter a reviewer model and a supervisor model."
+        }
+      },
+      "bar": {
+        "publishAgain": "Publish again",
+        "mocksAhead": "An approved mock has changed since the last publish.",
+        "mockSkip": {
+          "unsupported": "The runner that published cannot write mocks. Update the runner, then publish again.",
+          "fetch_failed": "The runner could not fetch the approved mocks, so they were not committed. Publish again.",
+          "checksum_mismatch": "A mock did not match its stored checksum, so the mocks were not committed. Publish again.",
+          "unsafe_path": "The mocks folder in the worktree is not a normal folder, so the mocks were not committed. Fix the folder, then publish again.",
+          "not_committed": "The repository ignores .nax/, so the mocks were not committed. Change the ignore rule, then publish again.",
+          "too_many_paths": "This publish changes too many files to report at once, so the mocks were not committed. Publish again.",
+          "write_failed": "The runner could not write the mocks into the worktree, so they were not committed. Publish again.",
+          "other": "The mocks were not committed at the last publish."
         }
       }
     },

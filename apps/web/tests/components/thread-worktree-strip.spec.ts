@@ -28,7 +28,7 @@ const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => (
   baseRef: 'main',
   specPath: '.nax/features/f/spec.md',
   writtenPaths: [],
-  publishedSha: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: false,
   lastWrite: null,
   stale: false,
@@ -67,7 +67,7 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   activeJob: null,
   sendRefusal: null,
   writtenPaths: [],
-  publishedSha: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: false,
   lastWrite: null,
   handoff: { plan: null, run: null },
@@ -512,6 +512,56 @@ describe('worktree-cleanup US-009: the worktree row states', () => {
     expect(m.app.textOf(row)).not.toContain('Draft not published')
     expect(m.app.textOf(row)).not.toContain('Removed:')
     expect(m.app.one('[data-testid="thread-action-publish"]', row)).toBeDefined()
+    m.app.unmount()
+  })
+})
+
+describe('mock-publish: the draft banner for a mock-only change', () => {
+  const bannerText = (over: Record<string, unknown>): string => {
+    const m = mountStrip({ thread: thread({ activeJob: null, worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', unpublished: true, ...over })] }) })
+    const banner = m.app.one('[data-testid="thread-draft-banner"]', m.row(0))
+    const text = banner ? m.app.textOf(banner) : ''
+    m.app.unmount()
+    return text
+  }
+
+  test('names the mock when only the mocks are ahead', () => {
+    const text = bannerText({ mocksAhead: true, writtenPaths: [] })
+    expect(text).toContain('Mock not published')
+    expect(text).toContain('An approved mock has not been published to this repository.')
+    expect(text).not.toContain('Draft not published')
+  })
+
+  test.each([
+    ['there are written files', { mocksAhead: true, writtenPaths: ['src/a.ts'] }],
+    ['the spec is ahead', { mocksAhead: true, writtenPaths: [], latestSpecSha256: 'a'.repeat(64) }],
+  ])('keeps the draft wording when %s', (_name, over) => {
+    expect(bannerText(over)).toContain('Draft not published')
+  })
+})
+
+describe('mock-publish: the worktree row publishes a mock-only change', () => {
+  const mountRow = (over: Record<string, unknown>) => mountStrip({
+    thread: thread({ mode: 'read', activeJob: null, worktrees: [worktree({ repoId: 'r1', repo: 'owner/r1', writtenPaths: [], ...over })] }),
+  })
+
+  test('Publish is enabled beside "Mock not published"', () => {
+    const m = mountRow({ unpublished: true, mocksAhead: true })
+    expect(m.app.textOf(m.row(0))).toContain('Mock not published')
+    expect(m.app.one('[data-testid="thread-action-publish"]', m.row(0))?.props.disabled).toBe(false)
+    expect(m.app.one('[data-testid="thread-worktree-mock-skip"]', m.row(0))).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test.each([
+    ['fetch_failed', 'The runner could not fetch the approved mocks, so they were not committed. Publish again.', false],
+    ['not_committed', 'The repository ignores .nax/, so the mocks were not committed. Change the ignore rule, then publish again.', false],
+    ['a_newer_reason', 'The mocks were not committed at the last publish.', true],
+  ])('shows the %s skip line', (mockSkipReason, text, publishDisabled) => {
+    const m = mountRow({ mockSkipReason })
+    const note = m.app.one('[data-testid="thread-worktree-mock-skip"]', m.row(0))
+    expect(note ? m.app.textOf(note) : '').toBe(text)
+    expect(m.app.one('[data-testid="thread-action-publish"]', m.row(0))?.props.disabled).toBe(publishDisabled)
     m.app.unmount()
   })
 })

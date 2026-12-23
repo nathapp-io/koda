@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateImageAttachments, type AgentSession, type EmbedderTool, type SendInput, type SessionEvent } from '@nathapp/nax-agent';
-import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
+import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef, type ThreadMockSkipReason, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
 import { projectCodeDirFor, refreshMirror } from './project-code/mirror-store';
@@ -40,6 +40,7 @@ import { stampProjectWorktreeUse } from './thread-worktree';
 import { threadProjectDir, threadScratchDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
 import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
+import { threadMockSource, type ThreadMockFetcher } from './mocks/thread-mock-sync';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import type { OpenWorktreeToolContext, OpenThreadWorktreeFn } from './tools/open-worktree';
@@ -69,7 +70,10 @@ export type ThreadOpenInput = Seam<OpenThreadSessionOptions>;
 export type ThreadLogInput = Seam<ThreadLogJob>;
 export type ThreadPublishInput = Seam<PublishThreadDocsInput>;
 export type ThreadPublishResult =
-  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string; pr?: ThreadPublishedPr }
+  | {
+    ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string; pr?: ThreadPublishedPr;
+    mockSetSha256?: string; mockSkip?: ThreadMockSkipReason;
+  }
   | { ok: false; reason: string; detail?: string };
 
 /**
@@ -175,6 +179,11 @@ export interface ThreadHostDeps {
    * `ServerClient.getThreadImage`. Absent, a turn that carries images is refused rather than sent without them.
    */
   readonly threadImages?: ThreadImageFetcher;
+  /**
+   * mock-publish: the transport a publish reads the approved mocks through. `daemon.ts` wires it over
+   * `ServerClient.getThreadMock`. Absent, a publish that was sent a set reports `fetch_failed`.
+   */
+  readonly threadMocks?: ThreadMockFetcher;
   /**
    * US-012: the open-worktree route of this runner's server, which `koda_open_worktree` calls. `daemon.ts` wires it
    * over `ServerClient.openThreadWorktree`; absent, a PROJECT session is offered no way to open a worktree.
@@ -527,6 +536,7 @@ export class ThreadJobRun {
         deps: {
           ...this.deps,
           publishPullRequest: this.prStep(row, thread, { worktree: target.worktree, feature: target.feature }),
+          signal: this.toolLifetime.signal,
         },
         row, thread, writer,
         transition: (to, reason) => this.events.transition(to, reason), halted: () => this.halted,
@@ -692,6 +702,7 @@ export class ThreadJobRun {
         title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(request.reservePr ? { reservePr: true } : {}),
         ...(request.target.repoId === undefined ? {} : { repoId: request.target.repoId }),
+        ...(request.mocks === undefined ? {} : { mocks: threadMockSource(request.mocks, this.deps.host.threadMocks, row, this.toolLifetime.signal) }),
       }),
       publishPullRequest,
       writer: () => this.writer,

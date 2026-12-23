@@ -131,7 +131,7 @@ const worktree = (over: Record<string, unknown> = {}): ThreadWorktreeDto => ({
   baseRef: 'main',
   specPath: '.nax/features/add-auth/spec.md',
   writtenPaths: [],
-  publishedSha: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: false,
   lastWrite: null,
   stale: false,
@@ -3024,6 +3024,56 @@ describe('mocks in the thread page', () => {
     expect(page.app.one('[data-testid="spec-tab-spec"]')?.props['aria-selected']).toBe('true')
     expect(page.app.one('[data-testid="thread-spec-approval-bar"]')).toBeDefined()
     page.app.unmount()
+  })
+
+  describe('mock-publish: a skip line is shown once', () => {
+    const skipped = (over: { panelCollapsed?: boolean } = {}) => mountPage({
+      thread: threadDetail({
+        worktrees: [
+          // The bar lists a worktree with a draft; one without is only in the strip.
+          worktree({ latestSpecVersion: 1, mockSkipReason: 'fetch_failed' }),
+          worktree({ id: 'tw2', repoId: 'r2', repo: 'acme/lib', feature: 'g', mockSkipReason: 'fetch_failed' }),
+        ],
+      }),
+      realSpecPanel: true,
+      ...over,
+    })
+    const rowLines = (page: ReturnType<typeof mountPage>): boolean[] => page.app.find('[data-testid="thread-worktree-row"]')
+      .map(row => page.app.one('[data-testid="thread-worktree-mock-skip"]', row) !== undefined)
+
+    test('in the bar, and not again in the row the bar lists', async () => {
+      const page = skipped()
+      await page.settle()
+      expect(page.app.one('[data-testid="bundle-mock-skip-r1"]')).toBeDefined()
+      expect(rowLines(page)).toEqual([false, true])
+      page.app.unmount()
+    })
+
+    test('in the row while the panel is collapsed, which hides the bar', async () => {
+      const page = skipped({ panelCollapsed: true })
+      await page.settle()
+      expect(rowLines(page)).toEqual([true, true])
+      page.app.unmount()
+    })
+
+    test('in the row on a narrow screen, where the bar is only in the closed sheet', async () => {
+      const host = globalThis as { window?: object }
+      const original = host.window
+      host.window = {
+        ...original,
+        matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+      }
+      try {
+        const page = skipped()
+        await page.settle()
+        expect(page.app.one('[data-testid="thread-spec-approval-bar"]')).toBeUndefined()
+        expect(rowLines(page)).toEqual([true, true])
+        page.app.unmount()
+      }
+      finally {
+        host.window = original
+      }
+    })
   })
 
   test.each([

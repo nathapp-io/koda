@@ -641,3 +641,17 @@ describe('parseCapabilitiesCore worktreeCleanup (worktree-cleanup US-003 AC-1)',
     expect(err).toMatchObject({ reason: 'worktreeCleanup' });
   });
 });
+
+describe('parseCapabilitiesCore threadMocks (mock-publish)', () => {
+  it('keeps threadMocks: true', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadMocks: true })).toHaveProperty('threadMocks', true);
+  });
+
+  it('omits threadMocks when absent', () => {
+    expect(parseCapabilitiesCore(valid)).not.toHaveProperty('threadMocks');
+  });
+
+  it('rejects any other value', () => {
+    expect(rejection({ ...valid, threadMocks: false })).toMatchObject({ reason: 'threadMocks' });
+  });
+});

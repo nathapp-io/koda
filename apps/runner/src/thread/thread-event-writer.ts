@@ -1,5 +1,5 @@
 import { appendFileSync, statSync } from 'node:fs';
-import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadInputExpandedLine, type ThreadPublishedPr, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource } from '@nathapp/fleet-protocol';
+import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadInputExpandedLine, type ThreadMockSkipReason, type ThreadPublishedPr, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource } from '@nathapp/fleet-protocol';
 import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
@@ -68,6 +68,9 @@ export interface ThreadPublishedLine {
   readonly pr?: ThreadPublishedPr;
   /** US-013: the worktree's repository for a PROJECT publish; absent for a REPO thread's single worktree. */
   readonly repoId?: string;
+  /** mock-publish: the digest of the set the runner was sent, and why that set was not committed. */
+  readonly mockSetSha256?: string;
+  readonly mockSkip?: ThreadMockSkipReason;
 }
 
 /**
@@ -482,9 +485,11 @@ export class ThreadEventWriter {
       specPresent: result.specPresent,
       ...(result.specSha256 === undefined ? {} : { specSha256: result.specSha256 }),
       ...(result.pr === undefined ? {} : { pr: result.pr }),
+      ...(result.mockSetSha256 === undefined ? {} : { mockSetSha256: result.mockSetSha256 }),
+      ...(result.mockSkip === undefined ? {} : { mockSkip: result.mockSkip }),
       ...repo,
     };
-    if (!publishedLineFits(line.paths, line.ignored, result.pr, result.repoId) || lineBytes(line) > LINE_MAX_BYTES) {
+    if (!publishedLineFits(line.paths, line.ignored, result.pr, result.repoId, result.mockSetSha256 !== undefined) || lineBytes(line) > LINE_MAX_BYTES) {
       // Never persist a runner line the API cannot parse. The publisher checks this before
       // committing; this is a final guard for alternate host implementations.
       this.onWarn(`oversized publication result (${LINE_MAX_BYTES}-byte line limit)`);

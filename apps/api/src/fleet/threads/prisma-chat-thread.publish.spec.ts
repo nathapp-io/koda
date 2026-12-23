@@ -1,6 +1,7 @@
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
+import { EMPTY_MOCK_SET_SHA256, mockSetOf } from '../mocks/mock-set';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
 /**
@@ -19,7 +20,9 @@ interface Opts {
     id: string; projectId: string; kind: string; repoId: string; baseRef: string; feature: string; title: string;
     createdById: string; runnerId: string | null; status: string; mode: string; maxCostUsd: Prisma.Decimal;
     costUsd: Prisma.Decimal; specPath: string; skills: unknown[]; backend: unknown; writtenPaths: string[];
-    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean }>;
+    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean; publishedMockSetSha256?: string;
+      mockSkipReason?: string; mockSkipSetSha256?: string;
+    }>;
   }>;
   threadsEnabled?: boolean;
   runner?: { lastSeenAt: Date; protocolVersion: number; capabilities: unknown } | null;
@@ -27,6 +30,8 @@ interface Opts {
   /** Set to queue a THREAD_CLOSE at the active job's epoch (a closing session). */
   activeClosed?: boolean;
   budgetPaused?: boolean;
+  /** mock-publish: the thread's approved mocks, as the raw read answers them. */
+  approvedMocks?: Array<{ threadId: string; id: string; slug: string; version: number; sha256: string; bytes: number }>;
 }
 
 function publishRepo(opts: Opts = {}) {
@@ -59,7 +64,8 @@ function publishRepo(opts: Opts = {}) {
       runner: { findUnique: vi.fn(async () => runner) },
       chatMessage: { findFirst: vi.fn(async () => null) },
       fleetCommand: { findFirst: vi.fn(async () => (opts.activeClosed ? { id: 'close' } : null)) },
-      $queryRaw: vi.fn(async () => []),
+      // The row locks and the approved-mock read share `$queryRaw`; a lock's answer is never read.
+      $queryRaw: vi.fn(async () => opts.approvedMocks ?? []),
     },
   };
   const jobs = {
@@ -127,6 +133,54 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [] } });
     await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
     expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  const APPROVED = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10 }];
+
+  it('mock-publish: a read thread with no written path publishes when its mocks are ahead', async () => {
+    const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [] }, approvedMocks: APPROVED });
+    await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
+    expect(jobs.createJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('mock-publish: refuses as nothingToPublish when the approved set is already published', async () => {
+    const { repo, jobs } = publishRepo({
+      thread: { mode: 'read', worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true, publishedMockSetSha256: mockSetOf(APPROVED).sha256 }] },
+      approvedMocks: APPROVED,
+    });
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  const skipped = (mockSkipReason: string, mockSkipSetSha256: string, publishedMockSetSha256?: string) => publishRepo({
+    thread: { mode: 'read', worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true, publishedMockSetSha256, mockSkipReason, mockSkipSetSha256 }] },
+    approvedMocks: APPROVED,
+  });
+  const CURRENT = mockSetOf(APPROVED).sha256;
+  const OLDER = 'b'.repeat(64);
+
+  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed', 'too_many_paths', 'write_failed'])(
+    'mock-publish: a read thread publishes again after a %s skip of the current set', async (reason) => {
+      const { repo, jobs } = skipped(reason, CURRENT);
+      await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
+      expect(jobs.createJob).toHaveBeenCalledTimes(1);
+    });
+
+  it('mock-publish: a retryable skip of an older set does not reopen a set that is already published', async () => {
+    const { repo, jobs } = skipped('fetch_failed', OLDER, CURRENT);
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  it('mock-publish: a retryable skip of a set that is already published is nothing to publish', async () => {
+    const { repo, jobs } = skipped('fetch_failed', CURRENT, CURRENT);
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  it('mock-publish: a skip of an older set leaves a newer set ahead', async () => {
+    const { repo } = skipped('not_committed', OLDER);
+    await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
   });
 
   it('B1: an ask thread with no written path creates the PUBLISH job (the agent edits through its own tools)', async () => {
@@ -243,6 +297,40 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
 
     await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
     expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  const SESSION = { id: 'SJ', state: 'RUNNING', command: 'THREAD', runnerId: 'RN', leaseEpoch: 7, action: 'SESSION' };
+  const liveRepo = (capabilities: Record<string, unknown>, extra: Partial<Opts> = {}) => publishRepo({
+    thread: { mode: 'full' }, active: SESSION,
+    runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, ...capabilities } },
+    ...extra,
+  });
+
+  it('mock-publish: the THREAD_PUBLISH payload carries the set for a runner with threadMocks', async () => {
+    const { repo, commands } = liveRepo({ threadMocks: true }, { approvedMocks: APPROVED });
+    await repo.publish('P', 'T', 'U');
+    expect(commands[0]?.payload).toEqual({ mocks: mockSetOf(APPROVED) });
+    expect(commands[0]).not.toHaveProperty('mockSetUnsentSha256');
+  });
+
+  it('mock-publish: a runner without threadMocks gets no mocks key and the command records the digest', async () => {
+    const { repo, commands } = liveRepo({}, { approvedMocks: APPROVED });
+    await repo.publish('P', 'T', 'U');
+    expect(commands[0]?.payload).toEqual({});
+    expect(commands[0]).toMatchObject({ mockSetUnsentSha256: mockSetOf(APPROVED).sha256 });
+  });
+
+  it('mock-publish: sends the empty set only to a worktree that published a set before', async () => {
+    const published = liveRepo({ threadMocks: true }, {
+      thread: { mode: 'full', worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true, publishedMockSetSha256: 'b'.repeat(64) }] },
+    });
+    await published.repo.publish('P', 'T', 'U');
+    expect(published.commands[0]?.payload).toEqual({ mocks: { sha256: EMPTY_MOCK_SET_SHA256, mocks: [] } });
+
+    const never = liveRepo({ threadMocks: true });
+    await never.repo.publish('P', 'T', 'U');
+    expect(never.commands[0]?.payload).toEqual({});
+    expect(never.commands[0]).not.toHaveProperty('mockSetUnsentSha256');
   });
 
   it('B3: with no queued input and no active job the PUBLISH job is still created', async () => {

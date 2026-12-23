@@ -1,5 +1,6 @@
 import { ThreadUndeliveredHooks } from '../thread-undelivered-hooks';
 import { mapThreadWorktree, THREAD_WITH_WORKTREES } from '../domain/thread-worktree.domain';
+import { PUBLISHED_TURN_SELECT, readPublishedMockSet } from './published-mock-set.queries';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { THREAD_SPEC_PUBLISHED, type ThreadSpecPublishedEvent } from './thread-spec-published.event';
@@ -918,7 +919,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: THREAD_WITH_WORKTREES });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
     // Review A-L1: a removed row (cleanup pass) has no checkout to have written or published anything.
-    const worktrees = (thread.worktrees ?? []).filter((row) => !row.removedAt).map(mapThreadWorktree);
+    const worktrees = (thread.worktrees ?? []).filter((row) => !row.removedAt).map((row) => mapThreadWorktree(row, null));
     const worktree = line.repoId !== undefined ? worktrees.find((row) => row.repoId === line.repoId) : worktrees.length === 1 ? worktrees[0] : undefined;
     if (!worktree) {
       this.logger.warn('thread ingest: write line has no worktree');
@@ -929,10 +930,13 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // US-011 (PUBLISH-ENH-2): whether this turn asked for a draft PR is the turn's own input, read only for the one
     // line that can report a PR. A turn row that is gone asks for nothing.
     const turn = line.type === 'published'
-      ? await db.fleetThreadTurn.findUnique({ where: { jobId: batch.jobId }, select: { openPr: true } })
+      ? await db.fleetThreadTurn.findUnique({ where: { jobId: batch.jobId }, select: PUBLISHED_TURN_SELECT })
       : null;
+    const mockSet = line.type === 'published'
+      ? await readPublishedMockSet(db, { jobId: batch.jobId, leaseEpoch: batch.leaseEpoch, repoId: worktree.repoId, turn })
+      : undefined;
     const patch: WriteFoldPatch = writeLinePatch(
-      { writtenPaths: worktree.writtenPaths, openPr: turn?.openPr === true, prNumber: worktree.prNumber },
+      { writtenPaths: worktree.writtenPaths, openPr: turn?.openPr === true, prNumber: worktree.prNumber, mockSet },
       line,
       { jobId: batch.jobId, at: new Date().toISOString() },
     );
@@ -978,6 +982,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
     // US-003: a published line always carries the key, null included, so a publish with no committed spec clears it.
     if (patch.publishedSpecSha256 !== undefined) data.publishedSpecSha256 = patch.publishedSpecSha256;
+    if (patch.publishedMockSetSha256 !== undefined) data.publishedMockSetSha256 = patch.publishedMockSetSha256;
+    if (patch.mockSkipReason !== undefined) data.mockSkipReason = patch.mockSkipReason;
+    if (patch.mockSkipSetSha256 !== undefined) data.mockSkipSetSha256 = patch.mockSkipSetSha256;
     if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
     if (patch.stale !== undefined) data.stale = patch.stale;
     return data;

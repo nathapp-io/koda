@@ -1787,6 +1787,11 @@ model ThreadWorktree {
   /// thread-spec-panel-flow US-003/US-004: the SHA-256 of the spec the last publish committed, as the runner reported
   /// it on its `published` line. Null when the publish had no committed spec (or before this feature).
   publishedSpecSha256 String?
+  /// mock-publish: the digest of the mock set the last publish wrote (null reads as the empty set), and the reason and
+  /// digest of a set a publish left out.
+  publishedMockSetSha256 String?
+  mockSkipReason         String?
+  mockSkipSetSha256      String?
   /// #697 spec-upload-refusal US-002: the last spec upload refused for this checkout — why (`too_large` | `not_text` |
   /// `unreadable` | `hash_mismatch`), how many bytes the refusal measured (null when the file could not be measured)
   /// and when it was recorded. All three null while the panel's last upload was accepted; the next accepted upload
@@ -2026,6 +2031,11 @@ model FleetThreadTurn {
   /// thread-grow-in-place US-002: the repository this PUBLISH or DISCARD turn works on, named by the worktree the
   /// caller addressed; null for a SESSION turn and for a turn that predates the column (its thread's only worktree).
   repoId           String?
+  /// mock-publish: the digest of the mock set the latest assignment of a PUBLISH turn planned, whether it was sent, and
+  /// that assignment's lease epoch. A requeue's next assignment overwrites all three.
+  mockSetSha256     String?
+  mockSetSent       Boolean @default(false)
+  mockSetLeaseEpoch Int?
 
   job    FleetJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
   thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -2088,6 +2098,8 @@ model FleetCommand {
   deliveredAt DateTime?
   ackedAt     DateTime?
   ackResult   String? // ok | rejected | withdrawn | stale
+  /// mock-publish: a THREAD_PUBLISH whose runner takes no mocks records the digest it did not send. Never delivered.
+  mockSetUnsentSha256 String?
 
   runner Runner   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
   job    FleetJob @relation(fields: [jobId], references: [id], onDelete: Cascade)

@@ -22,7 +22,7 @@ const WORKTREE = {
   stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
   prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
-  prState: null, removedAt: null, removedReason: null, unpublished: false,
+  prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null,
   createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
 const REQUEST = { leaseEpoch: 1, jobId: 'J', body: { repo: 'acme/app', feature: 'f' } };

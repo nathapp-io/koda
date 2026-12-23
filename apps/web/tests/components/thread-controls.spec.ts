@@ -366,7 +366,7 @@ const unpublishedWorktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorkt
   baseRef: 'main',
   specPath: '.nax/features/f/spec.md',
   writtenPaths: [],
-  publishedSha: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: false,
   lastWrite: null,
   stale: false,
@@ -507,6 +507,21 @@ describe('worktree-cleanup US-009: the archive dialog names unpublished work', (
     await settle()
 
     expect(app.emitted('archive')).toEqual([[{ force: false }]])
+    app.unmount()
+  })
+})
+
+describe('mock-publish: the archive dialog and a mock-only change', () => {
+  test('says a mock is unpublished instead of counting zero files', async () => {
+    const app = mountControls({
+      isCreator: true,
+      i18n: () => enI18n(),
+      worktrees: [unpublishedWorktree({ mocksAhead: true })],
+    })
+    await openArchiveDialog(app, 'Archive')
+    const row = app.one('[data-testid="thread-archive-unpublished-worktree"]')
+    expect(app.textOf(row as NonNullable<typeof row>)).toContain('An approved mock is not published')
+    expect(app.textOf(row as NonNullable<typeof row>)).not.toContain('0 files')
     app.unmount()
   })
 })

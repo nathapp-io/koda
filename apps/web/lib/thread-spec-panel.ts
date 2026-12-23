@@ -176,3 +176,11 @@ export function askTargets(content: string): AskTarget[] {
 const isCriterionLine = (text: string): boolean => NUMBERED_ITEM.test(text) || LABELLED_BULLET.test(text)
 
 const targetOf = (kind: AskTarget['kind'], text: string): AskTarget => ({ kind, text, quote: `> ${text}` })
+
+/**
+ * mock-publish: the worktree's approved mocks are all it has left to publish (no written files, no newer spec draft),
+ * so the unpublished-work copy names the mock instead of a draft or a file count.
+ */
+export function onlyMocksUnpublished(worktree: ThreadWorktreeDto): boolean {
+  return worktree.mocksAhead && worktree.writtenPaths.length === 0 && !draftAhead(worktree)
+}

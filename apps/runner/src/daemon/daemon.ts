@@ -502,6 +502,8 @@ async function startOwnedDaemon(
       kodaTools: { call: (args) => client.callKodaTool(args) },
       // US-012: a turn's images are read through the API, fenced by this job's lease epoch like every other runner write.
       threadImages: { fetch: (args) => client.getThreadImage(args) },
+      // mock-publish: a publish reads the approved mocks through the same fenced client.
+      threadMocks: { fetch: (args) => client.getThreadMock(args) },
       // US-012: `koda_open_worktree` opens a worktree through the API's runner route, fenced by the same lease.
       openThreadWorktree: (args) => client.openThreadWorktree(args),
       // US-004: a session's spec drafts go to the API's runner route, fenced by the same lease.

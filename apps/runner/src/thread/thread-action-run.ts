@@ -3,6 +3,7 @@ import type { JobRow } from '../journal/types';
 import { repoDirFor } from '../paths/safe-segment';
 import type { ThreadRunDeps, ThreadHostDeps, ThreadPublishInput, ThreadPublishResult } from './thread-job-run';
 import { publishThreadDocs } from './thread-publish';
+import { threadMockSource } from './mocks/thread-mock-sync';
 import { runThreadPrStep } from './thread-publish-pr';
 import { discardThreadChanges, type DiscardThreadChangesInput } from './thread-discard';
 import type { ThreadEventWriter } from './thread-event-writer';
@@ -17,6 +18,8 @@ export type ThreadActionDependencies = Pick<ThreadRunDeps, 'journal' | 'log' | '
    * US-010: this job's PR step, built by the run so both publish paths share one seam and one set of inputs.
    */
   readonly publishPullRequest: (prBody: string) => Promise<ThreadPublishedPr>;
+  /** The run's lifetime: aborted by a halt or a cancel before RUNNING, which ends a publish's mock reads. */
+  readonly signal?: AbortSignal;
 };
 
 /**
@@ -94,6 +97,7 @@ export async function runThreadAction(input: {
         threadId: thread.threadId, title: thread.title ?? target.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(openPr ? { reservePr: true } : {}),
         ...(target.repoId === undefined ? {} : { repoId: target.repoId }),
+        ...(thread.mocks === undefined ? {} : { mocks: threadMockSource(thread.mocks, deps.host.threadMocks, row, deps.signal) }),
       } as ThreadPublishInput);
     } catch {
       result = { ok: false, reason: 'git_error' };

@@ -402,3 +402,15 @@ test('US-009 archive warning, draft banner, removed rows and Disk column strings
     expect(at(zh, key)).not.toBe(at(en, key))
   }
 })
+
+// mock-publish: the skip line and the draft banner look these keys up by value, so no source scan finds them.
+test('mock-publish: every skip reason and the mock-only banner copy exist in both locales', () => {
+  const KEYS = [
+    ...['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed', 'too_many_paths', 'write_failed', 'other']
+      .map(reason => `fleet.threads.bar.mockSkip.${reason}`),
+    ...['title', 'body', 'discardBody'].map(key => `fleet.threads.worktrees.mockDraft.${key}`),
+  ]
+  for (const locale of [en, zh]) {
+    for (const key of KEYS) expect(String(at(locale, key) ?? '').trim()).not.toBe('')
+  }
+})

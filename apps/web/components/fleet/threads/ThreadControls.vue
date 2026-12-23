@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { MoreHorizontal } from 'lucide-vue-next'
+import { onlyMocksUnpublished } from '~/lib/thread-spec-panel'
 import type { SessionLabel, ThreadWorktreeDto } from '~/lib/thread-types'
 
 /**
@@ -202,7 +203,7 @@ function confirmArchive(): void {
           <ul v-if="unpublishedWorktrees.length" class="space-y-1 text-sm text-muted-foreground">
             <li v-for="worktree in unpublishedWorktrees" :key="worktree.id" data-testid="thread-archive-unpublished-worktree">
               <span class="font-medium text-foreground">{{ worktree.repo ?? worktree.repoId }}</span>
-              <span class="ms-2">{{ t('fleet.threads.controls.unpublishedFiles', { count: worktree.writtenPaths.length }) }}</span>
+              <span class="ms-2">{{ onlyMocksUnpublished(worktree) ? t('fleet.threads.controls.unpublishedMock') : t('fleet.threads.controls.unpublishedFiles', { count: worktree.writtenPaths.length }) }}</span>
             </li>
           </ul>
         </div>

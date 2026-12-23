@@ -21,6 +21,17 @@ export interface WriteFoldState {
    * naming a different number starts a new PR, so the stored PR state and head are reset with it.
    */
   prNumber?: number | null;
+  /** mock-publish: what the publish this `published` line answers did with the thread's mocks. */
+  mockSet?: PublishedMockSet;
+}
+
+/**
+ * mock-publish: the digests the API sent that the line may name, and the digest of a set it could not send. Both are
+ * empty when nothing was planned, or when the publish the line answers is not known.
+ */
+export interface PublishedMockSet {
+  sent?: readonly string[];
+  unsent?: string;
 }
 
 /**
@@ -58,8 +69,25 @@ export interface WriteFoldPatch {
    * pushes, so the forge cannot serve one and this is the panel's only link to the published text.
    */
   publishedSpecSha256?: string | null;
+  /** mock-publish: the three move together, or not at all. */
+  publishedMockSetSha256?: string;
+  mockSkipReason?: string | null;
+  mockSkipSetSha256?: string | null;
   lastWrite?: ThreadWriteResult;
   stale?: boolean;
+}
+
+/** mock-publish: only a digest the API sent is recorded, whether the runner committed that set or skipped it. */
+function mockSetPatch(line: Extract<WriteLine, { type: 'published' }>, mockSet: PublishedMockSet = {}): WriteFoldPatch {
+  const { mockSetSha256: named, mockSkip } = line;
+  if (named !== undefined) {
+    if (!mockSet.sent?.includes(named)) return {};
+    return mockSkip === undefined
+      ? { publishedMockSetSha256: named, mockSkipReason: null, mockSkipSetSha256: null }
+      : { mockSkipReason: mockSkip, mockSkipSetSha256: named };
+  }
+  // A runner without the capability says nothing about mocks, so the API records the skip itself.
+  return mockSet.unsent ? { mockSkipReason: 'unsupported', mockSkipSetSha256: mockSet.unsent } : {};
 }
 
 /**
@@ -86,6 +114,7 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
         specPublished: line.specPresent,
         // US-003: an absent hash clears it, so a publish that carried no committed spec leaves no stale identity.
         publishedSpecSha256: line.specSha256 ?? null,
+        ...mockSetPatch(line, state.mockSet),
         writtenPaths: [],
         lastWrite: {
           kind: 'published', jobId, at, sha: line.sha, paths: line.paths, ignored: line.ignored,

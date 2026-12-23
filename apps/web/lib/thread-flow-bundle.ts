@@ -61,10 +61,16 @@ export function publishJobActive(
   return dispatch.jobId !== null && thread.activeJob?.id === dispatch.jobId
 }
 
+/**
+ * Whether the bar's publish step includes this worktree. A skipped mock set never counts: it must not withhold Start.
+ */
+export function worktreeNeedsPublish(worktree: ThreadWorktreeDto): boolean {
+  return worktree.writtenPaths.length > 0 || worktree.publishedSha === null || draftAhead(worktree)
+    || worktree.mocksAhead
+}
+
 export function bundleBarState(worktrees: readonly ThreadWorktreeDto[]): BundleBarStep {
-  return worktrees.some(worktree => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || draftAhead(worktree))
-    ? 'publish'
-    : 'start'
+  return worktrees.some(worktreeNeedsPublish) ? 'publish' : 'start'
 }
 
 /** The most one flow's cost cap may be, in USD (the API's `isValidCostCapUsd` bound). */

@@ -173,3 +173,43 @@ describe('writeLinePatch (US-002)', () => {
     expect(patch).not.toHaveProperty('prHeadSha');
   });
 });
+
+describe('writeLinePatch mock set (mock-publish)', () => {
+  const sent = 'a'.repeat(64);
+  const other = 'b'.repeat(64);
+  const published = (fields: Partial<Extract<WriteLine, { type: 'published' }>> = {}): WriteLine =>
+    ({ type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true, ...fields });
+  const mockKeys = ['publishedMockSetSha256', 'mockSkipReason', 'mockSkipSetSha256'];
+  const mockPart = (state: WriteFoldState, line: WriteLine) =>
+    Object.fromEntries(Object.entries(writeLinePatch(state, line, CTX)).filter(([key]) => mockKeys.includes(key)));
+  const state = (mockSet: WriteFoldState['mockSet']): WriteFoldState => ({ writtenPaths: [], mockSet });
+
+  it('records a committed set that was sent and clears both skip columns', () => {
+    expect(mockPart(state({ sent: [other, sent] }), published({ mockSetSha256: sent })))
+      .toEqual({ publishedMockSetSha256: sent, mockSkipReason: null, mockSkipSetSha256: null });
+  });
+
+  it('records a skip against the digest the line names', () => {
+    expect(mockPart(state({ sent: [other, sent] }), published({ mockSetSha256: sent, mockSkip: 'fetch_failed' })))
+      .toEqual({ mockSkipReason: 'fetch_failed', mockSkipSetSha256: sent });
+  });
+
+  it.each([
+    ['a digest that was not sent', state({ sent: [sent] })],
+    ['a digest when no set was sent', state({ unsent: sent })],
+    ['a digest when nothing is known of the publish', state(undefined)],
+  ])('changes nothing for %s', (_name, held) => {
+    expect(mockPart(held, published({ mockSetSha256: other }))).toEqual({});
+    expect(mockPart(held, published({ mockSetSha256: other, mockSkip: 'fetch_failed' }))).toEqual({});
+  });
+
+  it('records unsupported for a set the runner could not be sent', () => {
+    expect(mockPart(state({ unsent: sent }), published()))
+      .toEqual({ mockSkipReason: 'unsupported', mockSkipSetSha256: sent });
+  });
+
+  it('leaves the three columns alone for a line with neither field', () => {
+    expect(mockPart(state({ sent: [sent] }), published())).toEqual({});
+    expect(mockPart(state(undefined), published())).toEqual({});
+  });
+});

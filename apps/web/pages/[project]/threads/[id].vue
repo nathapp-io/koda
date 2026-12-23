@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { panelWorktrees, type SpecPanelTab } from '~/lib/thread-spec-panel'
+import { draftWorktrees, panelWorktrees, type SpecPanelTab } from '~/lib/thread-spec-panel'
 import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
 import { createThreadNeedsYouState } from '~/composables/useThreadNeedsYouState'
@@ -160,6 +160,13 @@ const onOpenFlowTab = async (): Promise<void> => {
 const hasSpec = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
 /** The side panel (and the phone sheet) is there for a spec, and also for a thread that only has mocks. */
 const specAvailable = computed(() => hasSpec.value || (controller.thread.value !== null && mocks.value.length > 0))
+/**
+ * mock-publish: the worktrees the approval bar lists on screen, so their rows do not repeat what it says. The bar is in
+ * the side panel, which a collapse hides; in the phone sheet it covers the rows anyway.
+ */
+const barRepoIds = computed(() => specSideWide.value && !specPanelCollapsed.value
+  ? draftWorktrees(controller.thread.value).map(worktree => worktree.repoId)
+  : [])
 /** A panel with no spec to show is titled after the mocks it is there for. */
 const mocksOnly = computed(() => specAvailable.value && !hasSpec.value)
 // A worktree choice or leaving the Flow tab restores the panel's ordinary worktree-specific flow list.
@@ -467,6 +474,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :is-creator="isCreator"
         :slug="slug"
         :flow-status="flowStatus"
+        :bar-repo-ids="barRepoIds"
         @publish="onPublish"
         @discard="onDiscard"
         @plan="onPlan"
