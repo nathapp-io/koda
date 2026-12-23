@@ -1406,6 +1406,30 @@
         ]
       }
     },
+    "/api/auth/passkeys/step-up/options": {
+      "post": {
+        "operationId": "PasskeysController_stepUpOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The challenge id and the WebAuthn request options"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "404": {
+            "description": "The account has no passkeys"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Start proving with one of the caller's own passkeys that they are present",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/passkeys": {
       "post": {
         "operationId": "PasskeysController_register",
@@ -1572,6 +1596,104 @@
         "summary": "Sign in with a passkey",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/admin/security/passkeys": {
+      "get": {
+        "operationId": "InstancePasskeysController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstancePasskeysDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Global admin required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read whether passkey sign-in requires a PIN or biometrics (global admin)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "InstancePasskeysController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeInstancePasskeysDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstancePasskeysDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a boolean setting"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Require (or stop requiring) a PIN or biometrics for passkey sign-in (global admin)",
+        "tags": [
+          "admin"
         ]
       }
     },
@@ -22387,6 +22509,47 @@
         "required": [
           "challengeId",
           "credential"
+        ]
+      },
+      "InstancePasskeysDto": {
+        "type": "object",
+        "properties": {
+          "requirePasskeyVerification": {
+            "type": "boolean",
+            "description": "Whether a passkey sign-in must verify the person (PIN, biometrics or device password)"
+          }
+        },
+        "required": [
+          "requirePasskeyVerification"
+        ]
+      },
+      "ChangeInstancePasskeysDto": {
+        "type": "object",
+        "properties": {
+          "requirePasskeyVerification": {
+            "type": "boolean",
+            "description": "Whether a passkey sign-in must verify the person (PIN, biometrics or device password)"
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        },
+        "required": [
+          "requirePasskeyVerification"
         ]
       },
       "CreateUserDto": {

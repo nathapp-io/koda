@@ -8829,6 +8829,21 @@ describeIntegration('two-factor account and admin endpoints (US-010)', () => {
       .send({ hosts: ['https://mcp.lan'] }).expect(400);
   });
 
+  it('reads and changes the PIN rule for passkey sign-in', async () => {
+    const admin = await adminUser();
+    const member = await freshUser();
+    const path = '/api/admin/security/passkeys';
+    const read = body<{ requirePasskeyVerification: boolean }>(await request(server()).get(path)
+      .set(auth(admin.accessToken)).expect(200));
+    expect(read.requirePasskeyVerification).toBe(true);
+    const off = body<{ requirePasskeyVerification: boolean }>(await request(server()).patch(path)
+      .set(auth(admin.accessToken)).send({ requirePasskeyVerification: false, password: 'Password123!' }).expect(200));
+    expect(off.requirePasskeyVerification).toBe(false);
+    await request(server()).patch(path).set(auth(admin.accessToken)).send({ requirePasskeyVerification: true }).expect(200);
+    await request(server()).patch(path).set(auth(member.accessToken)).send({ requirePasskeyVerification: false }).expect(403);
+    await request(server()).patch(path).set(auth(admin.accessToken)).send({ requirePasskeyVerification: 'no' }).expect(400);
+  });
+
   it('AC-9: resets an enrolled user 2FA and reports an unknown user', async () => {
     const admin = await adminUser();
     const enrolled = await enrolledUser();

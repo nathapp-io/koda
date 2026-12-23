@@ -5,12 +5,14 @@ import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import { routeCommand } from '../../approvals/route/route-command';
 import { ActorPrincipalLoader } from '../principal/actor-principal.loader';
 import { InstanceMcpHostsDto, UpdateInstanceMcpHostsDto } from './dto/instance-mcp-hosts.dto';
+import { InstancePasskeysDto, UpdateInstancePasskeysDto } from './dto/instance-passkeys.dto';
 import { InstanceSecuritySettingDto, UpdateInstanceSecurityDto } from './dto/instance-security.dto';
 import { InstanceSecurityService } from './instance-security.service';
 
 export const INSTANCE_SECURITY_ROUTE_VARIANTS = {
   update: 'rest:admin-security.update',
   mcpHosts: 'rest:admin-security.mcp-hosts',
+  passkeys: 'rest:admin-security.passkeys',
 } as const;
 
 /**
@@ -24,6 +26,8 @@ export const INSTANCE_SECURITY_ROUTE_VARIANTS = {
  * hands over `{ mcpHosts }` and runs as its own variant, so an approval frozen for one setting can
  * never run the other — the registry keys a command by `(key, variant)`, and the frozen input is
  * re-parsed by the command that opened the request.
+ *
+ * `PATCH /admin/security/passkeys` is the third, `{ passkeys }`, for the PIN rule of passkey sign-in.
  */
 @Injectable()
 export class InstanceSecurityRouteCommands implements OnModuleInit {
@@ -58,6 +62,21 @@ export class InstanceSecurityRouteCommands implements OnModuleInit {
           return { mcpHosts: parseBody(UpdateInstanceMcpHostsDto, source['mcpHosts'] ?? {}) };
         },
         run: async (_principal, input) => await this.service.updateMcpPrivateHosts(input.mcpHosts.hosts),
+        toResult: (result) => result,
+      }, this.loader),
+    );
+
+    this.commands.register(
+      routeCommand<{ passkeys: UpdateInstancePasskeysDto }, InstancePasskeysDto>({
+        key: 'instance.security.update',
+        variant: INSTANCE_SECURITY_ROUTE_VARIANTS.passkeys,
+        parse: (input) => {
+          parseRouteInput(input, []);
+          const source = input as Record<string, unknown>;
+          return { passkeys: parseBody(UpdateInstancePasskeysDto, source['passkeys'] ?? {}) };
+        },
+        run: async (_principal, input) =>
+          await this.service.updateRequirePasskeyVerification(input.passkeys.requirePasskeyVerification),
         toResult: (result) => result,
       }, this.loader),
     );

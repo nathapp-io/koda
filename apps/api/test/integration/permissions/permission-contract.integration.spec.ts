@@ -80,9 +80,10 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // PAT create and update routes, whose keys the per-repo writes above now serve alone; 167 after the
   // thread flow-bundle route (thread-spec-panel-flow US-007); 168 after the failed-job dismiss route
   // (attention-resolved-failures US-005); 169 after the undo route (US-006).
+  // 171 after the PIN rule for passkey sign-in.
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 170 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(170);
+  it('AC-12 (US-007): collects exactly 171 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(171);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

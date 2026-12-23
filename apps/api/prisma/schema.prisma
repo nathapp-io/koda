@@ -118,6 +118,8 @@ model InstanceSecuritySetting {
   // thread-mcp US-002: the instance MCP host allowlist (`mcp-host-rule.ts` grammar), canonical entries,
   // at most 50. A missing row and an absent column are both no allowlist.
   mcpPrivateHosts  Json     @default("[]")
+  // Whether a passkey sign-in must verify the person (PIN or biometrics). A missing row reads as true.
+  requirePasskeyVerification Boolean @default(true)
   updatedAt        DateTime @updatedAt
 }
 

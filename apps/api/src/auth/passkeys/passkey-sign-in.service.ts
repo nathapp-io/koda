@@ -7,9 +7,10 @@ import { AuthService } from '../auth.service';
 import type { AuthResponseDto } from '../dto/auth-response.dto';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
 import type { SessionClient } from '../sessions/refresh-client';
+import { InstanceSecurityService } from '../two-factor/instance-security.service';
 import { PASSKEY_CEREMONY, type PasskeyCeremony } from './passkey-ceremony';
 import type { PasskeyRelyingParty } from './passkey-relying-party';
-import { PasskeyStore, type StoredPasskey } from './passkey.store';
+import { type ChallengeOwner, PasskeyStore, type StoredPasskey } from './passkey.store';
 
 export interface PasskeySignInInput {
   challengeId: string;
@@ -35,6 +36,7 @@ export class PasskeySignInService {
     private readonly authRepo: PrismaAuthRepository,
     private readonly audit: AuditRecorder,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly security: InstanceSecurityService,
   ) {}
 
   /** Verifies the answer, then commits counter, session and audit entry in one transaction as the owner. */
@@ -68,14 +70,33 @@ export class PasskeySignInService {
   }
 
   /** Checks a sign-in answer; every refusal is the same 401. Writes nothing but the spent challenge. */
-  async verify(
+  verify(rp: PasskeyRelyingParty, input: PasskeySignInInput, now: Date): Promise<{ passkey: StoredPasskey; newCounter: number }> {
+    // Read at the check, not taken from the options: turning the rule on also covers prompts already open.
+    return this.check(rp, input, { kind: 'signIn' }, () => this.security.requirePasskeyVerification(), now);
+  }
+
+  /** The same check for a signed-in person: their own passkey, their own challenge, always with the PIN. */
+  async verifyStepUp(
     rp: PasskeyRelyingParty,
-    input: PasskeySignInInput,
+    input: { challengeId: unknown; credential: unknown },
+    owner: { userId: string; sessionId: string },
+    now: Date,
+  ): Promise<{ passkey: StoredPasskey; newCounter: number }> {
+    const verified = await this.check(rp, input, { kind: 'stepUp', ...owner }, () => true, now);
+    if (verified.passkey.userId !== owner.userId) throw invalid();
+    return verified;
+  }
+
+  private async check(
+    rp: PasskeyRelyingParty,
+    input: { challengeId: unknown; credential: unknown },
+    owner: ChallengeOwner,
+    requireVerification: () => Promise<boolean> | boolean,
     now: Date,
   ): Promise<{ passkey: StoredPasskey; newCounter: number }> {
     // Spent first, in its own statement: a refused or malformed answer spends the challenge too.
     const challenge =
-      typeof input.challengeId === 'string' ? await this.store.consumeChallenge(input.challengeId, { kind: 'signIn' }, now) : null;
+      typeof input.challengeId === 'string' ? await this.store.consumeChallenge(input.challengeId, owner, now) : null;
     if (challenge === null) throw invalid();
 
     const credentialId = field(input.credential, 'id');
@@ -93,6 +114,7 @@ export class PasskeySignInService {
       challenge,
       credentialId,
       publicKey: passkey.publicKey,
+      requireVerification: await requireVerification(),
     });
     if (verified === null) throw invalid();
 
