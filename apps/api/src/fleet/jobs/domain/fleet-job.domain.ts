@@ -1,3 +1,4 @@
+import type { ThreadMockRef } from '@nathapp/fleet-protocol';
 import type { ReviewDecision, HandoffRecordFile } from '@nathapp/fleet-protocol';
 import type { ChatThreadKind } from '../../common/thread-jobs';
 import type { IPageOption } from '@nathapp/nestjs-common';
@@ -14,6 +15,11 @@ import type { FlowStep } from '../../flows/flow-steps';
 export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
 
 /** Placement resolves forge URLs from configuration, never from persisted clone URLs. */
+export interface PublishMockSource {
+  approved: ThreadMockRef[];
+  publishedMockSetSha256: string | null;
+}
+
 export type ThreadAssignSource = Omit<ThreadAssign, 'worktrees'> & {
   worktrees?: Array<{
     repoId: string; owner: string; name: string; defaultBranch: string;
@@ -581,6 +587,10 @@ export interface IFleetJobRepository {
   lockRunners(ids?: readonly string[]): Promise<string[]>;
   findActiveLoads(runnerIds: readonly string[]): Promise<ActiveJobRef[]>;
   findThreadAssign(jobId: string): Promise<ThreadAssignSource | null>;
+  /** mock-publish: what a PUBLISH turn's ASSIGN plans its mocks from; null when the turn addresses no live worktree. */
+  findPublishMockSource(jobId: string): Promise<PublishMockSource | null>;
+  /** mock-publish: what this assignment of a PUBLISH turn did about the mocks, under its lease epoch. */
+  recordTurnMockSet(jobId: string, record: { leaseEpoch: number; sha256: string | null; sent: boolean }): Promise<void>;
   hasThreadWorktree(threadId: string, repoId: string): Promise<boolean>;
   /** Minimal scope projection for the per-repository read-only token fence. */
   findThreadTokenScope(jobId: string): Promise<{ threadId: string; kind: ChatThreadKind; action: string } | null>;
@@ -598,7 +608,7 @@ export interface IFleetJobRepository {
   findRunnerEventsAfter(jobId: string, leaseEpoch: number, afterRunnerSeq: number): Promise<FleetJobEventRecord[]>;
   findEventPage(jobId: string, page: IPageOption): Promise<IPageResult<FleetJobEventRecord>>;
 
-  createCommand(command: { runnerId: string; jobId: string; type: FleetCommandType; leaseEpoch: number; payload: object }): Promise<FleetCommandRecord>;
+  createCommand(command: { runnerId: string; jobId: string; type: FleetCommandType; leaseEpoch: number; payload: object; mockSetUnsentSha256?: string }): Promise<FleetCommandRecord>;
   /** Unacked commands for the runner, oldest first. */
   findPendingCommands(runnerId: string): Promise<FleetCommandRecord[]>;
   markDelivered(ids: readonly string[], now: Date): Promise<void>;

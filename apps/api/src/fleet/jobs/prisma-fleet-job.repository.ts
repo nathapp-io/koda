@@ -14,6 +14,7 @@ import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
+import { readApprovedMocks } from '../mocks/approved-mocks.queries';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
 import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
 import { prNumberFor } from '../sync/pr-attribution.service';
@@ -28,7 +29,7 @@ import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
-  ThreadAssignSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
+  ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -747,6 +748,26 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     };
   }
 
+  async findPublishMockSource(jobId: string): Promise<PublishMockSource | null> {
+    const turn = await this.db.fleetThreadTurn.findUnique({ where: { jobId }, select: { threadId: true, repoId: true } });
+    if (!turn) return null;
+    // A turn from before `repoId` addresses its thread's only worktree.
+    const worktrees = await this.db.threadWorktree.findMany({
+      where: { threadId: turn.threadId, removedAt: null, ...(turn.repoId ? { repoId: turn.repoId } : {}) },
+      select: { publishedMockSetSha256: true }, take: 2,
+    });
+    if (worktrees.length !== 1) return null;
+    const approved = await readApprovedMocks(this.db, [turn.threadId]);
+    return { approved, publishedMockSetSha256: worktrees[0].publishedMockSetSha256 };
+  }
+
+  async recordTurnMockSet(jobId: string, record: { leaseEpoch: number; sha256: string | null; sent: boolean }): Promise<void> {
+    await this.db.fleetThreadTurn.update({
+      where: { jobId },
+      data: { mockSetSha256: record.sha256, mockSetSent: record.sent, mockSetLeaseEpoch: record.leaseEpoch },
+    });
+  }
+
   /**
    * 2aw-D4: the text a new-turn job hands its agent. The notes are rebuilt from the actions `sendMessage` delivered
    * on this message (2aw-D3), never read back from the `system` notes, and nothing is written here, so every assign of
@@ -823,7 +844,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.remap((m: FleetJobEventRecord) => m);
   }
 
-  async createCommand(c: { runnerId: string; jobId: string; type: FleetCommandType; leaseEpoch: number; payload: object }): Promise<FleetCommandRecord> {
+  async createCommand(c: { runnerId: string; jobId: string; type: FleetCommandType; leaseEpoch: number; payload: object; mockSetUnsentSha256?: string }): Promise<FleetCommandRecord> {
     return toCommand(await this.db.fleetCommand.create({ data: { ...c, payload: c.payload as Prisma.InputJsonValue } }));
   }
 

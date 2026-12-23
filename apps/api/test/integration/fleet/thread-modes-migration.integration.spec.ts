@@ -53,6 +53,8 @@ describeDb('thread modes migration over the preceding schema', () => {
     // And for `FleetThreadTurn.repoId`, which only the thread-grow-in-place thread_worktrees migration adds: the
     // generated client selects it on every turn read.
     await applyMigration(db, '20270120090000_thread_worktrees');
+    // And for the three `FleetThreadTurn` mock columns, which only the mock-publish thread_turn_mock_set migration adds.
+    await applyMigration(db, '20270207090000_thread_turn_mock_set');
     expect(await db.chatThread.findUniqueOrThrow({ where: { id: 'old-thread' } })).toMatchObject({ mode: 'read', pendingApprovals: null });
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ mode: 'read' });
     const backfill = migrationStatements(MIGRATION).find((s) => s.startsWith('UPDATE "Role"'));

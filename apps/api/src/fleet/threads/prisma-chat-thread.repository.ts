@@ -54,6 +54,7 @@ import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
 import { readApprovedMocks } from '../mocks/approved-mocks.queries';
 import { mockSetOf } from '../mocks/mock-set';
+import { planPublishMocks, type PublishMockPlan } from '../mocks/publish-mocks';
 import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
@@ -432,6 +433,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private async worktreeMocksAhead(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string): Promise<boolean> {
     const current = (await this.mockSetDigests([thread])).get(thread.id) ?? null;
     return (thread.worktrees ?? []).some((row) => row.repoId === repoId && mapThreadWorktree(row, current).mocksAhead);
+  }
+
+  /** mock-publish: what a publish into a live session does about the mocks of its worktree of `repoId`. */
+  private async publishMockPlan(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string, supported: boolean): Promise<PublishMockPlan | null> {
+    const row = (thread.worktrees ?? []).find((worktree) => worktree.repoId === repoId && !worktree.removedAt);
+    const approved = await readApprovedMocks(this.prisma.client, [thread.id]);
+    return planPublishMocks({ approved, publishedMockSetSha256: row?.publishedMockSetSha256 ?? null, supported });
   }
 
   /** `mapThread` for a read a person sees: its worktrees also say how they stand against the thread's mocks. */
@@ -1114,7 +1122,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (!thread.runnerId) throw new ConflictAppException({}, 'threads.nothingToPublish');
       const runner = await this.prisma.client.runner.findUnique({ where: { id: thread.runnerId }, select: { lastSeenAt: true, protocolVersion: true, capabilities: true } });
       if (!runner || !isRunnerOnline(runner.lastSeenAt, new Date(), this.config.runnerOfflineSec)) throw new ConflictAppException({}, 'threads.runnerOffline');
-      const capabilities = runner.capabilities as { threadWrite?: unknown; threadPublishPr?: unknown };
+      const capabilities = runner.capabilities as { threadWrite?: unknown; threadPublishPr?: unknown; threadMocks?: unknown };
       if (runner.protocolVersion < THREAD_MIN_PROTOCOL_VERSION || capabilities.threadWrite !== true || (openPr && capabilities.threadPublishPr !== true)) throw new ConflictAppException({}, 'threads.runnerOutdated');
       const pausedPolicy = this.budgets.snapshot(new Date()).then((snapshot) => snapshot.match(jobGateKeys({ projectId: thread.projectId, repoId: worktree.repoId, pinnedRunnerId: thread.runnerId })));
       const paused = await pausedPolicy;
@@ -1133,7 +1141,17 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         // Permissions P1 US-002: publishing into a live turn steers it, so only the turn's requester may do it.
         this.assertOwnLiveSession(active, userId);
         if (openPr) await this.markPrRequested(thread.id, userId, worktree.repoId);
-        await this.jobs.createCommand({ runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch, payload: { ...(thread.kind === 'PROJECT' ? { repoId: worktree.repoId } : {}), ...(openPr ? { openPr: true, prBody } : {}) } });
+        const mocks = await this.publishMockPlan(thread, worktree.repoId, capabilities.threadMocks === true);
+        await this.jobs.createCommand({
+          runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch,
+          payload: {
+            ...(thread.kind === 'PROJECT' ? { repoId: worktree.repoId } : {}),
+            ...(openPr ? { openPr: true, prBody } : {}),
+            ...(mocks?.mocks ? { mocks: mocks.mocks } : {}),
+          },
+          // A runner without the capability refuses an unknown payload key, so what it was not sent stays out of it.
+          ...(mocks && !mocks.mocks ? { mockSetUnsentSha256: mocks.sha256 } : {}),
+        });
         await this.audit.record({ key: threadAuditKey('publish', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `publish into session ${active.id}` });
         notifyRunnerId = active.runnerId;
         return { jobId: null };

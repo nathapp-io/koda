@@ -2031,6 +2031,11 @@ model FleetThreadTurn {
   /// thread-grow-in-place US-002: the repository this PUBLISH or DISCARD turn works on, named by the worktree the
   /// caller addressed; null for a SESSION turn and for a turn that predates the column (its thread's only worktree).
   repoId           String?
+  /// mock-publish: the digest of the mock set the latest assignment of a PUBLISH turn planned, whether it was sent, and
+  /// that assignment's lease epoch. A requeue's next assignment overwrites all three.
+  mockSetSha256     String?
+  mockSetSent       Boolean @default(false)
+  mockSetLeaseEpoch Int?
 
   job    FleetJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
   thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -2093,6 +2098,8 @@ model FleetCommand {
   deliveredAt DateTime?
   ackedAt     DateTime?
   ackResult   String? // ok | rejected | withdrawn | stale
+  /// mock-publish: a THREAD_PUBLISH whose runner takes no mocks records the digest it did not send. Never delivered.
+  mockSetUnsentSha256 String?
 
   runner Runner   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
   job    FleetJob @relation(fields: [jobId], references: [id], onDelete: Cascade)

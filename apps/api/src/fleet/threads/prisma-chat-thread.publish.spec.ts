@@ -1,7 +1,7 @@
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
-import { mockSetOf } from '../mocks/mock-set';
+import { EMPTY_MOCK_SET_SHA256, mockSetOf } from '../mocks/mock-set';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
 /**
@@ -264,6 +264,40 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
 
     await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
     expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  const SESSION = { id: 'SJ', state: 'RUNNING', command: 'THREAD', runnerId: 'RN', leaseEpoch: 7, action: 'SESSION' };
+  const liveRepo = (capabilities: Record<string, unknown>, extra: Partial<Opts> = {}) => publishRepo({
+    thread: { mode: 'full' }, active: SESSION,
+    runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, ...capabilities } },
+    ...extra,
+  });
+
+  it('mock-publish: the THREAD_PUBLISH payload carries the set for a runner with threadMocks', async () => {
+    const { repo, commands } = liveRepo({ threadMocks: true }, { approvedMocks: APPROVED });
+    await repo.publish('P', 'T', 'U');
+    expect(commands[0]?.payload).toEqual({ mocks: mockSetOf(APPROVED) });
+    expect(commands[0]).not.toHaveProperty('mockSetUnsentSha256');
+  });
+
+  it('mock-publish: a runner without threadMocks gets no mocks key and the command records the digest', async () => {
+    const { repo, commands } = liveRepo({}, { approvedMocks: APPROVED });
+    await repo.publish('P', 'T', 'U');
+    expect(commands[0]?.payload).toEqual({});
+    expect(commands[0]).toMatchObject({ mockSetUnsentSha256: mockSetOf(APPROVED).sha256 });
+  });
+
+  it('mock-publish: sends the empty set only to a worktree that published a set before', async () => {
+    const published = liveRepo({ threadMocks: true }, {
+      thread: { mode: 'full', worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true, publishedMockSetSha256: 'b'.repeat(64) }] },
+    });
+    await published.repo.publish('P', 'T', 'U');
+    expect(published.commands[0]?.payload).toEqual({ mocks: { sha256: EMPTY_MOCK_SET_SHA256, mocks: [] } });
+
+    const never = liveRepo({ threadMocks: true });
+    await never.repo.publish('P', 'T', 'U');
+    expect(never.commands[0]?.payload).toEqual({});
+    expect(never.commands[0]).not.toHaveProperty('mockSetUnsentSha256');
   });
 
   it('B3: with no queued input and no active job the PUBLISH job is still created', async () => {

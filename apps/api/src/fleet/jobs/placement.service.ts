@@ -12,6 +12,7 @@ import { BudgetGate } from '../budgets/budget-gate';
 import { budgetReason } from '../budgets/budget-rules';
 import { kodaToolDescriptorsFor } from '../assistant/koda-tool-descriptors';
 import { buildAssignPayload, carriesRuleOverride, gitIdentityFor } from './assign-payload';
+import { planPublishMocks } from '../mocks/publish-mocks';
 import { FleetJobLivePublisher } from './fleet-job-live.publisher';
 import { JobTransitionsService, SYSTEM_ACTOR } from './job-transitions.service';
 import { addJobToLoad, EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, MisfitReason, orderCandidates, PlacementJob, placementThreadOf, QUEUED_SCAN_LIMIT, toLoads, toPlacementJob, withVaultProviders } from './placement-rules';
@@ -382,12 +383,26 @@ export class PlacementService {
         }
       })
       : withWeb;
-    const payload = buildAssignPayload(after, repo, cloneUrlFor(repo, this.vcsConfig), gitIdentityFor(repo, this.fleetConfig), withMcp, ruleOverride);
+    const withMocks = await this.attachPublishMocks(withMcp, job.id, leaseEpoch, runner.capabilities);
+    const payload = buildAssignPayload(after, repo, cloneUrlFor(repo, this.vcsConfig), gitIdentityFor(repo, this.fleetConfig), withMocks, ruleOverride);
     if (thread) await this.repo.pinThreadRunner(thread.threadId, runner.id);
     await this.repo.createCommand({ runnerId: runner.id, jobId: job.id, type: FleetCommandType.ASSIGN, leaseEpoch, payload });
     const live = await this.transitions.record({ before: job, after, by: 'server', now, actor: SYSTEM_ACTOR, reason: `assigned to ${runner.name}` });
     return { leaseEpoch, live };
     });
+  }
+
+  /**
+   * mock-publish: a PUBLISH turn carries the approved mocks of this moment to a runner with `threadMocks`. What was
+   * sent, or could not be, is recorded under this assignment's lease for the `published` line it will write; a
+   * requeue's next assignment replaces the record. Other turns carry none.
+   */
+  private async attachPublishMocks(thread: ThreadAssign | undefined, jobId: string, leaseEpoch: number, capabilities: RunnerCapabilities): Promise<ThreadAssign | undefined> {
+    if (!thread || thread.action !== 'PUBLISH') return thread;
+    const source = await this.repo.findPublishMockSource(jobId);
+    const plan = source ? planPublishMocks({ ...source, supported: capabilities.threadMocks === true }) : null;
+    await this.repo.recordTurnMockSet(jobId, { leaseEpoch, sha256: plan?.sha256 ?? null, sent: Boolean(plan?.mocks) });
+    return plan?.mocks ? { ...thread, mocks: plan.mocks } : thread;
   }
 
   /**

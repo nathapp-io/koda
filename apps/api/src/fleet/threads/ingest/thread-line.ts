@@ -1,5 +1,6 @@
 import { MODEL_ID_RE, THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
+import type { ThreadMockSkipReason } from '@nathapp/fleet-protocol';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 import { decodeWebReview } from '../domain/web-review';
 import type { ThreadWebReview } from '../domain/web-review';
@@ -266,6 +267,10 @@ export interface PublishedThreadLine {
    */
   specSha256?: string;
   pr?: ThreadPublishedPr;
+  /** mock-publish: the digest of the mock set the runner committed. Never beside `mockSkip`. */
+  mockSetSha256?: string;
+  /** mock-publish: why the runner left the mocks it was sent out of this publish. */
+  mockSkip?: ThreadMockSkipReason;
 }
 
 export interface PublishFailedThreadLine {
@@ -376,6 +381,19 @@ function parsePublishedPr(value: unknown): ThreadPublishedPr | undefined {
     keys.some((key) => !['error', 'detail'].includes(key)) || (keys.length !== 1 && keys.length !== 2)) return undefined;
   if (value.detail !== undefined && !isNonEmptyString(value.detail, THREAD_PR_LIMITS.maxDetailChars)) return undefined;
   return { error: value.error as ThreadPrError, ...(typeof value.detail === 'string' ? { detail: value.detail } : {}) };
+}
+
+const MOCK_SKIP_REASONS: readonly ThreadMockSkipReason[] = ['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed'];
+
+/**
+ * mock-publish: what a `published` line says about the mocks. A line with both fields, or a malformed one, says
+ * nothing; the rest of the line still stands, so a bad value never loses a publication.
+ */
+function parsePublishedMocks(value: Record<string, unknown>): Pick<PublishedThreadLine, 'mockSetSha256' | 'mockSkip'> {
+  const { mockSetSha256, mockSkip } = value;
+  if (mockSetSha256 !== undefined && mockSkip !== undefined) return {};
+  if (isSpecSha256(mockSetSha256)) return { mockSetSha256 };
+  return MOCK_SKIP_REASONS.includes(mockSkip as ThreadMockSkipReason) ? { mockSkip: mockSkip as ThreadMockSkipReason } : {};
 }
 
 /** Keeps the runner's `at` only when it parses as a date; the fold stamps its own time otherwise. */
@@ -807,6 +825,7 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       const line: PublishedThreadLine = {
         type: 'published', sha: value.sha, paths: value.paths, ignored: value.ignored, specPresent: value.specPresent,
         ...(isSpecSha256(value.specSha256) ? { specSha256: value.specSha256 } : {}),
+        ...parsePublishedMocks(value),
       };
       if (value.pr !== undefined) {
         const pr = parsePublishedPr(value.pr);
