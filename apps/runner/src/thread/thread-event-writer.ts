@@ -4,6 +4,7 @@ import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
+import { isMockReadTool, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
 import { errorMessage } from '../errors';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { PathError } from '../paths/safe-segment';
@@ -33,6 +34,8 @@ const MCP_REASON_MAX_CHARS = 300;
 const MCP_SERVERS_MAX = 50;
 const MCP_WITHHELD_MAX = 200;
 const MCP_NAME_MAX_CHARS = 128;
+/** The most mock read calls of one turn whose results are recognised. */
+const MOCK_READ_CALLS_MAX = 200;
 const WHITESPACE = /\s/;
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
@@ -293,6 +296,11 @@ export class ThreadEventWriter {
    * its own reference, and a cleared field on the run would not stop it.
    */
   private sealed = false;
+  /**
+   * The current turn's mock read call ids: a result line names only its call. Only these calls are remembered,
+   * so the turn's other tool calls never use up the bound.
+   */
+  private readonly mockReadCalls = new Set<string>();
   private written: number;
   private capped = false;
   private lastWakeAt: number | null = null;
@@ -540,6 +548,7 @@ export class ThreadEventWriter {
   }
 
   private onTurnEnd(line: ThreadSessionRecord): void {
+    this.mockReadCalls.clear();
     this.releaseAll();
     this.writeTurnEnd(line);
   }
@@ -547,10 +556,26 @@ export class ThreadEventWriter {
   private onSessionLine(line: ThreadSessionRecord): void {
     this.releasePrefixes();
     if (line.type !== 'thinking_delta' || typeof line.text !== 'string') {
-      this.writeSessionObject(line);
+      this.writeSessionObject(this.withoutMockContent(line));
       return;
     }
     this.writeChunks(line, 'text', redactSecrets(line.text));
+  }
+
+  /** A mock tool's call or result line without the mock's content; every other line as it came. */
+  private withoutMockContent(line: ThreadSessionRecord): ThreadSessionRecord {
+    const { callId, name } = line;
+    if (line.type === 'tool_call' && typeof name === 'string') {
+      if (isMockReadTool(name) && typeof callId === 'string' && this.mockReadCalls.size < MOCK_READ_CALLS_MAX) {
+        this.mockReadCalls.add(callId);
+      }
+      const input = redactMockToolInput(name, line.input);
+      return input === line.input ? line : { ...line, input };
+    }
+    if (line.type === 'tool_result' && typeof callId === 'string' && this.mockReadCalls.has(callId) && typeof line.preview === 'string') {
+      return { ...line, preview: redactMockToolResult(line.preview) };
+    }
+    return line;
   }
 
   /** Writes the part of one round's held text that may leave the buffer now; the rest stays raw. */
