@@ -182,6 +182,23 @@ describeIntegration('fleet mocks service (PG)', () => {
       expect(result.content).toMatch(/^mock \S+ v1: escaped \(524288 bytes\)$/);
     });
 
+    it('answers a page to the agent and keeps none of it in the tool call record', async () => {
+      const marker = 'MARKER-not-for-the-audit-row';
+      const published = await callTool('marked', { title: 'Marked', html: `<!doctype html><p>${marker}</p>` }).expect(200);
+      const mockId = data<{ content: string }>(published).content.split(' ')[1];
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/fleet/runner/jobs/${job.jobId}/tools/koda_get_mock?leaseEpoch=1`)
+        .set({ Authorization: `Bearer ${job.runnerKey}` })
+        .send({ toolCallId: 'read-marked', input: { mockId } })
+        .expect(200);
+
+      expect(data<{ content: string }>(res).content).toContain(marker);
+      const row = await prisma.assistantToolCall.findFirstOrThrow({ where: { jobId: job.jobId, toolCallId: 'read-marked' } });
+      expect(row.content).toContain(`mock ${mockId} v1:`);
+      expect(row.content).not.toContain(marker);
+    });
+
     it('refuses a body over the route limit', async () => {
       await callTool('too-big', { title: 'Too big', html: 'a'.repeat(4_194_304) }).expect(413);
     });

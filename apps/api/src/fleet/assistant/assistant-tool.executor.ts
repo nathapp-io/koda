@@ -120,7 +120,9 @@ export class AssistantToolExecutor {
   private async runAndStore(caller: ToolCaller, call: RunCall, tool: AssistantTool, inputHash: string, started: number): Promise<ToolResult> {
     const outcome = await this.run(call, tool, caller);
     const origin = caller.origin;
-    const content = capText(outcome.content, RESULT_CAP_BYTES);
+    const answered = capText(outcome.content, RESULT_CAP_BYTES);
+    // Only a success is replaced: a refusal holds none of the tool's data and must stay readable.
+    const content = outcome.outcome === 'ok' && tool.stored ? tool.stored(answered) : answered;
     const row: AssistantToolCallRecord = {
       actorType: isAgentPrincipal(caller.principal) ? 'agent' : 'user',
       actorId: caller.principal.id,
@@ -136,7 +138,7 @@ export class AssistantToolExecutor {
       resultBytes: Buffer.byteLength(content),
       durationMs: Date.now() - started,
     };
-    return this.store(row);
+    return this.store(row, answered);
   }
 
   /** Step 1: a stored `(jobId, toolCallId)` answers itself; a different tool or input is a reused id. */
@@ -368,7 +370,7 @@ export class AssistantToolExecutor {
    * replay-key section above serializes it); a duplicate from another process loses on the `(jobId, toolCallId)`
    * unique constraint and answers the stored row instead.
    */
-  private async store(row: AssistantToolCallRecord): Promise<ToolResult> {
+  private async store(row: AssistantToolCallRecord, answered: string): Promise<ToolResult> {
     try {
       await this.calls.record(row);
     } catch (error) {
@@ -377,7 +379,7 @@ export class AssistantToolExecutor {
       if (!winner) throw error;
       return this.replay(winner, row.tool, row.inputHash);
     }
-    return { content: row.content, isError: row.isError };
+    return { content: answered, isError: row.isError };
   }
 }
 

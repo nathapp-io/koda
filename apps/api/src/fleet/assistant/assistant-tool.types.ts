@@ -81,6 +81,11 @@ export interface AssistantTool<I = unknown> {
   parse(input: unknown): I;
   /** `proposal` is what the approved request stored from `preview`'s ToolPreview, if it returned one. */
   execute(ctx: ToolContext, input: I, proposal?: unknown): Promise<string>;
+  /**
+   * What to keep in the audit row instead of the full result of a successful call. The caller of that execution still
+   * receives the full content; a replay of the same call answers the stored text.
+   */
+  stored?(content: string): string;
 }
 
 export interface ToolResult {

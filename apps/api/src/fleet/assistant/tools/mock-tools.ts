@@ -12,6 +12,8 @@ import { KODA_EDIT_MOCK, KODA_GET_MOCK, KODA_LIST_MOCKS, KODA_PUBLISH_MOCK } fro
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
 
+const PAGE_NOT_STORED = '[page not stored; call koda_get_mock again to read it]';
+
 /** The descriptor's bound on `mockId`. */
 const MOCK_ID_MAX = 64;
 
@@ -99,6 +101,8 @@ export class MockTools implements OnModuleInit {
         ];
         return lines.join('\n');
       },
+      // mocks-core: mock HTML never travels in the audit row, so only the page's header is kept.
+      stored: (content) => `${content.split('\n', 1)[0]}\n${PAGE_NOT_STORED}`,
     };
     this.registry.register(publish, edit, list, get);
   }

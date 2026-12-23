@@ -221,6 +221,20 @@ describe('mock tools', () => {
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', 1);
   });
 
+  it('keeps only the header of a page for the audit row', async () => {
+    const s = setup();
+    s.service.readHtml.mockResolvedValue({ version: 2, html: HTML });
+    const result = await s.run('koda_get_mock', { mockId: 'm1' });
+
+    expect(s.tool('koda_get_mock').stored?.(result)).toBe(
+      `mock m1 v2: chars 0-${HTML.length} of ${HTML.length}\n[page not stored; call koda_get_mock again to read it]`,
+    );
+  });
+
+  it.each(['koda_publish_mock', 'koda_edit_mock', 'koda_list_mocks'])('%s stores its whole result', (name) => {
+    expect(setup().tool(name).stored).toBeUndefined();
+  });
+
   describe('get pages a large mock', () => {
     const PAGE = MOCK_LIMITS.getPageChars;
 
