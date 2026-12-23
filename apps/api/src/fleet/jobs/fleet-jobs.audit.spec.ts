@@ -18,7 +18,7 @@ describe('FleetJobsService transactional audit', () => {
       lockIdleThread: vi.fn().mockResolvedValue(true),
       lockById: vi.fn().mockResolvedValue(current), findById: vi.fn().mockResolvedValue(current),
       appendEvent: vi.fn(), findPendingCommand: vi.fn().mockResolvedValue(null),
-      update: vi.fn().mockResolvedValue(current), createCommand: vi.fn(), withdrawPendingCommands: vi.fn(),
+      update: vi.fn().mockResolvedValue(current), createCommand: vi.fn(), withdrawPendingCommands: vi.fn(), detachFromStoppedFlow: vi.fn(),
     };
     const record = vi.fn(async () => { expect(inside).toBe(true); order.push('audit'); });
     const transitions = { apply: vi.fn(async () => { order.push('transition'); return { job: current, live: {} }; }) };

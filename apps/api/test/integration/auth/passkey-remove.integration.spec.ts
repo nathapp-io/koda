@@ -81,6 +81,10 @@ describeDb('passkey removal and reset answer (PG)', () => {
     token = data<{ accessToken: string }>(login).accessToken;
   }, TIMEOUT);
 
+  it('an id PostgreSQL cannot store answers 404, not 500', async () => {
+    await remove('x%00', { password: TEST_PASSWORD }).expect(404);
+  });
+
   it('AC-1: after removal the list no longer shows the passkey', async () => {
     const keep = await seed(userId, 'keep');
     const gone = await seed(userId, 'gone');

@@ -67,6 +67,11 @@ describe('buildAssignPayload', () => {
     expect(payload).toHaveProperty('expectBranch', 'feat/x');
   });
 
+  it('keeps expectBranch for a PLAN step requeued after its flow stopped, which no longer has a flow', () => {
+    const payload = buildAssignPayload({ ...job, command: 'PLAN', ref: 'feat/x', threadId: null, flowId: null, flowStep: 'PLAN' }, repo, 'https://x/y.git', identity);
+    expect(payload).toHaveProperty('expectBranch', 'feat/x');
+  });
+
   it('US-004 AC-7: omits expectBranch for a flow RUN job', () => {
     const run = buildAssignPayload({ ...job, command: 'RUN', ref: 'feat/x', threadId: null, flowId: 'flow-1' }, repo, 'https://x/y.git', identity);
     expect(run).not.toHaveProperty('expectBranch');

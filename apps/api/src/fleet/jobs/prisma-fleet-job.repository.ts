@@ -6,6 +6,7 @@ import { Paginate, PrismaService } from '@nathapp/nestjs-prisma';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
+import { FleetFlowState } from '../flows/flow-states';
 import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } from '../../common/enums';
 import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
@@ -418,6 +419,17 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       data: { flowId, flowStep: step, flowFeatureId },
     });
     return result.count > 0;
+  }
+
+  /**
+   * `flowStep` stays: the attention list matches attempts by it, and placement and the ASSIGN payload treat the job
+   * as the flow step it still is. STOPPED is final, so the flow itself needs no lock.
+   */
+  async detachFromStoppedFlow(jobId: string): Promise<void> {
+    await this.db.fleetJob.updateMany({
+      where: { id: jobId, flow: { is: { state: FleetFlowState.STOPPED } } },
+      data: { flowId: null, flowFeatureId: null },
+    });
   }
 
   async lockById(id: string, opts: { skipLocked?: boolean } = {}): Promise<FleetJobRecord | null> {
