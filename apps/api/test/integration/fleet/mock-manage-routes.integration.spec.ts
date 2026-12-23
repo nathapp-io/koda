@@ -214,6 +214,25 @@ describeIntegration('mock manage routes (PG)', () => {
     }
   });
 
+  it('never leaves a comment behind a delete that races a comment', async () => {
+    for (let round = 0; round < 6; round += 1) {
+      resetThrottle(app);
+      const id = round === 0 ? mockId : await publish(`Comment race ${round}`);
+      const commenting = () => request(server).post(`${base(id)}/comments`).set(as(adminToken))
+        .send({ version: 1, body: 'Make it blue' }).then((r) => r);
+      const removing = () => remove(adminToken, id).then((r) => r);
+      // Both orders of starting, so the lock is contended from either side.
+      const [commented, removed] = round % 2 === 0
+        ? await Promise.all([commenting(), removing()])
+        : await Promise.all([removing(), commenting()]).then(([r, c]) => [c, r] as const);
+
+      expect([201, 404]).toContain(commented.status);
+      expect(removed.status).toBe(204);
+      expect(await row(id)).toBeNull();
+      expect(await prisma.mockComment.count({ where: { mockId: id } })).toBe(0);
+    }
+  });
+
   it("lets a manager delete another author's comment, and nobody else", async () => {
     const byAdmin = await comment(adminToken);
     const byDev = await comment(world.tokens.dev);

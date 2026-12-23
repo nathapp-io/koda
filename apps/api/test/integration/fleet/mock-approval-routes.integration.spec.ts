@@ -314,5 +314,31 @@ describeIntegration('mock approval routes (PG)', () => {
       expect(await row()).toMatchObject(unmarked);
       expect(await audits()).toEqual([]);
     });
+
+    it.each([
+      ['the mock was deleted', 'mocks.notFound', () => request(server).delete(`/api/projects/web/mocks/${mockId}`)
+        .set(as(adminToken)).expect(204)],
+      ['the version expired', 'mocks.versionExpired', () => prisma.mockVersion.updateMany({
+        where: { mockId, version: 1 }, data: { expiredAt: new Date() },
+      })],
+    ] as [string, string, () => PromiseLike<unknown>][])(
+      'fails the decided request without a mark when %s before the decision',
+      async (_case, refusal, change) => {
+        const id = await held();
+        await change();
+        const warn = vi.spyOn(Logger.prototype, 'warn');
+
+        try {
+          await decide(id).expect(200);
+
+          expect(await requestRow(id)).toMatchObject({ status: 'failed', result: { error: 'execution-failed', name: 'MockException' } });
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining(`approval request ${id} failed to execute: ${refusal}`));
+        } finally {
+          warn.mockRestore();
+        }
+        expect(await prisma.mock.count({ where: { id: mockId, approvedVersion: { not: null } } })).toBe(0);
+        expect(await audits()).toEqual([]);
+      },
+    );
   });
 });
