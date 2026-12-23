@@ -20,6 +20,9 @@ const SELECTOR = /^body(?: > [A-Za-z][A-Za-z0-9-]{0,63}:nth-of-type\([1-9][0-9]{
 const CONTROL_OR_LINE_SEPARATOR = /[\p{Cc}\u2028\u2029]/u;
 // The same set without tab and line feed, which a body keeps.
 const BODY_REMOVED = /(?![\t\n])[\p{Cc}\u2028\u2029]/gu;
+// What a person cannot see must not reach an agent inside their message. Newline, tab and the zero-width
+// joiners stay: text and emoji need them. With the `u` flag, Cs matches unpaired surrogates only.
+const COMMENT_BODY_REMOVED = /(?![\t\n])[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029\u200B\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
 const BODY_LINE_INDENT = '    ';
 const BLANK_RUN = /[\s\p{Cc}]+/gu;
 const LABEL_STEP_MAX = 80;
@@ -89,6 +92,11 @@ export function parseAnchor(raw: unknown): AnchorCheck {
 
   const elementId = mockElementId === undefined ? {} : { mockElementId: mockElementId as string };
   return { ok: true, anchor: { ...elementId, selector, text, x, y, frameWidth } };
+}
+
+/** A comment body as it is stored, before it is trimmed and measured. */
+export function cleanCommentBody(raw: string): string {
+  return raw.replace(COMMENT_BODY_REMOVED, '');
 }
 
 function oneLine(value: string): string {

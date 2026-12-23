@@ -6,5 +6,10 @@
   "notThisThread": { "409": "This mock belongs to another thread" },
   "archived": { "409": "Mock is archived" },
   "tooMany": { "409": "This thread has too many active mocks" },
+  "commentNotFound": { "404": "Comment not found" },
+  "commentInvalid": { "400": "Invalid comment: {field}" },
+  "commentNotYours": { "403": "Only its author may change this comment" },
+  "commentTooMany": { "409": "This mock has too many comments" },
+  "commentVersion": { "400": "This mock has no such version" },
   "input": { "-2": "Invalid mock request: {reason}", "400": "Invalid mock request: {reason}" }
 }

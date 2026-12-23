@@ -1,0 +1,116 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '@nathapp/nestjs-prisma';
+import type { MockComment as MockCommentRow, PrismaClient } from '../../generated/prisma/client';
+import type { MockAnchor } from './mock-comment-rules';
+import type {
+  MockCommentChanges,
+  MockCommentRecord,
+  MockCommentRepository,
+  MockCommentWithReplies,
+  NewMockComment,
+} from './mock-comment.repository';
+
+const OLDEST_FIRST = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+const WITH_REPLIES = { replies: { where: { deletedAt: null }, orderBy: OLDEST_FIRST } };
+const OPEN = { parentId: null, deletedAt: null, resolvedAt: null };
+
+/** The `MockComment` table. Every statement joins the caller's `txManager.run` transaction. */
+@Injectable()
+export class PrismaMockCommentRepository implements MockCommentRepository {
+  constructor(private readonly prisma: PrismaService<PrismaClient>) {}
+
+  /** Transaction-scoped inside txManager.run (nestjs-prisma ALS proxy). */
+  private get db() {
+    return this.prisma.client;
+  }
+
+  async create({ anchor, ...row }: NewMockComment): Promise<MockCommentRecord> {
+    // An omitted `anchor` is stored as SQL NULL.
+    return toComment(await this.db.mockComment.create({ data: { ...row, anchor: anchor ?? undefined } }));
+  }
+
+  async update(commentId: string, changes: MockCommentChanges): Promise<MockCommentRecord> {
+    return toComment(await this.db.mockComment.update({ where: { id: commentId }, data: { ...changes } }));
+  }
+
+  async findById(commentId: string): Promise<MockCommentRecord | null> {
+    const row = await this.db.mockComment.findUnique({ where: { id: commentId } });
+    return row === null ? null : toComment(row);
+  }
+
+  async findReplies(commentId: string): Promise<MockCommentRecord[]> {
+    const rows = await this.db.mockComment.findMany({ where: { parentId: commentId, deletedAt: null }, orderBy: OLDEST_FIRST });
+    return rows.map(toComment);
+  }
+
+  async listThreads(mockId: string): Promise<MockCommentWithReplies[]> {
+    const rows = await this.db.mockComment.findMany({
+      where: { mockId, parentId: null },
+      include: WITH_REPLIES,
+      orderBy: OLDEST_FIRST,
+    });
+    return rows.map(toThread);
+  }
+
+  async countLive(mockId: string): Promise<number> {
+    return this.db.mockComment.count({ where: { mockId, deletedAt: null } });
+  }
+
+  async findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]> {
+    return this.db.mockComment.findMany({
+      where: { ...OPEN, mockId: { in: [...mockIds] }, mock: { projectId } },
+      select: { mockId: true, sentAt: true },
+    });
+  }
+
+  async listOpenUnsent(mockId: string, limit: number): Promise<MockCommentWithReplies[]> {
+    const rows = await this.db.mockComment.findMany({
+      where: { ...OPEN, mockId, sentAt: null },
+      include: WITH_REPLIES,
+      orderBy: OLDEST_FIRST,
+      take: limit,
+    });
+    return rows.map(toThread);
+  }
+
+  async markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<void> {
+    await this.db.mockComment.updateMany({
+      where: { id: { in: [...commentIds] }, sentAt: null },
+      data: { sentAt: at, sentMessageId: messageId },
+    });
+  }
+
+  async findProtectedVersions(mockId: string): Promise<number[]> {
+    const rows = await this.db.mockComment.findMany({
+      where: { ...OPEN, mockId },
+      select: { version: true },
+      distinct: ['version'],
+    });
+    return rows.map((row) => row.version);
+  }
+}
+
+function toComment(row: MockCommentRow): MockCommentRecord {
+  return {
+    id: row.id,
+    mockId: row.mockId,
+    version: row.version,
+    parentId: row.parentId,
+    authorType: row.authorType,
+    authorId: row.authorId,
+    body: row.body,
+    // Written only from `parseAnchor`'s result.
+    anchor: row.anchor as MockAnchor | null,
+    resolvedAt: row.resolvedAt,
+    resolvedByType: row.resolvedByType,
+    resolvedById: row.resolvedById,
+    sentAt: row.sentAt,
+    createdAt: row.createdAt,
+    editedAt: row.editedAt,
+    deletedAt: row.deletedAt,
+  };
+}
+
+function toThread(row: MockCommentRow & { replies: MockCommentRow[] }): MockCommentWithReplies {
+  return { ...toComment(row), replies: row.replies.map(toComment) };
+}

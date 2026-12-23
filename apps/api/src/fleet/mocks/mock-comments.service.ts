@@ -1,0 +1,246 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import { AuditRecorder, type AuditRecordInput } from '../../audit/audit-recorder.service';
+import { ThreadEventBus } from '../../live/thread-event-bus';
+import { MOCK_COMMENT_LIMITS, cleanCommentBody, parseAnchor, type MockAnchor } from './mock-comment-rules';
+import {
+  MOCK_COMMENT_REPOSITORY,
+  type MockCommentRecord,
+  type MockCommentRepository,
+  type MockCommentWithReplies,
+} from './mock-comment.repository';
+import { MockException } from './mock.exception';
+import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
+import { MocksService, type Actor } from './mocks.service';
+
+export type CommentView = {
+  id: string;
+  mockId: string;
+  version: number;
+  parentId: string | null;
+  author: Actor;
+  body: string;
+  anchor: MockAnchor | null;
+  resolvedAt: Date | null;
+  resolvedBy: Actor | null;
+  sentAt: Date | null;
+  createdAt: Date;
+  editedAt: Date | null;
+  deleted: boolean;
+  /** Empty for a reply. */
+  replies: CommentView[];
+};
+
+export type CommentCounts = { open: number; unsent: number };
+
+type NewCommentInput = { version: number; body: string; anchor?: unknown; parentId?: string };
+
+/** What a new comment takes from where it is put: its parent's version, or a checked version and anchor. */
+type Placement = { parentId: string | null; version: number; anchor: MockAnchor | null };
+
+/** A comment that may be changed, and its mock, read under the mock's row lock. */
+type Locked = { comment: MockCommentRecord; mock: MockRecord };
+
+const MAX_VERSION = 2_147_483_647;
+
+/**
+ * Comments on mocks. A mock of another project does not exist here, and neither do its comments. Every change
+ * runs under a lock on the `Mock` row, so the per-mock limit and the state it checks still hold when it writes.
+ * Who may read a thread's mocks is the caller's rule, as with `MocksService`.
+ */
+@Injectable()
+export class MockCommentsService {
+  constructor(
+    @Inject(MOCK_COMMENT_REPOSITORY) private readonly comments: MockCommentRepository,
+    @Inject(MOCK_REPOSITORY) private readonly mockRows: MockRepository,
+    private readonly mocks: MocksService,
+    @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
+    private readonly threadEvents: ThreadEventBus,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+  ) {}
+
+  /** Top-level comments oldest first. A deleted one is kept, emptied, while it still has replies. */
+  async list(projectId: string, mockId: string): Promise<CommentView[]> {
+    await this.mocks.get(projectId, mockId);
+    const threads = await this.comments.listThreads(mockId);
+    return threads.filter((thread) => thread.deletedAt === null || thread.replies.length > 0).map(toThreadView);
+  }
+
+  async counts(projectId: string, mockIds: string[]): Promise<Map<string, CommentCounts>> {
+    const open = await this.comments.findOpen(projectId, mockIds);
+    return new Map(
+      mockIds.map((mockId) => {
+        const rows = open.filter((row) => row.mockId === mockId);
+        return [mockId, { open: rows.length, unsent: rows.filter((row) => row.sentAt === null).length }];
+      }),
+    );
+  }
+
+  async create(actor: Actor, projectId: string, mockId: string, input: NewCommentInput): Promise<CommentView> {
+    const { row, threadId } = await this.audit.audited(
+      async () => {
+        const mock = await this.mockRows.lockById(mockId);
+        if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
+        if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
+        const body = checkedBody(input.body);
+        const placement = input.parentId ? await this.asReply(mockId, input.parentId) : await this.asTopLevel(mockId, input);
+        if ((await this.comments.countLive(mockId)) >= MOCK_COMMENT_LIMITS.perMock) {
+          throw new MockException(409, 'mocks.commentTooMany');
+        }
+        const created = await this.comments.create({ mockId, ...placement, body, authorType: actor.type, authorId: actor.id });
+        return { row: created, threadId: mock.threadId };
+      },
+      ({ row: created }) =>
+        auditEntry(
+          projectId,
+          created,
+          `commented on mock ${mockId} v${created.version}: comment ${created.id}, ${created.body.length} characters`,
+        ),
+    );
+    this.announce(threadId);
+    return toView(row);
+  }
+
+  async edit(actor: Actor, projectId: string, commentId: string, body: string): Promise<CommentView> {
+    const { view, threadId } = await this.txManager.run(async () => {
+      const { comment, mock } = await this.lockComment(projectId, commentId);
+      assertAuthor(actor, comment);
+      const updated = await this.comments.update(commentId, { body: checkedBody(body), editedAt: new Date() });
+      return { view: await this.viewWithReplies(updated), threadId: mock.threadId };
+    });
+    this.announce(threadId);
+    return view;
+  }
+
+  /** Soft: the row stays, and so do its replies. */
+  async remove(actor: Actor, projectId: string, commentId: string): Promise<void> {
+    const { threadId } = await this.audit.audited(
+      async () => {
+        const { comment, mock } = await this.lockComment(projectId, commentId);
+        assertAuthor(actor, comment);
+        await this.comments.update(commentId, { deletedAt: new Date() });
+        return { comment, threadId: mock.threadId };
+      },
+      ({ comment }) => auditEntry(projectId, comment, changeSummary('deleted', comment)),
+    );
+    this.announce(threadId);
+  }
+
+  /** Changes nothing when the comment is already as asked, so the first resolver stays recorded. */
+  async setResolved(actor: Actor, projectId: string, commentId: string, resolved: boolean): Promise<CommentView> {
+    const { view, threadId, changed } = await this.audit.audited(
+      async () => {
+        const { comment, mock } = await this.lockComment(projectId, commentId);
+        if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
+        const changes = (comment.resolvedAt !== null) !== resolved;
+        const current = changes
+          ? await this.comments.update(commentId, {
+              resolvedAt: resolved ? new Date() : null,
+              resolvedByType: resolved ? actor.type : null,
+              resolvedById: resolved ? actor.id : null,
+            })
+          : comment;
+        return { view: await this.viewWithReplies(current), threadId: mock.threadId, changed: changes ? current : null };
+      },
+      (result) =>
+        result.changed
+          ? auditEntry(projectId, result.changed, changeSummary(resolved ? 'resolved' : 'reopened', result.changed))
+          : [],
+    );
+    if (changed) this.announce(threadId);
+    return view;
+  }
+
+  /** The open comments not yet sent to the agent, oldest first. */
+  async openUnsent(projectId: string, mockId: string, limit: number): Promise<CommentView[]> {
+    await this.mocks.get(projectId, mockId);
+    return (await this.comments.listOpenUnsent(mockId, limit)).map(toThreadView);
+  }
+
+  /** For the sender, which has already checked the comments against its project. */
+  async markSent(commentIds: string[], messageId: string, at: Date): Promise<void> {
+    await this.comments.markSent(commentIds, messageId, at);
+  }
+
+  private async asReply(mockId: string, parentId: string): Promise<Placement> {
+    const parent = await this.comments.findById(parentId);
+    if (!parent || parent.mockId !== mockId || parent.parentId !== null || parent.deletedAt !== null) {
+      throw new MockException(400, 'mocks.commentInvalid', { field: 'parentId' });
+    }
+    return { parentId, version: parent.version, anchor: null };
+  }
+
+  private async asTopLevel(mockId: string, { version, anchor }: NewCommentInput): Promise<Placement> {
+    const known = Number.isInteger(version) && version > 0 && version <= MAX_VERSION;
+    if (!known || !(await this.mockRows.findVersion(mockId, version))) throw new MockException(400, 'mocks.commentVersion');
+    const checked = parseAnchor(anchor);
+    if (checked.ok === false) throw new MockException(400, 'mocks.commentInvalid', { field: checked.field });
+    return { parentId: null, version, anchor: checked.anchor };
+  }
+
+  /** Call inside a transaction. The comment is read again once the lock is held. */
+  private async lockComment(projectId: string, commentId: string): Promise<Locked> {
+    const found = await this.comments.findById(commentId);
+    const mock = found && (await this.mockRows.lockById(found.mockId));
+    const comment = mock && mock.projectId === projectId ? await this.comments.findById(commentId) : null;
+    if (!comment || comment.deletedAt !== null) throw new MockException(404, 'mocks.commentNotFound');
+    return { comment, mock };
+  }
+
+  private async viewWithReplies(comment: MockCommentRecord): Promise<CommentView> {
+    const replies = comment.parentId === null ? await this.comments.findReplies(comment.id) : [];
+    return toView(comment, replies.map((reply) => toView(reply)));
+  }
+
+  private announce(threadId: string): void {
+    this.threadEvents.publish({ id: randomUUID(), threadId, type: 'thread', at: new Date().toISOString() });
+  }
+}
+
+function checkedBody(raw: unknown): string {
+  const body = typeof raw === 'string' ? cleanCommentBody(raw).trim() : '';
+  if (body.length === 0 || body.length > MOCK_COMMENT_LIMITS.bodyMax) {
+    throw new MockException(400, 'mocks.commentInvalid', { field: 'body' });
+  }
+  return body;
+}
+
+function assertAuthor(actor: Actor, comment: MockCommentRecord): void {
+  if (comment.authorType !== actor.type || comment.authorId !== actor.id) {
+    throw new MockException(403, 'mocks.commentNotYours');
+  }
+}
+
+/** Ids and a length only: a body never reaches the audit log. */
+function changeSummary(verb: string, comment: MockCommentRecord): string {
+  return `${verb} comment ${comment.id} on mock ${comment.mockId}, ${comment.body.length} characters`;
+}
+
+function auditEntry(projectId: string, comment: MockCommentRecord, summary: string): AuditRecordInput {
+  return { key: 'mock.comment', resourceType: 'mock-comment', resourceId: comment.id, projectId, summary };
+}
+
+function toView(row: MockCommentRecord, replies: CommentView[] = []): CommentView {
+  const deleted = row.deletedAt !== null;
+  return {
+    id: row.id,
+    mockId: row.mockId,
+    version: row.version,
+    parentId: row.parentId,
+    author: { type: row.authorType as Actor['type'], id: row.authorId },
+    body: deleted ? '' : row.body,
+    anchor: deleted ? null : row.anchor,
+    resolvedAt: row.resolvedAt,
+    resolvedBy: row.resolvedById === null ? null : { type: row.resolvedByType as Actor['type'], id: row.resolvedById },
+    sentAt: row.sentAt,
+    createdAt: row.createdAt,
+    editedAt: row.editedAt,
+    deleted,
+    replies,
+  };
+}
+
+function toThreadView(thread: MockCommentWithReplies): CommentView {
+  return toView(thread, thread.replies.map((reply) => toView(reply)));
+}

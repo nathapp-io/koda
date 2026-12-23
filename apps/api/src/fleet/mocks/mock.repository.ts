@@ -75,7 +75,7 @@ export interface MockRepository {
   findWithVersions(mockId: string): Promise<MockWithVersions | null>;
   /** The thread's mocks, most recently updated first. */
   listByThread(projectId: string, threadId: string): Promise<MockWithVersions[]>;
-  /** Unexpired versions older than the newest `keep` unexpired ones. */
-  findPrunable(mockId: string, keep: number): Promise<MockVersionRecord[]>;
+  /** The versions whose bytes are still stored, newest first. */
+  findUnexpired(mockId: string): Promise<MockVersionRecord[]>;
   markExpired(versionId: string, at: Date): Promise<void>;
 }

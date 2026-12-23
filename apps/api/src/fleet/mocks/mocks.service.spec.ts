@@ -70,8 +70,8 @@ class FakeMocks implements MockRepository {
   async listByThread(projectId: string, threadId: string) {
     return this.state.mocks.filter((m) => m.projectId === projectId && m.threadId === threadId).map((m) => this.withVersions(m));
   }
-  async findPrunable(mockId: string, keep: number) {
-    return this.newestFirst(mockId).filter((v) => v.expiredAt === null).slice(keep);
+  async findUnexpired(mockId: string) {
+    return this.newestFirst(mockId).filter((v) => v.expiredAt === null);
   }
   async markExpired(versionId: string, expiredAt: Date) {
     this.state = { ...this.state, versions: this.state.versions.map((v) => (v.id === versionId ? { ...v, expiredAt } : v)) };
@@ -92,12 +92,15 @@ describe('MocksService', () => {
   let audited: ReturnType<typeof vi.fn>;
   let entries: unknown[];
   let publish: ReturnType<typeof vi.fn>;
+  /** The versions that carry an open comment. */
+  let commented: number[];
   let svc: MocksService;
 
   beforeEach(() => {
     repo = new FakeMocks();
     files = new Map();
     entries = [];
+    commented = [];
     store = {
       put: vi.fn(async (key: string, source: Readable) => {
         const chunks: Buffer[] = [];
@@ -127,6 +130,7 @@ describe('MocksService', () => {
       { audited } as unknown as AuditRecorder,
       { publish } as unknown as ThreadEventBus,
       { run: (fn: () => Promise<unknown>) => fn() } as unknown as ITransactionManager,
+      { findProtectedVersions: async () => commented },
     );
   });
 
@@ -309,6 +313,35 @@ describe('MocksService', () => {
     expect(store.delete).toHaveBeenCalledWith(`mocks/${mockId}/1`);
     const { versions } = await svc.get('project-1', mockId);
     expect(versions.filter((v) => v.expired).map((v) => v.version)).toEqual([1]);
+  });
+
+  /** A mock holding as many versions as are kept, so the next one has to push one out. */
+  const fill = async () => {
+    const { mockId } = await seed('v1');
+    for (let n = 2; n <= MOCK_LIMITS.versionsKept; n += 1) await svc.publish(ACTOR, call(`v${n}`), { title: 'x', html: HTML, mockId });
+    return mockId;
+  };
+  const expiredOf = async (mockId: string) =>
+    (await svc.get('project-1', mockId)).versions.filter((v) => v.expired).map((v) => v.version);
+
+  it('does not prune a version that carries an open comment and prunes the next oldest instead', async () => {
+    const mockId = await fill();
+    commented = [1];
+
+    await svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId });
+
+    expect(store.delete.mock.calls).toEqual([[`mocks/${mockId}/2`]]);
+    expect(await expiredOf(mockId)).toEqual([2]);
+  });
+
+  it('prunes nothing when every older version carries an open comment', async () => {
+    const mockId = await fill();
+    commented = Array.from({ length: MOCK_LIMITS.versionsKept }, (_, index) => index + 1);
+
+    await expect(svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId })).resolves.toMatchObject({ version: 51 });
+
+    expect(store.delete).not.toHaveBeenCalled();
+    expect(await expiredOf(mockId)).toEqual([]);
   });
 
   it('readContent throws mocks.versionExpired for an expired version and mocks.notFound for another project', async () => {

@@ -1,4 +1,4 @@
-import { MOCK_COMMENT_LIMITS, MockAnchor, MockSendComment, anchorLabel, composeSendText, parseAnchor } from './mock-comment-rules';
+import { MOCK_COMMENT_LIMITS, MockAnchor, MockSendComment, anchorLabel, composeSendText, parseAnchor, cleanCommentBody } from './mock-comment-rules';
 
 const CUT = ' [cut; read it with koda_list_mock_comments]';
 const base = { selector: 'body', text: '', x: 0, y: 0, frameWidth: 1 };
@@ -358,5 +358,33 @@ describe('composeSendText', () => {
     composeSendText(Object.freeze({ ...mock }), comments as MockSendComment[]);
 
     expect(comments[0].body).toHaveLength(4000);
+  });
+});
+
+describe('cleanCommentBody', () => {
+  const chars = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => String.fromCodePoint(from + i));
+
+  it.each([
+    ['carriage returns', ['\r']],
+    ['C0 controls', [...chars(0x00, 0x08), '\u000B', '\u000C', ...chars(0x0e, 0x1f)]],
+    ['DEL and C1 controls', chars(0x7f, 0x9f)],
+    ['line and paragraph separators', ['\u2028', '\u2029']],
+    ['bidirectional controls', ['\u061C', '\u200E', '\u200F', ...chars(0x202a, 0x202e), ...chars(0x2066, 0x2069)]],
+    ['zero-width space, word joiner and byte order mark', ['\u200B', '\u2060', '\uFEFF']],
+    ['tag characters', chars(0xe0000, 0xe007f)],
+    ['unpaired surrogates', ['\uD800', '\uDBFF', '\uDC00', '\uDFFF']],
+  ])('removes %s', (_name, removed) => {
+    for (const char of removed) expect(cleanCommentBody(`a${char}b`)).toBe('ab');
+  });
+
+  it('keeps newlines, tabs, joiners, surrogate pairs and other text', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const kept = `one\n\ttwo ${family} \u200C \u00A0 收件箱 مرحبا`;
+
+    expect(cleanCommentBody(kept)).toBe(kept);
+  });
+
+  it('empties a body made only of removed characters', () => {
+    expect(cleanCommentBody('\r\u0000\u200B\u202E\u{E0041}\uD800')).toBe('');
   });
 });

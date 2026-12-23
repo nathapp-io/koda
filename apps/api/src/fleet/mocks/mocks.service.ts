@@ -6,7 +6,8 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { ARTIFACT_STORE, ArtifactStore } from '../artifacts/artifact-store';
-import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, type MockEdit } from './mock-rules';
+import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comment.repository';
+import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
 import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository, type MockWithVersions } from './mock.repository';
 
@@ -59,6 +60,7 @@ export class MocksService {
     @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
     private readonly threadEvents: ThreadEventBus,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    @Inject(MOCK_COMMENT_REPOSITORY) private readonly comments: Pick<MockCommentRepository, 'findProtectedVersions'>,
   ) {}
 
   async publish(actor: Actor, call: CallRef, input: { title: string; html: string; mockId?: string; note?: string }): Promise<Published> {
@@ -235,12 +237,15 @@ export class MocksService {
   }
 
   /**
-   * Expires the versions beyond the kept ones. The object goes before the row is marked, so a failed
+   * Expires the versions beyond the kept ones, sparing those with an open comment. The object goes before the row is marked, so a failed
    * delete is retried by the next write; the new version is already stored, so nothing here fails it.
    */
   private async prune(mockId: string): Promise<void> {
     try {
-      for (const old of await this.mocks.findPrunable(mockId, MOCK_LIMITS.versionsKept)) {
+      const unexpired = await this.mocks.findUnexpired(mockId);
+      if (unexpired.length <= MOCK_LIMITS.versionsKept) return;
+      const protectedVersions = new Set(await this.comments.findProtectedVersions(mockId));
+      for (const old of prunableVersions(unexpired, MOCK_LIMITS.versionsKept, protectedVersions)) {
         await this.store.delete(old.storageKey);
         await this.mocks.markExpired(old.id, new Date());
       }

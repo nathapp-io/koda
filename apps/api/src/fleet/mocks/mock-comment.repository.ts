@@ -1,0 +1,62 @@
+/**
+ * The `MockComment` repository contract. A comment is top-level (on one version of a mock) or a reply to a
+ * top-level comment. Deleting is soft: the row stays.
+ *
+ * `MOCK_COMMENT_REPOSITORY` is provided by `MocksModule` only and never exported: other modules go through
+ * `MockCommentsService`.
+ */
+import type { MockAnchor } from './mock-comment-rules';
+
+export const MOCK_COMMENT_REPOSITORY = Symbol('MOCK_COMMENT_REPOSITORY');
+
+export interface MockCommentRecord {
+  id: string;
+  mockId: string;
+  version: number;
+  parentId: string | null;
+  /** USER | AGENT */
+  authorType: string;
+  authorId: string;
+  body: string;
+  anchor: MockAnchor | null;
+  resolvedAt: Date | null;
+  resolvedByType: string | null;
+  resolvedById: string | null;
+  sentAt: Date | null;
+  createdAt: Date;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+}
+
+/** A top-level comment with its replies that are not deleted, oldest first. */
+export type MockCommentWithReplies = MockCommentRecord & { replies: readonly MockCommentRecord[] };
+
+export type NewMockComment = Pick<
+  MockCommentRecord,
+  'mockId' | 'version' | 'parentId' | 'authorType' | 'authorId' | 'body' | 'anchor'
+>;
+
+export type MockCommentChanges = Partial<
+  Pick<MockCommentRecord, 'body' | 'editedAt' | 'deletedAt' | 'resolvedAt' | 'resolvedByType' | 'resolvedById'>
+>;
+
+/** An "open" comment is top-level, not deleted and not resolved. */
+export interface MockCommentRepository {
+  create(row: NewMockComment): Promise<MockCommentRecord>;
+  update(commentId: string, changes: MockCommentChanges): Promise<MockCommentRecord>;
+  findById(commentId: string): Promise<MockCommentRecord | null>;
+  /** The replies that are not deleted, oldest first. */
+  findReplies(commentId: string): Promise<MockCommentRecord[]>;
+  /** Every top-level comment of the mock, deleted ones included, oldest first. */
+  listThreads(mockId: string): Promise<MockCommentWithReplies[]>;
+  /** The comments of the mock that are not deleted, replies included. */
+  countLive(mockId: string): Promise<number>;
+  /** One row per open comment of those mocks that belong to the project. */
+  findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
+  /** The open comments not yet sent, oldest first. */
+  listOpenUnsent(mockId: string, limit: number): Promise<MockCommentWithReplies[]>;
+  /** Marks those not marked before. */
+  markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<void>;
+  /** The version numbers that carry an open comment. */
+  findProtectedVersions(mockId: string): Promise<number[]>;
+}
