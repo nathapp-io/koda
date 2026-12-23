@@ -60,6 +60,7 @@ const EXPECTED_REASON_IDS = [
   'auth.two-factor-challenge',
   'auth.two-factor-setup',
   'auth.password-reset-request',
+  'auth.passkey-challenge',
   'project.mcp-oauth-pending',
   'runner.mcp-oauth-token',
 ] as const;

@@ -183,11 +183,11 @@ describeDb('password reset confirm (PG)', () => {
     warn.mockClear();
   });
 
-  it('AC-1: a confirm with the emailed token and a valid newPassword answers 200 {} and the new password logs in', async () => {
+  it('AC-1: a confirm with the emailed token and a valid newPassword answers 200 { hasPasskeys: false } and the new password logs in', async () => {
     const token = await emailedToken(userEmail);
 
     const response = await confirm(token).expect(200);
-    expect(response.body).toEqual({ ret: 0, data: {} });
+    expect(response.body).toEqual({ ret: 0, data: { hasPasskeys: false } });
 
     const accepted = await login(NEW_PASSWORD).expect(200);
     expect(data<{ accessToken: string }>(accepted).accessToken).toBeTruthy();
@@ -381,7 +381,7 @@ describeDb('password reset confirm (PG)', () => {
 
     const response = await confirm(token).expect(200);
 
-    expect(response.body).toEqual({ ret: 0, data: {} });
+    expect(response.body).toEqual({ ret: 0, data: { hasPasskeys: false } });
     expect(response.body).not.toHaveProperty('data.accessToken');
     expect(response.body).not.toHaveProperty('data.refreshToken');
     expect(JSON.stringify(response.body)).not.toContain('Token');

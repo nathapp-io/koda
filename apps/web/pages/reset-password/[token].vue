@@ -27,8 +27,11 @@ const [newPassword] = defineField('newPassword')
 const [confirmNewPassword] = defineField('confirmNewPassword')
 const onSubmit = handleSubmit(async values => {
   try {
-    await confirmReset(String(route.params.token), values.newPassword)
-    await navigateTo('/login?reset=1')
+    const outcome = await confirmReset(String(route.params.token), values.newPassword)
+    // US-013: a reset changes the password and leaves the account's passkeys in place, so the login
+    // page is told to add the sentence that says so. An answer that carries no flag (an older API)
+    // keeps the single notice rather than failing a reset that already succeeded.
+    await navigateTo(outcome?.hasPasskeys === true ? '/login?reset=1&passkeys=1' : '/login?reset=1')
   } catch (err: unknown) {
     // A newPassword the API's complexity rule refuses is a field error, not a dead link (branch fix B3):
     // the token is still valid, so the form stays and the message lands on the field.

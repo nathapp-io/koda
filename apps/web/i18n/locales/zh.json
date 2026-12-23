@@ -103,6 +103,16 @@
     "clearFilters": "清除筛选"
   },
   "auth": {
+    "sessionInProgress": "正在登录，请稍候再试。",
+    "passkeys": {
+      "signIn": "使用通行密钥登录",
+      "failed": "该通行密钥无法使用。请重试或使用密码登录。",
+      "unavailable": "此服务器没有可供通行密钥使用的地址。",
+      "otherAddress": "通行密钥只能在此地址使用：",
+      "unsupported": "此浏览器不支持通行密钥。",
+      "alreadyOnDevice": "此设备已为你的账号保存了通行密钥。",
+      "resetNotice": "该账号的通行密钥仍然可以使用。如发现不认识的通行密钥，请在 账号 > 通行密钥 中移除。"
+    },
     "forgot": {
       "title": "忘记密码？",
       "email": "电子邮箱",
@@ -122,6 +132,7 @@
       "pageTitle": "账户",
       "passwordTab": "密码",
       "twoFactorTab": "两步验证",
+      "passkeysTab": "通行密钥",
       "profileTitle": "个人资料",
       "email": "邮箱",
       "displayName": "显示名称",
@@ -165,6 +176,31 @@
         "revokeOthers": "退出所有其他会话",
         "revokeOthersTitle": "退出所有其他会话？",
         "othersRevoked": "已退出 {count} 个其他会话"
+      },
+      "passkeys": {
+        "title": "通行密钥",
+        "add": "添加通行密钥",
+        "loading": "正在加载通行密钥",
+        "loadFailed": "加载通行密钥失败",
+        "empty": "还没有通行密钥",
+        "lastUsed": "最近使用：{time}",
+        "neverUsed": "从未使用",
+        "created": "添加于 {time}",
+        "name": "通行密钥名称",
+        "nameRequired": "请输入通行密钥名称",
+        "nameTooLong": "最多 100 个字符",
+        "password": "当前密码",
+        "passwordRequired": "请输入当前密码",
+        "code": "验证器验证码",
+        "codeRequired": "请输入验证码",
+        "twoFactorUnknown": "无法确认是否启用两步验证，请重试后再继续。",
+        "recoveryCode": "恢复码",
+        "useRecovery": "使用恢复码",
+        "useCode": "使用验证器验证码",
+        "added": "通行密钥已添加",
+        "remove": "移除",
+        "removeTitle": "移除此通行密钥",
+        "removed": "通行密钥已移除"
       }
     },
     "login": {
@@ -501,7 +537,8 @@
         "name": "姓名",
         "role": "角色",
         "status": "状态",
-        "twoFactor": "双重认证"
+        "twoFactor": "双重认证",
+        "passkeys": "通行密钥"
       },
       "status": {
         "active": "正常",
@@ -509,10 +546,15 @@
       },
       "twoFactorOn": "已开启",
       "twoFactorOff": "未开启",
+      "passkeyCount": "{count} 个通行密钥",
       "resetTwoFactor": "重置双重认证",
       "resetTwoFactorTitle": "重置该用户的双重认证？",
       "resetTwoFactorBody": "该用户身份验证器应用和恢复码将立即失效，并在所有设备上退出登录。下次登录时需要重新设置。",
       "twoFactorResetPending": "{name} 的双重认证重置正在等待审批，目前尚未生效。",
+      "removePasskeys": "移除通行密钥",
+      "removePasskeysTitle": "移除该用户的通行密钥？",
+      "removePasskeysBody": "该账号的所有通行密钥将立即失效，并在所有设备上退出登录。使用密码登录后可重新添加通行密钥。",
+      "removePasskeysPending": "{name} 的通行密钥移除正在等待审批，目前尚未生效。",
       "roles": {
         "MEMBER": "成员",
         "ADMIN": "管理员"
@@ -522,7 +564,8 @@
         "disabled": "用户已停用",
         "enabled": "用户已启用",
         "roleChanged": "角色已更新",
-        "twoFactorReset": "双重认证已重置"
+        "twoFactorReset": "双重认证已重置",
+        "passkeysRemoved": "通行密钥已移除"
       },
       "form": {
         "title": "新建用户",

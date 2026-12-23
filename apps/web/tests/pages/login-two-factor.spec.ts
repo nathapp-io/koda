@@ -80,7 +80,7 @@ function mountLogin(options: { loginResult?: unknown; verifyImpl?: () => Promise
         : { template: '<div />' },
       Input: attrStub('input'),
       Button: attrStub('button'),
-      NuxtLink: attrStub('a'),
+      PasskeySignIn: { template: '<div />' }, NuxtLink: attrStub('a'),
     },
   })
   return { mounted, login, verify, navigateTo, toastError, submitValues }

@@ -79,6 +79,24 @@ export class AdminUsersController {
     return JsonResponse.Ok(outcome.result);
   }
 
+  @Post(':id/remove-passkeys')
+  @HttpCode(200)
+  @ApprovalGated()
+  @UseGuards(RequiresGuard)
+  @Requires('user.update')
+  @ApiOperation({ summary: 'Remove all of another user\'s passkeys and revoke their sessions' })
+  @ApiResponse({ status: 200, type: UserAdminDto })
+  @ApiResponse({ status: 403, description: 'Missing user.update, self-removal, or owner protected' })
+  @ApiResponse({ status: 404, description: 'User not found' })
+  @ApiResponse({ status: 409, description: 'The user has no passkeys' })
+  async removePasskeys(@Param('id') id: string) {
+    const outcome = await this.routeGate.run<UserAdminDto>({
+      key: 'user.update', variant: USER_ROUTE_VARIANTS.removePasskeys, projectId: null, input: { id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
   @Patch(':id')
   @ApprovalGated()
   @UseGuards(RequiresGuard)

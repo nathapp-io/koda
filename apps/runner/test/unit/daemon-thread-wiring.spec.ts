@@ -378,9 +378,9 @@ describe('US-004 idle wake through the daemon', () => {
   }
 
   /**
-   * The daemon's fetch seam. A request that carries work (event reports, command acks, credential requests) or a
-   * queued command is answered at once; an idle one is held open, exactly as the API's long poll is, and rejects
-   * with an abort when the loop's signal fires — which is how the real transport reports a woken poll.
+   * Controlled transport: hold only polls SyncLoop considers abortable (`inflightIdle`), and
+   * reject on abort to simulate a wake. Unlike the API, answer housekeeping-only requests
+   * immediately so the test never waits on a poll the loop cannot wake.
    */
   function controlledFleet() {
     const syncs: SyncRequest[] = [];
@@ -388,7 +388,7 @@ describe('US-004 idle wake through the daemon', () => {
     const queue: FleetCommandOut[] = [];
     const isIdle = (body: SyncRequest): boolean =>
       body.jobs.length === 0 && body.commandAcks.length === 0 && body.tokenRequests.length === 0
-      && (body.providerRequests ?? []).length === 0;
+      && (body.providerRequests ?? []).length === 0 && body.housekeeping === undefined;
     const envelope = (data: unknown): Response =>
       new Response(JSON.stringify({ ret: 0, data }), { headers: { 'content-type': 'application/json' } });
     const fetchFn: FetchFn = async (url, init) => {

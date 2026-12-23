@@ -4,6 +4,7 @@ export interface UserAdminRecord {
   name: string | null;
   disabled: boolean;
   twoFactorEnabled: boolean;
+  passkeyCount: number;
   createdAt: Date;
   updatedAt: Date;
 }

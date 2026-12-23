@@ -55,7 +55,7 @@ export class PasswordResetController {
   @Post('password-reset/confirm')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set a new password with a reset token' })
-  @ApiResponse({ status: 200, description: 'The password was changed; no session is issued' })
+  @ApiResponse({ status: 200, description: 'The password was changed; no session is issued. Data: { hasPasskeys }' })
   @ApiResponse({ status: 400, description: 'The reset link is invalid or has expired' })
   @ApiResponse({ status: 429, description: 'Too many requests' })
   @Public()
@@ -63,7 +63,6 @@ export class PasswordResetController {
   @Requires('session.password.reset.confirm')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
   async confirmReset(@Body() dto: PasswordResetConfirmDto) {
-    await this.passwordReset.confirm(dto, new Date());
-    return JsonResponse.Ok({});
+    return JsonResponse.Ok(await this.passwordReset.confirm(dto, new Date()));
   }
 }

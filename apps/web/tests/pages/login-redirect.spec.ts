@@ -34,7 +34,7 @@ describe('login return-to redirect', () => {
         FormMessage: { template: '<div />' },
         Input: { template: '<input />' },
         Button: { template: '<button><slot /></button>' },
-        NuxtLink: { template: '<a><slot /></a>' },
+        PasskeySignIn: { template: '<div />' }, NuxtLink: { template: '<a><slot /></a>' },
       },
     })
 

@@ -18,7 +18,7 @@ describe('UserRouteCommands', () => {
 
   it('registers exactly the three user variants and resets as the rebuilt actor', async () => {
     const { registry, users, loader } = build();
-    expect(USER_ROUTE_VARIANTS).toEqual({ create: 'rest:admin-users.create', update: 'rest:admin-users.update', resetTwoFactor: 'rest:admin-users.reset-2fa' });
+    expect(USER_ROUTE_VARIANTS).toEqual({ create: 'rest:admin-users.create', update: 'rest:admin-users.update', resetTwoFactor: 'rest:admin-users.reset-2fa', removePasskeys: 'rest:admin-users.remove-passkeys' });
     const command = registry.get('user.update', USER_ROUTE_VARIANTS.resetTwoFactor);
     if (!command?.toResult) throw new Error('Missing reset command');
     expect(command.parse({ id: 'u2', ignored: true })).toEqual({ id: 'u2' });

@@ -20,12 +20,14 @@ interface Row {
   name: string
   disabled: boolean
   twoFactorEnabled: boolean
+  /** account-passkeys US-013: the DTO carries it; these rows hold no passkeys. */
+  passkeyCount: number
   createdAt: string
 }
 
 const row = (id: string, over: Partial<Row> = {}): Row => ({
   id, email: `${id}@koda.test`, name: id.toUpperCase(), disabled: false,
-  twoFactorEnabled: false, createdAt: '2026-10-01T00:00:00Z', ...over,
+  twoFactorEnabled: false, passkeyCount: 0, createdAt: '2026-10-01T00:00:00Z', ...over,
 })
 
 /** `me` is the signed-in admin: the page never offers to reset its own second factor. */

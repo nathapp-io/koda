@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthRepositoryModule } from '../auth-repository.module';
 import { AuthSessionsModule } from '../sessions/auth-sessions.module';
 import { NotificationsModule } from '../../notifications/notifications.module';
+import { PasskeyStoreModule } from '../passkeys/passkey-store.module';
 import { PasswordResetController } from './password-reset.controller';
 import { PasswordResetService } from './password-reset.service';
 import { PasswordResetStoreModule } from './password-reset-store.module';
@@ -16,7 +17,7 @@ import { PasswordResetStoreModule } from './password-reset-store.module';
  * `EmailAvailability` and `EmailScheduleService` come from the global `EmailCoreModule`.
  */
 @Module({
-  imports: [PasswordResetStoreModule, AuthRepositoryModule, AuthSessionsModule, NotificationsModule],
+  imports: [PasskeyStoreModule, PasswordResetStoreModule, AuthRepositoryModule, AuthSessionsModule, NotificationsModule],
   controllers: [PasswordResetController],
   providers: [PasswordResetService],
 })

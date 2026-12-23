@@ -23,7 +23,7 @@ describe('PasswordResetController', () => {
   let controller: PasswordResetController;
 
   beforeEach(() => {
-    passwordReset = { request: vi.fn(async () => undefined), confirm: vi.fn(async () => undefined) };
+    passwordReset = { request: vi.fn(async () => undefined), confirm: vi.fn(async () => ({ hasPasskeys: false })) };
     controller = new PasswordResetController(passwordReset as unknown as PasswordResetService);
   });
 
@@ -81,7 +81,7 @@ describe('PasswordResetController', () => {
       const result = await controller.confirmReset({ token: 'raw-token', newPassword: 'NewPassword123!' });
 
       expect(result).toBeInstanceOf(JsonResponse);
-      expect(result.data).toEqual({});
+      expect(result.data).toEqual({ hasPasskeys: false });
       expect(passwordReset.confirm.mock.calls).toEqual([
         [{ token: 'raw-token', newPassword: 'NewPassword123!' }, expect.any(Date)],
       ]);

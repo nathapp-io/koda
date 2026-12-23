@@ -36,6 +36,7 @@ import { authenticator } from 'otplib';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { SoftwareAuthenticator } from '../../../src/auth/passkeys/test-helpers/software-authenticator';
 import { resetDb } from '../../helpers/reset-db';
 import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { hashPasswordResetToken } from '../../../src/auth/password-reset/password-reset-token';
@@ -225,6 +226,135 @@ describeIntegration('API Integration Tests', () => {
   // ─────────────────────────────────────────────────────────────────
   // 1. User Auth
   // ─────────────────────────────────────────────────────────────────
+
+  describe('Passkey availability', () => {
+    const bootWith = async (url: string | undefined, registrationEnabled = false): Promise<NathApplication> => {
+      const previous = process.env.WEB_PUBLIC_URL;
+      if (url === undefined) delete process.env.WEB_PUBLIC_URL;
+      else process.env.WEB_PUBLIC_URL = url;
+      try {
+        return await bootHttpApp({ registrationEnabled, ownerEmail: null });
+      } finally {
+        if (previous === undefined) delete process.env.WEB_PUBLIC_URL;
+        else process.env.WEB_PUBLIC_URL = previous;
+      }
+    };
+
+    it('AC-8: GET /api/auth/passkeys/availability — available with WEB_PUBLIC_URL, no credentials', async () => {
+      const local = await bootWith('https://koda.example.test');
+      try {
+        const res = await request(local.getHttpServer()).get('/api/auth/passkeys/availability').expect(200);
+        expect(data(res)).toEqual({ available: true, origin: 'https://koda.example.test' });
+      } finally { await local.close(); }
+    });
+
+    it('AC-9: GET /api/auth/passkeys/availability — unavailable without WEB_PUBLIC_URL', async () => {
+      const local = await bootWith(undefined);
+      try {
+        const res = await request(local.getHttpServer()).get('/api/auth/passkeys/availability').expect(200);
+        expect(data(res)).toEqual({ available: false, origin: null });
+      } finally { await local.close(); }
+    });
+
+    const registerUser = async (local: NathApplication) => {
+      const email = `${randomUUID()}@example.test`;
+      const reg = await request(local.getHttpServer()).post('/api/auth/register')
+        .send({ email, name: 'Passkey E2E', password: 'Password123!' });
+      expect(reg.status).toBe(201);
+      return data<{ accessToken: string }>(reg).accessToken;
+    };
+
+    it('POST /api/auth/passkeys/options — 401 without a token, 200 with the password, 403 with a wrong one', async () => {
+      const local = await bootWith('http://localhost:3000', true);
+      try {
+        const server = local.getHttpServer();
+        await request(server).post('/api/auth/passkeys/options').send({ password: 'x' }).expect(401);
+        const token = await registerUser(local);
+        resetThrottle(local);
+        const ok = await request(server).post('/api/auth/passkeys/options')
+          .set({ Authorization: `Bearer ${token}` }).send({ password: 'Password123!' }).expect(200);
+        expect(data<{ challengeId: string }>(ok).challengeId).toEqual(expect.any(String));
+        await request(server).post('/api/auth/passkeys/options')
+          .set({ Authorization: `Bearer ${token}` }).send({ password: 'wrong' }).expect(403);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/passkeys + GET /api/auth/passkeys — store, list, refuse a spent challenge and POST /api/auth/passkeys/:id/remove', async () => {
+      const local = await bootWith('http://localhost:3000', true);
+      try {
+        const server = local.getHttpServer();
+        await request(server).get('/api/auth/passkeys').expect(401);
+        const token = await registerUser(local);
+        resetThrottle(local);
+        const auth = { Authorization: `Bearer ${token}` };
+        const issued = data<{ challengeId: string; options: object }>(await request(server)
+          .post('/api/auth/passkeys/options').set(auth).send({ password: 'Password123!' }).expect(200));
+        const credential = new SoftwareAuthenticator('http://localhost:3000').register(issued.options);
+        const created = await request(server).post('/api/auth/passkeys').set(auth)
+          .send({ challengeId: issued.challengeId, name: 'Laptop', credential }).expect(201);
+        expect(data(created)).toMatchObject({ name: 'Laptop', lastUsedAt: null });
+        const list = await request(server).get('/api/auth/passkeys').set(auth).expect(200);
+        expect(data<{ name: string }[]>(list).map((p) => p.name)).toEqual(['Laptop']);
+        await request(server).post('/api/auth/passkeys').set(auth)
+          .send({ challengeId: issued.challengeId, name: 'Laptop', credential }).expect(401);
+
+        const path = `/api/auth/passkeys/${data<{ id: string }>(created).id}/remove`;
+        await request(server).post(path).set(auth).send({ password: 'wrong' }).expect(403);
+        expect(data(await request(server).get('/api/auth/passkeys').set(auth).expect(200))).toEqual([data(created)]);
+        await request(server).post(path).set(auth).send({ password: 'Password123!' }).expect(200);
+        expect(data(await request(server).get('/api/auth/passkeys').set(auth).expect(200))).toEqual([]);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/login/passkey/options — public, 200 with challengeId and options', async () => {
+      const local = await bootWith('https://koda.example.test');
+      try {
+        const res = await request(local.getHttpServer()).post('/api/auth/login/passkey/options').expect(200);
+        const body = data<{ challengeId: string; options: { challenge: string } }>(res);
+        expect(typeof body.challengeId).toBe('string');
+        expect(body.options.challenge).toBeTruthy();
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/login/passkey — 200 with an accessToken for a registered passkey, 401 for a spent challenge', async () => {
+      const local = await bootWith('http://localhost:3000', true);
+      try {
+        const server = local.getHttpServer();
+        const token = await registerUser(local);
+        resetThrottle(local);
+        const auth = { Authorization: `Bearer ${token}` };
+        const authenticator = new SoftwareAuthenticator('http://localhost:3000');
+        const issued = data<{ challengeId: string; options: object }>(await request(server)
+          .post('/api/auth/passkeys/options').set(auth).send({ password: 'Password123!' }).expect(200));
+        await request(server).post('/api/auth/passkeys').set(auth)
+          .send({ challengeId: issued.challengeId, name: 'Laptop', credential: authenticator.register(issued.options) }).expect(201);
+        const login = data<{ challengeId: string; options: object }>(
+          await request(server).post('/api/auth/login/passkey/options').expect(200));
+        const body = { challengeId: login.challengeId, credential: authenticator.signIn(login.options, { counter: 1 }) };
+        const ok = await request(server).post('/api/auth/login/passkey').send(body).expect(200);
+        expect(data<{ accessToken: string }>(ok).accessToken).toEqual(expect.any(String));
+        await request(server).post('/api/auth/login/passkey').send(body).expect(401);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/login/passkey/options and POST /api/auth/login/passkey — 503 without WEB_PUBLIC_URL', async () => {
+      const local = await bootWith(undefined);
+      try {
+        await request(local.getHttpServer()).post('/api/auth/login/passkey/options').expect(503);
+        await request(local.getHttpServer()).post('/api/auth/login/passkey')
+          .send({ challengeId: 'x', credential: {} }).expect(503);
+      } finally { await local.close(); }
+    });
+
+    it('POST /api/auth/passkeys/options — 503 without WEB_PUBLIC_URL', async () => {
+      const local = await bootWith(undefined, true);
+      try {
+        const token = await registerUser(local);
+        await request(local.getHttpServer()).post('/api/auth/passkeys/options')
+          .set({ Authorization: `Bearer ${token}` }).send({ password: 'Password123!' }).expect(503);
+      } finally { await local.close(); }
+    });
+  });
 
   describe('Health endpoints', () => {
     it('GET /api/health and GET /api/health/live — 200 without a token', async () => {
@@ -489,7 +619,7 @@ describeIntegration('API Integration Tests', () => {
 
       const confirmed = await request(httpServer).post('/api/auth/password-reset/confirm')
         .send({ token: raw, newPassword }).expect(200);
-      expect(body(confirmed)).toEqual({});
+      expect(body(confirmed)).toEqual({ hasPasskeys: false });
 
       await request(httpServer).post('/api/auth/login').send({ email, password: oldPassword }).expect(401);
       const login = await request(httpServer).post('/api/auth/login')
@@ -7805,6 +7935,18 @@ describeIntegration('admin write approval lifecycle', () => {
     expect(await db.userTwoFactor.findUnique({ where: { userId: user.id } })).toBeNull();
     const unknown = await request(server()).post(`/api/admin/users/${randomUUID()}/2fa/reset`).set(auth(world.tokens.root)).send({}).expect(404);
     refusal(unknown, 'users.404');
+  });
+  it('admin passkey removal returns passkeyCount 0 and refuses a user without passkeys and an unknown user', async () => {
+    const user = await db.user.create({ data: { email: `${randomUUID()}@passkeys.test`, name: 'Passkey endpoint', passwordHash: 'unused' } });
+    await grantBaseline(db, { type: 'USER', id: user.id });
+    await db.passkey.create({ data: { userId: user.id, credentialId: randomUUID(), publicKey: 'pk', name: 'Key' } });
+    const removed = data<{ id: string; passkeyCount: number }>(await request(server()).post(`/api/admin/users/${user.id}/remove-passkeys`)
+      .set(auth(world.tokens.root)).send({}).expect(200));
+    expect(removed).toMatchObject({ id: user.id, passkeyCount: 0 });
+    expect(await db.passkey.count({ where: { userId: user.id } })).toBe(0);
+    const none = await request(server()).post(`/api/admin/users/${user.id}/remove-passkeys`).set(auth(world.tokens.root)).send({}).expect(409);
+    refusal(none, 'users.noPasskeys.409');
+    await request(server()).post(`/api/admin/users/${randomUUID()}/remove-passkeys`).set(auth(world.tokens.root)).send({}).expect(404);
   });
   it('outbox retry executes with empty 200 for root but rejects agent keys', async () => {
     await seedWaitPolicy(db, 'outbox.retry', null);

@@ -51,7 +51,7 @@ function mountLogin(loginImpl: () => Promise<unknown> = async () => ({ status: '
       FormMessage: { template: '<div />' },
       Input: attrStub('input'),
       Button: attrStub('button'),
-      NuxtLink: attrStub('a'),
+      PasskeySignIn: { template: '<div />' }, NuxtLink: attrStub('a'),
     },
   })
   return { mounted, login, toastError, schema }

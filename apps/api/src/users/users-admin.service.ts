@@ -10,6 +10,7 @@ import { ConflictAppException } from '../common/exceptions/conflict-app.exceptio
 import { remapPage } from '../common/dto/koda-page.query';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
 import { authSessionCacheKey, withAuthSessionCacheLock, userAuthStateCacheKey, userTokenVersionCacheTag } from '../auth/token-version.cache';
+import { PasskeyStore } from '../auth/passkeys/passkey.store';
 import { TwoFactorService } from '../auth/two-factor/two-factor.service';
 import { AuthSessionService } from '../auth/sessions/auth-session.service';
 import { MembershipService } from '../permissions/membership.service';
@@ -40,6 +41,7 @@ export class UsersAdminService {
     private readonly permissions: PermissionService,
     private readonly twoFactor: TwoFactorService,
     private readonly sessions: AuthSessionService,
+    private readonly passkeys: PasskeyStore,
   ) {}
 
   async list(filters: UserListFilters, page: IPageOption): Promise<IPageResult<UserAdminDto>> {
@@ -134,6 +136,39 @@ export class UsersAdminService {
     // Approval execution owns the outer transaction; do not refill cached activity before its commit.
     if (!this.afterCommit.defer(evict)) await evict();
     return UserAdminDto.from({ ...target, twoFactorEnabled: false });
+  }
+
+  /** Deletes every passkey and open registration challenge of the user and ends every session, audited. */
+  async removePasskeys(actor: PrincipalRef, userId: string): Promise<UserAdminDto> {
+    if (actor.type === 'USER' && actor.id === userId) throw new ForbiddenAppException({}, 'users.self');
+
+    const { target, revoked } = await this.membership.afterCommit(() =>
+      this.txManager.run(async () => {
+        await this.membership.lockOwnerBindings();
+        if (!(await this.usersRepo.lockUser(userId))) throw new NotFoundAppException({}, 'users');
+        const target = await this.usersRepo.findById(userId);
+        if (!target) throw new NotFoundAppException({}, 'users');
+        await this.membership.invalidatePermissions();
+        const targetKeys = await this.permissions.effectiveKeys({ type: 'USER', id: userId }, 'global');
+        if (targetKeys.has(OWNER_BINDING_KEY)) {
+          const actorKeys = await this.permissions.effectiveKeys(actor, 'global');
+          if (!actorKeys.has(OWNER_BINDING_KEY)) throw new ForbiddenAppException({}, 'users.owner');
+        }
+        if ((await this.passkeys.deleteAllForUser(userId)) === 0) throw new ConflictAppException({}, 'users.noPasskeys');
+        await this.passkeys.deleteChallengesOf(userId);
+        const revoked = await this.sessions.revokeAllForUser(userId, 'passkeys-removed', new Date());
+        await this.audit.record({
+          key: 'user.update', resourceType: 'user', resourceId: userId,
+          projectId: null, summary: 'passkeys removed',
+        });
+        return { target, revoked };
+      }),
+    );
+    const evict = async () => {
+      await Promise.all(revoked.map(id => withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)))));
+    };
+    if (!this.afterCommit.defer(evict)) await evict();
+    return UserAdminDto.from({ ...target, passkeyCount: 0 });
   }
 
   async update(actor: PrincipalRef, userId: string, patch: UpdateUserDto): Promise<UserAdminDto> {

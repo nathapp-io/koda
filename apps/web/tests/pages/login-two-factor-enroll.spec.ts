@@ -41,7 +41,7 @@ function mountLogin(options: {
     }, alias,
     components: {
       FormField: { template: '<div><slot :componentField="{}" /></div>' }, FormItem: { template: '<div><slot /></div>' }, FormLabel: attrStub('label'), FormControl: { template: '<div><slot /></div>' }, FormMessage: { template: '<div />' },
-      Input: attrStub('input'), Button: attrStub('button'), NuxtLink: attrStub('a'),
+      Input: attrStub('input'), Button: attrStub('button'), PasskeySignIn: { template: '<div />' }, NuxtLink: attrStub('a'),
       TwoFactorSetupPanel: options.realSetupPanel === true
         ? loadSfc(webFile('components', 'TwoFactorSetupPanel.vue'), { useI18n: () => enI18n() })
         : { props: ['setup'], emits: ['submit-code'], template: '<div data-testid="setup-panel"><span>{{ setup.secret }}</span><button type="button" data-testid="setup-submit" @click="$emit(\'submit-code\', \'654321\')">submit-code</button></div>' },

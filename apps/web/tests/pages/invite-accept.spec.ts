@@ -239,7 +239,7 @@ describe('/invite/[token] (US-007)', () => {
     p.app.unmount()
   })
 
-  test('AC11: submitting the accept form calls acceptInvite(token, { name, password })', async () => {
+  test('AC11: submitting the accept form passes the token, credentials and project destination to acceptInvite', async () => {
     const p = mountPage()
     await settle()
 
@@ -250,7 +250,7 @@ describe('/invite/[token] (US-007)', () => {
     await settle()
 
     expect(p.auth.acceptInvite).toHaveBeenCalledTimes(1)
-    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tok123', { name: 'Jane Doe', password: 'Secret123!' })
+    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tok123', { name: 'Jane Doe', password: 'Secret123!' }, '/my-project')
     p.app.unmount()
   })
 
@@ -264,7 +264,7 @@ describe('/invite/[token] (US-007)', () => {
     submit(p.app)
     await settle()
 
-    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tokXYZ', { name: 'Jane Doe', password: 'Secret123!' })
+    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tokXYZ', { name: 'Jane Doe', password: 'Secret123!' }, '/my-project')
     p.app.unmount()
   })
 
@@ -416,7 +416,7 @@ describe('/invite/[token] validation (US-007)', () => {
     await settle()
 
     expect(p.auth.acceptInvite).toHaveBeenCalledTimes(1)
-    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tok123', { name: 'Jane Doe', password: 'Secret123!' })
+    expect(p.auth.acceptInvite).toHaveBeenCalledWith('tok123', { name: 'Jane Doe', password: 'Secret123!' }, '/my-project')
     expect(p.app.text()).not.toContain(copyOf('invite.validation.nameRequired'))
     expect(p.app.text()).not.toContain(copyOf('invite.validation.passwordMin'))
     expect(field(p.app, 'name').props['aria-invalid']).toBeUndefined()

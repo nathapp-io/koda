@@ -32,7 +32,7 @@ test.describe('the account password journey', () => {
     await waitForHydration(page)
 
     const tabs = page.getByRole('tablist', { name: 'Account' })
-    await expect(tabs.getByRole('tab')).toHaveCount(4)
+    await expect(tabs.getByRole('tab')).toHaveCount(5)
     await expect(tabs.getByRole('tab', { name: 'Profile' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('tabpanel')).toHaveCount(1)
     await page.locator('#displayName').fill('Draft name')

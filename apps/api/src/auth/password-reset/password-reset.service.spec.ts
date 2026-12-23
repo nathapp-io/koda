@@ -53,6 +53,7 @@ describe('PasswordResetService', () => {
     { audited: vi.fn(), record: vi.fn() } as never,
     { revokeAllForUser: vi.fn() } as never,
     { invalidate: vi.fn() } as never,
+    { countByUser: vi.fn(async () => 0) } as never,
   );
 
   /** The raw token the task generated, read back out of the url it emailed. */
@@ -221,6 +222,7 @@ describe('PasswordResetService.confirm', () => {
   };
   let authSessions: { revokeAllForUser: ReturnType<typeof vi.fn> };
   let authRepoWrites: { lockUser: ReturnType<typeof vi.fn>; updatePasswordHash: ReturnType<typeof vi.fn>; bumpTokenVersion: ReturnType<typeof vi.fn> };
+  let passkeys = { countByUser: vi.fn(async () => 0) };
   let audit: { audited: ReturnType<typeof vi.fn>; record: ReturnType<typeof vi.fn> };
   let cache: { invalidate: ReturnType<typeof vi.fn> };
   let schedule: { startPasswordResetSend: ReturnType<typeof vi.fn> };
@@ -237,9 +239,11 @@ describe('PasswordResetService.confirm', () => {
     audit as never,
     authSessions as never,
     cache as never,
+    passkeys as never,
   );
 
   beforeEach(() => {
+    passkeys = { countByUser: vi.fn(async () => 0) };
     authRepo = { findUserByEmail: vi.fn(async () => user) };
     tokens = {
       replaceUnused: vi.fn(async () => undefined),
@@ -382,7 +386,7 @@ describe('PasswordResetService.confirm', () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     cache.invalidate.mockRejectedValue(new Error('cache down'));
 
-    await expect(service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW)).resolves.toBeUndefined();
+    await expect(service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW)).resolves.toEqual({ hasPasskeys: false });
 
     // Three sessions-plus-user answers, all attempted, each failure logged rather than thrown.
     expect(cache.invalidate).toHaveBeenCalledTimes(4);
@@ -390,10 +394,17 @@ describe('PasswordResetService.confirm', () => {
     expect(String(warn.mock.calls[0][0])).toContain('cache down');
   });
 
-  it('AC-14: answers void — no session and no token pair', async () => {
+  it('F1: a failing passkey count fails inside the transaction, before any cache eviction', async () => {
+    passkeys = { countByUser: vi.fn(async () => { throw new Error('db down'); }) };
+    service = build();
+    await expect(service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW)).rejects.toThrow('db down');
+    expect(cache.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('AC-14: answers only { hasPasskeys } — no session and no token pair', async () => {
     const result = await service.confirm({ token: RAW, newPassword: 'NewPassword123!' }, NOW);
 
-    expect(result).toBeUndefined();
+    expect(result).toEqual({ hasPasskeys: false });
     expect(authSessions.revokeAllForUser).toHaveBeenCalled();
     expect(Object.keys(authSessions)).toEqual(['revokeAllForUser']);
   });

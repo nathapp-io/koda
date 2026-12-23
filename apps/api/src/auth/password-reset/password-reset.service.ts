@@ -9,6 +9,7 @@ import { EmailDispatcher } from '../../email/email-dispatcher';
 import { EmailScheduleService } from '../../email/schedule/email-schedule.service';
 import type { EmailLocale } from '../../email/templates/template-codes';
 import type { UserDomain } from '../domain/auth.domain';
+import { PasskeyStore } from '../passkeys/passkey.store';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
 import { AuthSessionService } from '../sessions/auth-session.service';
 import {
@@ -56,6 +57,7 @@ export class PasswordResetService {
     private readonly audit: AuditRecorder,
     private readonly authSessions: AuthSessionService,
     private readonly cache: CacheManager,
+    private readonly passkeys: PasskeyStore,
   ) {}
 
   async request(email: string, locale: EmailLocale): Promise<void> {
@@ -116,7 +118,7 @@ export class PasswordResetService {
    * with the same 400 as a dead link. The hash is paid for before the transaction opens, so the
    * transaction never spans bcrypt.
    */
-  async confirm(dto: PasswordResetConfirmDto, now: Date): Promise<void> {
+  async confirm(dto: PasswordResetConfirmDto, now: Date): Promise<{ hasPasskeys: boolean }> {
     const row = await this.tokens.findByHash(hashPasswordResetToken(dto.token));
     // Missing, already used, expired, or an account disabled after the link was mailed: one answer, and
     // nothing written. The check cannot be the arbitration point — the conditional mark below is.
@@ -126,7 +128,7 @@ export class PasswordResetService {
 
     const passwordHash = await bcrypt.hash(dto.newPassword, PASSWORD_HASH_ROUNDS);
 
-    const revoked = await this.audit.audited(async () => {
+    const { revokedIds: revoked, hasPasskeys } = await this.audit.audited(async () => {
       // Lock order (branch fix B2): the user row before its reset-token rows — the same order
       // `PasswordResetTokenStore.replaceUnused` and `AuthService.changePassword` use. Marking the token
       // first inverted it, so a confirmation could hold a token row while waiting for the user row a
@@ -147,7 +149,8 @@ export class PasswordResetService {
       const revokedIds = await this.authSessions.revokeAllForUser(row.userId, 'password-reset', now);
       // The user's other outstanding links die with this one, in the same transaction as the password.
       await this.tokens.discardUnusedFor(row.userId);
-      return revokedIds;
+      // Read under the same transaction: a failure here rolls the reset back, so the link stays usable.
+      return { revokedIds, hasPasskeys: (await this.passkeys.countByUser(row.userId)) > 0 };
     }, () => ({
       key: 'session.password.reset.confirm',
       resourceType: 'user',
@@ -163,6 +166,7 @@ export class PasswordResetService {
       this.cache.invalidate(userTokenVersionCacheTag(row.userId), { mode: 'tag' }));
     await this.evict(`the auth state of user ${row.userId}`, () =>
       this.cache.invalidate(userAuthStateCacheKey(row.userId)));
+    return { hasPasskeys };
   }
 
   private async evictSessions(sessionIds: readonly string[]): Promise<void> {

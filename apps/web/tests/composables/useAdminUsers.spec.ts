@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, jest } from '@jest/globals'
 import { join } from 'path'
 
 const composablePath = join(__dirname, '../..', 'composables', 'useAdminUsers.ts')
-const u = (id: string, over: Record<string, unknown> = {}) => ({ id, email: `${id}@k.t`, name: id, disabled: false, createdAt: '2026-09-26T00:00:00Z', ...over })
+const u = (id: string, over: Record<string, unknown> = {}) => ({ id, email: `${id}@k.t`, name: id, disabled: false, twoFactorEnabled: false, passkeyCount: 0, createdAt: '2026-09-26T00:00:00Z', ...over })
 
 function withApi(api: Record<string, jest.Mock>) {
   (globalThis as Record<string, unknown>).useApi = () => ({ $api: api })
@@ -93,6 +93,47 @@ describe('useAdminUsers', () => {
     // The queued request is reported as such, and it is not a user: the listed row keeps its 2FA state.
     expect(outcome).toEqual({ kind: 'pending', request: approval })
     expect(users.users.value[0].twoFactorEnabled).toBe(true)
+    expect(users.users.value[0].id).toBe('a')
+  })
+
+  // account-passkeys US-013: the same approval-gated write shape, on the passkey route, answering
+  // the row whose passkeyCount is 0 — the Passkeys column and the action read that count.
+  test('removePasskeys posts to the remove-passkeys route and replaces the row with the answered user', async () => {
+    const get = jest.fn(async () => ({
+      records: [u('a', { passkeyCount: 2 }), u('b', { passkeyCount: 1 })],
+      total: 2, current: 1, size: 20, hasNext: false, hasPrev: false,
+    }))
+    const post = jest.fn(async () => u('b', { passkeyCount: 0 }))
+    withApi({ get, post })
+    const { useAdminUsers } = await import(composablePath)
+    const users = useAdminUsers()
+    await users.load()
+    const before = users.users.value
+
+    const outcome = await users.removePasskeys('b')
+
+    expect(post).toHaveBeenCalledWith('/admin/users/b/remove-passkeys')
+    expect(outcome.kind).toBe('saved')
+    expect(users.users.value[1].passkeyCount).toBe(0)
+    expect(before[1].passkeyCount).toBe(1)
+  })
+
+  test('removePasskeys escapes the id and answers a queued request without touching the row', async () => {
+    const get = jest.fn(async () => ({
+      records: [u('a', { passkeyCount: 3 })], total: 1, current: 1, size: 20, hasNext: false, hasPrev: false,
+    }))
+    const approval = { id: 'apr-2', permissionKey: 'user.update', status: 'pending' }
+    const post = jest.fn(async () => approval)
+    withApi({ get, post })
+    const { useAdminUsers } = await import(composablePath)
+    const users = useAdminUsers()
+    await users.load()
+
+    const outcome = await users.removePasskeys('a/b')
+
+    expect(post).toHaveBeenCalledWith('/admin/users/a%2Fb/remove-passkeys')
+    expect(outcome).toEqual({ kind: 'pending', request: approval })
+    expect(users.users.value[0].passkeyCount).toBe(3)
     expect(users.users.value[0].id).toBe('a')
   })
 })

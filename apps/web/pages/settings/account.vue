@@ -18,6 +18,7 @@ const accountTabs = [
   { value: 'profile', label: 'auth.account.profileTitle' },
   { value: 'password', label: 'auth.account.passwordTab' },
   { value: 'two-factor', label: 'auth.account.twoFactorTab' },
+  { value: 'passkeys', label: 'auth.account.passkeysTab' },
   { value: 'sessions', label: 'auth.account.sessions.title' },
 ] as const
 const accountSection = computed(() => {
@@ -77,6 +78,7 @@ const [newPassword] = defineField('newPassword')
 const currentPasswordRules = computed(() => passwordRuleChecks(newPassword.value ?? ''))
 const [confirmNewPassword] = defineField('confirmNewPassword')
 // Changing the password revokes other sessions. Refresh the mounted Sessions tab on success.
+const twoFactorSection = ref<{ refreshStatus: () => void } | null>(null)
 const sessionsSection = ref<{ reload?: () => Promise<void> } | null>(null)
 const onSubmit = handleSubmit(async values => {
   try {
@@ -151,7 +153,10 @@ const onSubmit = handleSubmit(async values => {
       </TabsContent>
       <!-- Keep enrollment and one-time recovery codes available across tab switches. -->
       <TabsContent value="two-factor" :force-mount="true">
-        <AccountTwoFactor />
+        <AccountTwoFactor ref="twoFactorSection" />
+      </TabsContent>
+      <TabsContent value="passkeys" :force-mount="true">
+        <AccountPasskeys :active="accountSection === 'passkeys'" @recovery-attempt="twoFactorSection?.refreshStatus()" />
       </TabsContent>
       <TabsContent value="sessions" :force-mount="true">
         <AccountSessions ref="sessionsSection" />

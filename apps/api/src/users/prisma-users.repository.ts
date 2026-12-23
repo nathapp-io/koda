@@ -7,7 +7,7 @@ import { GlobalLock, lockGlobal } from '../common/utils/advisory-lock';
 import { MEMBERSHIP_READ_CAP } from '../permissions/membership.queries';
 import { UserAdminRecord, UserAdminWrite, UserListFilters } from './domain/user-admin.domain';
 
-const factorInclude = { twoFactor: { select: { enabledAt: true } } } as const;
+const factorInclude = { twoFactor: { select: { enabledAt: true } }, _count: { select: { passkeys: true } } } as const;
 type UserWithFactor = Prisma.UserGetPayload<{ include: typeof factorInclude }>;
 
 @Injectable()
@@ -23,6 +23,7 @@ export class PrismaUsersRepository {
     return {
       id: m.id, email: m.email, name: m.name,
       twoFactorEnabled: m.twoFactor !== null && m.twoFactor.enabledAt !== null,
+      passkeyCount: m._count.passkeys,
       disabled: m.disabled, createdAt: m.createdAt, updatedAt: m.updatedAt,
     };
   }

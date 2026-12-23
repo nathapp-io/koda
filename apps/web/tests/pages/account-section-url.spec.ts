@@ -16,7 +16,7 @@ function mount(section?: string | string[], from?: string) {
       useAuth: () => ({ user: { value: { email: 'a@b.test', name: 'Ann' } } }),
       useApi: () => ({ $api: { patch: jest.fn() } }),
     },
-    components: { ...uiStubs, AccountTwoFactor: { template: '<div />' }, AccountSessions: { template: '<div />' } },
+    components: { ...uiStubs, AccountTwoFactor: { template: '<div />' }, AccountPasskeys: { template: '<div />' }, AccountSessions: { template: '<div />' } },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
   const tabs = () => app.find('[data-stub="tabs"]')[0]

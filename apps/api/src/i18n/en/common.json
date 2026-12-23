@@ -11,6 +11,8 @@
     "isBoolean": "Must be a boolean",
     "isIn": "Must be one of the allowed values",
     "isArray": "Must be a list",
+    "isObject": "Must be an object",
+    "storableText": "Must not contain null characters or invalid Unicode",
     "keyFormat": "Must start with a lowercase letter and use only lowercase letters, digits and hyphens",
     "slugInvalid": "Must be lowercase alphanumeric with hyphens",
     "passwordComplexity": "Password must include uppercase, lowercase, number, and symbol",

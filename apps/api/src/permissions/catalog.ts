@@ -88,6 +88,8 @@ export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   // password-confirmed setup and (later) enable, regenerate and disable.
   'auth.twoFactor.read',
   'auth.twoFactor.manage',
+  'auth.passkey.read',
+  'auth.passkey.manage',
   'session.read',
   'session.revoke',
   'session.logout',
@@ -144,6 +146,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'auth.me.update': 'any',
   'auth.twoFactor.read': 'any',
   'auth.twoFactor.manage': 'any',
+  'auth.passkey.read': 'any',
+  'auth.passkey.manage': 'any',
   'session.read': 'any',
   'session.revoke': 'any',
   'approval.policy.read': 'project',

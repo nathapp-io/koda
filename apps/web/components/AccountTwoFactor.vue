@@ -96,6 +96,12 @@ function finishRecovery(): void {
   resetForm()
   void loadStatus()
 }
+// A passkey proof may spend a recovery code while this panel stays mounted. Never
+// interrupt setup or one-time codes: finishing either already reloads the status.
+function refreshStatus(): void {
+  if (!setupRequested.value && !recoveryCodes.value) void loadStatus()
+}
+defineExpose({ refreshStatus })
 onMounted(() => { void loadStatus() })
 </script>
 

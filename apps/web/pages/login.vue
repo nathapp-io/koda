@@ -7,7 +7,14 @@
       </p>
     </div>
 
-    <p v-if="route.query.reset === '1'" role="status" class="text-sm text-muted-foreground">{{ t('auth.reset.loginNotice') }}</p>
+    <!--
+      account-passkeys US-013: the reset notice, plus the sentence that says a reset password does not
+      take the account's passkeys away. That second sentence is only for /login?reset=1&passkeys=1.
+    -->
+    <div v-if="route.query.reset === '1'" role="status" class="space-y-1 text-sm text-muted-foreground">
+      <p>{{ t('auth.reset.loginNotice') }}</p>
+      <p v-if="route.query.passkeys === '1'" data-testid="login-passkeys-reset-notice">{{ t('auth.passkeys.resetNotice') }}</p>
+    </div>
 
     <!--
       Reserved line shared by both steps: a wrong password, an expired challenge or a refused code is
@@ -24,7 +31,7 @@
             <Input
               id="login-email"
               type="email"
-              autocomplete="username"
+              autocomplete="username webauthn"
               :placeholder="t('auth.login.emailPlaceholder')"
               v-bind="componentField"
               :aria-invalid="errorMessage ? 'true' : undefined"
@@ -59,6 +66,14 @@
         {{ t('auth.login.signIn') }}
       </Button>
     </form>
+
+    <PasskeySignIn
+      v-if="step === 'password'"
+      :password-pending="passwordPending || (!passkeyPending && sessionBusy)"
+      @pending="passkeyPending = $event"
+      @signed-in="onSignedIn"
+      @error="showError"
+    />
 
     <!--
       account-2fa US-011: the code step. The password was right but no session exists yet, so this form
@@ -151,7 +166,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import type { TypedSchema } from 'vee-validate'
 import { toTypedSchema } from '~/lib/zod-vee-adapter'
@@ -236,9 +251,49 @@ const subtitle = computed(() => (step.value === 'password' ? t('auth.login.subti
 const { open: registrationOpen, load: loadRegistrationStatus } = useRegistrationStatus()
 onMounted(loadRegistrationStatus)
 
+/** Suspend both forms during a password submit and through successful navigation. */
+const passwordPending = ref(false)
+/** True while a passkey sign-in is outstanding (the password form waits for it). */
+const passkeyPending = ref(false)
+
+// Stay suspended while any successful issuer (including register/invite) navigates away.
+const sessionBusy = computed(() => !!auth.sessionIssuing?.value || !!auth.isAuthenticated?.value)
+let disposed = false
+
+// Follow only a login whose original page has left. Its answer may already have
+// arrived between the route middleware's auth check and this page mounting.
+const previous = auth.loginAttempt?.value
+if (previous) {
+  const finish = () => {
+    if (!auth.takeReleasedLogin(previous)) return
+    if (previous.status === 'completed' && auth.isAuthenticated.value) onSignedIn()
+    else if (previous.status === 'refused' && previous.operation === 'passkey') showError(t('auth.passkeys.failed'))
+  }
+  if (previous.status === 'pending') watch(() => previous.status, finish, { once: true })
+  else onMounted(finish)
+}
+
+onBeforeUnmount(() => {
+  disposed = true
+  const attempt = auth.loginAttempt?.value
+  if (attempt && attempt !== previous && attempt.status === 'pending') attempt.released = true
+})
+
+function onSignedIn(): void {
+  if (disposed) return
+  passwordPending.value = true
+  toast.success(t('toast.loggedIn'))
+  navigateTo(safeRedirectPath(route.query.redirect))
+}
+
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
-  if (step.value === 'password') await signIn(values)
-  else await verifyStep(values)
+  if (step.value === 'password') {
+    if (passwordPending.value || passkeyPending.value || sessionBusy.value) return
+    passwordPending.value = true
+    // Let the child cancel its browser prompt before starting the password request.
+    await nextTick()
+    await signIn(values)
+  } else await verifyStep(values)
 }, async () => {
   await nextTick()
   globalThis.document?.querySelector<HTMLInputElement>('input[id^="login-"][aria-invalid="true"]')?.focus()
@@ -251,11 +306,12 @@ async function signIn(values: LoginFormValues): Promise<void> {
     const outcome = await auth.login({ email: values.email, password: values.password })
     if (outcome.status === 'twoFactor') {
       startChallenge(outcome.challengeToken, outcome.enrollmentRequired)
+      passwordPending.value = false
       return
     }
-    toast.success(t('toast.loggedIn'))
-    navigateTo(safeRedirectPath(route.query.redirect))
+    onSignedIn()
   } catch (err: unknown) {
+    passwordPending.value = false
     showError(extractApiError(err))
   }
 }
@@ -272,8 +328,7 @@ async function verifyStep(values: LoginFormValues): Promise<void> {
       challengeToken.value,
       recoveryMode.value ? { recoveryCode: values.code } : { code: values.code },
     )
-    toast.success(t('toast.loggedIn'))
-    navigateTo(safeRedirectPath(route.query.redirect))
+    onSignedIn()
   } catch (err: unknown) {
     if (extractErrorStatus(err) === 401) {
       backToPassword()

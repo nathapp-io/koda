@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeyRound, Pencil, UserPlus } from 'lucide-vue-next'
+import { Fingerprint, KeyRound, Pencil, UserPlus } from 'lucide-vue-next'
 import type { Ref } from 'vue'
 import PrincipalRolesDialog from '~/components/PrincipalRolesDialog.vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -14,7 +14,7 @@ const { t } = useI18n()
 const toast = useAppToast()
 const { confirm } = useConfirm()
 const { user: currentUser } = useAuth()
-const { users, page, hasNext, pending, load, setDisabled, resetTwoFactor } = useAdminUsers()
+const { users, page, hasNext, pending, load, setDisabled, resetTwoFactor, removePasskeys } = useAdminUsers()
 const { permissions } = useGlobalPermissions()
 const { roles, load: loadRoles } = useRoles()
 const { bindings, listGlobal } = useRoleBindings()
@@ -24,9 +24,10 @@ const { bindings, listGlobal } = useRoleBindings()
 const canManageRoles = computed(() =>
   permissions.value.has('role.read') && permissions.value.has('role.binding.global'))
 
-// account-2fa US-015: resetting another user's second factor is `user.update` on the API, and it is
-// only ever offered for a row that has one — resetting a user without 2FA is a 409.
-const canResetTwoFactor = computed(() => permissions.value.has('user.update'))
+// account-2fa US-015 / account-passkeys US-013: resetting another user's second factor and removing
+// their passkeys are both `user.update` on the API. Each is also only offered for a row that has
+// something to clear — the API answers 409 for a user without 2FA, and for one without passkeys.
+const canUpdateUsers = computed(() => permissions.value.has('user.update'))
 
 const emailFilter = ref('')
 const createOpen = ref(false)
@@ -35,8 +36,12 @@ const rolesError = ref('')
 const bindingsError = ref('')
 const rolesDialogOpen = ref(false)
 const editing = ref<AdminUser | null>(null)
-/** Set when the API queued a 2FA reset for approval instead of performing it. */
-const resetPending = ref('')
+/**
+ * Set when the API queued an admin write for approval instead of performing it. One notice serves
+ * every gated action on the page (US-015 Reset 2FA, US-013 Remove passkeys): it carries its own
+ * message and its own test id, because the two actions report different things as pending.
+ */
+const pendingNotice = ref<{ text: string; testid: string } | null>(null)
 
 /** The column shows one load error, whichever of the two listings failed. */
 const roleColumnError = computed(() => rolesError.value || bindingsError.value)
@@ -58,7 +63,12 @@ function canEditRoles(user: AdminUser): boolean {
 
 /** The Reset 2FA control: another user who actually has a second factor. */
 function canResetTwoFactorFor(user: AdminUser): boolean {
-  return canResetTwoFactor.value && user.twoFactorEnabled && !isSelf(user)
+  return canUpdateUsers.value && user.twoFactorEnabled && !isSelf(user)
+}
+
+/** The Remove passkeys control: another user who actually holds passkeys. */
+function canRemovePasskeysFor(user: AdminUser): boolean {
+  return canUpdateUsers.value && user.passkeyCount > 0 && !isSelf(user)
 }
 
 /** One user's project-less bindings: what the dialog edits and what the column's chips show. */
@@ -88,8 +98,8 @@ const editingBindings = computed(() => (editing.value ? globalBindingsFor(editin
 
 async function reload(targetPage = 1): Promise<void> {
   adminOnly.value = false
-  // A fresh listing is a fresh snapshot: the queued-reset notice belongs to the rows it was raised on.
-  resetPending.value = ''
+  // A fresh listing is a fresh snapshot: a queued write notice belongs to the rows it was raised on.
+  pendingNotice.value = null
   try {
     await load({ email: emailFilter.value, page: targetPage })
   } catch (err: unknown) {
@@ -188,14 +198,50 @@ async function confirmResetTwoFactor(user: AdminUser): Promise<void> {
     destructive: true,
   })
   if (!ok) return
-  resetPending.value = ''
+  pendingNotice.value = null
   try {
     const outcome = await resetTwoFactor(user.id)
     if (outcome.kind === 'pending') {
-      resetPending.value = t('admin.users.twoFactorResetPending', { name: user.name || user.email })
+      pendingNotice.value = {
+        text: t('admin.users.twoFactorResetPending', { name: user.name || user.email }),
+        testid: 'user-reset-2fa-pending',
+      }
       return
     }
     toast.success(t('admin.users.toast.twoFactorReset'))
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
+}
+
+/**
+ * account-passkeys US-013: confirm, then remove every passkey of another user. Removing them signs
+ * that user out everywhere, so the confirmation says so; the removal itself cannot be undone from
+ * here and leaves the account on its password.
+ *
+ * The route is approval-gated like Reset 2FA: a 202 comes back as `{ kind: 'pending' }` and nothing
+ * has changed yet, so it is announced as queued — the success toast and the replaced row belong to
+ * the answer that actually carries the updated user.
+ */
+async function confirmRemovePasskeys(user: AdminUser): Promise<void> {
+  const ok = await confirm({
+    title: t('admin.users.removePasskeysTitle'),
+    body: t('admin.users.removePasskeysBody'),
+    confirmLabel: t('admin.users.removePasskeys'),
+    destructive: true,
+  })
+  if (!ok) return
+  pendingNotice.value = null
+  try {
+    const outcome = await removePasskeys(user.id)
+    if (outcome.kind === 'pending') {
+      pendingNotice.value = {
+        text: t('admin.users.removePasskeysPending', { name: user.name || user.email }),
+        testid: 'user-remove-passkeys-pending',
+      }
+      return
+    }
+    toast.success(t('admin.users.toast.passkeysRemoved'))
   } catch (err: unknown) {
     toast.error(extractApiError(err))
   }
@@ -231,6 +277,7 @@ onMounted(() => { void reload() })
             <TableHead v-if="canManageRoles">{{ t('admin.users.table.role') }}</TableHead>
             <TableHead>{{ t('admin.users.table.status') }}</TableHead>
             <TableHead>{{ t('admin.users.table.twoFactor') }}</TableHead>
+            <TableHead>{{ t('admin.users.table.passkeys') }}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -278,6 +325,9 @@ onMounted(() => { void reload() })
               <span v-if="user.twoFactorEnabled">{{ t('admin.users.twoFactorOn') }}</span>
               <span v-else class="text-xs text-muted-foreground">{{ t('admin.users.twoFactorOff') }}</span>
             </TableCell>
+            <TableCell data-testid="user-passkeys" :data-passkey-count="user.passkeyCount">
+              {{ t('admin.users.passkeyCount', { count: user.passkeyCount }) }}
+            </TableCell>
             <TableCell>
               <div data-testid="user-actions" class="flex items-center justify-end gap-2">
               <Button
@@ -298,6 +348,15 @@ onMounted(() => { void reload() })
               >
                 <KeyRound class="mr-1 h-3.5 w-3.5" />{{ t('admin.users.resetTwoFactor') }}
               </Button>
+              <Button
+                v-if="canRemovePasskeysFor(user)"
+                size="sm"
+                variant="outline"
+                data-testid="user-remove-passkeys"
+                @click="confirmRemovePasskeys(user)"
+              >
+                <Fingerprint class="mr-1 h-3.5 w-3.5" />{{ t('admin.users.removePasskeys') }}
+              </Button>
               <Button size="sm" variant="outline" data-testid="user-toggle-disabled" :disabled="isSelf(user)" @click="toggleDisabled(user)">
                 {{ user.disabled ? t('admin.users.enable') : t('admin.users.disable') }}
               </Button>
@@ -307,8 +366,8 @@ onMounted(() => { void reload() })
         </TableBody>
       </Table>
 
-      <p v-if="resetPending" class="text-xs text-muted-foreground" role="status" data-testid="user-reset-2fa-pending">
-        {{ resetPending }}
+      <p v-if="pendingNotice" class="text-xs text-muted-foreground" role="status" :data-testid="pendingNotice.testid">
+        {{ pendingNotice.text }}
       </p>
 
       <div class="flex gap-2">

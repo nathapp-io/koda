@@ -937,7 +937,7 @@
         },
         "responses": {
           "200": {
-            "description": "The password was changed; no session is issued"
+            "description": "The password was changed; no session is issued. Data: { hasPasskeys }"
           },
           "400": {
             "description": "The reset link is invalid or has expired"
@@ -1347,6 +1347,234 @@
         ]
       }
     },
+    "/api/auth/passkeys/availability": {
+      "get": {
+        "operationId": "PasskeysController_availability",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyAvailabilityDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Whether passkeys can be used at this installation address",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/options": {
+      "post": {
+        "operationId": "PasskeysController_options",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The challenge id and the WebAuthn creation options"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          },
+          "409": {
+            "description": "The account already has 20 passkeys"
+          },
+          "503": {
+            "description": "Passkeys or two-factor authentication are not available on this server"
+          }
+        },
+        "summary": "Start registering a passkey (password and second factor required)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys": {
+      "post": {
+        "operationId": "PasskeysController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPasskeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The passkey could not be verified"
+          },
+          "401": {
+            "description": "Not a signed-in user, or the challenge is unknown, expired, spent or belongs to another session"
+          },
+          "409": {
+            "description": "The passkey is already registered, or the account has 20 passkeys"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Finish registering a passkey with the challenge the options route issued",
+        "tags": [
+          "auth"
+        ]
+      },
+      "get": {
+        "operationId": "PasskeysController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          }
+        },
+        "summary": "List the caller's passkeys, oldest first",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/{id}/remove": {
+      "post": {
+        "operationId": "PasskeysController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The passkey was removed"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          },
+          "404": {
+            "description": "No such passkey on this account"
+          }
+        },
+        "summary": "Remove one of the caller's passkeys (password and second factor required)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login/passkey/options": {
+      "post": {
+        "operationId": "PasskeyLoginController_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The challenge id and the WebAuthn request options"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Start a passkey sign-in (no account named)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login/passkey": {
+      "post": {
+        "operationId": "PasskeyLoginController_signIn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeySignInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The passkey did not work"
+          },
+          "503": {
+            "description": "Passkeys are not available on this server"
+          }
+        },
+        "summary": "Sign in with a passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",
@@ -1530,6 +1758,69 @@
           }
         ],
         "summary": "Reset another user's two-factor authentication and revoke their sessions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/users/{id}/remove-passkeys": {
+      "post": {
+        "operationId": "AdminUsersController_removePasskeys",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing user.update, self-removal, or owner protected"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "409": {
+            "description": "The user has no passkeys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove all of another user's passkeys and revoke their sessions",
         "tags": [
           "admin"
         ]
@@ -22012,6 +22303,92 @@
           "count"
         ]
       },
+      "PasskeyAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "True when passkeys can work at this installation address"
+          },
+          "origin": {
+            "type": "string",
+            "nullable": true,
+            "description": "The web origin passkeys are bound to, or null"
+          }
+        },
+        "required": [
+          "available",
+          "origin"
+        ]
+      },
+      "RegisterPasskeyDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "The challenge id the options route answered"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The name shown in the list, 1 to 100 characters after trimming"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The browser's registration answer (PublicKeyCredential JSON)"
+          }
+        },
+        "required": [
+          "challengeId",
+          "name",
+          "credential"
+        ]
+      },
+      "PasskeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "lastUsedAt"
+        ]
+      },
+      "PasskeySignInDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "The challenge id the sign-in options route answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The browser's sign-in answer (PublicKeyCredential JSON)"
+          }
+        },
+        "required": [
+          "challengeId",
+          "credential"
+        ]
+      },
       "CreateUserDto": {
         "type": "object",
         "properties": {
@@ -22059,6 +22436,9 @@
           "twoFactorEnabled": {
             "type": "boolean"
           },
+          "passkeyCount": {
+            "type": "number"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -22073,6 +22453,7 @@
           "email",
           "disabled",
           "twoFactorEnabled",
+          "passkeyCount",
           "createdAt",
           "updatedAt"
         ]
