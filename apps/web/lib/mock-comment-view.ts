@@ -17,20 +17,27 @@ export function unsentOf(comments: MockCommentDto[]): MockCommentDto[] {
     entry.parentId === null && isOpen(entry) && entry.sentAt === null)
 }
 
-// The API's `oneLine` and `quotable` (`mock-comment-rules.ts`), with the typographic quotes a reader also takes as closing one.
+// The API's `oneLine` and `quotable`, restated from `apps/api/src/fleet/mocks/mock-comment-rules.ts`.
 const INVISIBLE =
   /(?!\u200C|\u200D|\uFE0E|\uFE0F)[\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\p{Cs}\uFFF9-\uFFFB]/gu
 const BLANK_RUN = /[\s\p{Cc}]+/gu
-const DOUBLE_QUOTE = /["\u00AB\u00BB\u201C-\u201F\u300C-\u300F]/g
+/** What reads as a double quote. The same list as the API's constant of this name, which a test compares. */
+export const QUOTE_LIKE_CHARACTERS =
+  '"\u201C\u201D\u201E\u201F\u00AB\u00BB\u300C\u300D\u300E\u300F\uFF02\u301D\u301E\u301F\uFF62\uFF63' +
+  '\uFE41\uFE42\uFE43\uFE44\u2033\u2036\u02BA\u02DD\u02EE\u3003\u05F4\u275D\u275E'
+const QUOTE_LIKE = new RegExp(`[${QUOTE_LIKE_CHARACTERS}]`, 'u')
+// A run of quote-like characters and apostrophes, matched whole so the work stays linear.
+const QUOTE_OR_APOSTROPHE_RUN = new RegExp(`['${QUOTE_LIKE_CHARACTERS}]+`, 'gu')
 
 /** One line that cannot close the quotes it is shown between. */
-const quotable = (value: string): string =>
-  value.replace(INVISIBLE, '').replace(BLANK_RUN, ' ').trim().replace(DOUBLE_QUOTE, "'")
+const quotable = (value: string): string => value.replace(INVISIBLE, '').replace(BLANK_RUN, ' ').trim()
+  .replace(QUOTE_OR_APOSTROPHE_RUN, run => (QUOTE_LIKE.test(run) ? "'" : run))
 
 /** The element's name (its `data-mock-id`, else the last tag of its selector) and its text. The caller quotes the whole: it all comes from the mock. */
 export function anchorLabel(anchor: MockAnchor): string {
   const last = anchor.selector.split(' > ').at(-1) ?? anchor.selector
-  const name = anchor.mockElementId ?? last.replace(/:nth-of-type\(\d+\)$/, '')
+  // A name that cleaning leaves empty would read as no name at all.
+  const name = quotable(anchor.mockElementId ?? last.replace(/:nth-of-type\(\d+\)$/, '')) || quotable(last)
   const text = quotable(anchor.text)
-  return text ? `${quotable(name)}: ${text}` : quotable(name)
+  return text ? `${name}: ${text}` : name
 }
