@@ -365,6 +365,28 @@ describe('mock viewer page: comments', () => {
     expect(pressed(app)).toBe(false)
   })
 
+  test('Escape during a re-pick reopens the sheet, so the kept composer is in sight on a phone', async () => {
+    const { app, say } = await mountPage()
+    await say({ type: 'ready' })
+    const column = () => String(byTestId(app, 'mock-comments').props.class)
+    const escape = async (): Promise<void> => {
+      (byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void)({ key: 'Escape' })
+      await flush()
+    }
+    await click(byTestId(app, 'mock-comment-mode'))
+    await escape()
+    expect(column()).toContain('max-sm:hidden')
+
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'typed')
+    await click(byTestId(app, 'mock-comment-mode'))
+    expect(column()).toContain('max-sm:hidden')
+    await escape()
+    expect(column()).not.toContain('max-sm:hidden')
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('typed')
+    expect(pressed(app)).toBe(false)
+  })
+
   test('moves focus into the composer, back to it on another pick, and back to the Comment button', async () => {
     const focus = jest.fn()
     const { app, say } = await mountPage({ components: { Textarea: spiedTextarea(focus) } })

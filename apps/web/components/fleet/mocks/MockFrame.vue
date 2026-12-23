@@ -30,6 +30,8 @@ const { t } = useI18n()
 
 /** How long after its load the frame has to announce itself. */
 const READY_TIMEOUT_MS = 3000
+/** The mock's script can forge `ready`, so the mode and the pins are posted again at most this often. */
+const REPOST_GAP_MS = 500
 
 const srcdoc = computed(() => buildMockSrcdoc(props.html))
 const maxWidth = computed(() => props.width === 'fit' ? '100%' : `${props.width}px`)
@@ -39,6 +41,15 @@ const ready = ref(false)
 const stalled = ref(false)
 const reloads = ref(0)
 let timer: ReturnType<typeof setTimeout> | null = null
+let repostWindow: ReturnType<typeof setTimeout> | null = null
+/** A `ready` arrived during the window and is answered at its end. */
+let repostOwed = false
+
+const clearRepost = (): void => {
+  if (repostWindow !== null) clearTimeout(repostWindow)
+  repostWindow = null
+  repostOwed = false
+}
 
 const clearTimer = (): void => {
   if (timer !== null) clearTimeout(timer)
@@ -60,6 +71,22 @@ const postPins = (): void => {
   post({ koda: MOCK_PROTOCOL_VERSION, type: MOCK_MESSAGE.pins, pins })
 }
 
+/** The first `ready` is answered at once; those within the window share one answer at its end. */
+const answerReady = (): void => {
+  if (repostWindow !== null) {
+    repostOwed = true
+    return
+  }
+  postMode()
+  postPins()
+  repostWindow = setTimeout(() => {
+    repostWindow = null
+    if (!repostOwed) return
+    repostOwed = false
+    answerReady()
+  }, REPOST_GAP_MS)
+}
+
 const onMessage = (event: MessageEvent): void => {
   const own = frame.value?.contentWindow
   if (!own || event.source !== own) return
@@ -70,8 +97,7 @@ const onMessage = (event: MessageEvent): void => {
       ready.value = true
       stalled.value = false
       clearTimer()
-      postMode()
-      postPins()
+      answerReady()
       emit('ready')
       break
     case MOCK_MESSAGE.pick:
@@ -95,6 +121,7 @@ const onLoad = (): void => {
 /** A new document has not announced itself yet. */
 const reset = (): void => {
   clearTimer()
+  clearRepost()
   ready.value = false
   stalled.value = false
 }
@@ -113,6 +140,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearTimer()
+  clearRepost()
   if (typeof window !== 'undefined') window.removeEventListener('message', onMessage)
 })
 </script>

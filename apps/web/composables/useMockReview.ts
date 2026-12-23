@@ -98,10 +98,14 @@ export function useMockReview(
     commenting.value = false
   }
 
-  /** Escape during a re-pick only leaves comment mode: the composer and its text stay. */
+  /** Escape during a re-pick only leaves comment mode: the composer and its text stay, in sight on a phone too. */
   const escape = (): void => {
-    if (commenting.value) commenting.value = false
-    else cancel()
+    if (!commenting.value) {
+      cancel()
+      return
+    }
+    commenting.value = false
+    if (composer.value) sheetOpen.value = true
   }
 
   /** A pick opens the composer only; the person still has to press Comment. */

@@ -120,9 +120,56 @@ describe('MockFrame conversation with the frame', () => {
     const expected = [{ koda: 1, type: 'mode', commenting: true }, { koda: 1, type: 'pins', pins }]
     expect(posted()).toEqual(expected)
     expect(postMessage.mock.calls.every(call => call[1] === '*')).toBe(true)
+    jest.advanceTimersByTime(500)
     await say(ready)
     expect(posted()).toEqual([...expected, ...expected])
     expect(mounted.emitted('ready')).toHaveLength(2)
+  })
+
+  const pinPosts = (posted: unknown[]): number =>
+    posted.filter(message => (message as { type: string }).type === 'pins').length
+
+  test('answers a burst of 1,000 ready messages with at most two posts of the pins', async () => {
+    const { say, posted } = open()
+    for (let i = 0; i < 1000; i += 1) await say(ready)
+    expect(pinPosts(posted())).toBe(1)
+    jest.advanceTimersByTime(500)
+    expect(pinPosts(posted())).toBe(2)
+    jest.advanceTimersByTime(5000)
+    expect(pinPosts(posted())).toBe(2)
+  })
+
+  test('answers a ready inside the window once, at its end, with what the page has then', async () => {
+    const { say, posted, mounted } = open()
+    await say(ready)
+    jest.advanceTimersByTime(100)
+    await say(ready)
+    mounted.setProps({ commenting: true })
+    await nextTick()
+    const before = posted().length
+    jest.advanceTimersByTime(399)
+    expect(posted()).toHaveLength(before)
+    jest.advanceTimersByTime(1)
+    expect(posted().slice(before)).toEqual([{ koda: 1, type: 'mode', commenting: true }, { koda: 1, type: 'pins', pins }])
+    jest.advanceTimersByTime(500)
+    await say(ready)
+    expect(posted()).toHaveLength(before + 4)
+  })
+
+  test('answers the first ready of a new document at once, and posts nothing after unmount', async () => {
+    const { say, posted, mounted, attach } = open()
+    await say(ready)
+    await say(ready)
+    mounted.setProps({ html: '<p>next</p>' })
+    await nextTick()
+    attach()
+    await say(ready)
+    expect(pinPosts(posted())).toBe(2)
+    await say(ready)
+    mounted.unmount()
+    app = null
+    jest.advanceTimersByTime(5000)
+    expect(pinPosts(posted())).toBe(2)
   })
 
   test('posts a change of mode or pins, with only the protocol keys', async () => {
