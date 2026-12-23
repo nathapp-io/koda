@@ -14,7 +14,10 @@ import { MOCK_REPOSITORY, type MockRecord, type MockRepository, type MockWithVer
 export type Actor = { type: 'USER' | 'AGENT'; id: string };
 export type CallRef = { threadId: string; projectId: string; jobId: string; toolCallId: string };
 export type Published = { mockId: string; slug: string; version: number; bytes: number; outsideRefs: number; replayed: boolean };
-export type MockSummary = { id: string; title: string; slug: string; status: string; latestVersion: number; threadId: string; ticketId: string | null; updatedAt: Date };
+export type MockSummary = {
+  id: string; title: string; slug: string; status: string; latestVersion: number; threadId: string; ticketId: string | null; updatedAt: Date;
+  approvedVersion: number | null; approvedAt: Date | null; approvedBy: Actor | null;
+};
 export type VersionSummary = { version: number; bytes: number; note: string; jobId: string | null; toolCallId: string | null; createdAt: Date; expired: boolean };
 
 /** Tries of one write before a lost race is reported to the caller. */
@@ -277,6 +280,10 @@ function toDraft(html: string, note: string | undefined): Draft {
   return { content, sha256: createHash('sha256').update(content).digest('hex'), outsideRefs: check.outsideRefs, note: note ?? '' };
 }
 
+function approverOf({ approvedByType, approvedById }: MockRecord): Actor | null {
+  return approvedById === null ? null : { type: approvedByType as Actor['type'], id: approvedById };
+}
+
 function toView(mock: MockWithVersions): MockSummary & { versions: VersionSummary[] } {
   return {
     id: mock.id,
@@ -287,6 +294,9 @@ function toView(mock: MockWithVersions): MockSummary & { versions: VersionSummar
     threadId: mock.threadId,
     ticketId: mock.ticketId,
     updatedAt: mock.updatedAt,
+    approvedVersion: mock.approvedVersion,
+    approvedAt: mock.approvedAt,
+    approvedBy: approverOf(mock),
     versions: mock.versions.map((v) => ({
       version: v.version,
       bytes: v.bytes,

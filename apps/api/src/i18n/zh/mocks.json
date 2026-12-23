@@ -1,5 +1,7 @@
 {
   "notFound": { "404": "未找到原型" },
+  "versionNotFound": { "404": "未找到原型版本" },
+  "notApproved": { "409": "该原型没有已批准的版本" },
   "versionExpired": { "410": "原型版本已过期" },
   "invalidHtml": { "400": "原型文档无效：{reason}" },
   "editFailed": { "400": "无法应用第 {index} 处原型修改：{reason}" },

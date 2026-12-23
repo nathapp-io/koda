@@ -475,6 +475,7 @@ describe('MocksService', () => {
     expect(await svc.listForThread('project-1', 'thread-1')).toEqual([{
       id: 'mock-1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 1, threadId: 'thread-1', ticketId: 'ticket-9',
       updatedAt: expect.any(Date),
+      approvedVersion: null, approvedAt: null, approvedBy: null,
       versions: [{ version: 1, bytes: Buffer.byteLength(HTML), note: '', jobId: 'job-1', toolCallId: 'a', createdAt: expect.any(Date), expired: false }],
     }]);
     expect(await svc.listForThread('project-2', 'thread-1')).toEqual([]);

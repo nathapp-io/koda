@@ -42,13 +42,14 @@ export class MockReadService {
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     const mocks = await this.mocks.listForThread(projectId, threadId);
     const counts = await this.comments.counts(projectId, mocks.map((mock) => mock.id));
-    return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status));
+    const names = await this.approverNames(mocks);
+    return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status, names));
   }
 
   async get(projectId: string, mockId: string): Promise<MockDto> {
     const { mock, thread } = await this.requireVisible(projectId, mockId);
     const counts = await this.comments.counts(projectId, [mockId]);
-    return toDto(mock, counts.get(mockId), thread.status);
+    return toDto(mock, counts.get(mockId), thread.status, await this.approverNames([mock]));
   }
 
   async readContent(projectId: string, mockId: string, rawVersion: string): Promise<MockContent> {
@@ -86,6 +87,12 @@ export class MockReadService {
     return views.map((view) => toCommentDto(view, names));
   }
 
+  /** Names every approver of the answer in one read. */
+  private async approverNames(mocks: readonly MockSummary[]): Promise<ReadonlyMap<string, string>> {
+    const ids = mocks.flatMap(({ approvedBy }) => (approvedBy ? [approvedBy.id] : []));
+    return ids.length === 0 ? new Map() : this.comments.principalNames(ids);
+  }
+
   private async requireVisible(projectId: string, mockId: string) {
     const mock: MockWithVersions = await this.mocks.get(projectId, mockId);
     // A hidden thread answers as a missing mock, so the id says nothing about the thread.
@@ -99,9 +106,15 @@ export class MockReadService {
   }
 }
 
-function toDto({ versions, ...mock }: MockWithVersions, counts: CommentCounts | undefined, threadStatus: string): MockDto {
+function toDto(
+  { versions, approvedBy, ...mock }: MockWithVersions,
+  counts: CommentCounts | undefined,
+  threadStatus: string,
+  names: ReadonlyMap<string, string>,
+): MockDto {
   return {
     ...mock,
+    approvedBy: approvedBy && { ...approvedBy, name: names.get(approvedBy.id) ?? UNKNOWN_NAME },
     versions: versions.map(({ jobId: _jobId, ...version }) => version),
     openComments: counts?.open ?? 0,
     unsentComments: counts?.unsent ?? 0,

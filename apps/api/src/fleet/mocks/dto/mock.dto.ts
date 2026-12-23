@@ -16,6 +16,16 @@ export class MockVersionDto {
   expired: boolean;
 }
 
+/** Who approved a version of a mock. */
+export class MockApproverDto {
+  @ApiProperty({ enum: ['USER', 'AGENT'] })
+  type: 'USER' | 'AGENT';
+  @ApiProperty()
+  id: string;
+  @ApiProperty({ description: "The approver's name; 'Unknown' once the principal no longer exists" })
+  name: string;
+}
+
 /** A versioned HTML mock of a thread. */
 export class MockDto {
   @ApiProperty()
@@ -34,6 +44,12 @@ export class MockDto {
   ticketId: string | null;
   @ApiProperty({ type: Date })
   updatedAt: Date;
+  @ApiProperty({ type: Number, nullable: true, description: 'The approved version; null until one is approved' })
+  approvedVersion: number | null;
+  @ApiProperty({ type: Date, nullable: true })
+  approvedAt: Date | null;
+  @ApiProperty({ type: MockApproverDto, nullable: true })
+  approvedBy: MockApproverDto | null;
   @ApiProperty({ type: [MockVersionDto], description: 'Newest first' })
   versions: MockVersionDto[];
   @ApiProperty({ description: 'Top-level comments that are neither resolved nor deleted' })

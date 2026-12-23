@@ -1,5 +1,7 @@
 {
   "notFound": { "404": "Mock not found" },
+  "versionNotFound": { "404": "Mock version not found" },
+  "notApproved": { "409": "This mock has no approved version" },
   "versionExpired": { "410": "Mock version expired" },
   "invalidHtml": { "400": "Invalid mock document: {reason}" },
   "editFailed": { "400": "Mock edit {index} could not be applied: {reason}" },

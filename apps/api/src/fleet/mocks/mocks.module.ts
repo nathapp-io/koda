@@ -14,6 +14,7 @@ import { MockCommentUnsendHook } from './mock-comment-unsend.hook';
 import { MockCommentsController } from './mock-comments.controller';
 import { MockCommentsService } from './mock-comments.service';
 import { MockContentController } from './mock-content.controller';
+import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
 import { MOCK_REPOSITORY } from './mock.repository';
 import { MocksController } from './mocks.controller';
@@ -32,11 +33,12 @@ import { PrismaMockRepository } from './prisma-mock.repository';
     { provide: MOCK_COMMENT_REPOSITORY, useExisting: PrismaMockCommentRepository },
     MocksService,
     MockReadService,
+    MockManageService,
     MockCommentsService,
     MockCommentSendService,
     MockCommentUnsendHook,
     MockCommentDeliveredHook,
   ],
-  exports: [MocksService, MockCommentsService],
+  exports: [MocksService, MockCommentsService, MockManageService],
 })
 export class MocksModule {}
