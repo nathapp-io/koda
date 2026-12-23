@@ -1947,6 +1947,7 @@ model Mock {
 
   thread   ChatThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
   versions MockVersion[]
+  comments MockComment[]
 
   @@unique([threadId, slug])
   @@index([projectId, status, updatedAt])
@@ -1972,6 +1973,32 @@ model MockVersion {
 
   @@unique([mockId, version])
   @@unique([jobId, toolCallId])
+}
+
+model MockComment {
+  id             String    @id @default(cuid())
+  mockId         String
+  version        Int
+  parentId       String?
+  authorType     String    // USER | AGENT
+  authorId       String
+  body           String    @db.Text
+  anchor         Json?
+  resolvedAt     DateTime?
+  resolvedByType String?
+  resolvedById   String?
+  sentAt         DateTime?
+  sentMessageId  String?
+  createdAt      DateTime  @default(now())
+  editedAt       DateTime?
+  deletedAt      DateTime?
+
+  mock    Mock          @relation(fields: [mockId], references: [id], onDelete: Cascade)
+  parent  MockComment?  @relation("MockCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies MockComment[] @relation("MockCommentReplies")
+
+  @@index([mockId, parentId, createdAt])
+  @@index([mockId, resolvedAt])
 }
 
 /// Fleet S5a §1: one THREAD job's input (1:1, like FleetConfigEdit for config jobs).
