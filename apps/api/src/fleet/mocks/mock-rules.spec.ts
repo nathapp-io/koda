@@ -1,4 +1,4 @@
-import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug } from './mock-rules';
+import { MOCK_LIMITS, applyMockEdits, checkMockHtml, cleanMockTitle, mockSlug, prunableVersions } from './mock-rules';
 
 describe('MOCK_LIMITS', () => {
   it('holds the limits of a mock', () => {
@@ -85,5 +85,42 @@ describe('applyMockEdits', () => {
   it('takes both texts literally', () => {
     expect(applyMockEdits('<p>(a.*)</p>', [{ oldText: '(a.*)', newText: '$& $1 $$' }]))
       .toEqual({ ok: true, html: '<p>$& $1 $$</p>' });
+  });
+});
+
+describe('cleanMockTitle', () => {
+  it('trims a title', () => {
+    expect(cleanMockTitle('  Checkout  ')).toEqual({ ok: true, title: 'Checkout' });
+  });
+
+  it('trims what is left once the invisible characters are gone', () => {
+    expect(cleanMockTitle('\u200b Check\u202eout \u200b')).toEqual({ ok: true, title: 'Checkout' });
+  });
+
+  it('refuses an empty title, a long one, a line break and invisible characters alone', () => {
+    for (const raw of ['', '   ', 'a'.repeat(121), 'a\nb', 'a\rb', 'a\u2028b', 'a\u2029b', '\u200b\u202e']) {
+      expect(cleanMockTitle(raw)).toEqual({ ok: false });
+    }
+  });
+
+  it('accepts exactly 120 characters', () => {
+    expect(cleanMockTitle('a'.repeat(120))).toEqual({ ok: true, title: 'a'.repeat(120) });
+  });
+
+  it('keeps markup as the text it is', () => {
+    expect(cleanMockTitle('<img src=x onerror=1>')).toEqual({ ok: true, title: '<img src=x onerror=1>' });
+  });
+});
+
+describe('prunableVersions with an approved version', () => {
+  const unexpired = Array.from({ length: 51 }, (_, index) => ({ version: 51 - index }));
+  const approved = 1;
+
+  it('passes over the approved version', () => {
+    expect(prunableVersions(unexpired, MOCK_LIMITS.versionsKept, new Set([approved]))).toEqual([{ version: 2 }]);
+  });
+
+  it('passes over the approved version and one with an open comment', () => {
+    expect(prunableVersions(unexpired, MOCK_LIMITS.versionsKept, new Set([approved, 2]))).toEqual([{ version: 3 }]);
   });
 });

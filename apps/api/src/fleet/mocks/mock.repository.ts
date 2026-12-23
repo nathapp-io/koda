@@ -21,6 +21,11 @@ export interface MockRecord {
   /** 0 only inside the transaction that creates the mock. */
   latestVersion: number;
   updatedAt: Date;
+  /** The approved version and who approved it; all four are null until approval. */
+  approvedVersion: number | null;
+  approvedAt: Date | null;
+  approvedByType: string | null;
+  approvedById: string | null;
 }
 
 export interface MockVersionRecord {
@@ -50,6 +55,29 @@ export type NewMockVersion = Omit<MockVersionRecord, 'id' | 'createdAt' | 'expir
 /** A mock with its versions, newest first. */
 export type MockWithVersions = MockRecord & { versions: readonly MockVersionRecord[] };
 
+export interface MockApproval {
+  version: number;
+  /** USER | AGENT */
+  byType: string;
+  byId: string;
+  at: Date;
+}
+
+/** Which of a project's mocks to list. An omitted field, or `openComments: false`, narrows nothing. */
+export interface MockListFilter {
+  status: 'ACTIVE' | 'ARCHIVED' | 'ALL';
+  approved?: boolean;
+  openComments?: boolean;
+  ticketId?: string;
+  threadId?: string;
+}
+
+export type MockListRow = MockRecord & {
+  threadTitle: string;
+  /** `KEY-N`; null for no ticket or a soft-deleted one. */
+  ticketRef: string | null;
+};
+
 /** The version an earlier tool call stored. */
 export interface StoredMockCall {
   mockId: string;
@@ -78,4 +106,14 @@ export interface MockRepository {
   /** The versions whose bytes are still stored, newest first. */
   findUnexpired(mockId: string): Promise<MockVersionRecord[]>;
   markExpired(versionId: string, at: Date): Promise<void>;
+  /** Null clears the approval. */
+  setApproval(mockId: string, approval: MockApproval | null): Promise<void>;
+  setTitle(mockId: string, title: string): Promise<void>;
+  setStatus(mockId: string, status: 'ACTIVE' | 'ARCHIVED'): Promise<void>;
+  /** The storage keys of the versions whose bytes are still stored. */
+  findStorageKeys(mockId: string): Promise<string[]>;
+  /** Removes the mock; its versions and comments go by cascade. */
+  delete(mockId: string): Promise<void>;
+  /** A page of the project's mocks, most recently updated first, and how many match in all. */
+  listByProject(projectId: string, filter: MockListFilter, skip: number, take: number): Promise<{ rows: MockListRow[]; total: number }>;
 }

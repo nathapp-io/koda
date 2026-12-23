@@ -37,7 +37,10 @@ class FakeMocks implements MockRepository {
   }
   async create(row: Parameters<MockRepository['create']>[0]) {
     this.nextId += 1;
-    const mock: MockRecord = { ...row, id: `mock-${this.nextId}`, status: 'ACTIVE', latestVersion: 0, updatedAt: new Date() };
+    const mock: MockRecord = {
+      ...row, id: `mock-${this.nextId}`, status: 'ACTIVE', latestVersion: 0, updatedAt: new Date(),
+      approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null,
+    };
     this.state = { ...this.state, mocks: [...this.state.mocks, mock] };
     return mock;
   }
@@ -77,6 +80,36 @@ class FakeMocks implements MockRepository {
     this.state = { ...this.state, versions: this.state.versions.map((v) => (v.id === versionId ? { ...v, expiredAt } : v)) };
   }
 
+  async setApproval(mockId: string, approval: Parameters<MockRepository['setApproval']>[1]) {
+    this.update(mockId, {
+      approvedVersion: approval?.version ?? null,
+      approvedAt: approval?.at ?? null,
+      approvedByType: approval?.byType ?? null,
+      approvedById: approval?.byId ?? null,
+    });
+  }
+  async setTitle(mockId: string, title: string) {
+    this.update(mockId, { title });
+  }
+  async setStatus(mockId: string, status: 'ACTIVE' | 'ARCHIVED') {
+    this.update(mockId, { status });
+  }
+  async findStorageKeys(mockId: string) {
+    return (await this.findUnexpired(mockId)).map((v) => v.storageKey);
+  }
+  async delete(mockId: string) {
+    this.state = {
+      mocks: this.state.mocks.filter((m) => m.id !== mockId),
+      versions: this.state.versions.filter((v) => v.mockId !== mockId),
+    };
+  }
+  async listByProject(): Promise<never> {
+    throw new Error('not used by MocksService');
+  }
+
+  private update(mockId: string, changes: Partial<MockRecord>) {
+    this.state = { ...this.state, mocks: this.state.mocks.map((m) => (m.id === mockId ? { ...m, ...changes } : m)) };
+  }
   private newestFirst(mockId: string) {
     return this.state.versions.filter((v) => v.mockId === mockId).sort((a, b) => b.version - a.version);
   }
@@ -354,6 +387,26 @@ describe('MocksService', () => {
 
     expect(store.delete.mock.calls).toEqual([[`mocks/${mockId}/2`]]);
     expect(await expiredOf(mockId)).toEqual([2]);
+  });
+
+  it('does not prune the approved version and prunes the next oldest instead', async () => {
+    const mockId = await fill();
+    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'user-1', at: new Date() });
+
+    await svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId });
+
+    expect(store.delete.mock.calls).toEqual([[`mocks/${mockId}/2`]]);
+    expect(await expiredOf(mockId)).toEqual([2]);
+  });
+
+  it('spares both the approved version and one with an open comment', async () => {
+    const mockId = await fill();
+    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'user-1', at: new Date() });
+    commented = [2];
+
+    await svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId });
+
+    expect(await expiredOf(mockId)).toEqual([3]);
   });
 
   it('prunes nothing when every older version carries an open comment', async () => {

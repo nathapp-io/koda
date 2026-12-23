@@ -237,8 +237,8 @@ export class MocksService {
   }
 
   /**
-   * Expires the versions beyond the kept ones, sparing those with an open comment. The protected versions are read
-   * and the others expired under the mock's row lock, which a new comment takes too, so none can land on a version
+   * Expires the versions beyond the kept ones, sparing the approved one and those with an open comment. The protected
+   * versions are read and the others expired under the mock's row lock, which a new comment takes too, so none can land on a version
    * between the two. The object goes before the row is marked, so a failed delete is retried by the next write; the
    * new version is already stored, so nothing here fails it.
    */
@@ -254,9 +254,11 @@ export class MocksService {
 
   /** Call inside a transaction. */
   private async pruneLocked(mockId: string): Promise<void> {
-    await this.mocks.lockById(mockId);
+    const mock = await this.mocks.lockById(mockId);
+    if (!mock) return;
     const unexpired = await this.mocks.findUnexpired(mockId);
-    const protectedVersions = new Set(await this.comments.findProtectedVersions(mockId));
+    const commented = await this.comments.findProtectedVersions(mockId);
+    const protectedVersions = new Set(mock.approvedVersion === null ? commented : [...commented, mock.approvedVersion]);
     for (const old of prunableVersions(unexpired, MOCK_LIMITS.versionsKept, protectedVersions)) {
       await this.store.delete(old.storageKey);
       await this.mocks.markExpired(old.id, new Date());

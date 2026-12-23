@@ -13,7 +13,8 @@ import type {
 
 const OLDEST_FIRST = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const WITH_REPLIES = { replies: { where: { deletedAt: null }, orderBy: OLDEST_FIRST } };
-const OPEN = { parentId: null, deletedAt: null, resolvedAt: null };
+/** What makes a comment "open". */
+export const OPEN = { parentId: null, deletedAt: null, resolvedAt: null };
 const UNSENT_AGAIN = { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } };
 
 /** The `MockComment` table. Every statement joins the caller's `txManager.run` transaction. */
