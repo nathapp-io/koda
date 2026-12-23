@@ -198,7 +198,7 @@ test('thread mock: publish, edit, a card per version, every version in a locked 
     expect(centre.x).toBeLessThanOrEqual(on.x + on.width);
     expect(centre.y).toBeGreaterThanOrEqual(on.y);
     expect(centre.y).toBeLessThanOrEqual(on.y + on.height);
-  }).toPass();
+  }).toPass({ timeout: 5_000 });
   // Still locked with comment mode used and a pin drawn by koda's script.
   await expectLockedFrame(page);
 
@@ -228,7 +228,9 @@ test('thread mock: publish, edit, a card per version, every version in a locked 
   await expect(pin).toBeVisible();
 
   // The agent takes the message, answers the comment and resolves it through the tool route.
-  await runner.takeCommand('THREAD_INPUT', jobId, { result: 'ok' });
+  const command = await runner.takeCommand('THREAD_INPUT', jobId, { result: 'ok' });
+  expect(command.payload).toMatchObject({ messageId: sent.messageId });
+  expect(command.payload.text).toContain(COMMENT);
   await append(
     { type: 'input_consumed', messageId: sent.messageId },
     { type: 'turn_start', turnId: 't2' },
