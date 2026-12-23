@@ -129,7 +129,7 @@ describe('Timeline AC9 (Behavioral SSR): default layout rendered with project sl
       backTo: '/acme',
       navLinkClass: 'nav-link',
       // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
-      navGroupOpen: { workspace: true, admin: true },
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true },
       onNavGroupToggle: () => undefined,
       groupSummaryClass: '',
       activeClass: 'active',

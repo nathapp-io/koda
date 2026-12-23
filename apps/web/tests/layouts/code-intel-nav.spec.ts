@@ -57,7 +57,7 @@ describe('Code-intel AC7 (Behavioral SSR): default layout rendered with project 
       backTo: '/acme',
       navLinkClass: 'nav-link',
       // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
-      navGroupOpen: { workspace: true, admin: true },
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true },
       onNavGroupToggle: () => undefined,
       groupSummaryClass: '',
       activeClass: 'active',
@@ -124,7 +124,7 @@ describe('Code-intel AC7 (Behavioral SSR): default layout rendered with project 
       backTo: '/other-project',
       navLinkClass: 'nav-link',
       // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
-      navGroupOpen: { workspace: true, admin: true },
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true },
       onNavGroupToggle: () => undefined,
       groupSummaryClass: '',
       activeClass: 'active',

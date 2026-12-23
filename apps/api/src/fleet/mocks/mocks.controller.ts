@@ -7,7 +7,7 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { MockDto, MockListDto } from './dto/mock.dto';
-import { MOCK_LIST_LIMIT, parseMockListQuery } from './mock-list-query';
+import { MOCK_LIST_LIMIT, MOCK_LIST_MAX_PAGE, parseMockListQuery } from './mock-list-query';
 import { MockReadService } from './mock-read.service';
 
 /** A project's thread mocks. The bytes of a version come from `MockContentController` only. */
@@ -37,7 +37,7 @@ export class MocksController {
   @ApiQuery({ name: 'approved', required: false, enum: ['true', 'false'] })
   @ApiQuery({ name: 'openComments', required: false, enum: ['true'], description: 'Only mocks with an open comment' })
   @ApiQuery({ name: 'ticketId', required: false, schema: { type: 'string', minLength: 1, maxLength: 64 } })
-  @ApiQuery({ name: 'page', required: false, schema: { type: 'integer', minimum: 1, default: 1 } })
+  @ApiQuery({ name: 'page', required: false, schema: { type: 'integer', minimum: 1, maximum: MOCK_LIST_MAX_PAGE, default: 1 } })
   @ApiQuery({ name: 'limit', required: false, schema: { type: 'integer', minimum: 1, maximum: MOCK_LIST_LIMIT, default: MOCK_LIST_LIMIT } })
   @ApiResponse({ status: 200, type: MockListDto })
   @ApiResponse({ status: 400, description: 'mocks.input' })

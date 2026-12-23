@@ -48,7 +48,7 @@ function renderProjectLayout(projectSlug: string | undefined): Promise<string> {
       route: { path: projectSlug ? `/${projectSlug}/flows` : '/', params: projectSlug ? { project: projectSlug } : {} }, sidebarOpen: { value: true },
       projectSlug, breadcrumbItems: [], backTo: projectSlug ? `/${projectSlug}` : '/', navLinkClass: 'nav-link', activeClass: 'active', ...adminNavFlags([]),
       // R3-9: the collapsible Workspace/Admin groups' state.
-      navGroupOpen: { workspace: true, admin: true }, onNavGroupToggle: () => undefined, groupSummaryClass: '' }),
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true }, onNavGroupToggle: () => undefined, groupSummaryClass: '' }),
     components: { NuxtLink: { name: 'NuxtLink', props: { to: [String, Object] }, render(this: { $props: { to: string }; $slots: { default?: () => unknown } }) { return VueFull.h('a', { href: String(this.$props.to) }, this.$slots.default?.()) } },
       Button: stub('Button'), BackButton: stub('BackButton'), AppBreadcrumb: stub('AppBreadcrumb'), LanguageSwitcher: stub('LanguageSwitcher'), ThemeSwitcher: stub('ThemeSwitcher'),
       NotificationBell: stub('NotificationBell'), FleetApprovalBadge: stub('FleetApprovalBadge'), CommandPalette: stub('CommandPalette'),

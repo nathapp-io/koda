@@ -3,6 +3,8 @@ import type { MockListFilter } from './mock.repository';
 
 /** The most mocks one page holds, and the number it holds when none is asked for. */
 export const MOCK_LIST_LIMIT = 50;
+/** The last page that can be asked for: bounded, so the rows to skip stay a number the database takes. */
+export const MOCK_LIST_MAX_PAGE = 999_999;
 
 export interface MockListQuery {
   filter: Omit<MockListFilter, 'threadId'>;
@@ -16,8 +18,7 @@ const OPEN_COMMENTS: Readonly<Record<string, boolean>> = { true: true };
 /** No NUL, which the database cannot compare. */
 // oxlint-disable-next-line no-control-regex
 const TICKET_ID = /^[^\u0000]{1,64}$/;
-/** Bounded, so the rows to skip stay a number the database takes. */
-const PAGE = /^[1-9][0-9]{0,5}$/;
+const PAGE = /^[1-9][0-9]*$/;
 const LIMIT = /^[1-9][0-9]?$/;
 
 /**
@@ -29,7 +30,7 @@ export function parseMockListQuery(raw: Readonly<Record<string, unknown>>): Mock
   const approved = read(raw, 'approved', (value) => lookup(APPROVED, value));
   const openComments = read(raw, 'openComments', (value) => lookup(OPEN_COMMENTS, value));
   const ticketId = read(raw, 'ticketId', (value) => (TICKET_ID.test(value) ? value : undefined));
-  const page = read(raw, 'page', (value) => (PAGE.test(value) ? Number(value) : undefined));
+  const page = read(raw, 'page', (value) => (PAGE.test(value) && Number(value) <= MOCK_LIST_MAX_PAGE ? Number(value) : undefined));
   const limit = read(raw, 'limit', (value) => (LIMIT.test(value) && Number(value) <= MOCK_LIST_LIMIT ? Number(value) : undefined));
   return {
     filter: {

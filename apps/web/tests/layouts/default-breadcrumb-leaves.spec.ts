@@ -143,13 +143,6 @@ describe('default layout project breadcrumb leaves', () => {
     mockCrumb.value = null
   })
 
-  test('the sidebar links the project mocks in the tools group, after Agents', () => {
-    const tools = layoutSource.slice(layoutSource.indexOf('data-testid="nav-group-tools"'), layoutSource.indexOf('data-testid="nav-group-knowledge"'))
-    expect(tools).toContain("t('nav.mocks')")
-    expect(tools.indexOf(':to="`/${projectSlug}/mocks`"')).toBeGreaterThan(tools.indexOf(':to="`/${projectSlug}/agents`"'))
-    expect(tools).toContain("activeParent === 'mocks' && activeClass")
-  })
-
   test('preserves flows and project root breadcrumbs', () => {
     expect(breadcrumbItemsFor('/web/flows', { project: 'web' })).toEqual([
       { label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.flows' },

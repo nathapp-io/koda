@@ -1,10 +1,11 @@
 import { readFileSync } from 'fs'
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { mockList, mockListItem } from '../helpers/mock-fixtures'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import { ApiError } from '~/composables/useApi'
 
 const cardFile = webFile('components', 'TicketMocks.vue')
@@ -65,9 +66,38 @@ describe('TicketMocks', () => {
     expect(readFileSync(cardFile, 'utf8')).not.toMatch(/v-html|innerHTML/)
   })
 
-  test('the ticket page places the card after its linked work', () => {
-    const page = readFileSync(webFile('pages', '[project]', 'tickets', '[ref].vue'), 'utf8')
-    expect(page).toContain('<TicketMocks :slug="slug" :ticket-id="ticket.id" />')
-    expect(page.indexOf('<TicketMocks ')).toBeGreaterThan(page.indexOf('/threads/${thread.id}'))
+  test('the ticket page places the card in the ticket column, after its linked work', () => {
+    const marker = (name: string) => ({ __esModule: true, default: { template: `<div data-testid="${name}" />` } })
+    const ticket = { id: 't1', ref: 'WEB-1', title: 'Ticket', type: 'BUG', priority: 'HIGH', status: 'CREATED', createdAt: '2026-01-01T00:00:00Z', labels: [], links: [] }
+    const previousWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { addEventListener: () => undefined, removeEventListener: () => undefined } })
+    mounted = mountSfc(webFile('pages', '[project]', 'tickets', '[ref].vue'), {
+      components: { ...uiStubs, NotFoundState: { render: () => null } },
+      globals: {
+        useRoute: () => ({ params: { project: 'web', ref: 'WEB-1' } }),
+        useI18n: () => ({ t: (key: string) => key }),
+        useApi: () => ({ $api: { get: async () => [] } }),
+        useAppToast: () => ({ success: () => undefined, error: () => undefined }),
+        useAsyncData: (key: string) => ({ data: ref(key.startsWith('ticket-web-') ? ticket : []), pending: ref(false), error: ref(null), refresh: async () => undefined }),
+        useNuxtData: () => ({ data: ref(null) }),
+        useProjectEvents: () => undefined,
+        useProjectPermissions: () => projectPermissionsStub([]),
+      },
+      alias: {
+        '~/components/TicketHeader.vue': marker('header'),
+        '~/components/TicketFleetRuns.vue': marker('fleet-runs'),
+        '~/components/TicketMocks.vue': marker('mocks'),
+        '~/components/TicketActivity.vue': marker('activity'),
+        '~/components/TicketProperties.vue': marker('properties'),
+        '~/components/TicketWatchButton.vue': marker('watch'),
+      },
+    })
+    const column = mounted.one('[data-testid="mocks"]')?.parent
+    const order = (column?.children ?? []).map((child) => child.props['data-testid']).filter(Boolean)
+    expect(order).toEqual(['header', 'fleet-runs', 'mocks'])
+    mounted.unmount()
+    mounted = null
+    if (previousWindow === undefined) delete (globalThis as { window?: Window }).window
+    else Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
   })
 })

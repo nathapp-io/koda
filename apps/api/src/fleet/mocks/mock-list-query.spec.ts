@@ -1,5 +1,6 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import { parseMockListQuery } from './mock-list-query';
+import { MOCK_LIST_MAX_PAGE, parseMockListQuery } from './mock-list-query';
+import { MocksController } from './mocks.controller';
 
 describe('parseMockListQuery', () => {
   it('lists active mocks, 50 to the first page, when nothing is asked', () => {
@@ -17,6 +18,15 @@ describe('parseMockListQuery', () => {
       filter: { status: 'ACTIVE', approved: true, openComments: true, ticketId }, page: 3, limit: 1,
     });
     expect(parseMockListQuery({ approved: 'false', limit: '50' }).filter.approved).toBe(false);
+  });
+
+  it('takes a page up to the maximum that the API schema declares', () => {
+    expect(parseMockListQuery({ page: String(MOCK_LIST_MAX_PAGE) }).page).toBe(MOCK_LIST_MAX_PAGE);
+
+    const parameters: Array<{ name?: string; schema?: { maximum?: number } }> = Reflect.getMetadata(
+      'swagger/apiParameters', MocksController.prototype.listForProject,
+    );
+    expect(parameters.find((parameter) => parameter.name === 'page')?.schema?.maximum).toBe(MOCK_LIST_MAX_PAGE);
   });
 
   it.each<[string, unknown]>([

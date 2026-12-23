@@ -218,6 +218,7 @@ function mountLayout(meta: Record<string, unknown>) {
   } as never
   try {
     const app = mountSfc(layoutPath, {
+      components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
       // `v-show` is Vue's runtime-dom directive and reads `el.style`, which the fake renderer's
       // elements do not carry; a no-op directive keeps the sidebar's `v-show` mountable here.
       alias: { vue: { ...Vue, vShow: { beforeMount: () => undefined, mounted: () => undefined, updated: () => undefined, unmounted: () => undefined } } },

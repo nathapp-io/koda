@@ -64,6 +64,8 @@ describeIntegration('mock list route (PG)', () => {
     data: { mockId, version: 1, authorType: 'USER', authorId: world.ids.dev, body: 'Make it blue', ...over },
   });
 
+  const resolved = () => ({ resolvedAt: new Date(), resolvedByType: 'USER', resolvedById: world.ids.dev });
+
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
@@ -93,7 +95,13 @@ describeIntegration('mock list route (PG)', () => {
         await newComment(id);
         await newComment(id);
       }
-      if (n === 5) await newComment(id, { resolvedAt: new Date(), resolvedByType: 'USER', resolvedById: world.ids.dev });
+      if (n === 5) await newComment(id, resolved());
+      if (n === 6) await newComment(id, { deletedAt: new Date() });
+      // An open reply does not count: only a top-level comment opens a mock.
+      if (n === 7) {
+        const parent = await newComment(id, resolved());
+        await newComment(id, { parentId: parent.id });
+      }
     }
     await newMock(world.opsProjectId, await newThread(world.opsProjectId, world.ids.root), 99, { ticketId: foreignTicketId });
   }, 120_000);
