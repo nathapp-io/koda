@@ -17,8 +17,9 @@ const UI_IMPACT = /^ui impact:\s*(none|changes)$/i;
 
 /**
  * The first `UI impact: none` or `UI impact: changes` line within the window and outside code fences, or null when
- * there is none. A line with any other value or with trailing text is not a match. A fence closes on the same
- * character, at least as many of them as opened it; one that never closes hides the rest of the text.
+ * there is none. A line with any other value or with trailing text is not a match. A fence closes on a line that holds
+ * only the same character, at least as many of them as opened it; one that never closes hides the rest of the text.
+ * Only fences hide a line: an indented code block or an HTML comment does not.
  */
 export function parseSpecUiImpact(content: string): SpecUiImpact | null {
   const lines = content.replace(/^\uFEFF/, '').split('\n').slice(0, WINDOW_LINES);
@@ -27,7 +28,8 @@ export function parseSpecUiImpact(content: string): SpecUiImpact | null {
     const line = raw.replace(/\r$/, '').trim();
     const marker = FENCE.exec(line)?.[1];
     if (fence !== null) {
-      if (marker?.startsWith(fence)) fence = null;
+      // The line is trimmed, so a bare fence line is one that is its marker and nothing else.
+      if (marker === line && marker.startsWith(fence)) fence = null;
       continue;
     }
     if (marker !== undefined) {

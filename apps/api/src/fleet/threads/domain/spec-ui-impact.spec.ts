@@ -58,6 +58,15 @@ describe('parseSpecUiImpact', () => {
     expect(parseSpecUiImpact('````\n```\nUI impact: changes\n````')).toBeNull();
   });
 
+  it('does not close a fence on a line with text after the marker', () => {
+    expect(parseSpecUiImpact('```\n```js\n```\nUI impact: changes')).toBe('changes');
+    expect(parseSpecUiImpact('```\n```js\nUI impact: changes\n```')).toBeNull();
+  });
+
+  it('hides no line in an indented code block: only fences hide', () => {
+    expect(parseSpecUiImpact('# Title\n\n    UI impact: changes\n')).toBe('changes');
+  });
+
   it('hides everything after a fence that never closes', () => {
     expect(parseSpecUiImpact('# Title\n```\ncode\n\nUI impact: changes')).toBeNull();
   });
