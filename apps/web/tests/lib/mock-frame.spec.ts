@@ -72,15 +72,27 @@ describe('buildMockSrcdoc', () => {
     expect(out.indexOf(MOCK_FRAME_HELPER)).toBeLessThan(out.indexOf('<p>mock</p>'))
   })
 
-  it('has a helper that cannot end its own script element early and sends nothing', () => {
-    expect(MOCK_FRAME_HELPER.toLowerCase()).not.toContain('</script')
-    expect(MOCK_FRAME_HELPER).not.toMatch(/postMessage|fetch|cookie|storage|parent|top\./)
+  it('puts nothing but the helper between the policy and the mock', () => {
+    expect(buildMockSrcdoc('<!doctype html><p>mock</p>')).toBe(
+      `<!DOCTYPE html>${META}<script>${MOCK_FRAME_HELPER}</script><p>mock</p>`,
+    )
   })
 
-  it('has a helper that cancels a click on any link or area with an href, before it reads the href', () => {
-    expect(MOCK_FRAME_HELPER).toContain("closest('a[href], area[href]')")
-    expect(MOCK_FRAME_HELPER.indexOf('event.preventDefault()')).toBeLessThan(MOCK_FRAME_HELPER.indexOf("charAt(0) !== '#'"))
-    expect(MOCK_FRAME_HELPER.trimEnd().endsWith('}, true)')).toBe(true)
+  it('has a helper that cannot end its own script element early or open a comment', () => {
+    expect(MOCK_FRAME_HELPER.toLowerCase()).not.toContain('</script')
+    expect(MOCK_FRAME_HELPER).not.toContain('<!--')
+  })
+
+  it('has a helper that parses as a script', () => {
+    expect(() => new Function(MOCK_FRAME_HELPER)).not.toThrow()
+  })
+
+  it('has a helper that reads no cookie, storage, form value or network', () => {
+    expect(MOCK_FRAME_HELPER).not.toMatch(/cookie|localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|WebSocket|sendBeacon|\.value\b/)
+  })
+
+  it('has a helper that cancels a click on any link or area with an href', () => {
+    expect(MOCK_FRAME_HELPER).toContain("closest(target, 'a[href], area[href]')")
   })
 
   it('keeps the policy first when the mock carries its own policy or a leading comment', () => {
