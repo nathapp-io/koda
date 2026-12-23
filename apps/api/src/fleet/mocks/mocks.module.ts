@@ -5,6 +5,8 @@ import { AuthRepositoryModule } from '../../auth/auth-repository.module';
 import { LiveModule } from '../../live/live.module';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { ArtifactStoreModule } from '../artifacts/artifact-store.module';
+import { FleetJobsModule } from '../jobs/fleet-jobs.module';
+import { SyncModule } from '../sync/sync.module';
 import { ThreadMessageCreatedHooksModule } from '../threads/thread-message-created-hooks';
 import { ThreadStoreModule } from '../threads/thread-store.module';
 import { ThreadUndeliveredHooksModule } from '../threads/thread-undelivered-hooks';
@@ -25,11 +27,13 @@ import { MocksController } from './mocks.controller';
 import { MocksService } from './mocks.service';
 import { PrismaMockCommentRepository } from './prisma-mock-comment.repository';
 import { PrismaMockRepository } from './prisma-mock.repository';
+import { RunnerThreadMocksController } from './runner-thread-mocks.controller';
+import { RunnerThreadMocksService } from './runner-thread-mocks.service';
 
 /** Versioned HTML mocks. The agent tools and HTTP routes consume `MocksService`; the routes go through `MockReadService`. */
 @Module({
-  imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule, ApprovalEngineModule, AuthRepositoryModule, ThreadUndeliveredHooksModule, ThreadMessageCreatedHooksModule],
-  controllers: [MocksController, MockContentController, MockCommentsController, MockApprovalController, MockManageController],
+  imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule, ApprovalEngineModule, AuthRepositoryModule, ThreadUndeliveredHooksModule, ThreadMessageCreatedHooksModule, FleetJobsModule, SyncModule],
+  controllers: [MocksController, MockContentController, MockCommentsController, MockApprovalController, MockManageController, RunnerThreadMocksController],
   providers: [
     PrismaMockRepository,
     { provide: MOCK_REPOSITORY, useExisting: PrismaMockRepository },
@@ -43,6 +47,7 @@ import { PrismaMockRepository } from './prisma-mock.repository';
     MockCommentSendService,
     MockCommentUnsendHook,
     MockCommentDeliveredHook,
+    RunnerThreadMocksService,
   ],
   exports: [MocksService, MockCommentsService, MockManageService],
 })

@@ -171,6 +171,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // reaches the rules a repo's jobs run with.
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
+  // mock-publish: the runner fetches the approved version of a mock of its job's thread.
+  'runner.mock.read': 'any',
   'thread.mode.ask': 'project',
   'thread.mode.full': 'project',
   // thread-images US-003: the two image upload keys. The project one is granted to a project's

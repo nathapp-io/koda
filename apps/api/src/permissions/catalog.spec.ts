@@ -156,6 +156,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.repo.fix.unprotected': 'global',
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
+  // mock-publish: the runner reads an approved mock.
+  'runner.mock.read': 'any',
   'thread.mode.ask': 'project',
   'thread.mode.full': 'project',
   // thread-images US-003: the two image upload keys.
