@@ -14,7 +14,7 @@ export interface MockCommentRecord {
   mockId: string;
   version: number;
   parentId: string | null;
-  /** USER | AGENT */
+  /** USER | AGENT | ASSISTANT; `resolvedByType` takes the same values. */
   authorType: string;
   authorId: string;
   body: string;
