@@ -12,7 +12,10 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { MOCK_LIMITS } from '../../../src/fleet/mocks/mock-rules';
+import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
 import { CallRef, MocksService, Published } from '../../../src/fleet/mocks/mocks.service';
+import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from '../../../src/fleet/mocks/mock-comment.repository';
+import { MOCK_REPOSITORY, type MockRepository } from '../../../src/fleet/mocks/mock.repository';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { FleetHttpWorld, enrollRunner, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
@@ -140,6 +143,48 @@ describeIntegration('fleet mocks service (PG)', () => {
     expect(listed[0].versions.map((v) => v.version)).toEqual([2, 1]);
     expect((await asDev(() => svc.readHtml(world.projectId, mockId))).html).toBe(HTML.replace('one', 'two'));
     expect(await prisma.auditEntry.count({ where: { resourceId: mockId, key: 'mock.create' } })).toBe(2);
+  });
+
+  it('keeps the version a comment is being created on while a publish prunes', async () => {
+    const { mockId } = await publish('p1', { title: 'Pruned', html: HTML });
+    await prisma.mockVersion.createMany({
+      data: Array.from({ length: MOCK_LIMITS.versionsKept - 1 }, (_, i) => ({
+        mockId, version: i + 2, storageKey: `mocks/${mockId}/${i + 2}`, bytes: 1, sha256: 'x',
+        createdByType: 'USER', createdById: world.ids.dev,
+      })),
+    });
+    await prisma.mock.update({ where: { id: mockId }, data: { latestVersion: MOCK_LIMITS.versionsKept } });
+    const mockRows = app.get<MockRepository>(MOCK_REPOSITORY, { strict: false });
+    const commentRows = app.get<MockCommentRepository>(MOCK_COMMENT_REPOSITORY, { strict: false });
+    const comments = app.get(MockCommentsService, { strict: false });
+    const findUnexpired = mockRows.findUnexpired.bind(mockRows);
+    const insert = commentRows.create.bind(commentRows);
+    let inserted: () => void;
+    const holding = new Promise<void>((resolve) => { inserted = resolve; });
+    let commenting: Promise<unknown> = Promise.resolve();
+    // The comment's transaction holds the mock's row lock, its row not yet committed, as pruning begins.
+    const create = vi.spyOn(commentRows, 'create').mockImplementationOnce(async (row) => {
+      const created = await insert(row);
+      inserted();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return created;
+    });
+    const read = vi.spyOn(mockRows, 'findUnexpired').mockImplementationOnce(async (id) => {
+      commenting = asDev(() => comments.create(actor(), world.projectId, mockId, { version: 1, body: 'Keep this one' }));
+      await holding;
+      return findUnexpired(id);
+    });
+    try {
+      await publish('p51', { title: 'x', html: HTML, mockId });
+      await commenting;
+    } finally {
+      create.mockRestore();
+      read.mockRestore();
+    }
+
+    const expired = await prisma.mockVersion.findMany({ where: { mockId, expiredAt: { not: null } } });
+    expect(expired.map((row) => row.version)).toEqual([2]);
+    expect((await asDev(() => svc.readHtml(world.projectId, mockId, 1))).html).toBe(HTML);
   });
 
   describe('through the runner tool route', () => {

@@ -64,7 +64,9 @@ export class MockCommentSendService {
     const ids = open.map((comment) => comment.id);
     const messageId = await this.deliver(project, mock, open, text);
     const sent = await this.markSent(project.id, mock, ids, messageId);
-    this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
+    if (sent > 0) {
+      this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
+    }
     return { sent, messageId };
   }
 
@@ -109,7 +111,7 @@ export class MockCommentSendService {
    * The message can die between the send and here: the send's own waiting check may already have refused it. Its
    * status is read again under the thread row lock, which whatever discards or errors it takes too.
    *
-   * The audit entry holds ids and a count only: a body never reaches the audit log.
+   * The audit entry holds ids and a count only: a body never reaches the audit log. Nothing marked, no entry.
    */
   private markSent(
     projectId: string,
@@ -124,7 +126,7 @@ export class MockCommentSendService {
         if (status !== null && UNDELIVERED_MESSAGE_STATUSES.includes(status)) return 0;
         return this.comments.markSent(ids, messageId, new Date());
       },
-      (marked) => ({
+      (marked) => (marked === 0 ? [] : {
         key: 'mock.comment', resourceType: 'mock', resourceId: mock.id, projectId,
         summary: `sent ${marked} comments on mock ${mock.id} as message ${messageId}`,
       }),

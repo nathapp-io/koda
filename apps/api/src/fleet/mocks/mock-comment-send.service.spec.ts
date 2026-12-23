@@ -341,6 +341,20 @@ describe('MockCommentSendService', () => {
     expect(w.state.open).toHaveLength(2);
   });
 
+  it('writes no audit entry and publishes no event when the send ends up marking nothing', async () => {
+    const w = world();
+    w.run.mockImplementationOnce(async (call) => {
+      const outcome = await w.deliver(call);
+      w.setStatus(outcome.result.message.id, 'errored');
+      return outcome;
+    });
+
+    await expect(w.service.send(PROJECT, MOCK_ID)).resolves.toEqual({ sent: 0, messageId: 'message-1' });
+
+    expect(w.state.audits).toEqual([]);
+    expect(w.state.events).toEqual([]);
+  });
+
   it('marks nothing when the resend after a discarded message is held for approval', async () => {
     const w = world();
     await unmarkedSends[0][1](w);

@@ -237,20 +237,29 @@ export class MocksService {
   }
 
   /**
-   * Expires the versions beyond the kept ones, sparing those with an open comment. The object goes before the row is marked, so a failed
-   * delete is retried by the next write; the new version is already stored, so nothing here fails it.
+   * Expires the versions beyond the kept ones, sparing those with an open comment. The protected versions are read
+   * and the others expired under the mock's row lock, which a new comment takes too, so none can land on a version
+   * between the two. The object goes before the row is marked, so a failed delete is retried by the next write; the
+   * new version is already stored, so nothing here fails it.
    */
   private async prune(mockId: string): Promise<void> {
     try {
-      const unexpired = await this.mocks.findUnexpired(mockId);
-      if (unexpired.length <= MOCK_LIMITS.versionsKept) return;
-      const protectedVersions = new Set(await this.comments.findProtectedVersions(mockId));
-      for (const old of prunableVersions(unexpired, MOCK_LIMITS.versionsKept, protectedVersions)) {
-        await this.store.delete(old.storageKey);
-        await this.mocks.markExpired(old.id, new Date());
-      }
+      // A first look without the lock: most writes have nothing to prune.
+      if ((await this.mocks.findUnexpired(mockId)).length <= MOCK_LIMITS.versionsKept) return;
+      await this.txManager.run(() => this.pruneLocked(mockId));
     } catch (error) {
       this.logger.warn(`Could not prune the old versions of mock ${mockId}: ${messageOf(error)}`);
+    }
+  }
+
+  /** Call inside a transaction. */
+  private async pruneLocked(mockId: string): Promise<void> {
+    await this.mocks.lockById(mockId);
+    const unexpired = await this.mocks.findUnexpired(mockId);
+    const protectedVersions = new Set(await this.comments.findProtectedVersions(mockId));
+    for (const old of prunableVersions(unexpired, MOCK_LIMITS.versionsKept, protectedVersions)) {
+      await this.store.delete(old.storageKey);
+      await this.mocks.markExpired(old.id, new Date());
     }
   }
 }

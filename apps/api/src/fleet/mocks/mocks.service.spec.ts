@@ -94,6 +94,9 @@ describe('MocksService', () => {
   let publish: ReturnType<typeof vi.fn>;
   /** The versions that carry an open comment. */
   let commented: number[];
+  /** Whether the open transaction holds a mock's row lock, as the pruning steps find it. */
+  let held: boolean;
+  let steps: [string, boolean][];
   let svc: MocksService;
 
   beforeEach(() => {
@@ -101,6 +104,13 @@ describe('MocksService', () => {
     files = new Map();
     entries = [];
     commented = [];
+    held = false;
+    steps = [];
+    const lockById = repo.lockById.bind(repo);
+    vi.spyOn(repo, 'lockById').mockImplementation(async (id: string) => {
+      held = true;
+      return lockById(id);
+    });
     store = {
       put: vi.fn(async (key: string, source: Readable) => {
         const chunks: Buffer[] = [];
@@ -121,6 +131,8 @@ describe('MocksService', () => {
       } catch (error) {
         repo.state = before;
         throw error;
+      } finally {
+        held = false;
       }
     });
     publish = vi.fn();
@@ -129,8 +141,18 @@ describe('MocksService', () => {
       store as unknown as ArtifactStore,
       { audited } as unknown as AuditRecorder,
       { publish } as unknown as ThreadEventBus,
-      { run: (fn: () => Promise<unknown>) => fn() } as unknown as ITransactionManager,
-      { findProtectedVersions: async () => commented },
+      // The end of a transaction releases its lock.
+      { run: async (fn: () => Promise<unknown>) => {
+        try {
+          return await fn();
+        } finally {
+          held = false;
+        }
+      } } as unknown as ITransactionManager,
+      { findProtectedVersions: async () => {
+        steps.push(['read protected', held]);
+        return commented;
+      } },
     );
   });
 
@@ -342,6 +364,36 @@ describe('MocksService', () => {
 
     expect(store.delete).not.toHaveBeenCalled();
     expect(await expiredOf(mockId)).toEqual([]);
+  });
+
+  it('reads the protected versions and expires one while it holds the mock lock', async () => {
+    const mockId = await fill();
+    const markExpired = repo.markExpired.bind(repo);
+    vi.spyOn(repo, 'markExpired').mockImplementation(async (versionId, at) => {
+      steps.push(['expire', held]);
+      return markExpired(versionId, at);
+    });
+    store.delete.mockImplementation(async () => { steps.push(['delete bytes', held]); });
+
+    await svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId });
+
+    expect(steps).toEqual([['read protected', true], ['delete bytes', true], ['expire', true]]);
+    expect(held).toBe(false);
+  });
+
+  it('still publishes when pruning cannot take the mock lock, and leaves it for the next publish', async () => {
+    const mockId = await fill();
+    const lockById = vi.mocked(repo.lockById).getMockImplementation();
+    // The write takes the lock first; the second time is pruning's.
+    vi.mocked(repo.lockById)
+      .mockImplementationOnce(lockById)
+      .mockImplementationOnce(async () => { throw new Error('lock timeout'); });
+
+    await expect(svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId })).resolves.toMatchObject({ version: 51 });
+    expect(store.delete).not.toHaveBeenCalled();
+
+    await svc.publish(ACTOR, call('v52'), { title: 'x', html: HTML, mockId });
+    expect(await expiredOf(mockId)).toEqual([2, 1]);
   });
 
   it('readContent throws mocks.versionExpired for an expired version and mocks.notFound for another project', async () => {
