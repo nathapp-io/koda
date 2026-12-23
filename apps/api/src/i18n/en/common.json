@@ -4,6 +4,8 @@
     "isEmail": "Must be a valid email address",
     "minLength": "Must be at least {min} characters long",
     "maxLength": "Must be at most {max} characters long",
+    "isInt": "Must be a whole number",
+    "min": "Must be at least {min}",
     "isString": "Must be a string",
     "isNotEmpty": "Must not be empty",
     "isEnum": "Invalid value",

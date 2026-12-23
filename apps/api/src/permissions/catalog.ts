@@ -70,8 +70,7 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
-  // mock-comments: no comment route or tool declares it yet.
-  'mock.comment',
+  // mock-comments declared `mock.comment` on the comment routes, so it left this list.
   // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
   // left this list.
   // thread-mcp US-007 declared `project.mcp.connect` on the OAuth Connect route, so it left this list.

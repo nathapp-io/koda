@@ -1,0 +1,275 @@
+import { canRunDbTests } from '../../helpers/test-environment';
+/**
+ * mock-comments: the HTTP routes of a mock's comments — permission, project and thread visibility, input checks,
+ * author names, and the comment counts on the mock reads.
+ *
+ * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/fleet/mock-comment-routes.integration.spec.ts
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { NathApplication } from '@nathapp/nestjs-app';
+import type { PrismaClient } from '../../../src/generated/prisma/client';
+import { MocksService } from '../../../src/fleet/mocks/mocks.service';
+import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
+import { resetDb } from '../../helpers/reset-db';
+import { bootHttpApp, resetThrottle, data, loginToken, TEST_PASSWORD_HASH } from '../../helpers/http-app';
+import { seedFleetHttpAgent, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { fixtureDb, withTestActor } from '../../helpers/action-context';
+
+// The nax sandbox withholds host Postgres/Docker.
+const describeIntegration = canRunDbTests() ? describe : describe.skip;
+vi.setConfig({ testTimeout: 30_000 });
+
+const HTML = '<!doctype html><html><body><p>one</p></body></html>';
+const ANCHOR = { selector: 'body > div:nth-of-type(1)', text: 'Send', x: 0.5, y: 0.25, frameWidth: 800 };
+
+type Comment = Record<string, unknown> & { id: string; replies: Comment[] };
+
+describeIntegration('mock comment routes (PG)', () => {
+  let app: NathApplication;
+  let server: ReturnType<NathApplication['getHttpServer']>;
+  let prisma: PrismaClient;
+  let world: FleetHttpWorld;
+  let mocks: MocksService;
+  let artifactDir: string;
+  let readOnlyToken: string;
+  let meiToken: string;
+  let meiId: string;
+  let agent: { id: string; apiKey: string };
+  let threadId: string;
+  let mockId: string;
+  let calls = 0;
+  const savedArtifactDir = process.env['FLEET_ARTIFACT_DIR'];
+
+  const as = (token: string = world.tokens.dev) => ({ Authorization: `Bearer ${token}` });
+  const base = (id = mockId, slug = 'web') => `/api/projects/${slug}/mocks/${id}`;
+  const comments = (id = mockId, slug = 'web') => `${base(id, slug)}/comments`;
+  const list = async (token?: string) => data<Comment[]>(await request(server).get(comments()).set(as(token)).expect(200));
+  const post = (body: unknown, token?: string, path = comments()) => request(server).post(path).set(as(token)).send(body as object);
+  const add = async (body: Record<string, unknown> = {}, token?: string) =>
+    data<Comment>(await post({ version: 1, body: 'Make it blue', ...body }, token).expect(201));
+  /** Every write route, aimed at one comment. */
+  const writes = (commentId: string, token?: string, path = comments()) => [
+    () => request(server).patch(`${path}/${commentId}`).set(as(token)).send({ body: 'changed' }),
+    () => request(server).put(`${path}/${commentId}/resolved`).set(as(token)).send({ resolved: true }),
+    () => request(server).delete(`${path}/${commentId}`).set(as(token)),
+  ];
+
+  const newThread = async (kind = 'PROJECT') => (await prisma.chatThread.create({
+    data: {
+      projectId: world.projectId, kind, title: 'Mocks', createdById: world.ids.dev,
+      backend: { kind: 'native', model: 'm1' }, skills: [],
+    },
+  })).id;
+
+  const publish = (title: string, inThread = threadId) => {
+    const actor = { type: 'USER' as const, id: world.ids.dev };
+    const call = { threadId: inThread, projectId: world.projectId, jobId: 'comments-job', toolCallId: `comment-call-${++calls}` };
+    return withTestActor(actor, () => mocks.publish(actor, call, { title, html: HTML }));
+  };
+
+  const member = async (email: string, name: string, role: string) => {
+    const user = await prisma.user.create({ data: { email, name, passwordHash: TEST_PASSWORD_HASH } });
+    await grantBaseline(prisma, { type: 'USER', id: user.id });
+    await grantRole(prisma, { type: 'USER', id: user.id }, role, world.projectId);
+    return { id: user.id, token: await loginToken(server, email) };
+  };
+
+  beforeAll(async () => {
+    artifactDir = mkdtempSync(join(tmpdir(), 'koda-mock-comment-routes-'));
+    process.env['FLEET_ARTIFACT_DIR'] = artifactDir;
+    await resetDb();
+    app = await bootHttpApp({ registrationEnabled: false });
+    server = app.getHttpServer();
+    prisma = fixtureDb(app);
+    world = await seedFleetHttpWorld(server, prisma);
+    mocks = app.get(MocksService, { strict: false });
+
+    const reading = ['project.read', 'thread.read', 'mock.read'];
+    await prisma.role.create({ data: { key: 'mock-reader', name: 'Mock reader', scope: 'PROJECT', permissions: reading } });
+    await prisma.role.create({ data: { key: 'mock-commenter', name: 'Mock commenter', scope: 'PROJECT', permissions: [...reading, 'mock.comment'] } });
+    resetThrottle(app);
+    readOnlyToken = (await member('reader@koda.test', 'Reader', 'mock-reader')).token;
+    ({ id: meiId, token: meiToken } = await member('mei@koda.test', 'Mei', 'mock-commenter'));
+    agent = await seedFleetHttpAgent(server, world.tokens.root);
+    await grantRole(prisma, { type: 'AGENT', id: agent.id }, 'mock-commenter', world.projectId);
+  }, 120_000);
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      if (savedArtifactDir === undefined) delete process.env['FLEET_ARTIFACT_DIR'];
+      else process.env['FLEET_ARTIFACT_DIR'] = savedArtifactDir;
+      rmSync(artifactDir, { recursive: true, force: true });
+    }
+  });
+
+  beforeEach(async () => {
+    resetThrottle(app);
+    threadId = await newThread();
+    ({ mockId } = await publish('Inbox row'));
+  });
+
+  afterEach(async () => {
+    await prisma.mock.deleteMany({});
+  });
+
+  it('lists comments with replies and author names for a member holding mock.read', async () => {
+    const top = await add({ anchor: ANCHOR });
+    await add({ body: 'Agreed', parentId: top.id }, meiToken);
+    await add({ body: 'Done', parentId: top.id }, agent.apiKey);
+    await prisma.mockComment.create({ data: { mockId, version: 1, authorType: 'USER', authorId: 'gone-user', body: 'left' } });
+
+    const listed = await list(readOnlyToken);
+
+    const dev = await prisma.user.findUniqueOrThrow({ where: { id: world.ids.dev } });
+    const agentRow = await prisma.agent.findUniqueOrThrow({ where: { id: agent.id } });
+    expect(listed[0]).toEqual({
+      id: top.id, mockId, version: 1, parentId: null, body: 'Make it blue', anchor: ANCHOR,
+      author: { type: 'USER', id: world.ids.dev, name: dev.name?.trim() || dev.email.split('@')[0] },
+      resolvedAt: null, resolvedBy: null, sentAt: null, createdAt: expect.any(String), editedAt: null, deleted: false,
+      replies: [
+        expect.objectContaining({ body: 'Agreed', author: { type: 'USER', id: meiId, name: 'Mei' }, replies: [] }),
+        expect.objectContaining({ body: 'Done', author: { type: 'AGENT', id: agent.id, name: agentRow.name } }),
+      ],
+    });
+    expect(listed[1].author).toEqual({ type: 'USER', id: 'gone-user', name: 'Unknown' });
+  });
+
+  it('creates, edits, resolves, reopens and deletes through the routes', async () => {
+    const top = await add({ anchor: ANCHOR }, meiToken);
+    expect(top).toMatchObject({ anchor: ANCHOR, author: { id: meiId, name: 'Mei' }, replies: [] });
+    expect((await prisma.mockComment.findUniqueOrThrow({ where: { id: top.id } })).anchor).toEqual(ANCHOR);
+    await add({ body: 'reply', parentId: top.id });
+    const one = `${comments()}/${top.id}`;
+
+    const edited = data<Comment>(await request(server).patch(one).set(as(meiToken)).send({ body: 'Make it green' }).expect(200));
+    expect(edited).toMatchObject({ body: 'Make it green', editedAt: expect.any(String), author: { name: 'Mei' } });
+    expect(edited.replies).toHaveLength(1);
+
+    const resolve = (resolved: boolean, token?: string) => request(server).put(`${one}/resolved`).set(as(token)).send({ resolved });
+    const resolved = data<Comment>(await resolve(true).expect(200));
+    expect(resolved).toMatchObject({ resolvedAt: expect.any(String), resolvedBy: { type: 'USER', id: world.ids.dev } });
+    expect((resolved.resolvedBy as { name: string }).name).not.toBe('Unknown');
+    // Already resolved: nothing is written, and the first resolver stays.
+    expect(data(await resolve(true, meiToken).expect(200))).toMatchObject({ resolvedBy: { id: world.ids.dev } });
+    expect(data(await resolve(false).expect(200))).toMatchObject({ resolvedAt: null, resolvedBy: null });
+
+    const removed = await request(server).delete(one).set(as(meiToken)).expect(204);
+    expect(removed.text).toBe('');
+    expect(await list()).toEqual([expect.objectContaining({ id: top.id, deleted: true, body: '' })]);
+
+    const entries = await prisma.auditEntry.findMany({ where: { key: 'mock.comment', resourceId: top.id } });
+    expect(entries).toHaveLength(5);
+    expect(entries.map((entry) => entry.summary)).toContain(`edited comment ${top.id} on mock ${mockId}, 13 characters`);
+    expect(JSON.stringify(entries)).not.toContain('green');
+  });
+
+  it('answers 403 for a member with mock.read but without mock.comment on every write route', async () => {
+    const top = await add();
+
+    await post({ version: 1, body: 'x' }, readOnlyToken).expect(403);
+    for (const write of writes(top.id, readOnlyToken)) await write().expect(403);
+
+    expect(await list()).toEqual([expect.objectContaining({ body: 'Make it blue', resolvedAt: null, deleted: false })]);
+    expect(await prisma.mockComment.count()).toBe(1);
+  });
+
+  it('answers 404 for a mock of another project, a mock whose thread is not visible, and a commentId of another mock', async () => {
+    const top = await add();
+    const root = world.tokens.root;
+    const other = (await publish('Other mock')).mockId;
+    // A WORKSPACE thread is its creator's own: the project scope never shows it.
+    const hidden = (await publish('Hidden', await newThread('WORKSPACE'))).mockId;
+    const hiddenComment = await prisma.mockComment.create({
+      data: { mockId: hidden, version: 1, authorType: 'USER', authorId: world.ids.root, body: 'hidden' },
+    });
+
+    for (const [path, commentId] of [[comments(mockId, 'ops'), top.id], [comments(hidden), hiddenComment.id]]) {
+      const read = await request(server).get(path).set(as(root)).expect(404);
+      expect(read.body.message).toContain('Mock not found');
+      await post({ version: 1, body: 'x' }, root, path).expect(404);
+      for (const write of writes(commentId, root, path)) await write().expect(404);
+    }
+    for (const commentId of [top.id, 'nope']) {
+      for (const write of writes(commentId, undefined, comments(other))) {
+        expect((await write().expect(404)).body.message).toContain('Comment not found');
+      }
+    }
+    expect(await prisma.mockComment.count({ where: { deletedAt: null, resolvedAt: null, editedAt: null } })).toBe(2);
+  });
+
+  it('answers 403 mocks.commentNotYours when another member edits or deletes', async () => {
+    const top = await add();
+    const [edit, , remove] = writes(top.id, meiToken);
+
+    for (const write of [edit, remove]) {
+      expect((await write().expect(403)).body.message).toContain('Only its author');
+    }
+  });
+
+  it('answers 400 for a body that is not a string, a version that is not a positive integer, and a bad anchor', async () => {
+    const top = await add();
+    const valid = { version: 1, body: 'x' };
+    const bad: unknown[] = [
+      {}, { ...valid, body: 7 }, { ...valid, body: ['x'] }, { ...valid, body: '   ' }, { body: 'x' },
+      { ...valid, version: 0 }, { ...valid, version: -1 }, { ...valid, version: 1.5 }, { ...valid, version: '1' },
+      { ...valid, version: 9 }, { ...valid, anchor: 'body' }, { ...valid, anchor: [ANCHOR] },
+      { ...valid, anchor: { ...ANCHOR, x: 2 } }, { ...valid, parentId: 7 }, { ...valid, parentId: '' },
+      { ...valid, parentId: null }, { ...valid, parentId: 'p'.repeat(65) },
+    ];
+    for (const body of bad) {
+      const res = await post(body);
+      expect([body, res.status]).toEqual([body, 400]);
+    }
+    expect((await post({ ...valid, version: 1.5 })).body.message).toContain('Must be a whole number');
+    expect((await post({ ...valid, version: 0 })).body.message).toContain('Must be at least 1');
+    const one = `${comments()}/${top.id}`;
+    await request(server).patch(one).set(as()).send({ body: 7 }).expect(400);
+    await request(server).patch(one).set(as()).send({}).expect(400);
+    for (const resolved of ['true', 1, null, undefined]) {
+      await request(server).put(`${one}/resolved`).set(as()).send({ resolved }).expect(400);
+    }
+    expect(await prisma.mockComment.count()).toBe(1);
+  });
+
+  it('refuses every write on an archived mock with 409', async () => {
+    const top = await add();
+    await prisma.mock.update({ where: { id: mockId }, data: { status: 'ARCHIVED' } });
+
+    await post({ version: 1, body: 'x' }).expect(409);
+    for (const write of writes(top.id)) {
+      expect((await write().expect(409)).body.message).toContain('archived');
+    }
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('includes openComments and unsentComments in GET mocks/:mockId and in the thread mocks list', async () => {
+    const other = (await publish('Other mock')).mockId;
+    const sent = await add({ body: 'sent' });
+    await add({ body: 'unsent' });
+    await add({ body: 'reply', parentId: sent.id });
+    await prisma.mockComment.update({ where: { id: sent.id }, data: { sentAt: new Date() } });
+    const read = async () => {
+      const one = data<Record<string, unknown>>(await request(server).get(base()).set(as()).expect(200));
+      const many = data<Record<string, unknown>[]>(
+        await request(server).get(`/api/projects/web/threads/${threadId}/mocks`).set(as()).expect(200),
+      );
+      return { one, many: new Map(many.map((mock) => [mock.id, mock])) };
+    };
+
+    const before = await read();
+    expect(before.one).toMatchObject({ openComments: 2, unsentComments: 1, threadArchived: false });
+    expect(before.many.get(mockId)).toEqual(before.one);
+    expect(before.many.get(other)).toMatchObject({ openComments: 0, unsentComments: 0, threadArchived: false });
+
+    await prisma.chatThread.update({ where: { id: threadId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
+
+    const after = await read();
+    expect(after.one).toMatchObject({ threadArchived: true });
+    expect([...after.many.values()].map((mock) => mock.threadArchived)).toEqual([true, true]);
+  });
+});

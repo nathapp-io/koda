@@ -103,7 +103,7 @@ describeIntegration('mock read routes (PG)', () => {
     const listed = data<Record<string, unknown>[]>(res);
     expect(listed).toEqual([{
       id: mockId, title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 2, threadId, ticketId: null,
-      updatedAt: expect.any(String),
+      updatedAt: expect.any(String), openComments: 0, unsentComments: 0, threadArchived: false,
       versions: [
         { version: 2, bytes: Buffer.byteLength(HTML_2), note: 'second', toolCallId: expect.any(String), createdAt: expect.any(String), expired: false },
         { version: 1, bytes: Buffer.byteLength(HTML), note: 'first', toolCallId: expect.any(String), createdAt: expect.any(String), expired: false },

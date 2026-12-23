@@ -63,8 +63,7 @@ export class MockCommentsService {
   /** Top-level comments oldest first. A deleted one is kept, emptied, while it still has replies. */
   async list(projectId: string, mockId: string): Promise<CommentView[]> {
     await this.mocks.get(projectId, mockId);
-    const threads = await this.comments.listThreads(mockId);
-    return threads.filter((thread) => thread.deletedAt === null || thread.replies.length > 0).map(toThreadView);
+    return (await this.comments.listThreads(mockId)).map(toThreadView);
   }
 
   async counts(projectId: string, mockIds: string[]): Promise<Map<string, CommentCounts>> {
@@ -103,12 +102,15 @@ export class MockCommentsService {
   }
 
   async edit(actor: Actor, projectId: string, commentId: string, body: string): Promise<CommentView> {
-    const { view, threadId } = await this.txManager.run(async () => {
-      const { comment, mock } = await this.lockComment(projectId, commentId);
-      assertAuthor(actor, comment);
-      const updated = await this.comments.update(commentId, { body: checkedBody(body), editedAt: new Date() });
-      return { view: await this.viewWithReplies(updated), threadId: mock.threadId };
-    });
+    const { view, threadId } = await this.audit.audited(
+      async () => {
+        const { comment, mock } = await this.lockComment(projectId, commentId);
+        assertAuthor(actor, comment);
+        const updated = await this.comments.update(commentId, { body: checkedBody(body), editedAt: new Date() });
+        return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
+      },
+      ({ updated }) => auditEntry(projectId, updated, changeSummary('edited', updated)),
+    );
     this.announce(threadId);
     return view;
   }
@@ -152,6 +154,17 @@ export class MockCommentsService {
     return view;
   }
 
+  /** For the routes, which name a comment under its mock. A deleted comment is refused by the change itself. */
+  async requireOnMock(mockId: string, commentId: string): Promise<void> {
+    const comment = await this.comments.findById(commentId);
+    if (comment?.mockId !== mockId) throw new MockException(404, 'mocks.commentNotFound');
+  }
+
+  /** Display names by user or agent id; an id that names neither is absent. */
+  async principalNames(ids: readonly string[]): Promise<Map<string, string>> {
+    return this.comments.findPrincipalNames(ids);
+  }
+
   /** The open comments not yet sent to the agent, oldest first. */
   async openUnsent(projectId: string, mockId: string, limit: number): Promise<CommentView[]> {
     await this.mocks.get(projectId, mockId);
@@ -179,12 +192,13 @@ export class MockCommentsService {
     return { parentId: null, version, anchor: checked.anchor };
   }
 
-  /** Call inside a transaction. The comment is read again once the lock is held. */
+  /** For a change to a comment: call inside a transaction. The comment is read again once the lock is held. */
   private async lockComment(projectId: string, commentId: string): Promise<Locked> {
     const found = await this.comments.findById(commentId);
     const mock = found && (await this.mockRows.lockById(found.mockId));
     const comment = mock && mock.projectId === projectId ? await this.comments.findById(commentId) : null;
     if (!comment || comment.deletedAt !== null) throw new MockException(404, 'mocks.commentNotFound');
+    if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     return { comment, mock };
   }
 

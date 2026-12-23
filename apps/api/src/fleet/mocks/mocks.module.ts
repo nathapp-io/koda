@@ -5,6 +5,7 @@ import { ProjectAccessModule } from '../../projects/project-access.module';
 import { ArtifactStoreModule } from '../artifacts/artifact-store.module';
 import { ThreadStoreModule } from '../threads/thread-store.module';
 import { MOCK_COMMENT_REPOSITORY } from './mock-comment.repository';
+import { MockCommentsController } from './mock-comments.controller';
 import { MockCommentsService } from './mock-comments.service';
 import { MockContentController } from './mock-content.controller';
 import { MockReadService } from './mock-read.service';
@@ -17,7 +18,7 @@ import { PrismaMockRepository } from './prisma-mock.repository';
 /** Versioned HTML mocks. The agent tools and HTTP routes consume `MocksService`; the routes go through `MockReadService`. */
 @Module({
   imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule],
-  controllers: [MocksController, MockContentController],
+  controllers: [MocksController, MockContentController, MockCommentsController],
   providers: [
     PrismaMockRepository,
     { provide: MOCK_REPOSITORY, useExisting: PrismaMockRepository },

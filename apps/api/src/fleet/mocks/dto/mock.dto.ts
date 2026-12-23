@@ -36,4 +36,10 @@ export class MockDto {
   updatedAt: Date;
   @ApiProperty({ type: [MockVersionDto], description: 'Newest first' })
   versions: MockVersionDto[];
+  @ApiProperty({ description: 'Top-level comments that are neither resolved nor deleted' })
+  openComments: number;
+  @ApiProperty({ description: 'Open comments not yet sent to the agent' })
+  unsentComments: number;
+  @ApiProperty({ description: "True when the mock's thread is archived" })
+  threadArchived: boolean;
 }

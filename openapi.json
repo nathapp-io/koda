@@ -18194,6 +18194,323 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks/{mockId}/comments": {
+      "get": {
+        "operationId": "MockCommentsController_list",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MockCommentDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.read is missing"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.commentNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List a mock's comments with their replies, oldest first (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "post": {
+        "operationId": "MockCommentsController_create",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMockCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockCommentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.commentInvalid, mocks.commentVersion, or a malformed request"
+          },
+          "403": {
+            "description": "Project membership or mock.comment is missing"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived, or mocks.commentTooMany"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Comment on a mock version, or reply to a comment (mock.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/comments/{commentId}": {
+      "patch": {
+        "operationId": "MockCommentsController_edit",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditMockCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockCommentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.commentInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "mocks.commentNotYours, or mock.comment is missing"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your own comment (mock.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "MockCommentsController_remove",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "mocks.commentNotYours, or mock.comment is missing"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your own comment; its replies stay (mock.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/comments/{commentId}/resolved": {
+      "put": {
+        "operationId": "MockCommentsController_setResolved",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveMockCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockCommentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.commentInvalid (a reply), or a malformed request"
+          },
+          "403": {
+            "description": "Project membership or mock.comment is missing"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resolve or reopen a top-level comment (mock.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",
@@ -34351,6 +34668,18 @@
             "items": {
               "$ref": "#/components/schemas/MockVersionDto"
             }
+          },
+          "openComments": {
+            "type": "number",
+            "description": "Top-level comments that are neither resolved nor deleted"
+          },
+          "unsentComments": {
+            "type": "number",
+            "description": "Open comments not yet sent to the agent"
+          },
+          "threadArchived": {
+            "type": "boolean",
+            "description": "True when the mock's thread is archived"
           }
         },
         "required": [
@@ -34362,7 +34691,223 @@
           "threadId",
           "ticketId",
           "updatedAt",
-          "versions"
+          "versions",
+          "openComments",
+          "unsentComments",
+          "threadArchived"
+        ]
+      },
+      "MockCommentPrincipalDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "USER",
+              "AGENT"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name; \"Unknown\" when the user or agent no longer exists"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name"
+        ]
+      },
+      "MockAnchorDto": {
+        "type": "object",
+        "properties": {
+          "mockElementId": {
+            "type": "string",
+            "description": "The element's `data-mock-id`, when it has one",
+            "maxLength": 64
+          },
+          "selector": {
+            "type": "string",
+            "description": "`body`, then `tag:nth-of-type(n)` steps joined by \" > \"",
+            "maxLength": 500
+          },
+          "text": {
+            "type": "string",
+            "description": "The element's text; may be empty",
+            "maxLength": 80
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "frameWidth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "selector",
+          "text",
+          "x",
+          "y",
+          "frameWidth"
+        ]
+      },
+      "MockCommentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mockId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null for a top-level comment"
+          },
+          "author": {
+            "$ref": "#/components/schemas/MockCommentPrincipalDto"
+          },
+          "body": {
+            "type": "string",
+            "description": "Untrusted text; empty once deleted"
+          },
+          "anchor": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MockAnchorDto"
+              }
+            ]
+          },
+          "resolvedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "resolvedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MockCommentPrincipalDto"
+              }
+            ]
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "When the comment was sent to the agent"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "editedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "replies": {
+            "description": "Oldest first; empty for a reply",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MockCommentDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "mockId",
+          "version",
+          "parentId",
+          "author",
+          "body",
+          "anchor",
+          "resolvedAt",
+          "resolvedBy",
+          "sentAt",
+          "createdAt",
+          "editedAt",
+          "deleted",
+          "replies"
+        ]
+      },
+      "CreateMockCommentDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The mock version; a reply takes its parent's"
+          },
+          "body": {
+            "type": "string",
+            "description": "At most 4000 characters once cleaned and trimmed"
+          },
+          "anchor": {
+            "nullable": true,
+            "description": "Omit for the whole mock; ignored on a reply",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MockAnchorDto"
+              }
+            ]
+          },
+          "parentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The top-level comment this replies to"
+          }
+        },
+        "required": [
+          "version",
+          "body"
+        ]
+      },
+      "EditMockCommentDto": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "At most 4000 characters once cleaned and trimmed"
+          }
+        },
+        "required": [
+          "body"
+        ]
+      },
+      "ResolveMockCommentDto": {
+        "type": "object",
+        "properties": {
+          "resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resolved"
         ]
       },
       "KnowledgeRepoStateDto": {

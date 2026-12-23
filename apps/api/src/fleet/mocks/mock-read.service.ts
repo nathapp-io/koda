@@ -2,13 +2,20 @@ import { Inject, Injectable } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { Readable } from 'node:stream';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import type { MockCommentDto, MockCommentPrincipalDto } from './dto/mock-comment.dto';
 import type { MockDto } from './dto/mock.dto';
+import { MockCommentsService, type CommentCounts, type CommentView } from './mock-comments.service';
 import { MockException } from './mock.exception';
-import { MocksService, type MockSummary, type VersionSummary } from './mocks.service';
+import { MocksService, type Actor, type MockSummary, type VersionSummary } from './mocks.service';
 
 /** A version path parameter: digits only, and a positive 32-bit integer once read. */
 const VERSION_PATH = /^[1-9][0-9]{0,9}$/;
 const MAX_VERSION = 2_147_483_647;
+
+/** The name of a user or agent that no longer exists. */
+const UNKNOWN_NAME = 'Unknown';
+
+type MockWithVersions = MockSummary & { versions: VersionSummary[] };
 
 /** The bytes of one version, with the file name they download as. */
 export interface MockContent {
@@ -18,23 +25,30 @@ export interface MockContent {
 }
 
 /**
- * The HTTP reads of mocks. `MocksService` fences by project only, so this adds the thread read rule: a mock is
- * visible when its thread is visible in the project's scope, as a thread image is.
+ * The HTTP reads of mocks and their comments. `MocksService` and `MockCommentsService` fence by project only, so
+ * this adds the thread read rule: a mock is visible when its thread is visible in the project's scope, as a thread
+ * image is.
  */
 @Injectable()
 export class MockReadService {
   constructor(
     private readonly mocks: MocksService,
+    private readonly comments: MockCommentsService,
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'get'>,
   ) {}
 
   async listForThread(projectId: string, threadId: string): Promise<MockDto[]> {
-    if (!(await this.seesThread(projectId, threadId))) throw new NotFoundAppException({}, 'threads.notFound');
-    return (await this.mocks.listForThread(projectId, threadId)).map(toDto);
+    const thread = await this.findThread(projectId, threadId);
+    if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
+    const mocks = await this.mocks.listForThread(projectId, threadId);
+    const counts = await this.comments.counts(projectId, mocks.map((mock) => mock.id));
+    return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status));
   }
 
   async get(projectId: string, mockId: string): Promise<MockDto> {
-    return toDto(await this.requireVisible(projectId, mockId));
+    const { mock, thread } = await this.requireVisible(projectId, mockId);
+    const counts = await this.comments.counts(projectId, [mockId]);
+    return toDto(mock, counts.get(mockId), thread.status);
   }
 
   async readContent(projectId: string, mockId: string, rawVersion: string): Promise<MockContent> {
@@ -42,24 +56,65 @@ export class MockReadService {
     if (!VERSION_PATH.test(rawVersion) || version > MAX_VERSION) {
       throw new ValidationAppException({ reason: 'version' }, 'mocks.input');
     }
-    const { slug } = await this.requireVisible(projectId, mockId);
+    const { slug } = (await this.requireVisible(projectId, mockId)).mock;
     const { bytes, body } = await this.mocks.readContent(projectId, mockId, version);
     // The slug is [a-z0-9-] only, so the file name needs no escaping in a header.
     return { fileName: `${slug}-v${version}.html`, bytes, body };
   }
 
-  private async requireVisible(projectId: string, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {
-    const mock = await this.mocks.get(projectId, mockId);
-    // A hidden thread answers as a missing mock, so the id says nothing about the thread.
-    if (!(await this.seesThread(projectId, mock.threadId))) throw new MockException(404, 'mocks.notFound');
-    return mock;
+  async listComments(projectId: string, mockId: string): Promise<MockCommentDto[]> {
+    await this.requireVisible(projectId, mockId);
+    return this.presentComments(await this.comments.list(projectId, mockId));
   }
 
-  private async seesThread(projectId: string, threadId: string): Promise<boolean> {
-    return (await this.threads.get({ kind: 'project', projectId }, threadId)) !== null;
+  /** The thread read rule, before anything is written to a mock's comments. */
+  async requireVisibleMock(projectId: string, mockId: string): Promise<void> {
+    await this.requireVisible(projectId, mockId);
+  }
+
+  async presentComment(view: CommentView): Promise<MockCommentDto> {
+    const [comment] = await this.presentComments([view]);
+    return comment;
+  }
+
+  /** Names every author and resolver of the answer in one read. */
+  private async presentComments(views: readonly CommentView[]): Promise<MockCommentDto[]> {
+    const ids = views
+      .flatMap((view) => [view, ...view.replies])
+      .flatMap(({ author, resolvedBy }) => (resolvedBy ? [author.id, resolvedBy.id] : [author.id]));
+    const names = await this.comments.principalNames(ids);
+    return views.map((view) => toCommentDto(view, names));
+  }
+
+  private async requireVisible(projectId: string, mockId: string) {
+    const mock: MockWithVersions = await this.mocks.get(projectId, mockId);
+    // A hidden thread answers as a missing mock, so the id says nothing about the thread.
+    const thread = await this.findThread(projectId, mock.threadId);
+    if (!thread) throw new MockException(404, 'mocks.notFound');
+    return { mock, thread };
+  }
+
+  private findThread(projectId: string, threadId: string) {
+    return this.threads.get({ kind: 'project', projectId }, threadId);
   }
 }
 
-function toDto({ versions, ...mock }: MockSummary & { versions: VersionSummary[] }): MockDto {
-  return { ...mock, versions: versions.map(({ jobId: _jobId, ...version }) => version) };
+function toDto({ versions, ...mock }: MockWithVersions, counts: CommentCounts | undefined, threadStatus: string): MockDto {
+  return {
+    ...mock,
+    versions: versions.map(({ jobId: _jobId, ...version }) => version),
+    openComments: counts?.open ?? 0,
+    unsentComments: counts?.unsent ?? 0,
+    threadArchived: threadStatus === 'ARCHIVED',
+  };
+}
+
+function toCommentDto(view: CommentView, names: ReadonlyMap<string, string>): MockCommentDto {
+  const named = ({ type, id }: Actor): MockCommentPrincipalDto => ({ type, id, name: names.get(id) ?? UNKNOWN_NAME });
+  return {
+    ...view,
+    author: named(view.author),
+    resolvedBy: view.resolvedBy && named(view.resolvedBy),
+    replies: view.replies.map((reply) => toCommentDto(reply, names)),
+  };
 }

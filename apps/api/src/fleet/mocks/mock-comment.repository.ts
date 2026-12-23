@@ -47,7 +47,7 @@ export interface MockCommentRepository {
   findById(commentId: string): Promise<MockCommentRecord | null>;
   /** The replies that are not deleted, oldest first. */
   findReplies(commentId: string): Promise<MockCommentRecord[]>;
-  /** Every top-level comment of the mock, deleted ones included, oldest first. */
+  /** The top-level comments of the mock, oldest first; a deleted one only while it has a reply that is not. */
   listThreads(mockId: string): Promise<MockCommentWithReplies[]>;
   /** The comments of the mock that are not deleted, replies included. */
   countLive(mockId: string): Promise<number>;
@@ -59,4 +59,6 @@ export interface MockCommentRepository {
   markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<void>;
   /** The version numbers that carry an open comment. */
   findProtectedVersions(mockId: string): Promise<number[]>;
+  /** Display names of those users and agents, one read of each; an id that names neither is absent. */
+  findPrincipalNames(ids: readonly string[]): Promise<Map<string, string>>;
 }

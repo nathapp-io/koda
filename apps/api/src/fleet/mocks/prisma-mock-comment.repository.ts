@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
+import { readPrincipalNames } from '../../common/utils/event-labels';
 import type { MockComment as MockCommentRow, PrismaClient } from '../../generated/prisma/client';
 import type { MockAnchor } from './mock-comment-rules';
 import type {
@@ -45,7 +46,7 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
 
   async listThreads(mockId: string): Promise<MockCommentWithReplies[]> {
     const rows = await this.db.mockComment.findMany({
-      where: { mockId, parentId: null },
+      where: { mockId, parentId: null, OR: [{ deletedAt: null }, { replies: { some: { deletedAt: null } } }] },
       include: WITH_REPLIES,
       orderBy: OLDEST_FIRST,
     });
@@ -87,6 +88,10 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
       distinct: ['version'],
     });
     return rows.map((row) => row.version);
+  }
+
+  async findPrincipalNames(ids: readonly string[]): Promise<Map<string, string>> {
+    return readPrincipalNames(this.db, ids);
   }
 }
 

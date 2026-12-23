@@ -44,7 +44,12 @@ class FakeComments implements MockCommentRepository {
     return this.rows.filter((row) => row.parentId === commentId && row.deletedAt === null);
   }
   async listThreads(mockId: string) {
-    return this.topLevel(mockId).map((row) => this.withReplies(row));
+    return this.topLevel(mockId)
+      .map((row) => this.withReplies(row))
+      .filter((row) => row.deletedAt === null || row.replies.length > 0);
+  }
+  async findPrincipalNames() {
+    return new Map<string, string>();
   }
   async countLive(mockId: string) {
     return this.rows.filter((row) => row.mockId === mockId && row.deletedAt === null).length;
@@ -320,7 +325,41 @@ describe('MockCommentsService', () => {
     expect(await refusal(add())).toMatchObject({ status: 409, prefix: 'mocks.archived' });
   });
 
-  it('publishes one thread event per change and writes an audit entry for create, resolve and delete', async () => {
+  it('refuses edit, remove and setResolved on an ARCHIVED mock with mocks.archived', async () => {
+    const { id } = await add();
+    mocks.set('mock-1', mockRow('mock-1', { status: 'ARCHIVED' }));
+    const archived = { status: 409, prefix: 'mocks.archived' };
+    const before = repo.rows;
+
+    expect(await refusal(svc.edit(KL, 'project-1', id, 'x'))).toMatchObject(archived);
+    expect(await refusal(svc.remove(KL, 'project-1', id))).toMatchObject(archived);
+    expect(await refusal(svc.setResolved(KL, 'project-1', id, true))).toMatchObject(archived);
+    expect(await refusal(svc.setResolved(KL, 'project-1', id, false))).toMatchObject(archived);
+    expect(repo.rows).toBe(before);
+  });
+
+  it('writes an audit entry for an edit with the new length and never the body', async () => {
+    const { id } = await add('secret words');
+    entries = [];
+
+    await svc.edit(KL, 'project-1', id, 'new secret');
+
+    expect(entries).toEqual([{
+      key: 'mock.comment', resourceType: 'mock-comment', resourceId: id, projectId: 'project-1',
+      summary: `edited comment ${id} on mock mock-1, 10 characters`,
+    }]);
+  });
+
+  it('answers requireOnMock with mocks.commentNotFound for a comment of another mock', async () => {
+    const { id } = await add();
+
+    await expect(svc.requireOnMock('mock-1', id)).resolves.toBeUndefined();
+    for (const [mockId, commentId] of [['mock-2', id], ['mock-1', 'nope']]) {
+      expect(await refusal(svc.requireOnMock(mockId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
+    }
+  });
+
+  it('publishes one thread event per change and writes an audit entry for create, edit, resolve and delete', async () => {
     const { id } = await add('secret words');
     await svc.edit(KL, 'project-1', id, 'other secret');
     await svc.setResolved(KL, 'project-1', id, true);
@@ -331,6 +370,7 @@ describe('MockCommentsService', () => {
     const common = { key: 'mock.comment', resourceType: 'mock-comment', resourceId: id, projectId: 'project-1' };
     expect(entries).toEqual([
       { ...common, summary: `commented on mock mock-1 v1: comment ${id}, 12 characters` },
+      { ...common, summary: `edited comment ${id} on mock mock-1, 12 characters` },
       { ...common, summary: `resolved comment ${id} on mock mock-1, 12 characters` },
       { ...common, summary: `reopened comment ${id} on mock mock-1, 12 characters` },
       { ...common, summary: `deleted comment ${id} on mock mock-1, 12 characters` },

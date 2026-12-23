@@ -4,6 +4,8 @@
     "isEmail": "必须是有效的邮箱地址",
     "minLength": "长度至少为 {min} 个字符",
     "maxLength": "长度不能超过 {max} 个字符",
+    "isInt": "必须是整数",
+    "min": "不能小于 {min}",
     "isString": "必须是字符串",
     "isNotEmpty": "不能为空",
     "isEnum": "无效的值",

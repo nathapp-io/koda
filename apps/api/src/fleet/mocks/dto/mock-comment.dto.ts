@@ -1,0 +1,93 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Allow, IsBoolean, IsInt, IsString, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+
+/** Where on a mock version a comment is pinned. */
+export class MockAnchorDto {
+  @ApiPropertyOptional({ description: "The element's `data-mock-id`, when it has one", maxLength: 64 })
+  mockElementId?: string;
+  @ApiProperty({ description: '`body`, then `tag:nth-of-type(n)` steps joined by " > "', maxLength: 500 })
+  selector: string;
+  @ApiProperty({ description: "The element's text; may be empty", maxLength: 80 })
+  text: string;
+  @ApiProperty({ minimum: 0, maximum: 1 })
+  x: number;
+  @ApiProperty({ minimum: 0, maximum: 1 })
+  y: number;
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 10000 })
+  frameWidth: number;
+}
+
+export class CreateMockCommentDto {
+  @ApiProperty({ type: 'integer', minimum: 1, description: "The mock version; a reply takes its parent's" })
+  @IsInt({ message: 'common.validation.isInt' })
+  @Min(1, { message: 'common.validation.min|{"min":1}' })
+  version: number;
+
+  @ApiProperty({ description: 'At most 4000 characters once cleaned and trimmed' })
+  @IsString({ message: 'common.validation.isString' })
+  body: string;
+
+  // `unknown`, with no nested validation: the object reaches `parseAnchor` as the client sent it.
+  @ApiPropertyOptional({ type: MockAnchorDto, nullable: true, description: 'Omit for the whole mock; ignored on a reply' })
+  @Allow()
+  anchor?: unknown;
+
+  @ApiPropertyOptional({ description: 'The top-level comment this replies to', minLength: 1, maxLength: 64 })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: 'common.validation.isString' })
+  @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
+  @MaxLength(64, { message: 'common.validation.maxLength|{"max":64}' })
+  parentId?: string;
+}
+
+export class EditMockCommentDto {
+  @ApiProperty({ description: 'At most 4000 characters once cleaned and trimmed' })
+  @IsString({ message: 'common.validation.isString' })
+  body: string;
+}
+
+export class ResolveMockCommentDto {
+  @ApiProperty()
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  resolved: boolean;
+}
+
+export class MockCommentPrincipalDto {
+  @ApiProperty({ enum: ['USER', 'AGENT'] })
+  type: 'USER' | 'AGENT';
+  @ApiProperty()
+  id: string;
+  @ApiProperty({ description: 'Display name; "Unknown" when the user or agent no longer exists' })
+  name: string;
+}
+
+export class MockCommentDto {
+  @ApiProperty()
+  id: string;
+  @ApiProperty()
+  mockId: string;
+  @ApiProperty()
+  version: number;
+  @ApiProperty({ type: String, nullable: true, description: 'Null for a top-level comment' })
+  parentId: string | null;
+  @ApiProperty({ type: MockCommentPrincipalDto })
+  author: MockCommentPrincipalDto;
+  @ApiProperty({ description: 'Untrusted text; empty once deleted' })
+  body: string;
+  @ApiProperty({ type: MockAnchorDto, nullable: true })
+  anchor: MockAnchorDto | null;
+  @ApiProperty({ type: Date, nullable: true })
+  resolvedAt: Date | null;
+  @ApiProperty({ type: MockCommentPrincipalDto, nullable: true })
+  resolvedBy: MockCommentPrincipalDto | null;
+  @ApiProperty({ type: Date, nullable: true, description: 'When the comment was sent to the agent' })
+  sentAt: Date | null;
+  @ApiProperty({ type: Date })
+  createdAt: Date;
+  @ApiProperty({ type: Date, nullable: true })
+  editedAt: Date | null;
+  @ApiProperty()
+  deleted: boolean;
+  @ApiProperty({ type: () => [MockCommentDto], description: 'Oldest first; empty for a reply' })
+  replies: MockCommentDto[];
+}

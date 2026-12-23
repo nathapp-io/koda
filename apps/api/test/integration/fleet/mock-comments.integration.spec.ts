@@ -5,10 +5,15 @@ import { canRunDbTests } from '../../helpers/test-environment';
  *
  * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/fleet/mock-comments.integration.spec.ts
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { MOCK_COMMENT_LIMITS } from '../../../src/fleet/mocks/mock-comment-rules';
 import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
+import { MocksService } from '../../../src/fleet/mocks/mocks.service';
+import { PrismaMockCommentRepository } from '../../../src/fleet/mocks/prisma-mock-comment.repository';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp } from '../../helpers/http-app';
 import { FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
@@ -26,6 +31,9 @@ describeIntegration('fleet mock comments service (PG)', () => {
   let world: FleetHttpWorld;
   let svc: MockCommentsService;
   let mockId: string;
+  let threadId: string;
+  let artifactDir: string;
+  const savedArtifactDir = process.env['FLEET_ARTIFACT_DIR'];
 
   const actor = () => ({ type: 'USER' as const, id: world.ids.dev });
   const asDev = <T>(fn: () => Promise<T>) => withTestActor(actor(), fn);
@@ -34,6 +42,8 @@ describeIntegration('fleet mock comments service (PG)', () => {
   const list = () => asDev(() => svc.list(world.projectId, mockId));
 
   beforeAll(async () => {
+    artifactDir = mkdtempSync(join(tmpdir(), 'koda-mock-comments-'));
+    process.env['FLEET_ARTIFACT_DIR'] = artifactDir;
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false, listen: false });
     prisma = fixtureDb(app);
@@ -42,7 +52,13 @@ describeIntegration('fleet mock comments service (PG)', () => {
   }, 120_000);
 
   afterAll(async () => {
-    await app?.close();
+    try {
+      await app?.close();
+    } finally {
+      if (savedArtifactDir === undefined) delete process.env['FLEET_ARTIFACT_DIR'];
+      else process.env['FLEET_ARTIFACT_DIR'] = savedArtifactDir;
+      rmSync(artifactDir, { recursive: true, force: true });
+    }
   });
 
   beforeEach(async () => {
@@ -59,6 +75,7 @@ describeIntegration('fleet mock comments service (PG)', () => {
       },
     });
     mockId = mock.id;
+    threadId = thread.id;
     await prisma.mockVersion.create({
       data: {
         mockId, version: 1, storageKey: `mocks/${mockId}/1`, bytes: 1, sha256: 'x',
@@ -123,5 +140,51 @@ describeIntegration('fleet mock comments service (PG)', () => {
     const entries = await prisma.auditEntry.findMany({ where: { key: 'mock.comment', resourceId: resolved.id } });
     expect(entries).toHaveLength(2);
     expect(JSON.stringify(entries)).not.toContain('secret-');
+  });
+
+  const row = (version: number, over: Record<string, unknown> = {}) =>
+    prisma.mockComment.create({ data: { mockId, version, authorType: 'USER', authorId: world.ids.dev, body: 'x', ...over } });
+
+  it('protects only the versions of open top-level comments', async () => {
+    const repo = app.get(PrismaMockCommentRepository, { strict: false });
+    await row(1);
+    await row(1);
+    const resolved = await row(2, { resolvedAt: new Date() });
+    await row(3, { deletedAt: new Date() });
+    await row(4, { parentId: resolved.id });
+    await row(5);
+
+    expect((await asDev(() => repo.findProtectedVersions(mockId))).sort()).toEqual([1, 5]);
+  });
+
+  it('a publish past 50 versions keeps the oldest one with an open comment and prunes the next oldest', async () => {
+    const mocks = app.get(MocksService, { strict: false });
+    const publish = (n: number) => asDev(() => mocks.publish(
+      actor(),
+      { threadId, projectId: world.projectId, jobId: 'prune-job', toolCallId: `prune-${n}` },
+      { title: 'Pruned', html: `<!doctype html><html><body><p>${n}</p></body></html>`, mockId: published },
+    ));
+    let published: string | undefined;
+    ({ mockId: published } = await publish(1));
+    for (let n = 2; n <= 50; n += 1) await publish(n);
+    await row(1, { mockId: published });
+
+    await publish(51);
+
+    const expired = await prisma.mockVersion.findMany({ where: { mockId: published, expiredAt: { not: null } } });
+    expect(expired.map((v) => v.version)).toEqual([2]);
+  }, 120_000);
+
+  it('does not load a deleted top-level comment that has no undeleted reply', async () => {
+    const repo = app.get(PrismaMockCommentRepository, { strict: false });
+    const gone = new Date();
+    const live = await row(1);
+    const kept = await row(1, { deletedAt: gone });
+    await row(1, { parentId: kept.id });
+    await row(1, { deletedAt: gone });
+    const emptied = await row(1, { deletedAt: gone });
+    await row(1, { parentId: emptied.id, deletedAt: gone });
+
+    expect((await asDev(() => repo.listThreads(mockId))).map((c) => c.id)).toEqual([live.id, kept.id]);
   });
 });
