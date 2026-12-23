@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { AppBootstrapPlugin } from '@nathapp/nestjs-app';
 import { registerBundleContentParser, registerLogContentParser } from '../hooks/bundle-content-parser';
 import { registerRawBodyHook } from '../hooks/raw-body.hook';
+import { registerRouteBodyLimitHook } from '../hooks/route-body-limit.hook';
 
 /**
  * Koda's Fastify-specific bootstrap steps, shared by the production bootstrap
@@ -9,6 +10,7 @@ import { registerRawBodyHook } from '../hooks/raw-body.hook';
  *
  * - the `preParsing` hook captures raw request bytes for webhook HMAC
  *   verification and caps JSON bodies;
+ * - an `onRoute` hook gives a route the body limit its `@RouteConfig` declares;
  * - bundle and log uploads (`application/gzip`, `application/octet-stream`)
  *   stream to their handlers unbuffered instead of answering 415.
  *
@@ -23,6 +25,7 @@ export class FastifyRuntimePlugin implements AppBootstrapPlugin {
   install(nestApp: INestApplication): void {
     const fastify = nestApp.getHttpAdapter().getInstance();
     registerRawBodyHook(fastify);
+    registerRouteBodyLimitHook(fastify);
     registerBundleContentParser(fastify);
     registerLogContentParser(fastify);
   }

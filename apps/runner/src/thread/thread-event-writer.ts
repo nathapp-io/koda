@@ -4,6 +4,7 @@ import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
+import { redactMockToolInput, redactMockToolResult, withheldResultMarker } from './mock-tool-lines';
 import { errorMessage } from '../errors';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { PathError } from '../paths/safe-segment';
@@ -33,6 +34,8 @@ const MCP_REASON_MAX_CHARS = 300;
 const MCP_SERVERS_MAX = 50;
 const MCP_WITHHELD_MAX = 200;
 const MCP_NAME_MAX_CHARS = 128;
+/** The most outstanding withheld calls whose results are told apart; past it, every result of the turn is cut. */
+const WITHHELD_CALLS_MAX = 200;
 const WHITESPACE = /\s/;
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
@@ -293,6 +296,10 @@ export class ThreadEventWriter {
    * its own reference, and a cleared field on the run would not stop it.
    */
   private sealed = false;
+  /** The result marker of each outstanding call whose result is withheld, oldest first, by call id. */
+  private readonly withheldCalls = new Map<string, readonly string[]>();
+  /** A withheld call did not fit in `withheldCalls`: its marker then replaces every other result of this turn. */
+  private overflowMarker: string | null = null;
   private written: number;
   private capped = false;
   private lastWakeAt: number | null = null;
@@ -540,6 +547,8 @@ export class ThreadEventWriter {
   }
 
   private onTurnEnd(line: ThreadSessionRecord): void {
+    this.withheldCalls.clear();
+    this.overflowMarker = null;
     this.releaseAll();
     this.writeTurnEnd(line);
   }
@@ -547,10 +556,41 @@ export class ThreadEventWriter {
   private onSessionLine(line: ThreadSessionRecord): void {
     this.releasePrefixes();
     if (line.type !== 'thinking_delta' || typeof line.text !== 'string') {
-      this.writeSessionObject(line);
+      this.writeSessionObject(this.withoutMockContent(line));
       return;
     }
     this.writeChunks(line, 'text', redactSecrets(line.text));
+  }
+
+  /** A call or result line without what the stream may not carry; every other line as it came. */
+  private withoutMockContent(line: ThreadSessionRecord): ThreadSessionRecord {
+    const { callId } = line;
+    if (line.type === 'tool_call') {
+      const name = typeof line.name === 'string' ? line.name : '';
+      const marker = withheldResultMarker(name, line.input);
+      if (marker !== null && typeof callId === 'string') this.rememberWithheld(callId, marker);
+      const input = redactMockToolInput(name, line.input);
+      return input === line.input ? line : { ...line, input };
+    }
+    if (line.type !== 'tool_result') return line;
+    const answered = typeof callId === 'string' ? this.answerWithheld(callId) : undefined;
+    const marker = answered ?? this.overflowMarker;
+    if (marker === null || typeof line.preview !== 'string') return line;
+    return { ...line, preview: redactMockToolResult(line.preview, marker) };
+  }
+
+  private rememberWithheld(callId: string, marker: string): void {
+    const outstanding = this.withheldCalls.get(callId);
+    if (outstanding === undefined && this.withheldCalls.size >= WITHHELD_CALLS_MAX) this.overflowMarker ??= marker;
+    else this.withheldCalls.set(callId, [...(outstanding ?? []), marker]);
+  }
+
+  /** The marker of the oldest outstanding withheld call under `callId`, which is then no longer counted. */
+  private answerWithheld(callId: string): string | undefined {
+    const [marker, ...rest] = this.withheldCalls.get(callId) ?? [];
+    if (rest.length === 0) this.withheldCalls.delete(callId);
+    else this.withheldCalls.set(callId, rest);
+    return marker;
   }
 
   /** Writes the part of one round's held text that may leave the buffer now; the rest stays raw. */

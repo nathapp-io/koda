@@ -10,6 +10,7 @@ import {
 } from '../../memory/memory-note';
 import { LOG_STREAMS } from '../logs/domain/fleet-job-log.domain';
 import { LOG_LEVELS } from '../logs/log-entry';
+import { MOCK_TOOL_DESCRIPTORS } from './koda-mock-tool-descriptors';
 
 /**
  * The koda tool descriptors a THREAD ASSIGN carries. A plain module, so placement code can import it without
@@ -875,9 +876,11 @@ export function withProjectArgument(d: KodaToolDescriptor): KodaToolDescriptor {
  *
  * thread-spec-panel-flow US-008: `koda_start_flow` is appended for REPO and PROJECT only. A WORKSPACE thread has
  * no worktree and no spec panel, so its catalog — which is also what MCP projects — carries no start-flow tool.
+ *
+ * mocks-core: the mock tools follow it, for REPO and PROJECT only: a mock belongs to a project thread.
  */
 export function kodaToolDescriptorsFor(kind: ChatThreadKind): readonly KodaToolDescriptor[] {
   return kind === 'WORKSPACE'
     ? [KODA_MY_PROJECTS, ...KODA_TOOL_DESCRIPTORS.map(withProjectArgument)]
-    : [...KODA_TOOL_DESCRIPTORS, KODA_START_FLOW];
+    : [...KODA_TOOL_DESCRIPTORS, KODA_START_FLOW, ...MOCK_TOOL_DESCRIPTORS];
 }

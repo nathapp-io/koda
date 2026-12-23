@@ -236,3 +236,24 @@ describe('capText (US-001 AC14-AC15)', () => {
     expect(capped).toBe(`${'y'.repeat(28)}\n${TRUNCATED}`);
   });
 });
+
+describe('maskSecrets sk- keys', () => {
+  const key = `sk-${'Ab1_-xyz'.repeat(3)}`;
+
+  it.each([
+    'class="task-card__header-actions"', 'task-card__header-actions', 'risk-assessment-table-header-x',
+    'desk-organizer-product-card-1',
+  ])('leaves an ordinary word that holds "sk-" unchanged: %s', (text) => {
+    expect(maskSecrets(text)).toBe(text);
+  });
+
+  it.each([
+    ['at the start of the text', '', ''],
+    ['after a space', 'use ', ''],
+    ['after =', 'k=', ''],
+    ['after "', '"', '"'],
+    ['after :', 'key:', ''],
+  ])('masks a key %s', (_label, before, after) => {
+    expect(maskSecrets(`${before}${key}${after}`)).toBe(`${before}[masked]${after}`);
+  });
+});

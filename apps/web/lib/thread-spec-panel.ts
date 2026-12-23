@@ -10,11 +10,11 @@ import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
  * component stays a thin renderer and the rules are testable without mounting anything.
  */
 
-/** The four views of the selected worktree's draft. */
-export type SpecPanelTab = 'spec' | 'source' | 'changes' | 'flow'
+/** The views of the side panel: three of the selected worktree's draft, the thread's mocks and its flows. */
+export type SpecPanelTab = 'spec' | 'source' | 'changes' | 'mocks' | 'flow'
 
 /** The tabs in the order the panel shows them. */
-export const SPEC_PANEL_TABS: readonly SpecPanelTab[] = ['spec', 'source', 'changes', 'flow']
+export const SPEC_PANEL_TABS: readonly SpecPanelTab[] = ['spec', 'source', 'changes', 'mocks', 'flow']
 
 /**
  * One line of the draft a person may Ask about. `quote` is what the composer receives (`> ` followed by the line

@@ -505,6 +505,9 @@ jobs:
           API_KEY_SECRET: e2e-api-key-secret-not-a-real-secret
           RAG_IN_MEMORY_ONLY: "true"
 
+      - name: Playwright browser checks (mock frame lock-down)
+        run: cd apps/web && bun run test:browser
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

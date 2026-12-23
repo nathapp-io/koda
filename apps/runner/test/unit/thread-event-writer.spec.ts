@@ -241,3 +241,173 @@ describe('ThreadEventWriter (US-007)', () => {
     expect(JSON.parse(appended)).toMatchObject({ type: 'session_closed', reason: 'stream_cap' });
   });
 });
+
+describe('ThreadEventWriter mock tool lines', () => {
+  const marker = '\n[mock content omitted from the stream]';
+  const unidentified = '\n[output omitted from the stream: the tool could not be identified]';
+  const html = `<!doctype html>${'x'.repeat(500 * 1024)}`;
+  const call = (callId: string, name: string, input: unknown) => ({ type: 'tool_call', ...base, callId, name, input });
+  const result = (callId: string, preview: string, isError = false) => ({ type: 'tool_result', ...base, callId, isError, preview });
+  const page = 'mock m1 v2: chars 0-5000 of 20000\n<<koda-data-ab>>\n<html>secret page</html>';
+
+  function warnedWriter() {
+    const path = join(testRoot, crypto.randomUUID());
+    const warnings: string[] = [];
+    if (!writerModule) throw new Error('thread event writer module is missing');
+    const writer = new writerModule.ThreadEventWriter({ path, jobId: 'job-1', leaseEpoch: 1, logs, now, sleep: async () => undefined, onWarn: (message) => warnings.push(message) });
+    return { path, writer, warnings };
+  }
+
+  test('writes a small tool_call line for a 500 KiB koda_publish_mock and never the html', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_publish_mock', { title: 'Inbox row', html }));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('<!doctype');
+    expect(Buffer.byteLength(content, 'utf8')).toBeLessThan(1024);
+    expect(await readLines(path)).toEqual([call('c1', 'koda_publish_mock', { title: 'Inbox row', htmlBytes: Buffer.byteLength(html, 'utf8') })]);
+  });
+
+  test('does not drop the tool_call line of a publish larger than the line limit', async () => {
+    const { path, writer, warnings } = warnedWriter();
+    writer.event(call('c1', 'mcp__nax__koda_publish_mock', { title: 'Inbox row', html }));
+    expect(warnings).toEqual([]);
+    expect(await readLines(path)).toMatchObject([{ type: 'tool_call', callId: 'c1', name: 'mcp__nax__koda_publish_mock' }]);
+  });
+
+  test('drops the preview of a publish input the backend had already truncated', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_publish_mock', { truncated: true, preview: '{"title":"t","html":"<!doctype html>' }));
+    expect(await readLines(path)).toEqual([call('c1', 'koda_publish_mock', { htmlBytes: null })]);
+  });
+
+  test('writes a koda_get_mock result without the page', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event({ ...result('c1', page), resultBytes: 900 });
+    writer.event(call('c2', 'mcp__nax__koda_get_mock', { mockId: 'm1' }));
+    writer.event(result('c2', page, true));
+    const lines = (await readLines(path)).filter((line) => line.type === 'tool_result');
+    const preview = `mock m1 v2: chars 0-5000 of 20000${marker}`;
+    expect(lines).toEqual([{ ...result('c1', preview), resultBytes: 900 }, result('c2', preview, true)]);
+  });
+
+  test.each([
+    ['codex', (tool: string, args: unknown) => ({ server: 'nax', tool, arguments: args })],
+    ['cursor', (tool: string, args: unknown) => ({ providerIdentifier: 'nax', toolName: tool, args })],
+  ])('keeps mock content out of %s lines whose name says nothing', async (_kind, shape) => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'Tool: koda', shape('koda_publish_mock', { title: 't', html: '<!doctype html>secret page' })));
+    writer.event(call('c2', 'Tool: koda', shape('koda_get_mock', { mockId: 'm1' })));
+    writer.event(result('c2', page));
+    expect(await readFile(path, 'utf8')).not.toContain('secret page');
+    expect((await readLines(path)).at(-1)?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
+  });
+
+  test('writes neither the html nor the result of a truncated call it cannot identify', async () => {
+    const { path, writer } = warnedWriter();
+    const preview = JSON.stringify({ arguments: { html: `<!doctype html>${'secret '.repeat(3000)}` }, server: 'nax' }).slice(0, 8192);
+    const input = { truncated: true, preview };
+    writer.event(call('c1', 'Tool: koda', input));
+    writer.event(result('c1', page));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('secret');
+    expect(content).not.toContain('<!doctype');
+    const [first, second] = await readLines(path);
+    expect(first?.input).toEqual({ omitted: true, inputBytes: Buffer.byteLength(JSON.stringify(input)) });
+    expect(second?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${unidentified}`);
+  });
+
+  test.each(['other', 'tool', 'koda', 'execute', 'mcp.nax.koda_publish_mock'])('passes no html of a truncated args-first call named %s', async (name) => {
+    const { path, writer } = warnedWriter();
+    const preview = JSON.stringify({ arguments: { html: `<!doctype html>${'secret '.repeat(3000)}` } }).slice(0, 8192);
+    writer.event(call('c1', name, { truncated: true, preview }));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('secret');
+    expect(content).not.toContain('<!doctype');
+  });
+
+  test.each(['koda_get_ticket', 'write_doc'])('leaves a truncated %s call and its result as they came', async (name) => {
+    const { path, writer } = warnedWriter();
+    const events = [call('c1', name, { truncated: true, preview: '{"path":"a.md","text":"words' }), result('c1', 'title\nbody')];
+    for (const event of events) writer.event(event);
+    expect(await readFile(path, 'utf8')).toBe(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+  });
+
+  test('marks each result of a shared call id by the call it answers', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event(call('c1', 'execute', { truncated: true, preview: '{}' }));
+    writer.event(result('c1', page));
+    writer.event(result('c1', page));
+    const previews = (await readLines(path)).filter((line) => line.type === 'tool_result').map((line) => line.preview);
+    expect(previews).toEqual([
+      `mock m1 v2: chars 0-5000 of 20000${marker}`, `mock m1 v2: chars 0-5000 of 20000${unidentified}`,
+    ]);
+  });
+
+  test('still recognises a koda_get_mock result after many other calls in the turn', async () => {
+    const { path, writer } = warnedWriter();
+    for (let i = 0; i < 250; i++) writer.event(call(`other-${i}`, 'koda_get_ticket', {}));
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event(result('c1', page));
+    expect((await readLines(path)).at(-1)?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
+  });
+
+  test('redacts every mock read result when more calls are outstanding than it remembers', async () => {
+    const { path, writer } = warnedWriter();
+    for (let i = 0; i < 201; i++) writer.event(call(`m-${i}`, 'koda_get_mock', { mockId: 'm1' }));
+    for (let i = 0; i < 201; i++) writer.event(result(`m-${i}`, page));
+    const results = (await readLines(path)).filter((line) => line.type === 'tool_result');
+    expect(results).toHaveLength(201);
+    expect(results.every((line) => line.preview === `mock m1 v2: chars 0-5000 of 20000${marker}`)).toBe(true);
+    writer.event({ type: 'turn_end', ...base, round: 1, output: '' });
+    writer.event(call('t1', 'koda_get_ticket', {}));
+    writer.event(result('t1', page));
+    expect((await readLines(path)).at(-1)?.preview).toBe(page);
+  });
+
+  test('counts only outstanding mock read calls toward the bound', async () => {
+    const { path, writer } = warnedWriter();
+    for (let i = 0; i < 250; i++) {
+      writer.event(call(`m-${i}`, 'koda_get_mock', { mockId: 'm1' }));
+      writer.event(result(`m-${i}`, page));
+    }
+    writer.event(call('t1', 'koda_get_ticket', {}));
+    writer.event(result('t1', page));
+    expect((await readLines(path)).at(-1)?.preview).toBe(page);
+  });
+
+  test('redacts both results of a call id that two mock reads share', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm2' }));
+    writer.event(result('c1', page));
+    writer.event(result('c1', page));
+    expect(await readFile(path, 'utf8')).not.toContain('secret page');
+  });
+
+  test('writes a koda_edit_mock call without any edit text', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_edit_mock', { mockId: 'm1', edits: [{ oldText: 'OLD-MARKUP', newText: 'NEW-MARKUP' }] }));
+    writer.event(call('c2', 'koda_edit_mock', '{"edits":[{"oldText":"OLD-MARKUP","newText":"NEW-MARKUP"}]}'));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('OLD-MARKUP');
+    expect(content).not.toContain('NEW-MARKUP');
+    expect((await readLines(path))[0]?.input).toEqual({ mockId: 'm1', edits: 1, editBytes: 20 });
+  });
+
+  test('leaves a koda_get_ticket call and result exactly as before', async () => {
+    const { path, writer } = warnedWriter();
+    const events = [call('c1', 'koda_get_ticket', { ref: 'KODA-1', html: '<p>' }), result('c1', 'title\nbody')];
+    for (const event of events) writer.event(event);
+    expect(await readFile(path, 'utf8')).toBe(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+  });
+
+  test('forgets call names at turn end', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event({ type: 'turn_end', ...base, round: 1, output: '' });
+    writer.event(result('c1', page));
+    expect((await readLines(path)).at(-1)?.preview).toBe(page);
+  });
+});

@@ -1,0 +1,356 @@
+import { Readable } from 'node:stream';
+import type { ITransactionManager } from '@nathapp/nestjs-data';
+import type { AuditRecorder } from '../../audit/audit-recorder.service';
+import type { ThreadEventBus } from '../../live/thread-event-bus';
+import type { ArtifactStore } from '../artifacts/artifact-store';
+import { MOCK_LIMITS } from './mock-rules';
+import type { MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
+import { MockException } from './mock.exception';
+import { MocksService, type CallRef } from './mocks.service';
+import { Prisma } from '../../generated/prisma/client';
+
+const HTML = '<!doctype html><html><body><p>one</p></body></html>';
+const ACTOR = { type: 'AGENT', id: 'agent-1' } as const;
+
+const call = (toolCallId: string, over: Partial<CallRef> = {}): CallRef => ({
+  threadId: 'thread-1', projectId: 'project-1', jobId: 'job-1', toolCallId, ...over,
+});
+
+interface State {
+  mocks: readonly MockRecord[];
+  versions: readonly MockVersionRecord[];
+}
+
+/** In-memory repository whose state `audited` can snapshot and restore, standing in for a rollback. */
+class FakeMocks implements MockRepository {
+  state: State = { mocks: [], versions: [] };
+  private nextId = 0;
+
+  async findThread(projectId: string, threadId: string) {
+    return projectId === 'project-1' ? { ticketId: threadId === 'thread-1' ? 'ticket-9' : null } : null;
+  }
+  async countActive(threadId: string) {
+    return this.state.mocks.filter((m) => m.threadId === threadId && m.status === 'ACTIVE').length;
+  }
+  async findSlugs(threadId: string, prefix: string) {
+    return this.state.mocks.filter((m) => m.threadId === threadId && m.slug.startsWith(prefix)).map((m) => m.slug);
+  }
+  async create(row: Parameters<MockRepository['create']>[0]) {
+    this.nextId += 1;
+    const mock: MockRecord = { ...row, id: `mock-${this.nextId}`, status: 'ACTIVE', latestVersion: 0, updatedAt: new Date() };
+    this.state = { ...this.state, mocks: [...this.state.mocks, mock] };
+    return mock;
+  }
+  async findById(mockId: string) {
+    return this.state.mocks.find((m) => m.id === mockId) ?? null;
+  }
+  async lockById(mockId: string) {
+    return this.findById(mockId);
+  }
+  async addVersion(row: Parameters<MockRepository['addVersion']>[0]) {
+    const version: MockVersionRecord = { ...row, id: `${row.mockId}-v${row.version}`, createdAt: new Date(), expiredAt: null };
+    this.state = { ...this.state, versions: [...this.state.versions, version] };
+  }
+  async setLatestVersion(mockId: string, latestVersion: number) {
+    this.state = { ...this.state, mocks: this.state.mocks.map((m) => (m.id === mockId ? { ...m, latestVersion } : m)) };
+  }
+  async findReplay(jobId: string, toolCallId: string) {
+    const version = this.state.versions.find((v) => v.jobId === jobId && v.toolCallId === toolCallId);
+    if (!version) return null;
+    const mock = await this.findById(version.mockId);
+    return { mockId: mock.id, slug: mock.slug, version: version.version, bytes: version.bytes };
+  }
+  async findVersion(mockId: string, version: number) {
+    return this.state.versions.find((v) => v.mockId === mockId && v.version === version) ?? null;
+  }
+  async findWithVersions(mockId: string) {
+    const mock = await this.findById(mockId);
+    return mock && this.withVersions(mock);
+  }
+  async listByThread(projectId: string, threadId: string) {
+    return this.state.mocks.filter((m) => m.projectId === projectId && m.threadId === threadId).map((m) => this.withVersions(m));
+  }
+  async findPrunable(mockId: string, keep: number) {
+    return this.newestFirst(mockId).filter((v) => v.expiredAt === null).slice(keep);
+  }
+  async markExpired(versionId: string, expiredAt: Date) {
+    this.state = { ...this.state, versions: this.state.versions.map((v) => (v.id === versionId ? { ...v, expiredAt } : v)) };
+  }
+
+  private newestFirst(mockId: string) {
+    return this.state.versions.filter((v) => v.mockId === mockId).sort((a, b) => b.version - a.version);
+  }
+  private withVersions(mock: MockRecord) {
+    return { ...mock, versions: this.newestFirst(mock.id) };
+  }
+}
+
+describe('MocksService', () => {
+  let repo: FakeMocks;
+  let files: Map<string, Buffer>;
+  let store: { put: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn> };
+  let audited: ReturnType<typeof vi.fn>;
+  let entries: unknown[];
+  let publish: ReturnType<typeof vi.fn>;
+  let svc: MocksService;
+
+  beforeEach(() => {
+    repo = new FakeMocks();
+    files = new Map();
+    entries = [];
+    store = {
+      put: vi.fn(async (key: string, source: Readable) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of source) chunks.push(Buffer.from(chunk as Buffer));
+        files.set(key, Buffer.concat(chunks));
+        return { sizeBytes: files.get(key).byteLength, sha256: '' };
+      }),
+      get: vi.fn(async (key: string) => Readable.from([files.get(key)])),
+      delete: vi.fn(async (key: string) => { files.delete(key); }),
+      stat: vi.fn(async () => null),
+    };
+    audited = vi.fn(async (fn: () => Promise<unknown>, entriesOf: (result: unknown) => unknown) => {
+      const before = repo.state;
+      try {
+        const result = await fn();
+        entries.push(entriesOf(result));
+        return result;
+      } catch (error) {
+        repo.state = before;
+        throw error;
+      }
+    });
+    publish = vi.fn();
+    svc = new MocksService(
+      repo,
+      store as unknown as ArtifactStore,
+      { audited } as unknown as AuditRecorder,
+      { publish } as unknown as ThreadEventBus,
+      { run: (fn: () => Promise<unknown>) => fn() } as unknown as ITransactionManager,
+    );
+  });
+
+  const seed = (toolCallId = 'seed') => svc.publish(ACTOR, call(toolCallId), { title: 'Inbox row', html: HTML });
+
+  const refusal = async (promise: Promise<unknown>) => {
+    const error = await promise.then(() => null, (e: unknown) => e as MockException);
+    expect(error).toBeInstanceOf(MockException);
+    return { status: error.getStatus(), prefix: error.prefix, data: error.args };
+  };
+
+  it('publishes version 1 of a new mock with the thread ticket copied', async () => {
+    const published = await seed();
+
+    expect(published).toEqual({ mockId: 'mock-1', slug: 'inbox-row', version: 1, bytes: Buffer.byteLength(HTML), outsideRefs: 0, replayed: false });
+    expect(repo.state.mocks[0]).toMatchObject({ ticketId: 'ticket-9', latestVersion: 1, createdById: 'agent-1', createdByType: 'AGENT' });
+    expect(files.get('mocks/mock-1/1').toString('utf8')).toBe(HTML);
+    expect(entries).toEqual([{
+      key: 'mock.create', resourceType: 'mock', resourceId: 'mock-1', projectId: 'project-1',
+      summary: `published inbox-row v1, ${Buffer.byteLength(HTML)} bytes`,
+    }]);
+  });
+
+  it('gives a second mock of the same title the slug inbox-row-2', async () => {
+    await seed('a');
+    expect((await seed('b')).slug).toBe('inbox-row-2');
+    expect((await seed('c')).slug).toBe('inbox-row-3');
+  });
+
+  it('retries with the next slug when the unique constraint refuses the one chosen', async () => {
+    const create = repo.create.bind(repo);
+    vi.spyOn(repo, 'create').mockImplementationOnce(async () => { throw uniqueViolation('Mock_threadId_slug_key'); }).mockImplementation(create);
+    // The write that won the race holds 'inbox-row' by the time the second try looks.
+    vi.spyOn(repo, 'findSlugs').mockResolvedValueOnce([]).mockResolvedValue(['inbox-row']);
+
+    await expect(seed()).resolves.toMatchObject({ slug: 'inbox-row-2', version: 1 });
+    expect(repo.state.mocks.map((mock) => mock.slug)).toEqual(['inbox-row-2']);
+  });
+
+  it('publishes the next version when mockId names a mock of this thread', async () => {
+    const { mockId } = await seed('a');
+
+    const next = await svc.publish(ACTOR, call('b'), { title: 'Ignored', html: HTML, mockId, note: 'tweak' });
+
+    expect(next).toMatchObject({ mockId, slug: 'inbox-row', version: 2 });
+    expect(repo.state.mocks).toHaveLength(1);
+    expect(repo.state.mocks[0].title).toBe('Inbox row');
+    expect((await svc.get('project-1', mockId)).versions.map((v) => [v.version, v.note])).toEqual([[2, 'tweak'], [1, '']]);
+  });
+
+  it('refuses a mockId of another thread with mocks.notThisThread', async () => {
+    const { mockId } = await seed('a');
+
+    expect(await refusal(svc.publish(ACTOR, call('b', { threadId: 'thread-2' }), { title: 'x', html: HTML, mockId })))
+      .toMatchObject({ status: 409, prefix: 'mocks.notThisThread' });
+  });
+
+  it('refuses a mockId of another project with mocks.notFound', async () => {
+    const { mockId } = await seed('a');
+
+    expect(await refusal(svc.publish(ACTOR, call('b', { projectId: 'project-2' }), { title: 'x', html: HTML, mockId })))
+      .toMatchObject({ status: 404, prefix: 'mocks.notFound' });
+  });
+
+  it('refuses an ARCHIVED mock with mocks.archived', async () => {
+    const { mockId } = await seed('a');
+    repo.state = { ...repo.state, mocks: repo.state.mocks.map((m) => ({ ...m, status: 'ARCHIVED' })) };
+
+    expect(await refusal(svc.publish(ACTOR, call('b'), { title: 'x', html: HTML, mockId })))
+      .toMatchObject({ status: 409, prefix: 'mocks.archived' });
+  });
+
+  it('refuses the 201st ACTIVE mock of a thread with mocks.tooMany', async () => {
+    vi.spyOn(repo, 'countActive').mockResolvedValue(MOCK_LIMITS.activePerThread);
+
+    expect(await refusal(seed())).toMatchObject({ status: 409, prefix: 'mocks.tooMany' });
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-document with mocks.invalidHtml and stores no bytes', async () => {
+    expect(await refusal(svc.publish(ACTOR, call('a'), { title: 'x', html: '<p>no doctype</p>' })))
+      .toMatchObject({ status: 400, prefix: 'mocks.invalidHtml', data: { reason: 'not_html' } });
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('edit stores the patched document as the next version', async () => {
+    const { mockId } = await seed('a');
+
+    const edited = await svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: 'one', newText: 'two' }] });
+
+    expect(edited).toMatchObject({ mockId, version: 2, replayed: false });
+    expect(await svc.readHtml('project-1', mockId)).toEqual({ version: 2, html: HTML.replace('one', 'two') });
+    expect(await svc.readHtml('project-1', mockId, 1)).toEqual({ version: 1, html: HTML });
+  });
+
+  it('edit answers a replay without applying the edits again', async () => {
+    const { mockId } = await seed('a');
+    const input = { mockId, edits: [{ oldText: 'one', newText: 'two' }] };
+    await svc.edit(ACTOR, call('b'), input);
+
+    expect(await svc.edit(ACTOR, call('b'), input)).toMatchObject({ version: 2, replayed: true });
+  });
+
+  it('edit applies to the newer base when another version lands after it read', async () => {
+    const { mockId } = await seed('a');
+    const get = store.get.getMockImplementation();
+    store.get.mockImplementationOnce(async (key: string) => {
+      const body = await get(key);
+      await svc.publish(ACTOR, call('other'), { title: 'x', html: HTML.replace('<p>', '<p class="n">'), mockId });
+      return body;
+    });
+
+    const edited = await svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: 'one', newText: 'two' }] });
+
+    expect(edited.version).toBe(3);
+    expect((await svc.readHtml('project-1', mockId)).html).toBe(HTML.replace('<p>', '<p class="n">').replace('one', 'two'));
+  });
+
+  it('edit that does not apply throws mocks.editFailed { index, reason } and stores nothing', async () => {
+    const { mockId } = await seed('a');
+    store.put.mockClear();
+
+    expect(await refusal(svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: 'absent', newText: 'x' }] })))
+      .toMatchObject({ status: 400, prefix: 'mocks.editFailed', data: { index: 0, reason: 'not_found' } });
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('edit of a mock whose latest version expired throws mocks.versionExpired', async () => {
+    const { mockId } = await seed('a');
+    await repo.markExpired(`${mockId}-v1`, new Date());
+
+    expect(await refusal(svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: 'one', newText: 'two' }] })))
+      .toMatchObject({ status: 410, prefix: 'mocks.versionExpired' });
+  });
+
+  it('answers the stored version again for the same (jobId, toolCallId), replayed: true', async () => {
+    const first = await seed('a');
+    store.put.mockClear();
+    publish.mockClear();
+
+    const again = await svc.publish(ACTOR, call('a'), { title: 'Other', html: 'not even html' });
+
+    expect(again).toEqual({ ...first, outsideRefs: 0, replayed: true });
+    expect(store.put).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(entries).toHaveLength(1);
+  });
+
+  it('deletes the bytes it stored when the row insert fails', async () => {
+    const failure = new Error('insert failed');
+    vi.spyOn(repo, 'addVersion').mockRejectedValue(failure);
+
+    await expect(seed()).rejects.toBe(failure);
+
+    expect(store.delete).toHaveBeenCalledWith('mocks/mock-1/1');
+    expect(files.size).toBe(0);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps the bytes of a key that a committed row names', async () => {
+    const failure = new Error('commit outcome unknown');
+    audited.mockImplementationOnce(async (fn: () => Promise<unknown>) => {
+      await fn();
+      throw failure;
+    });
+
+    await expect(seed()).rejects.toBe(failure);
+
+    expect(files.has('mocks/mock-1/1')).toBe(true);
+  });
+
+  it('expires the oldest version when the 51st is stored', async () => {
+    const { mockId } = await seed('v1');
+    for (let n = 2; n <= MOCK_LIMITS.versionsKept; n += 1) await svc.publish(ACTOR, call(`v${n}`), { title: 'x', html: HTML, mockId });
+    expect(store.delete).not.toHaveBeenCalled();
+
+    await svc.publish(ACTOR, call('v51'), { title: 'x', html: HTML, mockId });
+
+    expect(store.delete).toHaveBeenCalledTimes(1);
+    expect(store.delete).toHaveBeenCalledWith(`mocks/${mockId}/1`);
+    const { versions } = await svc.get('project-1', mockId);
+    expect(versions.filter((v) => v.expired).map((v) => v.version)).toEqual([1]);
+  });
+
+  it('readContent throws mocks.versionExpired for an expired version and mocks.notFound for another project', async () => {
+    const { mockId } = await seed('a');
+    expect((await svc.readContent('project-1', mockId, 1)).bytes).toBe(Buffer.byteLength(HTML));
+
+    expect(await refusal(svc.readContent('project-2', mockId, 1))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.readContent('project-1', mockId, 7))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.readContent('project-1', 'nope', 1))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.get('project-2', mockId))).toMatchObject({ prefix: 'mocks.notFound' });
+
+    await repo.markExpired(`${mockId}-v1`, new Date());
+    expect(await refusal(svc.readContent('project-1', mockId, 1))).toMatchObject({ status: 410, prefix: 'mocks.versionExpired' });
+  });
+
+  it('answers mocks.versionExpired when the bytes are already gone', async () => {
+    const { mockId } = await seed('a');
+    store.get.mockRejectedValue(Object.assign(new Error('gone'), { code: 'ENOENT' }));
+
+    expect(await refusal(svc.readContent('project-1', mockId, 1))).toMatchObject({ prefix: 'mocks.versionExpired' });
+  });
+
+  it('lists a thread mocks with their versions', async () => {
+    await seed('a');
+
+    expect(await svc.listForThread('project-1', 'thread-1')).toEqual([{
+      id: 'mock-1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 1, threadId: 'thread-1', ticketId: 'ticket-9',
+      updatedAt: expect.any(Date),
+      versions: [{ version: 1, bytes: Buffer.byteLength(HTML), note: '', jobId: 'job-1', toolCallId: 'a', createdAt: expect.any(Date), expired: false }],
+    }]);
+    expect(await svc.listForThread('project-2', 'thread-1')).toEqual([]);
+  });
+
+  it('publishes one thread event per stored version', async () => {
+    const { mockId } = await seed('a');
+    await svc.publish(ACTOR, call('b'), { title: 'x', html: HTML, mockId });
+    await svc.publish(ACTOR, call('b'), { title: 'x', html: HTML, mockId });
+
+    expect(publish.mock.calls.map(([event]) => [event.type, event.threadId])).toEqual([['thread', 'thread-1'], ['thread', 'thread-1']]);
+  });
+});
+
+function uniqueViolation(index: string): Error {
+  return new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test', meta: { target: index } });
+}

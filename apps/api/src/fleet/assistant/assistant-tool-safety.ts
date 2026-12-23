@@ -12,18 +12,25 @@ const TRUNCATED = '[truncated]';
 const ZERO_WIDTH_SPACE = '\u200b';
 const encoder = new TextEncoder();
 
-/** Step 1: whole PEM blocks. Runs first, so later passes never see the base64 body. */
-const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+/** Step 1: whole PEM blocks, from a BEGIN header to the nearest END header after it. */
+const PEM_BEGIN_PREFIX = '-----BEGIN ';
+const PEM_END_PREFIX = '-----END ';
+/** Sticky, so each one is tried only where its prefix was found. */
+const PEM_BEGIN_HEADER = /-----BEGIN [A-Z ]*PRIVATE KEY-----/y;
+const PEM_END_HEADER = /-----END [A-Z ]*PRIVATE KEY-----/y;
 
 /** Step 2: token shapes; the prefix is part of the match, so it is masked with the rest. */
 const TOKEN_SHAPES: readonly RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{36,}/g,
   /glpat-[A-Za-z0-9_-]{20,}/g,
-  /sk-[A-Za-z0-9_-]{20,}/g,
+  /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/g,
   /xox[abprs]-[A-Za-z0-9-]{10,}/g,
   /AKIA[0-9A-Z]{16}/g,
-  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
 ];
+
+/** Step 2, last shape: a JWT. Sticky, because `maskJwts` chooses where it is tried. */
+const JWT_PREFIX = 'eyJ';
+const JWT_SHAPE = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/y;
 
 /** Step 3: an authentication scheme value, whatever shape it has. */
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
@@ -67,9 +74,64 @@ const isKeyChar = (code: number): boolean =>
 /** `[A-Za-z0-9+.-]`: a URL scheme character after its first letter (`RFC 3986`). */
 const isSchemeChar = (code: number): boolean =>
   isLetter(code) || isDigit(code) || code === PLUS || code === DOT || code === HYPHEN;
+/** `[A-Za-z0-9_-]`: a character of one JWT part. */
+const isJwtChar = (code: number): boolean =>
+  isLetter(code) || isDigit(code) || code === UNDERSCORE || code === HYPHEN;
 const isSpace = (char: string | undefined): boolean => char !== undefined && WHITESPACE.test(char);
 
 const unquote = (key: string): string => key.replace(/^"|"$/g, '');
+
+/** The end (exclusive) of the sticky `header` that starts at the first `prefix` at or after `from` to carry one. */
+function findHeader(text: string, prefix: string, header: RegExp, from: number): { start: number; end: number } | null {
+  for (let start = text.indexOf(prefix, from); start !== -1; start = text.indexOf(prefix, start + 1)) {
+    header.lastIndex = start;
+    if (header.test(text)) return { start, end: header.lastIndex };
+  }
+  return null;
+}
+
+/**
+ * Step 1. A regular expression over the whole block rescans to the end of the text from every BEGIN that has no END.
+ * Here the first such BEGIN stops the pass, because no later BEGIN can have an END either.
+ */
+function maskPemBlocks(text: string): string {
+  let out = '';
+  let cursor = 0;
+  let begin = findHeader(text, PEM_BEGIN_PREFIX, PEM_BEGIN_HEADER, 0);
+  while (begin !== null) {
+    const end = findHeader(text, PEM_END_PREFIX, PEM_END_HEADER, begin.end);
+    if (end === null) break;
+    out += text.slice(cursor, begin.start) + MASKED;
+    cursor = end.end;
+    begin = findHeader(text, PEM_BEGIN_PREFIX, PEM_BEGIN_HEADER, cursor);
+  }
+  return out + text.slice(cursor);
+}
+
+/**
+ * Step 2, JWTs. A regular expression retries from every `eyJ` inside one long run of part characters. When the shape
+ * fails at the first `eyJ` of a run, it fails at every later one too: they reach the same run end, so they see the
+ * same text after it and have a shorter first part. So the rest of that run is skipped. An `eyJ` glued behind other
+ * characters is still found.
+ */
+function maskJwts(text: string): string {
+  let out = '';
+  let cursor = 0;
+  let at = text.indexOf(JWT_PREFIX);
+  while (at !== -1) {
+    JWT_SHAPE.lastIndex = at;
+    let next: number;
+    if (JWT_SHAPE.test(text)) {
+      out += text.slice(cursor, at) + MASKED;
+      cursor = next = JWT_SHAPE.lastIndex;
+    } else {
+      next = at + JWT_PREFIX.length;
+      while (next < text.length && isJwtChar(text.charCodeAt(next))) next += 1;
+    }
+    at = text.indexOf(JWT_PREFIX, next);
+  }
+  return out + text.slice(cursor);
+}
 
 /** The end (exclusive) of a `"`-quoted value, `\`-escaped characters included; an unterminated one runs to the end. */
 function quotedEnd(text: string, start: number): number {
@@ -267,8 +329,9 @@ function userinfoEnd(text: string, start: number): number {
  * returned character for character.
  */
 export function maskSecrets(text: string): string {
-  let out = text.replace(PEM_BLOCK, MASKED);
+  let out = maskPemBlocks(text);
   for (const shape of TOKEN_SHAPES) out = out.replace(shape, MASKED);
+  out = maskJwts(out);
   out = out.replace(BEARER, `Bearer ${MASKED}`);
   out = maskKeyValues(out);
   return maskUrlUserinfo(out);

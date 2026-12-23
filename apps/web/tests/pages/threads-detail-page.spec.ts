@@ -5,7 +5,8 @@ import * as Vue from 'vue'
 import { ref } from 'vue'
 import { createRequire } from 'node:module'
 import { createI18n } from 'vue-i18n'
-import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
+import { mountSfc, webFile, loadSfc, loadSourceModule } from '../helpers/mount-sfc'
+import { mockDto } from '../helpers/mock-fixtures'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, enI18n } from '../helpers/fleet-harness'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -211,6 +212,24 @@ const message = (over: Record<string, unknown> = {}): ChatMessageDto => ({
   ...over,
 })
 
+/** Handlers of the live stream useThreadMocks opened, newest last. */
+const mockStreams: Array<{ onThread: () => void; onResync: () => void }> = []
+
+function realThreadMocks(get: jest.Mock): unknown {
+  return loadSourceModule(
+    webFile('composables', 'useThreadMocks.ts'),
+    { useApi: () => ({ $api: { get } }), useAuth: () => ({ refreshSession: async () => 'ok' }) },
+    {
+      '~/lib/thread-event-stream': {
+        createThreadEventStream: (_url: string, handlers: (typeof mockStreams)[number]) => {
+          mockStreams.push(handlers)
+          return { close: () => undefined }
+        },
+      },
+    },
+  ).useThreadMocks
+}
+
 interface CapturedHead {
   title?: unknown
 }
@@ -254,7 +273,8 @@ function specPanelStub(options: { ask?: boolean } = {}): unknown {
         'data-testid': 'thread-spec-panel-marker',
         'data-collapsible': String(props.collapsible),
         'data-collapsed': String(props.collapsed),
-        'data-tab': String(props.tab ?? ''),
+        // No tab is no choice yet: the real panel then opens a thread with a spec on Spec.
+        'data-tab': String(props.tab ?? 'spec'),
         'data-flow-all-repos': String(props.flowAllRepos ?? false),
         'data-rail-needs-you': String((props.rail as { needsYou?: number } | undefined)?.needsYou ?? ''),
         'data-rail-todo-done': String((props.rail as { todo?: { done: number } | null } | undefined)?.todo?.done ?? ''),
@@ -269,6 +289,25 @@ function specPanelStub(options: { ask?: boolean } = {}): unknown {
       ])
     },
   })
+}
+
+function realSpecPanel(): unknown {
+  return loadSfc(
+    webFile('components', 'fleet', 'threads', 'ThreadSpecPanel.vue'),
+    { useI18n: () => enI18n(), useApi: () => ({ $api: { get: jest.fn(async () => []) } }) },
+    { '~/lib/thread-markdown': { renderThreadMarkdown: (content: string) => content } },
+  )
+}
+
+function realApprovalBar(permissionSetStub: unknown): unknown {
+  return loadSfc(
+    webFile('components', 'fleet', 'threads', 'ThreadSpecApprovalBar.vue'),
+    { useI18n: () => enI18n(), useProjectPermissions: () => permissionSetStub, useAuth: () => ({ user: ref({ id: 'u1' }) }) },
+    {
+      '~/composables/useApi': { useApi: () => ({ $api: { get: jest.fn(async () => []) } }), extractApiError },
+      '~/composables/useThreadFlows': { useThreadFlows: () => ({ records: ref([]), load: async () => undefined, recordCreated: () => undefined }) },
+    },
+  )
 }
 
 /**
@@ -350,6 +389,10 @@ function mountPage(over: {
   /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
   archive?: jest.Mock
   flowStatus?: Record<string, unknown> | null
+  /** When set, the page runs the real useThreadMocks over this API read. */
+  mocksGet?: jest.Mock
+  /** Mounts the real spec panel and approval bar instead of their stubs. */
+  realSpecPanel?: boolean
   /** US-013: what the spec approval bar's `focusStart()` answers (the page leaves the panel on the Flow tab either way). */
   focusStartResult?: boolean
 } = {}) {
@@ -475,10 +518,10 @@ function mountPage(over: {
       FleetThreadsThreadHeader: header,
       FleetThreadsThreadPrStatus: { props: ['prErrorDetail'], template: '<div data-testid="page-pr-error-detail" :data-detail="prErrorDetail" />' },
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
-      FleetThreadsThreadSpecPanel: specPanelStub({ ask: over.specPanelMarker === true }),
+      FleetThreadsThreadSpecPanel: over.realSpecPanel === true ? realSpecPanel() : specPanelStub({ ask: over.specPanelMarker === true }),
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
-      FleetThreadsThreadSpecApprovalBar: approvalBarStub({
+      FleetThreadsThreadSpecApprovalBar: over.realSpecPanel === true ? realApprovalBar(permissionSetStub) : approvalBarStub({
         focusStartResult: over.focusStartResult ?? true,
         focusStartCalls,
         app: () => mountedRef.app,
@@ -563,6 +606,7 @@ function mountPage(over: {
       // Permissions P1 US-007: the page's archive-any control follows `thread.archive`; US-012 adds
       // the three mode keys the REPO mode control is limited to.
       useProjectPermissions: () => permissionSetStub,
+      ...(over.mocksGet === undefined ? {} : { useThreadMocks: realThreadMocks(over.mocksGet) }),
     },
   })
   mountedRef.app = app
@@ -2855,5 +2899,156 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
       await m.settle()
       expect(m.app.one('[data-testid="thread-review-jump"]')).toBeUndefined()
     } finally { m.app.unmount() }
+  })
+})
+
+describe('mocks in the thread page', () => {
+  const published = message({ toolSummary: [{ callId: 'call-1', name: 'koda_publish_mock', isError: false }] })
+  const withEventSource = async (run: () => Promise<void>): Promise<void> => {
+    const g = globalThis as { EventSource?: unknown }
+    g.EventSource = class {}
+    try {
+      await run()
+    } finally {
+      delete g.EventSource
+      mockStreams.length = 0
+    }
+  }
+
+  test('loads the thread mocks and shows the card in the transcript', async () => {
+    const mocksGet = jest.fn(async () => [mockDto()])
+    const page = mountPage({ messages: [published], mocksGet })
+    await page.settle()
+    expect(mocksGet).toHaveBeenCalledWith('/projects/web/threads/th1/mocks')
+    expect(page.app.one('[data-testid="thread-mock-card"]')?.props.to).toBe('/web/mocks/mk1?v=1')
+    page.app.unmount()
+  })
+
+  test('reloads the list on a thread live event', async () => {
+    await withEventSource(async () => {
+      let list: unknown[] = []
+      const mocksGet = jest.fn(async () => list)
+      const page = mountPage({ messages: [published], mocksGet })
+      await page.settle()
+      expect(page.app.one('[data-testid="thread-mock-card"]')).toBeUndefined()
+      list = [mockDto()]
+      mockStreams[0]?.onThread()
+      await page.settle()
+      expect(mocksGet).toHaveBeenCalledTimes(2)
+      expect(page.app.one('[data-testid="thread-mock-card"]')).toBeDefined()
+      page.app.unmount()
+    })
+  })
+
+  test('shows no mocks and no error when the read is refused', async () => {
+    const mocksGet = jest.fn(async () => { throw new ApiError(40003, 'Forbidden', undefined, 403) })
+    const page = mountPage({ messages: [published], mocksGet })
+    await page.settle()
+    expect(page.app.one('[data-testid="thread-mock-card"]')).toBeUndefined()
+    expect(page.app.one('[data-testid="thread-load-error"]')).toBeUndefined()
+    expect(page.toasts.errors).toEqual([])
+    page.app.unmount()
+  })
+
+  test('offers the panel and its phone opener for a thread with mocks and no spec', async () => {
+    const page = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+      mocksGet: jest.fn(async () => [mockDto()]),
+      specPanelMarker: true,
+    })
+    await page.settle()
+    expect(page.app.one('[data-testid="thread-spec-panel-marker"]')).toBeDefined()
+    expect(page.app.one('[data-testid="thread-spec-open"]')).toBeDefined()
+    page.app.unmount()
+  })
+
+  test('start again on a thread with only mocks still reaches the start-flow control', async () => {
+    const focused: string[] = []
+    const g = globalThis as { document?: unknown }
+    g.document = { getElementById: (id: string) => ({ focus: () => { focused.push(id) } }) }
+    try {
+      const page = mountPage({
+        thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+        mocksGet: jest.fn(async () => [mockDto()]),
+        flowStatus: { kind: 'stopped' },
+        specPanelMarker: true,
+      })
+      await page.settle()
+      const button = page.app.one('[data-testid="strip-start-again"]')
+      ;(button?.props.onClick as () => void)()
+      await page.settle()
+      expect(focused).toEqual(['thread-start-flow'])
+      page.app.unmount()
+    } finally {
+      delete g.document
+    }
+  })
+
+  test('has no panel for a thread with neither a spec nor a mock', async () => {
+    const page = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+      mocksGet: jest.fn(async () => []),
+    })
+    await page.settle()
+    expect(page.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+    page.app.unmount()
+  })
+
+  const mocksOnly = () => mountPage({
+    thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+    mocksGet: jest.fn(async () => [mockDto()]),
+    realSpecPanel: true,
+  })
+  const withDraft = () => mountPage({
+    thread: threadDetail({ worktrees: [worktree({ latestSpecVersion: 1 })] }),
+    mocksGet: jest.fn(async () => [mockDto()]),
+    realSpecPanel: true,
+  })
+  const click = (page: ReturnType<typeof mountPage>, testid: string): void => {
+    const onClick = page.app.one(`[data-testid="${testid}"]`)?.props.onClick as () => void
+    onClick()
+  }
+
+  test('puts no approval bar under the panel of a thread with mocks and no spec', async () => {
+    const page = mocksOnly()
+    await page.settle()
+    expect(page.app.one('[data-testid="spec-tab-mocks"]')).toBeDefined()
+    expect(page.app.one('[data-testid="spec-pane-mocks"]')).toBeDefined()
+    expect(page.app.one('[data-testid="thread-spec-approval-bar"]')).toBeUndefined()
+    page.app.unmount()
+  })
+
+  test('keeps the approval bar on a thread with a spec', async () => {
+    const page = withDraft()
+    await page.settle()
+    expect(page.app.one('[data-testid="spec-tab-spec"]')?.props['aria-selected']).toBe('true')
+    expect(page.app.one('[data-testid="thread-spec-approval-bar"]')).toBeDefined()
+    page.app.unmount()
+  })
+
+  test.each([
+    ['Mocks', mocksOnly, 'fleet.mocks.tab'],
+    ['Spec', withDraft, 'fleet.threads.specPanel.title'],
+  ])('titles the phone opener and sheet %s', async (_label, mount, key) => {
+    const page = mount()
+    await page.settle()
+    const [opener] = page.app.find('[data-testid="thread-spec-open"]')
+    expect(page.app.textOf(opener)).toBe(key)
+    click(page, 'thread-spec-open')
+    await page.settle()
+    const [sheet] = page.app.find('[data-testid="thread-spec-sheet"]')
+    expect(page.app.textOf(sheet)).toContain(`${key}common.close`)
+    page.app.unmount()
+  })
+
+  test("keeps the person's tab choice in the phone sheet", async () => {
+    const page = mocksOnly()
+    await page.settle()
+    click(page, 'spec-tab-spec')
+    await page.settle()
+    click(page, 'thread-spec-open')
+    await page.settle()
+    expect(page.app.one('[data-testid="spec-tab-spec"]')?.props['aria-selected']).toBe('true')
+    page.app.unmount()
   })
 })

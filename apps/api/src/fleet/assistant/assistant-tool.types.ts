@@ -19,6 +19,8 @@ export interface ToolContext {
   actor: UserPrincipal | AgentPrincipal;
   threadId: string | null;
   jobId: string | null;
+  /** The provider's id of this call, the replay key beside `jobId`; null for a caller that has none (MCP). */
+  toolCallId: string | null;
   now: Date;
   /** Masks secrets, then wraps the text in this call's fence. Every user-written field goes through it. */
   data(text: string): string;
@@ -79,6 +81,11 @@ export interface AssistantTool<I = unknown> {
   parse(input: unknown): I;
   /** `proposal` is what the approved request stored from `preview`'s ToolPreview, if it returned one. */
   execute(ctx: ToolContext, input: I, proposal?: unknown): Promise<string>;
+  /**
+   * What to keep in the audit row instead of the full result of a successful call. The caller of that execution still
+   * receives the full content; a replay of the same call answers the stored text.
+   */
+  stored?(content: string): string;
 }
 
 export interface ToolResult {
@@ -114,7 +121,10 @@ export class ToolForbiddenError extends Error {
   }
 }
 
-/** 2b1-D2: an approved tool failed partway; `text` is the outcome and quotes what it already wrote. */
+/**
+ * 2b1-D2: an approved tool failed partway; `text` is the outcome and quotes what it already wrote. A tool that runs
+ * without approval throws it too, for a refusal the agent can act on.
+ */
 export class ToolActionError extends Error {
   constructor(readonly text: string) {
     super(text);

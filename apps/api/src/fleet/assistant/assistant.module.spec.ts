@@ -9,6 +9,7 @@ import { AssistantToolRegistry } from './assistant-tool.registry';
 import type { AssistantTool } from './assistant-tool.types';
 import { McpController } from './mcp/mcp.controller';
 import { KODA_GET_ACTION, KODA_MY_PROJECTS, KODA_START_FLOW, KODA_TOOL_DESCRIPTORS } from './koda-tool-descriptors';
+import { MOCK_TOOL_DESCRIPTORS } from './koda-mock-tool-descriptors';
 import { FleetWriteTools } from './tools/fleet-write-tools';
 import { FleetFlowWriteTools } from './tools/fleet-flow-write-tools';
 import { KnowledgeTools } from './tools/knowledge-tools';
@@ -71,6 +72,7 @@ describe('AssistantModule', () => {
         ...KODA_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name),
         KODA_MY_PROJECTS.name,
         KODA_START_FLOW.name,
+        ...MOCK_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name),
       ].sort());
       for (const tool of tools) expect(findCatalogEntry(tool.key), tool.descriptor.name).toBeDefined();
 

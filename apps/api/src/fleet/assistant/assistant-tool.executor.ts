@@ -120,7 +120,9 @@ export class AssistantToolExecutor {
   private async runAndStore(caller: ToolCaller, call: RunCall, tool: AssistantTool, inputHash: string, started: number): Promise<ToolResult> {
     const outcome = await this.run(call, tool, caller);
     const origin = caller.origin;
-    const content = capText(outcome.content, RESULT_CAP_BYTES);
+    const answered = capText(outcome.content, RESULT_CAP_BYTES);
+    // Only a success is replaced: a refusal holds none of the tool's data and must stay readable.
+    const content = outcome.outcome === 'ok' && tool.stored ? tool.stored(answered) : answered;
     const row: AssistantToolCallRecord = {
       actorType: isAgentPrincipal(caller.principal) ? 'agent' : 'user',
       actorId: caller.principal.id,
@@ -136,7 +138,7 @@ export class AssistantToolExecutor {
       resultBytes: Buffer.byteLength(content),
       durationMs: Date.now() - started,
     };
-    return this.store(row);
+    return this.store(row, answered);
   }
 
   /** Step 1: a stored `(jobId, toolCallId)` answers itself; a different tool or input is a reused id. */
@@ -235,6 +237,7 @@ export class AssistantToolExecutor {
       actor: scope.actor,
       threadId: caller.origin.kind === 'thread' ? caller.origin.threadId : null,
       jobId: caller.origin.kind === 'thread' ? caller.origin.jobId : null,
+      toolCallId: call.toolCallId,
       now: new Date(),
       data: (text) => fenceData(maskSecrets(text), token),
       can: (key) => this.can(scope.actor, key, scope.id),
@@ -244,6 +247,9 @@ export class AssistantToolExecutor {
       return { outcome: 'ok', content: await tool.execute(ctx, scope.input), projectId: scope.id };
     } catch (error) {
       if (error instanceof NotFoundAppException) return { ...refusal('not_found', 'not_found'), projectId: scope.id };
+      // mocks-core: a tool that writes without approval refuses from `execute`, so its refusal is data here too.
+      if (error instanceof ToolInputError) return { ...refusal('invalid_input', error.refusalText), projectId: scope.id };
+      if (error instanceof ToolActionError) return { ...refusal('error', capText(maskSecrets(error.text), RESULT_CAP_BYTES)), projectId: scope.id };
       this.logger.error(`koda tool ${name} failed for job ${call.jobId}`, error instanceof Error ? error.stack : String(error));
       return { ...refusal('error', `error: ${name} failed`), projectId: scope.id };
     }
@@ -364,7 +370,7 @@ export class AssistantToolExecutor {
    * replay-key section above serializes it); a duplicate from another process loses on the `(jobId, toolCallId)`
    * unique constraint and answers the stored row instead.
    */
-  private async store(row: AssistantToolCallRecord): Promise<ToolResult> {
+  private async store(row: AssistantToolCallRecord, answered: string): Promise<ToolResult> {
     try {
       await this.calls.record(row);
     } catch (error) {
@@ -373,7 +379,7 @@ export class AssistantToolExecutor {
       if (!winner) throw error;
       return this.replay(winner, row.tool, row.inputHash);
     }
-    return { content: row.content, isError: row.isError };
+    return { content: answered, isError: row.isError };
   }
 }
 

@@ -1726,6 +1726,23 @@
     }
   },
   "fleet": {
+    "mocks": {
+      "tab": "原型",
+      "tabCount": "原型（{count}）",
+      "empty": "还没有原型。让代理做一个给你看。",
+      "card": "原型：{title}，v{version}",
+      "expiredShort": "已移除",
+      "expired": "为节省空间，此版本已被移除。",
+      "notFound": "该原型不存在，或你无权打开。",
+      "error": "原型加载失败。",
+      "frameLabel": "锁定框架：无法访问 koda，也无法加载外部内容",
+      "frameWarning": "原型由代理编写。请勿在其中输入真实的密码或密钥。",
+      "backToThread": "返回线程",
+      "width": "宽度",
+      "fit": "自适应",
+      "version": "版本",
+      "newVersion": "v{n} 已就绪"
+    },
     "flows": {
       "stopReason": {
         "step_failed": "步骤失败",

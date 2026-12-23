@@ -515,3 +515,51 @@ describe('waiting gate DI wiring', () => {
     expect(tool.execute).not.toHaveBeenCalled();
   });
 });
+
+describe('a read-kind tool that refuses inside execute (mocks-core)', () => {
+  it.each([
+    [new ToolActionError('mock tools need a thread ghp_abcdefghijklmnopqrstuvwxyz0123456789'), 'mock tools need a thread [masked]', 'error'],
+    [new ToolInputError('html', 'not_html'), 'invalid_input: html: not_html', 'invalid_input'],
+  ])('answers the refusal as data: %s', async (error, content, outcome) => {
+    const { executor, rows } = setup(makeTool({ execute: async () => { throw error; } }));
+    expect(await executor.execute(call())).toEqual({ content, isError: true });
+    expect(rows[0]).toMatchObject({ outcome, isError: true });
+  });
+
+  it('hands the tool the call id of the provider', async () => {
+    let seen: string | null | undefined;
+    const { executor } = setup(makeTool({ execute: async (ctx: ToolContext) => { seen = ctx.toolCallId; return 'ok'; } }));
+    await executor.execute(call({ toolCallId: 'call-7' }));
+    expect(seen).toBe('call-7');
+  });
+});
+
+describe('a tool that keeps less than its result in the audit row (mocks-core)', () => {
+  const FULL = 'header\nthe whole page';
+  const paged = (over: Partial<AssistantTool<string>> = {}) =>
+    makeTool({ execute: vi.fn(async () => FULL), stored: (content) => `${content.split('\n')[0]} [not stored]`, ...over });
+
+  it('answers the first execution in full and stores the short text', async () => {
+    const { executor, rows } = setup(paged());
+
+    expect(await executor.execute(call())).toEqual({ content: FULL, isError: false });
+    expect(rows).toEqual([expect.objectContaining({ content: 'header [not stored]', resultBytes: Buffer.byteLength('header [not stored]') })]);
+  });
+
+  it('answers a replay with the stored text and does not run the tool again', async () => {
+    const tool = paged();
+    const { executor } = setup(tool);
+    await executor.execute(call());
+
+    expect(await executor.execute(call())).toEqual({ content: 'header [not stored]', isError: false });
+    expect(tool.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a refusal as it was answered', async () => {
+    const tool = paged({ execute: async () => { throw new ToolActionError('that version was removed'); } });
+    const { executor, rows } = setup(tool);
+
+    expect(await executor.execute(call())).toEqual({ content: 'that version was removed', isError: true });
+    expect(rows[0]).toMatchObject({ content: 'that version was removed' });
+  });
+});

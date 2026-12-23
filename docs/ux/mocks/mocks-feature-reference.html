@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>koda mocks: feature mock</title>
+<meta name="claude:search" content="A clickable mock of a mocks feature for a ticket and agent tool: an agent publishes an HTML mock in a thread, people pin comments to elements, send them to the agent, switch versions and approve one. Four screens: thread, viewer, project list and the start-flow notice. Light and dark themes, all data invented.">
+<style>
+  :root {
+    color-scheme: light;
+    --background: 220 23% 97%; --foreground: 224 32% 11%; --card: 0 0% 100%;
+    --primary: 243 75% 55%; --primary-foreground: 0 0% 100%;
+    --muted: 220 20% 94%; --muted-foreground: 220 13% 38%;
+    --border: 220 16% 89%; --input: 220 16% 86%; --link: 243 75% 55%;
+    --status-review: 38 92% 40%; --status-done: 152 60% 32%; --status-rejected: 0 72% 50%;
+    --radius: .5rem;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .dark {
+    color-scheme: dark;
+    --background: 224 10% 7%; --foreground: 220 20% 94%; --card: 224 8% 10%;
+    --primary: 243 80% 64%; --muted: 224 6% 14%; --muted-foreground: 220 14% 68%;
+    --border: 224 6% 18%; --input: 224 6% 22%; --link: 243 80% 74%;
+    --status-review: 40 92% 58%; --status-done: 152 55% 52%; --status-rejected: 0 80% 68%;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: hsl(var(--background)); color: hsl(var(--foreground)); font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  a { color: hsl(var(--link)); text-decoration: none; } a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .dim { color: hsl(var(--muted-foreground)); }
+  .tiny { font-size: 12px; }
+
+  /* mock controls: not part of the product */
+  .mockbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 12px; background: hsl(243 60% 20%); color: #dcd8ff; font-size: 12.5px; }
+  .mockbar b { color: #fff; font-weight: 600; }
+  .seg { display: flex; border: 1px solid hsl(243 45% 45%); border-radius: 6px; overflow: hidden; }
+  .seg button { background: none; border: 0; padding: 4px 10px; color: #dcd8ff; }
+  .seg button[aria-pressed="true"] { background: hsl(243 55% 48%); color: #fff; }
+  .mockbar .sp { flex: 1; }
+
+  .shell { display: flex; height: calc(100% - 37px); min-height: 520px; }
+  .nav { width: 168px; flex: none; border-right: 1px solid hsl(var(--border)); background: hsl(var(--card)); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .nav .brand { font-weight: 700; padding: 4px 10px 12px; letter-spacing: -.01em; }
+  .nav a { color: hsl(var(--muted-foreground)); padding: 6px 10px; border-radius: 6px; }
+  .nav a.on { background: hsl(var(--muted)); color: hsl(var(--foreground)); font-weight: 500; }
+  .nav a:hover { text-decoration: none; background: hsl(var(--muted)); }
+  .page { flex: 1; min-width: 0; display: none; flex-direction: column; }
+  .page.on { display: flex; }
+  .crumbs { flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); }
+  .crumbs b { color: hsl(var(--foreground)); font-weight: 500; }
+
+  .btn { border: 1px solid hsl(var(--input)); background: hsl(var(--card)); border-radius: 7px; padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+  .btn:hover { background: hsl(var(--muted)); }
+  .btn.primary { background: hsl(var(--primary)); border-color: hsl(var(--primary)); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.on { border-color: hsl(var(--primary)); box-shadow: inset 0 0 0 1px hsl(var(--primary)); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 1px 7px; border: 1px solid hsl(var(--border)); border-radius: 5px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
+  .chip.ok { color: hsl(var(--status-done)); border-color: hsl(var(--status-done) / .45); }
+  .chip.warn { color: hsl(var(--status-review)); border-color: hsl(var(--status-review) / .5); }
+  .card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 10px; }
+
+  /* thread */
+  .thread { flex: 1; min-height: 0; display: flex; }
+  .transcript { flex: 1; min-width: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 640px; }
+  .msg .who { font-size: 12px; color: hsl(var(--muted-foreground)); margin-bottom: 3px; }
+  .msg.me { align-self: flex-end; } .msg.me .bubble { background: hsl(var(--primary) / .1); border-color: hsl(var(--primary) / .25); }
+  .bubble { padding: 9px 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--card)); }
+  .bubble ul { margin: 6px 0 0; padding-left: 18px; }
+  .mockcard { margin-top: 8px; display: flex; gap: 12px; align-items: center; padding: 10px 12px; width: 100%; text-align: left; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--card)); }
+  .mockcard:hover { border-color: hsl(var(--primary)); }
+  .thumb { width: 64px; height: 44px; flex: none; border-radius: 6px; border: 1px solid hsl(var(--border)); background: repeating-linear-gradient(180deg, hsl(var(--muted)) 0 8px, hsl(var(--card)) 8px 11px); }
+  .mockcard .t { font-weight: 600; } .mockcard .grow { flex: 1; min-width: 0; }
+  .side { width: 300px; flex: none; border-left: 1px solid hsl(var(--border)); background: hsl(var(--card)); padding: 12px; overflow: auto; }
+  .tabs { display: flex; gap: 14px; border-bottom: 1px solid hsl(var(--border)); margin-bottom: 10px; }
+  .tabs span { padding: 4px 0 7px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+  .tabs span.on { color: hsl(var(--foreground)); font-weight: 600; border-bottom: 2px solid hsl(var(--primary)); margin-bottom: -1px; }
+  .mrow { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid hsl(var(--border)); padding: 9px 2px; }
+  .mrow:hover { background: hsl(var(--muted)); }
+
+  /* viewer */
+  .vbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+  .vbar h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .vbar select { font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid hsl(var(--input)); background: hsl(var(--card)); color: inherit; }
+  .vbar .sp { flex: 1; }
+  .viewer { flex: 1; min-height: 0; display: flex; }
+  .stage { flex: 1; min-width: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; background: repeating-conic-gradient(hsl(var(--muted)) 0 25%, transparent 0 50%) 0 0 / 18px 18px; }
+  .framewrap { width: 100%; transition: max-width .2s; }
+  .framelabel { font-size: 11.5px; color: hsl(var(--muted-foreground)); background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-bottom: 0; border-radius: 8px 8px 0 0; padding: 3px 10px; display: inline-block; }
+  .frame { border: 1px solid hsl(var(--border)); border-radius: 0 8px 8px 8px; background: #fff; color: #171a21; min-height: 340px; overflow: hidden; }
+  .frame.commenting { cursor: crosshair; box-shadow: 0 0 0 2px hsl(var(--primary)); }
+  .frame.commenting [data-mock-id]:hover { outline: 2px dashed hsl(var(--primary)); outline-offset: 2px; }
+  .widths { display: flex; gap: 6px; align-items: center; font-size: 12px; color: hsl(var(--muted-foreground)); background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 8px; padding: 4px 8px; }
+  .widths button { border: 0; background: none; padding: 2px 7px; border-radius: 5px; font-size: 12px; }
+  .widths button[aria-pressed="true"] { background: hsl(var(--muted)); font-weight: 600; }
+  .pin { position: absolute; z-index: 3; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50% 50% 50% 2px; background: hsl(var(--primary)); color: #fff; font: 600 11.5px/22px system-ui; text-align: center; border: 0; padding: 0; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .pin.hot { box-shadow: 0 0 0 4px hsl(var(--primary) / .3); }
+
+  .comments { width: 330px; flex: none; border-left: 1px solid hsl(var(--border)); background: hsl(var(--card)); display: flex; flex-direction: column; min-height: 0; }
+  .comments .tabs { padding: 10px 14px 0; margin: 0; }
+  .comments .tabs button { background: none; border: 0; padding: 4px 0 7px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+  .comments .tabs button[aria-pressed="true"] { color: hsl(var(--foreground)); font-weight: 600; border-bottom: 2px solid hsl(var(--primary)); margin-bottom: -1px; }
+  .clist { flex: 1; overflow: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .c { border: 1px solid hsl(var(--border)); border-radius: 9px; padding: 9px 10px; }
+  .c.hot { border-color: hsl(var(--primary)); }
+  .c .head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: hsl(var(--muted-foreground)); flex-wrap: wrap; }
+  .c .n { width: 18px; height: 18px; border-radius: 50%; background: hsl(var(--primary)); color: #fff; font: 600 10.5px/18px system-ui; text-align: center; flex: none; }
+  .c .n.off { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+  .c .anchor { font-family: var(--mono); font-size: 11.5px; background: hsl(var(--muted)); border-radius: 4px; padding: 0 5px; }
+  .c .body { margin: 5px 0 6px; }
+  .c .reply { margin: 6px 0 0; padding: 6px 0 0 10px; border-left: 2px solid hsl(var(--border)); font-size: 13px; }
+  .c .acts { display: flex; gap: 12px; font-size: 12px; }
+  .link { background: none; border: 0; padding: 0; color: hsl(var(--link)); font-size: 12px; }
+  .secthead { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: hsl(var(--muted-foreground)); margin-top: 4px; }
+  .composer { border-top: 1px solid hsl(var(--border)); padding: 10px 14px; display: none; flex-direction: column; gap: 8px; }
+  .composer.on { display: flex; }
+  textarea { font: inherit; width: 100%; min-height: 64px; resize: vertical; border: 1px solid hsl(var(--input)); border-radius: 7px; padding: 7px 9px; background: hsl(var(--background)); color: inherit; }
+  .confirm { display: none; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid hsl(var(--status-review) / .5); background: hsl(var(--status-review) / .1); font-size: 13px; }
+  .confirm.on { display: flex; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: hsl(var(--foreground)); color: hsl(var(--background)); border-radius: 8px; padding: 8px 14px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+
+  /* list + start notice */
+  .pad { padding: 18px 20px; overflow: auto; }
+  .pad h1 { font-size: 19px; margin: 0 0 12px; font-weight: 650; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 500; color: hsl(var(--muted-foreground)); padding: 8px 12px; border-bottom: 1px solid hsl(var(--border)); }
+  td { padding: 10px 12px; border-bottom: 1px solid hsl(var(--border)); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tr.arch td { opacity: .55; }
+  .wt { padding: 12px 14px; border-bottom: 1px solid hsl(var(--border)); display: flex; flex-direction: column; gap: 8px; }
+  .wt:last-of-type { border-bottom: 0; }
+  .wt .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .notice { border: 1px solid hsl(var(--status-review) / .55); background: hsl(var(--status-review) / .09); border-radius: 8px; padding: 8px 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .barfoot { padding: 12px 14px; display: flex; align-items: center; gap: 10px; border-top: 1px solid hsl(var(--border)); }
+  .note { max-width: 720px; margin-top: 14px; font-size: 13px; color: hsl(var(--muted-foreground)); }
+
+  /* the inner mock ("Inbox row"): its own plain styles, as an agent would write them */
+  .im { font: 13.5px/1.45 system-ui, sans-serif; }
+  .im [data-mock-id] { position: relative; }
+  .im .top { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #e6e8ee; }
+  .im .top b { font-size: 15px; }
+  .im .ftabs { display: flex; gap: 4px; margin-left: auto; }
+  .im .ftabs span { padding: 3px 9px; border-radius: 6px; color: #5b6270; font-size: 12.5px; }
+  .im .ftabs span.on { background: #eef0ff; color: #3b33c9; font-weight: 600; }
+  .im .r { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #eef0f4; }
+  .im.compact .r { padding: 8px 16px; }
+  .im .av { width: 30px; height: 30px; border-radius: 50%; background: #dfe3ff; color: #3b33c9; font: 600 11.5px/30px system-ui; text-align: center; flex: none; }
+  .im .ti { font-weight: 600; } .im .me { color: #6a7180; font-size: 12.5px; }
+  .im .g { flex: 1; min-width: 0; }
+  .im .st { font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: #fff4dc; color: #8a5a00; white-space: nowrap; }
+  .im .st.done { background: #e2f6ea; color: #1c6b3f; }
+  .im .ac { border: 1px solid #d5d9e2; background: #fff; color: #171a21; border-radius: 6px; padding: 3px 10px; font-size: 12.5px; }
+  .im .fake { padding: 8px 16px; color: #8a909c; font-size: 11.5px; }
+
+  @media (max-width: 900px) {
+    .nav { display: none; }
+    .thread, .viewer { flex-direction: column; }
+    .side, .comments { width: auto; border-left: 0; border-top: 1px solid hsl(var(--border)); max-height: 46%; }
+    .hide-s { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="toolbar" aria-label="Mock controls">
+  <b>Mock</b><span>koda mocks feature</span>
+  <div class="seg" id="screens">
+    <button data-go="thread">1 Thread</button>
+    <button data-go="viewer">2 Viewer</button>
+    <button data-go="list">3 Project list</button>
+    <button data-go="start">4 Start notice</button>
+  </div>
+  <span class="sp"></span>
+  <span>All data invented</span>
+  <div class="seg"><button id="theme" aria-pressed="false">Dark</button></div>
+</div>
+
+<div class="shell">
+  <nav class="nav" aria-label="koda">
+    <div class="brand">koda</div>
+    <a href="#thread" data-nav="thread">Threads</a>
+    <a href="#thread">Board</a>
+    <a href="#list" data-nav="list" data-mock-id="nav-mocks">Mocks</a>
+    <a href="#thread">Fleet</a>
+    <a href="#thread">Approvals</a>
+  </nav>
+
+  <!-- 1. THREAD -->
+  <section class="page" id="p-thread">
+    <div class="crumbs">store-admin <span>/</span> Threads <span>/</span> <b>Redesign the inbox row</b> <span class="chip">KODA-212</span></div>
+    <div class="thread">
+      <div class="transcript">
+        <div class="msg me"><div class="who">You</div><div class="bubble">The inbox rows are hard to scan. Show me a tighter row before we write the spec.</div></div>
+        <div class="msg"><div class="who">Agent</div>
+          <div class="bubble">I read <code>InboxRow.vue</code> and the tokens in <code>globals.css</code>. Here is a first pass using the existing row parts.
+            <button class="mockcard" data-go="viewer" data-ver="1" data-mock-id="thread-mock-card">
+              <span class="thumb" aria-hidden="true"></span>
+              <span class="grow"><span class="t">Inbox row</span> <span class="chip">v1</span><br><span class="dim tiny">First pass: existing parts, same height</span></span>
+              <span class="chip">2 comments</span>
+            </button>
+          </div>
+        </div>
+        <div class="msg me"><div class="who">You · sent from the mock</div>
+          <div class="bubble">2 comments on <b>Inbox row</b> v1:
+            <ul><li><code>row</code>: too tall, we fit six on a laptop</li><li><code>row-avatar</code> "KL": drop the avatar, the title is enough</li></ul>
+          </div>
+        </div>
+        <div class="msg"><div class="who">Agent</div>
+          <div class="bubble">Both done. Rows are compact, the avatar is gone, and the state moved into a chip. I resolved the two comments.
+            <button class="mockcard" data-go="viewer" data-ver="3">
+              <span class="thumb" aria-hidden="true"></span>
+              <span class="grow"><span class="t">Inbox row</span> <span class="chip">v3</span> <span class="chip ok">v2 approved</span><br><span class="dim tiny">Compact rows, no avatar, state chip</span></span>
+              <span class="chip" id="cardOpen">2 open</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <aside class="side" aria-label="Thread panel">
+        <div class="tabs"><span>Spec</span><span class="on" data-mock-id="thread-mocks-tab">Mocks (2)</span><span>Flow</span></div>
+        <button class="mrow" data-go="viewer" data-ver="3"><b>Inbox row</b> <span class="chip">v3</span> <span class="chip ok">v2 approved</span><br><span class="dim tiny">2 open comments · changed 4 min ago</span></button>
+        <button class="mrow" data-go="viewer" data-ver="3"><b>Empty inbox</b> <span class="chip">v1</span><br><span class="dim tiny">No comments · changed 1 h ago</span></button>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 2. VIEWER -->
+  <section class="page" id="p-viewer">
+    <div class="crumbs"><a href="#thread">Redesign the inbox row</a> <span>/</span> <b>Mock</b></div>
+    <div class="vbar">
+      <h1 data-mock-id="viewer-title">Inbox row</h1>
+      <select id="ver" aria-label="Version" data-mock-id="version-switch"></select>
+      <span class="chip ok" id="apprChip" data-mock-id="approved-chip"></span>
+      <span class="sp"></span>
+      <button class="btn" id="cmode" aria-pressed="false" data-mock-id="comment-button">Comment</button>
+      <button class="btn" id="approve" data-mock-id="approve-button"></button>
+      <button class="btn primary" id="send" data-mock-id="send-button"></button>
+      <button class="btn hide-s" aria-label="More" title="Rename, archive, delete">...</button>
+    </div>
+    <div class="confirm" id="confirm" role="alertdialog" aria-label="Approve">
+      <span id="confirmText"></span><span style="flex:1"></span>
+      <button class="btn" id="confirmNo">Cancel</button><button class="btn primary" id="confirmYes">Approve</button>
+    </div>
+    <div class="viewer">
+      <div class="stage">
+        <div class="framewrap" id="framewrap">
+          <span class="framelabel" data-mock-id="frame-label">Locked frame: no network, no koda access</span>
+          <div class="frame" id="frame"></div>
+        </div>
+        <div class="widths" data-mock-id="width-presets">Width
+          <button data-w="390">390</button><button data-w="768">768</button><button data-w="1280">1280</button><button data-w="fit" aria-pressed="true">Fit</button>
+        </div>
+      </div>
+      <aside class="comments" aria-label="Comments">
+        <div class="tabs" style="display:flex;gap:16px">
+          <button id="tabOpen" aria-pressed="true"></button>
+          <button id="tabDone" aria-pressed="false"></button>
+        </div>
+        <div class="clist" id="clist"></div>
+        <div class="composer" id="composer">
+          <div class="tiny dim">New comment on <span class="c"><span class="anchor" id="compAnchor" style="font-family:var(--mono);background:hsl(var(--muted));border-radius:4px;padding:0 5px"></span></span></div>
+          <textarea id="compText" placeholder="What should change here?"></textarea>
+          <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="compCancel">Cancel</button><button class="btn primary" id="compSave">Comment</button></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 3. PROJECT LIST -->
+  <section class="page" id="p-list">
+    <div class="crumbs">store-admin <span>/</span> <b>Mocks</b></div>
+    <div class="pad">
+      <h1>Mocks</h1>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+        <button class="btn on">Active</button><button class="btn">Archived</button><button class="btn" data-mock-id="filter-open">Has open comments</button>
+      </div>
+      <div class="card" style="overflow:auto">
+        <table>
+          <thead><tr><th>Mock</th><th>Thread</th><th class="hide-s">Ticket</th><th>Version</th><th>Open</th><th class="hide-s">Changed</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><a href="#viewer"><b>Inbox row</b></a></td><td>Redesign the inbox row</td><td class="hide-s"><span class="chip">KODA-212</span></td><td><span class="chip">v3</span> <span class="chip ok">v2 approved</span></td><td>2</td><td class="hide-s dim">4 min ago</td><td><button class="btn" aria-label="Actions for Inbox row">...</button></td></tr>
+            <tr><td><a href="#viewer"><b>Empty inbox</b></a></td><td>Redesign the inbox row</td><td class="hide-s"><span class="chip">KODA-212</span></td><td><span class="chip">v1</span></td><td>0</td><td class="hide-s dim">1 h ago</td><td><button class="btn" aria-label="Actions for Empty inbox">...</button></td></tr>
+            <tr><td><a href="#viewer"><b>Dispatch form, guided</b></a></td><td>Guided dispatch</td><td class="hide-s"><span class="chip">KODA-198</span></td><td><span class="chip">v5</span> <span class="chip ok">v5 approved</span></td><td>0</td><td class="hide-s dim">2 d ago</td><td><button class="btn" aria-label="Actions for Dispatch form">...</button></td></tr>
+            <tr><td><a href="#viewer"><b>Budget alert banner</b></a></td><td>Budget incidents</td><td class="hide-s dim">none</td><td><span class="chip">v2</span></td><td>4</td><td class="hide-s dim">6 d ago</td><td><button class="btn" aria-label="Actions for Budget alert banner">...</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Row actions: rename, archive, delete. Delete is refused while the mock is the approved mock of a published, unmerged feature.</p>
+    </div>
+  </section>
+
+  <!-- 4. START NOTICE -->
+  <section class="page" id="p-start">
+    <div class="crumbs">store-admin <span>/</span> Threads <span>/</span> <b>Redesign the inbox row</b></div>
+    <div class="pad">
+      <h1>Start flow</h1>
+      <div class="card" style="max-width:760px" data-mock-id="approval-bar">
+        <div class="wt">
+          <div class="row"><b>acme/store-admin-web</b> <span class="chip mono">feat/inbox-row</span> <span class="chip">UI impact: changes</span> <span class="chip ok" data-mock-id="mock-committed-chip">mock inbox-row v2 committed</span><span style="flex:1"></span><span class="dim tiny">cap $10</span></div>
+        </div>
+        <div class="wt">
+          <div class="row"><b>acme/store-admin-portal</b> <span class="chip mono">feat/inbox-row</span> <span class="chip">UI impact: changes</span><span style="flex:1"></span><span class="dim tiny">cap $10</span></div>
+          <div class="notice" id="notice" data-mock-id="start-notice">
+            <span>This spec changes UI and has no approved mock.</span><span style="flex:1"></span>
+            <a href="#thread">Ask the agent for a mock</a>
+            <button class="btn" id="anyway" data-mock-id="start-anyway">Start anyway</button>
+          </div>
+        </div>
+        <div class="wt">
+          <div class="row"><b>acme/store-api</b> <span class="chip mono">feat/inbox-row</span> <span class="chip">UI impact: none</span><span style="flex:1"></span><span class="dim tiny">cap $10</span></div>
+        </div>
+        <div class="barfoot"><span class="dim tiny" id="startHint">One repository needs a decision before the flows start.</span><span style="flex:1"></span><button class="btn primary" id="startBtn" disabled>Start 3 flows · $30</button></div>
+      </div>
+      <p class="note">The notice appears once, inside the existing start step. "Start anyway" records on that flow that it began without a mock. A spec that says <code>UI impact: none</code> never shows it.</p>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { ver: 3, approved: 2, tab: 'open', commenting: false, pending: null, hot: null, nextId: 7 };
+
+  // Invented data. mockId is the element's data-mock-id inside the inner mock.
+  var comments = [
+    { id: 1, ver: 1, mockId: 'row', text: 'Deploy failed on runner mac-2', who: 'KL', body: 'Too tall, we fit six on a laptop.', replies: [{ who: 'Agent', body: 'Compact rows from v2 on.' }], resolved: true, sent: true },
+    { id: 2, ver: 1, mockId: 'row-avatar', text: 'KL', who: 'KL', body: 'Drop the avatar, the title is enough.', replies: [{ who: 'Agent', body: 'Removed in v3.' }], resolved: true, sent: true },
+    { id: 3, ver: 2, mockId: 'row-avatar', text: 'KL', who: 'Mei', body: 'If the avatar stays, it needs a tooltip with the full name.', replies: [], resolved: false, sent: true },
+    { id: 4, ver: 3, mockId: 'row-state', text: 'Needs you', who: 'KL', body: 'Amber reads as a warning. Use the primary colour for "Needs you".', replies: [], resolved: false, sent: false },
+    { id: 5, ver: 3, mockId: 'row-action', text: 'Open', who: 'Mei', body: 'Can this be "Decide" when the item needs a ruling?', replies: [{ who: 'KL', body: 'Agree, and keep "Open" for the rest.' }], resolved: false, sent: false },
+    { id: 6, ver: 3, mockId: null, text: '', who: 'KL', body: 'Overall direction is right.', replies: [], resolved: true, sent: false }
+  ];
+  var notes = { 1: 'First pass: existing parts, same height', 2: 'Compact rows', 3: 'Compact rows, no avatar, state chip' };
+
+  var rows = [
+    ['KL', 'Deploy failed on runner mac-2', 'store-admin · job 4182 · 6 min ago', 'Needs you', ''],
+    ['ME', 'PR #88 is ready for a ruling', 'store-admin-web · flow 31 · 20 min ago', 'Needs you', ''],
+    ['AG', 'Spec review passed with 2 minors', 'store-api · thread · 1 h ago', 'Done', 'done']
+  ];
+  function innerMock(v) {
+    var h = '<div class="im' + (v >= 2 ? ' compact' : '') + '">' +
+      '<div class="top" data-mock-id="header"><b>Inbox</b><span class="me">3 items</span>' +
+      '<div class="ftabs" data-mock-id="filter-tabs"><span class="on">Needs you</span><span>All</span><span>Done</span></div></div>';
+    rows.forEach(function (r, i) {
+      var first = i === 0;
+      h += '<div class="r"' + (first ? ' data-mock-id="row"' : '') + '>' +
+        (v <= 2 ? '<span class="av"' + (first ? ' data-mock-id="row-avatar"' : '') + '>' + r[0] + '</span>' : '') +
+        '<div class="g"><div class="ti"' + (first ? ' data-mock-id="row-title"' : '') + '>' + r[1] + '</div>' +
+        '<div class="me"' + (first ? ' data-mock-id="row-meta"' : '') + '>' + r[2] + '</div></div>' +
+        (v >= 3 ? '<span class="st ' + r[4] + '"' + (first ? ' data-mock-id="row-state"' : '') + '>' + r[3] + '</span>' : '') +
+        '<button class="ac"' + (first ? ' data-mock-id="row-action"' : '') + '>Open</button></div>';
+    });
+    return h + '<div class="fake">Sample data. Names, jobs and times are invented.</div></div>';
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function open() { return comments.filter(function (c) { return !c.resolved; }); }
+  function unsent() { return open().filter(function (c) { return !c.sent; }); }
+  function toast(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('on'); }, 2400); }
+
+  function render() {
+    var frame = $('frame');
+    frame.innerHTML = innerMock(state.ver);
+    frame.classList.toggle('commenting', state.commenting);
+
+    // version switch, chips, buttons
+    $('ver').innerHTML = [3, 2, 1].map(function (v) { return '<option value="' + v + '"' + (v === state.ver ? ' selected' : '') + '>v' + v + (v === state.approved ? ' (approved)' : '') + ' · ' + notes[v] + '</option>'; }).join('');
+    $('apprChip').textContent = state.approved ? 'v' + state.approved + ' approved' : 'not approved';
+    $('apprChip').className = 'chip ' + (state.approved ? 'ok' : '');
+    var ab = $('approve');
+    ab.textContent = state.approved === state.ver ? 'Withdraw approval' : 'Approve v' + state.ver;
+    var n = unsent().length, sb = $('send');
+    sb.textContent = n ? 'Send ' + n + ' to agent' : 'All sent';
+    sb.disabled = !n;
+    $('cmode').setAttribute('aria-pressed', state.commenting);
+    $('cmode').classList.toggle('on', state.commenting);
+    $('cmode').textContent = state.commenting ? 'Click an element...' : 'Comment';
+    $('cardOpen').textContent = open().length + ' open';
+
+    // comment list: pinned here, then not found in this version
+    var list = comments.filter(function (c) { return state.tab === 'open' ? !c.resolved : c.resolved; });
+    var here = [], away = [], num = 0;
+    list.forEach(function (c) {
+      var el = c.mockId ? frame.querySelector('[data-mock-id="' + c.mockId + '"]') : null;
+      if (el || !c.mockId) { c._n = c.mockId ? ++num : 0; c._el = el; here.push(c); } else { c._n = 0; c._el = null; away.push(c); }
+    });
+    $('tabOpen').textContent = 'Open (' + open().length + ')';
+    $('tabDone').textContent = 'Resolved (' + (comments.length - open().length) + ')';
+    $('tabOpen').setAttribute('aria-pressed', state.tab === 'open');
+    $('tabDone').setAttribute('aria-pressed', state.tab !== 'open');
+
+    function item(c) {
+      return '<div class="c' + (state.hot === c.id ? ' hot' : '') + '" data-c="' + c.id + '">' +
+        '<div class="head">' + (c.mockId ? '<span class="n' + (c._n ? '' : ' off') + '">' + (c._n || '-') + '</span>' : '') +
+        '<b style="color:hsl(var(--foreground))">' + esc(c.who) + '</b><span>v' + c.ver + '</span>' +
+        (c.mockId ? '<span class="anchor">' + esc(c.mockId) + (c.text ? ' "' + esc(c.text.slice(0, 22)) + '"' : '') + '</span>' : '<span>whole mock</span>') +
+        (c.sent ? '<span class="chip">sent</span>' : '') + '</div>' +
+        '<div class="body">' + esc(c.body) + '</div>' +
+        c.replies.map(function (r) { return '<div class="reply"><b>' + esc(r.who) + '</b> ' + esc(r.body) + '</div>'; }).join('') +
+        '<div class="acts" style="margin-top:7px"><button class="link" data-act="reply">Reply</button>' +
+        '<button class="link" data-act="toggle">' + (c.resolved ? 'Reopen' : 'Resolve') + '</button>' +
+        (c._n || !c.mockId || c.ver === state.ver ? '' : '<button class="link" data-act="goto">Open v' + c.ver + '</button>') + '</div></div>';
+    }
+    var html = here.map(item).join('');
+    if (away.length) html += '<div class="secthead">From earlier versions (' + away.length + ')</div><div class="tiny dim">The element these were pinned to is not in v' + state.ver + '.</div>' + away.map(item).join('');
+    if (!list.length) html = '<div class="dim" style="padding:18px 4px">' + (state.tab === 'open' ? 'No open comments. Turn on Comment and click any element.' : 'Nothing resolved yet.') + '</div>';
+    $('clist').innerHTML = html;
+
+    // pins: numbers only, drawn inside the frame
+    here.forEach(function (c) {
+      if (!c._el) return;
+      var p = document.createElement('button');
+      p.className = 'pin' + (state.hot === c.id ? ' hot' : ''); p.textContent = c._n;
+      p.setAttribute('aria-label', 'Comment ' + c._n); p.dataset.pin = c.id;
+      p.style.left = (c._el.offsetWidth > 300 ? '10px' : '100%'); p.style.top = '0';
+      c._el.appendChild(p);
+    });
+
+    $('composer').classList.toggle('on', !!state.pending);
+    if (state.pending) $('compAnchor').textContent = state.pending.mockId + (state.pending.text ? ' "' + state.pending.text.slice(0, 22) + '"' : '');
+  }
+
+  // frame: comment mode picks the nearest data-mock-id; otherwise the mock is used normally
+  $('frame').addEventListener('click', function (e) {
+    var pin = e.target.closest('[data-pin]');
+    if (pin) { state.hot = +pin.dataset.pin; state.commenting = false; render(); return; }
+    if (!state.commenting) return;
+    e.preventDefault();
+    var el = e.target.closest('[data-mock-id]');
+    if (!el) { toast('Click a named element'); return; }
+    var clone = el.cloneNode(true); Array.prototype.forEach.call(clone.querySelectorAll('.pin'), function (p) { p.remove(); });
+    state.pending = { mockId: el.dataset.mockId, text: clone.textContent.trim().replace(/\s+/g, ' ').slice(0, 80) };
+    state.commenting = false; state.tab = 'open'; render(); $('compText').focus();
+  });
+  $('cmode').onclick = function () { state.commenting = !state.commenting; state.pending = null; render(); };
+  $('compCancel').onclick = function () { state.pending = null; $('compText').value = ''; render(); };
+  $('compSave').onclick = function () {
+    var body = $('compText').value.trim(); if (!body) { $('compText').focus(); return; }
+    var id = state.nextId++;
+    comments.push({ id: id, ver: state.ver, mockId: state.pending.mockId, text: state.pending.text, who: 'KL', body: body, replies: [], resolved: false, sent: false });
+    state.pending = null; state.hot = id; $('compText').value = ''; render();
+  };
+  $('clist').addEventListener('click', function (e) {
+    var box = e.target.closest('[data-c]'); if (!box) return;
+    var c = comments.filter(function (x) { return x.id === +box.dataset.c; })[0];
+    var act = e.target.dataset.act;
+    if (act === 'toggle') { c.resolved = !c.resolved; }
+    else if (act === 'goto') { state.ver = c.ver; }
+    else if (act === 'reply') { c.replies.push({ who: 'KL', body: 'Noted.' }); toast('Reply added (the real one opens a text box)'); }
+    state.hot = c.id; render();
+  });
+  $('tabOpen').onclick = function () { state.tab = 'open'; render(); };
+  $('tabDone').onclick = function () { state.tab = 'done'; render(); };
+  $('ver').onchange = function () { state.ver = +this.value; state.pending = null; render(); };
+  $('send').onclick = function () { var u = unsent(); u.forEach(function (c) { c.sent = true; }); render(); toast('Sent ' + u.length + ' comments to the thread. The agent replies there.'); };
+  $('approve').onclick = function () {
+    if (state.approved === state.ver) { state.approved = 0; render(); toast('Approval withdrawn'); return; }
+    var n = open().length;
+    $('confirmText').textContent = 'Approve v' + state.ver + ' as the version development follows?' + (n ? ' ' + n + ' comments are still open.' : '');
+    $('confirm').classList.add('on');
+  };
+  $('confirmNo').onclick = function () { $('confirm').classList.remove('on'); };
+  $('confirmYes').onclick = function () { state.approved = state.ver; $('confirm').classList.remove('on'); render(); toast('v' + state.ver + ' approved'); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (b) {
+    b.onclick = function () {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (x) { x.setAttribute('aria-pressed', x === b); });
+      $('framewrap').style.maxWidth = b.dataset.w === 'fit' ? '100%' : b.dataset.w + 'px';
+    };
+  });
+
+  // start notice
+  $('anyway').onclick = function () {
+    $('notice').innerHTML = '<span>Starting without a mock. This is recorded on the flow.</span>';
+    $('startBtn').disabled = false; $('startHint').textContent = 'Ready.';
+  };
+  $('startBtn').onclick = function () { toast('3 flows started'); };
+
+  // screens (plain #name routing) and theme
+  var screens = ['thread', 'viewer', 'list', 'start'];
+  function show() {
+    var name = location.hash.replace('#', ''); if (screens.indexOf(name) < 0) name = 'viewer';
+    screens.forEach(function (s) { $('p-' + s).classList.toggle('on', s === name); });
+    Array.prototype.forEach.call(document.querySelectorAll('#screens button'), function (b) { b.setAttribute('aria-pressed', b.dataset.go === name); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (a) { a.classList.toggle('on', a.dataset.nav === name || (a.dataset.nav === 'thread' && (name === 'viewer' || name === 'start'))); });
+    render();
+  }
+  document.addEventListener('click', function (e) {
+    var go = e.target.closest('[data-go]'); if (!go) return;
+    if (go.dataset.ver) state.ver = +go.dataset.ver;
+    if (location.hash === '#' + go.dataset.go) show(); else location.hash = go.dataset.go;
+  });
+  addEventListener('hashchange', show);
+  $('theme').onclick = function () { var d = document.documentElement.classList.toggle('dark'); this.setAttribute('aria-pressed', d); this.textContent = d ? 'Light' : 'Dark'; };
+  show();
+})();
+</script>
+</body>
+</html>

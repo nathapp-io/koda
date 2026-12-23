@@ -8,15 +8,18 @@ import type { DiffLine } from '~/lib/nax-config-diff'
 import type { AskTarget, SpecPanelTab } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import { flowStatusShortKey } from '~/lib/thread-flow-status'
+import FleetThreadsThreadMocksList from '~/components/fleet/threads/ThreadMocksList.vue'
+import type { MockDto } from '~/lib/mock-types'
 import type { FlowStatusKind } from '~/lib/thread-flow-status'
 
 /**
  * thread-spec-panel-flow US-009: the read-only spec panel of a thread.
  *
  * One worktree's draft is shown at a time (a switcher when the thread has two or more with a stored draft) through
- * four tabs: the draft as markdown (`renderThreadMarkdown`, the same sanitizer the assistant transcript uses, so
+ * five tabs: the draft as markdown (`renderThreadMarkdown`, the same sanitizer the assistant transcript uses, so
  * agent-steered text can never make the browser fetch a URL), its raw source, the line diff against the published
- * spec, and the thread's flows. The draft's `## Open Questions` sits in an amber block above the tabs, whatever tab
+ * spec, the thread's mocks, and the thread's flows. A thread with mocks and no spec worktree opens on Mocks and is
+ * titled after them. The draft's `## Open Questions` sits in an amber block above the tabs, whatever tab
  * is open, and the Ask buttons quote a heading or an acceptance-criterion line into the composer — the page wires
  * that (`US-010`); here it is only emitted.
  *
@@ -29,7 +32,7 @@ import type { FlowStatusKind } from '~/lib/thread-flow-status'
  * open); the panel reports changes to them so the page can keep them. Both are optional: alone, the panel keeps its
  * own state.
  */
-const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null } }>(), { collapsible: false, collapsed: false, flowAllRepos: false })
+const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null }; mocks?: MockDto[] }>(), { collapsible: false, collapsed: false, flowAllRepos: false, mocks: () => [] })
 const emit = defineEmits<{
   (event: 'ask', quote: string): void
   (event: 'update:repoId', repoId: string | null): void
@@ -60,8 +63,11 @@ watch(identity, () => {
   if (worktree !== null) void select(worktree)
 }, { immediate: true })
 
-// The local name differs from the `tab` prop, which is only the initial value.
-const activeTab = ref<SpecPanelTab>(props.tab ?? 'spec')
+const mocksOnly = computed(() => worktrees.value.length === 0 && props.mocks.length > 0)
+const titleKey = computed(() => (mocksOnly.value ? 'fleet.mocks.tab' : 'fleet.threads.specPanel.title'))
+
+// The local name differs from the `tab` prop, which is only the initial value. Without one, nobody has chosen yet.
+const activeTab = ref<SpecPanelTab>(props.tab ?? (mocksOnly.value ? 'mocks' : 'spec'))
 watch(activeTab, (value) => { emit('update:tab', value) })
 watch(() => props.tab, (value) => { if (value !== undefined && value !== activeTab.value) activeTab.value = value })
 type FocusTarget = 'header' | 'rail'
@@ -110,6 +116,11 @@ const DIFF_CLASSES: Readonly<Record<DiffLine['kind'], string>> = {
 const displayText = (target: AskTarget): string =>
   target.kind === 'heading' ? target.text.replace(/^#{1,6}\s+/, '') : target.text
 
+const tabLabel = (name: SpecPanelTab): string => {
+  if (name !== 'mocks') return t(`fleet.threads.specPanel.tab.${name}`)
+  return props.mocks.length === 0 ? t('fleet.mocks.tab') : t('fleet.mocks.tabCount', { count: props.mocks.length })
+}
+
 function chooseWorktree(repoId: string): void {
   selectedRepoId.value = repoId
 }
@@ -117,14 +128,14 @@ function chooseWorktree(repoId: string): void {
 
 <template>
   <aside
-    v-if="worktrees.length > 0"
+    v-if="worktrees.length > 0 || mocks.length > 0"
     :class="['flex min-w-0 flex-col', collapsed && collapsible ? 'w-24 items-center gap-1' : 'gap-3']"
-    :aria-label="t('fleet.threads.specPanel.title')"
+    :aria-label="t(titleKey)"
     data-testid="thread-spec-panel"
   >
     <header v-show="!collapsible || !collapsed" class="flex flex-wrap items-center gap-2">
       <Button v-if="collapsible" ref="toggleButton" type="button" variant="outline" size="sm" data-testid="thread-panel-toggle" :aria-expanded="!collapsed" @click="togglePanel">{{ t(collapsed ? 'fleet.threads.panel.expand' : 'fleet.threads.panel.collapse') }}</Button>
-      <h2 class="text-sm font-medium">{{ t('fleet.threads.specPanel.title') }}</h2>
+      <h2 class="text-sm font-medium">{{ t(titleKey) }}</h2>
       <FleetNativeSelect
         v-if="worktrees.length > 1"
         class="max-w-48"
@@ -177,11 +188,11 @@ function chooseWorktree(repoId: string): void {
         :data-testid="`spec-tab-${name}`"
         @click="activeTab = name"
       >
-        {{ t(`fleet.threads.specPanel.tab.${name}`) }}
+        {{ tabLabel(name) }}
       </Button>
     </div>
 
-    <p v-if="failed && activeTab !== 'flow'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
+    <p v-if="failed && activeTab !== 'flow' && activeTab !== 'mocks'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
       {{ t('fleet.threads.specPanel.loadFailed') }}
     </p>
 
@@ -237,6 +248,10 @@ function chooseWorktree(repoId: string): void {
       <p v-if="diff?.approximate" class="text-xs text-muted-foreground" data-testid="spec-diff-approximate">
         {{ t('fleet.threads.specPanel.approximate') }}
       </p>
+    </div>
+
+    <div v-else-if="activeTab === 'mocks'" role="tabpanel" class="min-w-0" data-testid="spec-pane-mocks">
+      <FleetThreadsThreadMocksList :slug="props.slug" :mocks="props.mocks" />
     </div>
 
     <div v-else role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-flow">

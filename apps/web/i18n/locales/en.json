@@ -1726,6 +1726,23 @@
     }
   },
   "fleet": {
+    "mocks": {
+      "tab": "Mocks",
+      "tabCount": "Mocks ({count})",
+      "empty": "No mocks yet. Ask the agent to show you.",
+      "card": "Mock: {title}, v{version}",
+      "expiredShort": "removed",
+      "expired": "This version was removed to save space.",
+      "notFound": "This mock does not exist, or you cannot open it.",
+      "error": "The mock could not be loaded.",
+      "frameLabel": "Locked frame: cannot reach koda or load outside content",
+      "frameWarning": "A mock is written by an agent. Do not type real passwords or secrets into it.",
+      "backToThread": "Back to the thread",
+      "width": "Width",
+      "fit": "Fit",
+      "version": "Version",
+      "newVersion": "v{n} is ready"
+    },
     "flows": {
       "stopReason": {
         "step_failed": "Step failed",

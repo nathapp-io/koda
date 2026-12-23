@@ -3,11 +3,18 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { SkipThrottle } from '@nathapp/nestjs-throttler';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import { RunnerRoute } from '../../auth/guards/runner-route.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { Requires } from '../../permissions/requires.decorator';
 import type { RunnerPrincipal } from '../../auth/principal/koda-principal.types';
 import { RunnerToolService } from './runner-tool.service';
+
+/**
+ * mocks-core: `koda_publish_mock` sends a whole document of up to 512 KiB, which JSON escaping can expand six times
+ * (a control character becomes `\u00XX`), past the 1 MiB every other route accepts.
+ */
+const TOOL_CALL_BODY_LIMIT_BYTES = 4_194_304;
 
 /**
  * Fleet S5b US-005 (1b-R1): the runner's job-scoped koda tool route, the shape of every other runner job route
@@ -25,6 +32,7 @@ export class RunnerToolController {
 
   @Post(':jobId/tools/:name')
   @HttpCode(200)
+  @RouteConfig({ bodyLimit: TOOL_CALL_BODY_LIMIT_BYTES })
   @ApiOperation({ summary: 'Run one koda tool for the thread of the held job at its lease (S5b §1b)' })
   @ApiResponse({ status: 200, description: '{ content, isError } — a tool-level refusal is isError: true, not an HTTP error' })
   @ApiResponse({ status: 400, description: 'Invalid leaseEpoch or malformed body' })
