@@ -1,0 +1,135 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '@nathapp/nestjs-prisma';
+import type { Mock as MockRow, MockVersion as MockVersionRow, PrismaClient } from '../../generated/prisma/client';
+import type {
+  MockRecord,
+  MockRepository,
+  MockVersionRecord,
+  MockWithVersions,
+  NewMock,
+  NewMockVersion,
+  StoredMockCall,
+} from './mock.repository';
+
+const NEWEST_FIRST = { versions: { orderBy: { version: 'desc' as const } } };
+
+/** The `Mock` and `MockVersion` tables. Every statement joins the caller's `txManager.run` transaction. */
+@Injectable()
+export class PrismaMockRepository implements MockRepository {
+  constructor(private readonly prisma: PrismaService<PrismaClient>) {}
+
+  /** Transaction-scoped inside txManager.run (nestjs-prisma ALS proxy). */
+  private get db() {
+    return this.prisma.client;
+  }
+
+  async findThread(projectId: string, threadId: string): Promise<{ ticketId: string | null } | null> {
+    return this.db.chatThread.findFirst({ where: { id: threadId, projectId }, select: { ticketId: true } });
+  }
+
+  async countActive(threadId: string): Promise<number> {
+    return this.db.mock.count({ where: { threadId, status: 'ACTIVE' } });
+  }
+
+  async findSlugs(threadId: string, prefix: string): Promise<string[]> {
+    const rows = await this.db.mock.findMany({ where: { threadId, slug: { startsWith: prefix } }, select: { slug: true } });
+    return rows.map((row) => row.slug);
+  }
+
+  async create(row: NewMock): Promise<MockRecord> {
+    return toMock(await this.db.mock.create({ data: { ...row } }));
+  }
+
+  async findById(mockId: string): Promise<MockRecord | null> {
+    const row = await this.db.mock.findUnique({ where: { id: mockId } });
+    return row === null ? null : toMock(row);
+  }
+
+  async lockById(mockId: string): Promise<MockRecord | null> {
+    await this.db.$queryRaw`SELECT "id" FROM "Mock" WHERE "id" = ${mockId} FOR UPDATE`;
+    // Read after the lock is granted, so it sees what the previous holder committed.
+    return this.findById(mockId);
+  }
+
+  async addVersion(row: NewMockVersion): Promise<void> {
+    await this.db.mockVersion.create({ data: { ...row } });
+  }
+
+  async setLatestVersion(mockId: string, version: number): Promise<void> {
+    await this.db.mock.update({ where: { id: mockId }, data: { latestVersion: version } });
+  }
+
+  async findReplay(jobId: string, toolCallId: string): Promise<StoredMockCall | null> {
+    const row = await this.db.mockVersion.findUnique({
+      where: { jobId_toolCallId: { jobId, toolCallId } },
+      include: { mock: { select: { slug: true } } },
+    });
+    return row === null ? null : { mockId: row.mockId, slug: row.mock.slug, version: row.version, bytes: row.bytes };
+  }
+
+  async findVersion(mockId: string, version: number): Promise<MockVersionRecord | null> {
+    const row = await this.db.mockVersion.findUnique({ where: { mockId_version: { mockId, version } } });
+    return row === null ? null : toVersion(row);
+  }
+
+  async findWithVersions(mockId: string): Promise<MockWithVersions | null> {
+    const row = await this.db.mock.findUnique({ where: { id: mockId }, include: NEWEST_FIRST });
+    return row === null ? null : { ...toMock(row), versions: row.versions.map(toVersion) };
+  }
+
+  async listByThread(projectId: string, threadId: string): Promise<MockWithVersions[]> {
+    const rows = await this.db.mock.findMany({
+      where: { projectId, threadId },
+      include: NEWEST_FIRST,
+      orderBy: { updatedAt: 'desc' },
+    });
+    return rows.map((row) => ({ ...toMock(row), versions: row.versions.map(toVersion) }));
+  }
+
+  async findPrunable(mockId: string, keep: number): Promise<MockVersionRecord[]> {
+    const rows = await this.db.mockVersion.findMany({
+      where: { mockId, expiredAt: null },
+      orderBy: { version: 'desc' },
+      skip: keep,
+    });
+    return rows.map(toVersion);
+  }
+
+  async markExpired(versionId: string, at: Date): Promise<void> {
+    await this.db.mockVersion.updateMany({ where: { id: versionId }, data: { expiredAt: at } });
+  }
+}
+
+function toMock(row: MockRow): MockRecord {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    threadId: row.threadId,
+    ticketId: row.ticketId,
+    title: row.title,
+    slug: row.slug,
+    createdByType: row.createdByType,
+    createdById: row.createdById,
+    status: row.status,
+    latestVersion: row.latestVersion,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toVersion(row: MockVersionRow): MockVersionRecord {
+  return {
+    id: row.id,
+    mockId: row.mockId,
+    version: row.version,
+    storageKey: row.storageKey,
+    bytes: row.bytes,
+    sha256: row.sha256,
+    note: row.note,
+    jobId: row.jobId,
+    toolCallId: row.toolCallId,
+    createdByType: row.createdByType,
+    createdById: row.createdById,
+    createdAt: row.createdAt,
+    expiredAt: row.expiredAt,
+  };
+}
