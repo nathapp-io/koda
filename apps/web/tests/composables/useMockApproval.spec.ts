@@ -142,3 +142,49 @@ describe('useMockRights: approve and manage', () => {
     expect(get).not.toHaveBeenCalled()
   })
 })
+
+describe('useMockRights: the live worktrees', () => {
+  const worktree = (repoId: string, repo: string | null, removedAt: string | null = null) => ({ repoId, repo, removedAt })
+  const thread = {
+    createdById: 'u2',
+    worktrees: [worktree('r1', 'acme/api'), worktree('r2', 'acme/old', '2026-12-01T00:00:00.000Z'), worktree('r3', null)],
+  }
+  const LIVE = [{ repoId: 'r1', name: 'acme/api' }, { repoId: 'r3', name: 'r3' }]
+
+  async function read(keys: string[], targeted: boolean | undefined, answer: () => Promise<unknown> = async () => thread) {
+    const get = jest.fn(async (_path: string): Promise<unknown> => answer())
+    const module = loadSourceModule(rightsFile, {
+      useApi: () => ({ $api: { get } }),
+      useAuth: () => ({ user: ref({ id: 'u1' }) }),
+      useProjectPermissions: () => ({ permissions: ref(permissionSet(keys)) }),
+    })
+    const make = module.useMockRights as (slug: string, threadId: unknown, targeted?: unknown) => MockRights
+    let result: MockRights | undefined
+    const app = mountSetup(() => { result = make('acme', ref('th1'), targeted === undefined ? undefined : ref(targeted)) })
+    await flush()
+    app.unmount()
+    if (!result) throw new Error('not mounted')
+    return { repos: result.liveRepos.value, get }
+  }
+
+  test.each([
+    ['a manager on any thread', ['mock.manage'], false],
+    ['a reader of an aimed mock', ['mock.read'], true],
+    ['an own-row holder', ['mock.manage.own'], false],
+  ])('lists them for %s with one thread read', async (_name, keys, targeted) => {
+    const { repos, get } = await read(keys, targeted)
+    expect(repos).toEqual(LIVE)
+    expect(get.mock.calls).toEqual([['/projects/acme/threads/th1']])
+  })
+
+  test('reads nothing for a reader of a mock on the default', async () => {
+    const { repos, get } = await read(['mock.read'], false)
+    expect(repos).toEqual([])
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  test('lists none when the thread cannot be read', async () => {
+    const { repos } = await read(['mock.manage'], false, async () => { throw new Error('Forbidden') })
+    expect(repos).toEqual([])
+  })
+})

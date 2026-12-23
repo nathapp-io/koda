@@ -25,7 +25,13 @@ const { mock, version, html, state, newVersion, selectVersion, refresh } = useMo
 })
 const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
-const { userId, canComment, canSend, canApprove, canManage } = useMockRights(slug, threadId)
+const targeted = computed(() => (mock.value?.targetRepoIds.length ?? 0) > 0)
+const { userId, canComment, canSend, canApprove, canManage, liveRepos } = useMockRights(slug, threadId, targeted)
+/** The live repositories the mock is aimed at, by name; empty on the default. */
+const targetNames = computed(() => liveRepos.value
+  .filter(repo => mock.value?.targetRepoIds.includes(repo.repoId))
+  .map(repo => repo.name)
+  .join(', '))
 const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review
 
 onMounted(() => { void store.load() })
@@ -127,10 +133,14 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
               :mock="mock"
               :can-manage="canManage"
               :comment-count="commentCount"
+              :repos="liveRepos"
               :reload="refresh"
             />
           </div>
         </div>
+        <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">
+          {{ t('fleet.mocks.targets.publishedTo', { names: targetNames }) }}
+        </p>
         <p v-if="archived" data-testid="mock-archived" class="rounded-md border border-border bg-muted p-3 text-sm">
           {{ t('fleet.mocks.manage.archivedBanner') }}
         </p>

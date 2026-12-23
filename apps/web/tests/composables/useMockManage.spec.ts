@@ -14,11 +14,12 @@ const flush = async (): Promise<void> => {
 function setup() {
   const patch = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const post = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
+  const put = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const remove = jest.fn(async (_path: string): Promise<unknown> => undefined)
   const reload = jest.fn(async (): Promise<void> => undefined)
-  const module = loadSourceModule(file, { useApi: () => ({ $api: { patch, post, delete: remove } }) })
+  const module = loadSourceModule(file, { useApi: () => ({ $api: { patch, post, put, delete: remove } }) })
   const make = module.useMockManage as (slug: string, mockId: string, reload: () => unknown) => MockManage
-  return { manage: make('acme', 'm1', reload), patch, post, remove, reload }
+  return { manage: make('acme', 'm1', reload), patch, post, put, remove, reload }
 }
 
 describe('useMockManage', () => {
@@ -33,6 +34,13 @@ describe('useMockManage', () => {
     const { manage, post, reload } = setup()
     await expect(manage[action]()).resolves.toBe(true)
     expect(post).toHaveBeenCalledWith(`${PATH}/${action}`, {})
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([[['r2', 'r1']], [[]]])('sets the target repositories %j and reloads', async (repoIds) => {
+    const { manage, put, reload } = setup()
+    await expect(manage.setTargets(repoIds)).resolves.toBe(true)
+    expect(put).toHaveBeenCalledWith(`${PATH}/targets`, { repoIds })
     expect(reload).toHaveBeenCalledTimes(1)
   })
 

@@ -1,5 +1,5 @@
 /**
- * Renaming, archiving, restoring and deleting a mock. Nothing is changed locally: a change is followed by a fresh
+ * Renaming, aiming, archiving, restoring and deleting a mock. Nothing is changed locally: a change is followed by a fresh
  * read, except a delete, after which there is nothing left to read.
  */
 import { ref, type Ref } from 'vue'
@@ -12,6 +12,8 @@ export interface MockManage {
   error: Ref<string | null>
   /** Each resolves true when the change ran; false when it was refused or another one was under way. */
   rename: (title: string) => Promise<boolean>
+  /** An empty list puts the mock back on the default. */
+  setTargets: (repoIds: string[]) => Promise<boolean>
   archive: () => Promise<boolean>
   restore: () => Promise<boolean>
   remove: () => Promise<boolean>
@@ -46,6 +48,7 @@ export function useMockManage(slug: string, mockId: string, reload: () => unknow
     busy,
     error,
     rename: title => change(() => $api.patch(path, { title })),
+    setTargets: repoIds => change(() => $api.put(`${path}/targets`, { repoIds })),
     archive: () => change(() => $api.post(`${path}/archive`, {})),
     restore: () => change(() => $api.post(`${path}/restore`, {})),
     remove: () => change(() => $api.delete(path), () => undefined),

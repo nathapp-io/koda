@@ -26,30 +26,32 @@ interface Setup {
   canManage?: boolean
   commentCount?: number | null
   agree?: boolean
+  repos?: { repoId: string; name: string }[]
 }
 
 function mountMenu(setup: Setup = {}) {
   const patch = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const post = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const remove = jest.fn(async (_path: string): Promise<unknown> => undefined)
+  const put = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const reload = jest.fn(async (): Promise<void> => undefined)
   const confirm = jest.fn(async (_options: { title: string; body?: string }) => setup.agree ?? true)
   const navigateTo = jest.fn(async (_to: string) => undefined)
   const app = mountSfc(menuFile, {
     props: {
       slug: 'web', mock: setup.mock ?? mockDto(), canManage: setup.canManage ?? true,
-      commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload,
+      commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload, repos: setup.repos ?? [],
     },
     components: uiStubs,
     globals: {
       useI18n: enI18n,
-      useApi: () => ({ $api: { patch, post, delete: remove } }),
+      useApi: () => ({ $api: { patch, post, put, delete: remove } }),
       useConfirm: () => ({ confirm }),
       navigateTo,
     },
   })
   mounted = app
-  return { app, patch, post, remove, reload, confirm, navigateTo }
+  return { app, patch, post, put, remove, reload, confirm, navigateTo }
 }
 
 const maybe = (app: Mounted, id: string): FakeNode | undefined => app.one(`[data-testid="${id}"]`)
@@ -275,6 +277,150 @@ describe('MockManageMenu', () => {
     await select(app, 'mock-delete')
 
     expect(confirm.mock.calls[0]?.[0].body).toContain(`"${HOSTILE}"`)
+    expect(app.find('img')).toHaveLength(0)
+  })
+})
+
+describe('MockManageMenu: target repositories', () => {
+  const API = { repoId: 'r1', name: 'acme/api' }
+  const WEB = { repoId: 'r2', name: 'acme/web' }
+  const repos = [API, WEB]
+  const EXPLAIN = 'With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so.'
+  const REMOVAL = "A repository that no longer gets this mock has its file removed at that repository's next publish."
+  const GONE = 'The repositories this mock was aimed at are no longer open in the thread.'
+
+  const isChecked = (app: Mounted, id: string): unknown => byTestId(app, id).props.checked
+  const toggle = async (app: Mounted, repoId: string, checked: boolean): Promise<void> => {
+    (byTestId(app, `mock-target-${repoId}`).props.onChange as (event: unknown) => void)({ target: { checked } })
+    await flush()
+  }
+  const save = async (app: Mounted): Promise<void> => {
+    (byTestId(app, 'mock-targets-form').props.onSubmit as (event: unknown) => void)({ preventDefault: () => undefined })
+    await flush()
+  }
+  const state = (app: Mounted): unknown[] =>
+    ['mock-targets-default', 'mock-target-r1', 'mock-target-r2'].map(id => isChecked(app, id))
+
+  test.each([
+    ['one live worktree', { repos: [API] }],
+    ['no live worktree', { repos: [] }],
+    ['a viewer who may not manage', { repos, canManage: false }],
+    ['an archived mock', { repos, mock: mockDto({ status: 'ARCHIVED' }) }],
+  ])('is not offered with %s', (_name, setup: Setup) => {
+    const { app } = mountMenu(setup)
+    expect(maybe(app, 'mock-targets')).toBeUndefined()
+  })
+
+  test('waits for the menu to close before it opens the dialog', async () => {
+    const { app } = mountMenu({ repos })
+    await choose(app, 'mock-targets')
+    expect(maybe(app, 'mock-targets-form')).toBeUndefined()
+
+    expect(await closeMenu(app)).toBe(true)
+    expect(maybe(app, 'mock-targets-form')).toBeDefined()
+  })
+
+  test('starts on the default for a mock that was not aimed, and explains it', async () => {
+    const { app } = mountMenu({ repos })
+    await select(app, 'mock-targets')
+
+    expect(state(app)).toEqual([true, false, false])
+    const text = app.textOf(byTestId(app, 'mock-targets-form'))
+    for (const line of ['Default: every repository whose spec changes UI', 'acme/api', 'acme/web', EXPLAIN, REMOVAL]) {
+      expect(text).toContain(line)
+    }
+    expect(text).not.toContain(GONE)
+  })
+
+  test('starts with the stored repositories that are still live and saves only those', async () => {
+    const { app, put } = mountMenu({ repos, mock: mockDto({ targetRepoIds: ['gone', 'r2'] }) })
+    await select(app, 'mock-targets')
+    expect(state(app)).toEqual([false, false, true])
+    expect(app.text()).not.toContain(GONE)
+
+    await save(app)
+
+    expect(put).toHaveBeenCalledWith(`${PATH}/targets`, { repoIds: ['r2'] })
+  })
+
+  test('says so when none of the stored repositories is still open, and saves the default', async () => {
+    const { app, put } = mountMenu({ repos, mock: mockDto({ targetRepoIds: ['gone'] }) })
+    await select(app, 'mock-targets')
+    expect(state(app)).toEqual([true, false, false])
+    expect(app.textOf(byTestId(app, 'mock-targets-gone'))).toBe(GONE)
+
+    await save(app)
+
+    expect(put).toHaveBeenCalledWith(`${PATH}/targets`, { repoIds: [] })
+  })
+
+  test('sends the chosen ids in the thread order, reloads, closes and returns focus', async () => {
+    const { app, put, reload } = mountMenu({ repos })
+    await select(app, 'mock-targets')
+    const focused = watchFocus(app)
+    await toggle(app, 'r2', true)
+    await toggle(app, 'r1', true)
+    expect(state(app)).toEqual([false, true, true])
+
+    await save(app)
+
+    expect(put).toHaveBeenCalledWith(`${PATH}/targets`, { repoIds: ['r1', 'r2'] })
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(maybe(app, 'mock-targets-form')).toBeUndefined()
+    expect(focused).toEqual([false])
+  })
+
+  test('goes back to the default when it is chosen or the last repository is unchecked', async () => {
+    const { app } = mountMenu({ repos, mock: mockDto({ targetRepoIds: ['r1'] }) })
+    await select(app, 'mock-targets')
+    await toggle(app, 'r1', false)
+    expect(state(app)).toEqual([true, false, false])
+
+    await toggle(app, 'r2', true)
+    ;(byTestId(app, 'mock-targets-default').props.onChange as () => void)()
+    await flush()
+    expect(state(app)).toEqual([true, false, false])
+  })
+
+  test('shows a refusal inside the dialog and keeps the choice', async () => {
+    const { app, put, reload } = mountMenu({ repos })
+    put.mockRejectedValueOnce(new Error('A target must be a repository this thread is working in'))
+    await select(app, 'mock-targets')
+    await toggle(app, 'r1', true)
+
+    await save(app)
+
+    const error = byTestId(app, 'mock-targets-error')
+    expect(app.textOf(error)).toBe('A target must be a repository this thread is working in')
+    expect(error.props.role).toBe('alert')
+    expect(state(app)).toEqual([false, true, false])
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(maybe(app, 'mock-manage-error')).toBeUndefined()
+  })
+
+  test('cancels without saving, returns focus and opens again from the stored choice', async () => {
+    const { app, put } = mountMenu({ repos })
+    put.mockRejectedValueOnce(new Error('no'))
+    await select(app, 'mock-targets')
+    await toggle(app, 'r1', true)
+    await save(app)
+    const focused = watchFocus(app)
+    ;(byTestId(app, 'mock-targets-cancel').props.onClick as () => void)()
+    await flush()
+    expect(maybe(app, 'mock-targets-form')).toBeUndefined()
+    expect(focused).toEqual([false])
+    expect(maybe(app, 'mock-manage-error')).toBeUndefined()
+
+    await select(app, 'mock-targets')
+    expect(state(app)).toEqual([true, false, false])
+    expect(maybe(app, 'mock-targets-error')).toBeUndefined()
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
+  test('takes a repository name as text', async () => {
+    const { app } = mountMenu({ repos: [{ repoId: 'r1', name: HOSTILE }, WEB] })
+    await select(app, 'mock-targets')
+    expect(app.textOf(byTestId(app, 'mock-targets-form'))).toContain(HOSTILE)
     expect(app.find('img')).toHaveLength(0)
   })
 })
