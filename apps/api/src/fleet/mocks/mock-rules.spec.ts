@@ -103,6 +103,13 @@ describe('cleanMockTitle', () => {
     }
   });
 
+  it('refuses a title of joiners and variation selectors alone, which shows as blank', () => {
+    for (const raw of ['\u200c', '\u200d', '\ufe0e', '\ufe0f', '\u200c\u200d\ufe0e\ufe0f', '\u200d \u200d']) {
+      expect(cleanMockTitle(raw)).toEqual({ ok: false });
+    }
+    expect(cleanMockTitle('a\u200db')).toEqual({ ok: true, title: 'a\u200db' });
+  });
+
   it('accepts exactly 120 characters', () => {
     expect(cleanMockTitle('a'.repeat(120))).toEqual({ ok: true, title: 'a'.repeat(120) });
   });

@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ForbiddenAppException } from '@nathapp/nestjs-common';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ThreadEventBus } from '../../live/thread-event-bus';
-import { AfterCommitService } from '../../permissions/after-commit.service';
+import { AfterCommitService, type AfterCommitTask } from '../../permissions/after-commit.service';
+import { ARTIFACT_STORE, type ArtifactStore } from '../artifacts/artifact-store';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import { ownsMockThread } from './mock-owner';
+import { MOCK_LIMITS, cleanMockTitle } from './mock-rules';
 import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
 import type { Actor } from './mocks.service';
@@ -16,24 +19,38 @@ interface Outcome {
   summary: string | null;
 }
 
+/** The key a change is audited under, and whether it applies to an archived mock. */
+interface ChangeRule {
+  key: 'mock.approve' | 'mock.manage';
+  onArchived: 'refuse' | 'apply';
+}
+
+const APPROVAL: ChangeRule = { key: 'mock.approve', onArchived: 'refuse' };
+const EDIT: ChangeRule = { key: 'mock.manage', onArchived: 'refuse' };
+const LIFECYCLE: ChangeRule = { key: 'mock.manage', onArchived: 'apply' };
+
 /**
  * The changes a person or an agent makes to a stored mock. Each runs in one transaction that takes the mock's row
- * lock first, which pruning takes too, so a version cannot expire between being checked and being approved.
+ * lock first, which pruning and publishing take too, so a version cannot expire between being checked and being
+ * approved, and none can be added to a mock while it is deleted.
  *
  * `canAny` says the caller holds the any-row key; without it only the creator of the mock's thread may change it.
  */
 @Injectable()
 export class MockManageService {
+  private readonly logger = new Logger(MockManageService.name);
+
   constructor(
     @Inject(MOCK_REPOSITORY) private readonly mocks: MockRepository,
     @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
     private readonly threadEvents: ThreadEventBus,
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'get'>,
     private readonly afterCommit: AfterCommitService,
+    @Inject(ARTIFACT_STORE) private readonly store: Pick<ArtifactStore, 'delete'>,
   ) {}
 
   async approve(actor: Actor, projectId: string, mockId: string, version: number, canAny: boolean): Promise<void> {
-    await this.change(actor, projectId, mockId, canAny, async (mock) => {
+    await this.change(APPROVAL, actor, projectId, mockId, canAny, async (mock) => {
       await this.assertApprovable(mockId, version);
       if (mock.approvedVersion === version) return null;
       await this.mocks.setApproval(mockId, { version, byType: actor.type, byId: actor.id, at: new Date() });
@@ -49,7 +66,7 @@ export class MockManageService {
     canAny: boolean,
     expectedVersion?: number,
   ): Promise<void> {
-    await this.change(actor, projectId, mockId, canAny, async (mock) => {
+    await this.change(APPROVAL, actor, projectId, mockId, canAny, async (mock) => {
       const version = withdrawableVersion(mock, expectedVersion);
       await this.mocks.setApproval(mockId, null);
       return `withdrew approval of ${mock.slug} v${version}`;
@@ -61,17 +78,66 @@ export class MockManageService {
    * change that cannot run. `approve` checks again when it runs.
    */
   async assertCanApprove(actor: Actor, projectId: string, mockId: string, version: number, canAny: boolean): Promise<void> {
-    await this.writable(actor, projectId, await this.mocks.findById(mockId), canAny);
+    const mock = await this.accessible(actor, projectId, await this.mocks.findById(mockId), canAny);
+    assertNotArchived(mock);
     await this.assertApprovable(mockId, version);
   }
 
   /** As `assertCanApprove`, for `withdrawApproval`; answers the approved version the caller is withdrawing. */
   async assertCanWithdraw(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<number> {
-    return withdrawableVersion(await this.writable(actor, projectId, await this.mocks.findById(mockId), canAny));
+    const mock = await this.accessible(actor, projectId, await this.mocks.findById(mockId), canAny);
+    assertNotArchived(mock);
+    return withdrawableVersion(mock);
   }
 
-  /** Runs `apply` on the locked, writable mock; it answers the audit summary, or null when it changed nothing. */
+  /** The slug stays, so links and file names made from it still hold. */
+  async rename(actor: Actor, projectId: string, mockId: string, rawTitle: string, canAny: boolean): Promise<void> {
+    await this.change(EDIT, actor, projectId, mockId, canAny, async (mock) => {
+      const cleaned = cleanMockTitle(rawTitle);
+      if (cleaned.ok === false) throw new MockException(400, 'mocks.titleInvalid');
+      await this.mocks.setTitle(mockId, cleaned.title);
+      return `renamed ${mock.slug}`;
+    });
+  }
+
+  async archive(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
+    await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
+      if (mock.status === 'ARCHIVED') return null;
+      await this.mocks.setStatus(mockId, 'ARCHIVED');
+      return `archived ${mock.slug}`;
+    });
+  }
+
+  async restore(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
+    await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
+      if (mock.status === 'ACTIVE') return null;
+      if ((await this.mocks.countActive(mock.threadId)) >= MOCK_LIMITS.activePerThread) {
+        throw new MockException(409, 'mocks.tooMany');
+      }
+      await this.mocks.setStatus(mockId, 'ACTIVE');
+      return `restored ${mock.slug}`;
+    });
+  }
+
+  /**
+   * Deletes the rows in the audited transaction, then the stored documents once it has committed: bytes go only when
+   * no row can name them again. An object left behind is logged, not an error of the delete.
+   */
+  async remove(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
+    let keys: readonly string[] = [];
+    await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
+      // Read under the lock and before the cascade takes the rows that name them.
+      keys = await this.mocks.findStorageKeys(mockId);
+      await this.mocks.delete(mockId);
+      // A version row is never removed on its own, so the latest number is how many there were.
+      return `deleted ${mock.slug} (${mock.latestVersion} versions)`;
+    });
+    await this.onceCommitted(() => this.deleteObjects(keys));
+  }
+
+  /** Runs `apply` on the locked mock; it answers the audit summary, or null when it changed nothing. */
   private async change(
+    rule: ChangeRule,
     actor: Actor,
     projectId: string,
     mockId: string,
@@ -80,22 +146,26 @@ export class MockManageService {
   ): Promise<void> {
     const { threadId, summary } = await this.audit.audited(
       async (): Promise<Outcome> => {
-        const mock = await this.writable(actor, projectId, await this.mocks.lockById(mockId), canAny);
+        const mock = await this.accessible(actor, projectId, await this.mocks.lockById(mockId), canAny);
+        if (rule.onArchived === 'refuse') assertNotArchived(mock);
         return { threadId: mock.threadId, summary: await apply(mock) };
       },
       (outcome) => (outcome.summary === null
         ? []
-        : { key: 'mock.approve', resourceType: 'mock', resourceId: mockId, projectId, summary: outcome.summary }),
+        : { key: rule.key, resourceType: 'mock', resourceId: mockId, projectId, summary: outcome.summary }),
     );
     if (summary !== null) await this.announce(threadId);
   }
 
-  /** The mock the caller may change the approval of, else the refusal. */
-  private async writable(actor: Actor, projectId: string, mock: MockRecord | null, canAny: boolean): Promise<MockRecord> {
+  /**
+   * The mock the caller may change, else 404 or 403. Both come before any other refusal, so a caller who may not
+   * change the mock learns nothing of its state.
+   */
+  private async accessible(actor: Actor, projectId: string, mock: MockRecord | null, canAny: boolean): Promise<MockRecord> {
     if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
-    // Before any other refusal, so a caller who may not change the mock learns nothing of its state.
-    if (!canAny) await this.assertOwner(actor, mock);
-    if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
+    if (!canAny && !(await ownsMockThread(this.threads, actor, mock))) {
+      throw new ForbiddenAppException({}, 'permissions');
+    }
     return mock;
   }
 
@@ -105,20 +175,33 @@ export class MockManageService {
     if (row.expiredAt !== null) throw new MockException(410, 'mocks.versionExpired');
   }
 
-  private async assertOwner(actor: Actor, mock: MockRecord): Promise<void> {
-    const thread = await this.threads.get({ kind: 'project', projectId: mock.projectId }, mock.threadId);
-    if (!thread || thread.createdById !== actor.id || (thread.createdByType ?? 'USER') !== actor.type) {
-      throw new ForbiddenAppException({}, 'permissions');
+  private async deleteObjects(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      try {
+        await this.store.delete(key);
+      } catch (error) {
+        // An object that is already gone is what the delete was after.
+        if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') continue;
+        this.logger.warn(`Left the bytes of a deleted mock at ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
   }
 
-  /** The content-free thread event, held until the commit when the caller's transaction is still open. */
+  /** The content-free thread event. */
   private async announce(threadId: string): Promise<void> {
-    const publish = async () => {
+    await this.onceCommitted(async () => {
       this.threadEvents.publish({ id: randomUUID(), threadId, type: 'thread', at: new Date().toISOString() });
-    };
-    if (!this.afterCommit.defer(publish)) await publish();
+    });
   }
+
+  /** Runs `task` now, or holds it until the commit when the caller's transaction is still open. */
+  private async onceCommitted(task: AfterCommitTask): Promise<void> {
+    if (!this.afterCommit.defer(task)) await task();
+  }
+}
+
+function assertNotArchived(mock: MockRecord): void {
+  if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
 }
 
 function withdrawableVersion({ approvedVersion }: MockRecord, expectedVersion?: number): number {

@@ -71,8 +71,7 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'fleet.job.shell.escalate',
   'fleet.budget.override',
   // mock-approval-manage declared `mock.approve` on the approval routes, so it left this list.
-  // mock-approval-manage: listed until the manage routes declare it.
-  'mock.manage',
+  // mock-approval-manage declared `mock.manage` on the manage routes, so it left this list.
   // mock-comments declared `mock.comment` on the comment routes, so it left this list.
   // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
   // left this list.

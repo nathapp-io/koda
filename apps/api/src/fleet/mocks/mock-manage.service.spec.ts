@@ -1,8 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { ForbiddenAppException } from '@nathapp/nestjs-common';
 import type { AuditRecorder } from '../../audit/audit-recorder.service';
 import type { ThreadEventBus } from '../../live/thread-event-bus';
 import { AfterCommitService } from '../../permissions/after-commit.service';
+import type { ArtifactStore } from '../artifacts/artifact-store';
 import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import { MOCK_LIMITS } from './mock-rules';
 import { MockManageService } from './mock-manage.service';
 import { MockException } from './mock.exception';
 import type { MockApproval, MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
@@ -32,6 +35,12 @@ describe('MockManageService', () => {
   let inTransaction: boolean;
   /** Whether each event was published while the service's own transaction was open. */
   let publishedInside: boolean[];
+  /** The order of the row delete, the commit and the object deletes. */
+  let steps: string[];
+  let storeDelete: ReturnType<typeof vi.fn>;
+  let activeCount: number;
+  let deleted: boolean;
+  let warn: ReturnType<typeof vi.spyOn>;
   let svc: MockManageService;
 
   beforeEach(() => {
@@ -40,6 +49,11 @@ describe('MockManageService', () => {
     entries = [];
     inTransaction = false;
     publishedInside = [];
+    steps = [];
+    activeCount = 0;
+    deleted = false;
+    warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    storeDelete = vi.fn(async (key: string) => { steps.push(`object ${key}`); });
     setApproval = vi.fn(async (_id: string, approval: MockApproval | null) => {
       mock = {
         ...mock,
@@ -49,8 +63,22 @@ describe('MockManageService', () => {
         approvedById: approval?.byId ?? null,
       };
     });
-    const mocks: Pick<MockRepository, 'findById' | 'lockById' | 'findVersion' | 'setApproval'> = {
+    const mocks: Pick<MockRepository,
+    'findById' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'countActive' | 'findStorageKeys' | 'delete'> = {
       findById: async (id) => (id === mock.id ? mock : null),
+      setTitle: async (_id, title) => { mock = { ...mock, title }; },
+      setStatus: async (_id, status) => { mock = { ...mock, status }; },
+      countActive: async () => activeCount,
+      findStorageKeys: async () => {
+        expect(inTransaction).toBe(true);
+        expect(deleted).toBe(false);
+        return versions.filter((v) => v.expiredAt === null).map((v) => v.storageKey);
+      },
+      delete: async () => {
+        expect(inTransaction).toBe(true);
+        deleted = true;
+        steps.push('rows');
+      },
       lockById: async (id) => {
         expect(inTransaction).toBe(true);
         return id === mock.id ? mock : null;
@@ -63,6 +91,7 @@ describe('MockManageService', () => {
       try {
         const result = await fn();
         entries.push(...[entriesOf(result)].flat());
+        steps.push('commit');
         return result;
       } finally {
         inTransaction = false;
@@ -77,8 +106,11 @@ describe('MockManageService', () => {
       { publish } as unknown as ThreadEventBus,
       { get: threadGet } as unknown as ChatThreadRepository,
       afterCommit,
+      { delete: storeDelete } as unknown as ArtifactStore,
     );
   });
+
+  afterEach(() => { warn.mockRestore(); });
 
   const approve = (n = 2, canAny = true) => svc.approve(USER, 'project-1', 'mock-1', n, canAny);
   const withdraw = (canAny = true) => svc.withdrawApproval(USER, 'project-1', 'mock-1', canAny);
@@ -279,6 +311,135 @@ describe('MockManageService', () => {
       mock = { ...mock, status: 'ARCHIVED' };
 
       await expect(approve(9, false)).rejects.toBeInstanceOf(ForbiddenAppException);
+    });
+  });
+
+  describe('managing a mock', () => {
+    const manageEntry = (summary: string) =>
+      ({ key: 'mock.manage', resourceType: 'mock', resourceId: 'mock-1', projectId: 'project-1', summary });
+    const rename = (title = 'Sidebar', canAny = true) => svc.rename(USER, 'project-1', 'mock-1', title, canAny);
+    const archive = (canAny = true) => svc.archive(USER, 'project-1', 'mock-1', canAny);
+    const restore = (canAny = true) => svc.restore(USER, 'project-1', 'mock-1', canAny);
+    const remove = (canAny = true) => svc.remove(USER, 'project-1', 'mock-1', canAny);
+    const all = (canAny: boolean) => [() => rename('Sidebar', canAny), () => archive(canAny), () => restore(canAny), () => remove(canAny)];
+
+    it('rename stores the cleaned title, keeps the slug, and audits the slug only', async () => {
+      await rename('  Side\u202ebar  ');
+
+      expect(mock).toMatchObject({ title: 'Sidebar', slug: 'inbox-row' });
+      expect(entries).toEqual([manageEntry('renamed inbox-row')]);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publishedInside).toEqual([false]);
+    });
+
+    it.each(['', '   ', 'a'.repeat(121), 'a\nb', '\u200b\u202e', '\u200d'])('refuses the title %j with mocks.titleInvalid', async (title) => {
+      expect(await refusal(rename(title))).toEqual({ status: 400, prefix: 'mocks.titleInvalid' });
+      expect(mock.title).toBe('Inbox row');
+      expect(entries).toEqual([]);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('refuses to rename an archived mock', async () => {
+      mock = { ...mock, status: 'ARCHIVED' };
+
+      expect(await refusal(rename())).toEqual({ status: 409, prefix: 'mocks.archived' });
+      expect(entries).toEqual([]);
+    });
+
+    it('archive and restore change the status once and then do nothing', async () => {
+      await archive();
+      await archive();
+      expect(mock.status).toBe('ARCHIVED');
+      expect(entries).toEqual([manageEntry('archived inbox-row')]);
+
+      await restore();
+      await restore();
+      expect(mock.status).toBe('ACTIVE');
+      expect(entries).toEqual([manageEntry('archived inbox-row'), manageEntry('restored inbox-row')]);
+      expect(publish).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses to restore into a thread at the limit of active mocks with mocks.tooMany', async () => {
+      mock = { ...mock, status: 'ARCHIVED' };
+      activeCount = MOCK_LIMITS.activePerThread;
+
+      expect(await refusal(restore())).toEqual({ status: 409, prefix: 'mocks.tooMany' });
+      expect(mock.status).toBe('ARCHIVED');
+
+      activeCount -= 1;
+      await restore();
+      expect(mock.status).toBe('ACTIVE');
+    });
+
+    it.each(['ACTIVE', 'ARCHIVED'])('remove deletes the rows of an %s mock, then the stored objects after the commit', async (status) => {
+      mock = { ...mock, status };
+
+      await remove();
+
+      expect(steps).toEqual(['rows', 'commit', 'object mocks/mock-1/2', 'object mocks/mock-1/3']);
+      expect(entries).toEqual([manageEntry('deleted inbox-row (3 versions)')]);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publishedInside).toEqual([false]);
+    });
+
+    it('remove holds the object deletes until the commit of an outer owner, and drops them when it fails', async () => {
+      await expect(afterCommit.scope(async () => {
+        await remove();
+        expect(storeDelete).not.toHaveBeenCalled();
+        throw new Error('commit failed');
+      })).rejects.toThrow('commit failed');
+      expect(storeDelete).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+
+      deleted = false;
+      await afterCommit.scope(() => remove());
+      expect(storeDelete).toHaveBeenCalledTimes(2);
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs an object it cannot delete by its key, goes on to the next and does not fail', async () => {
+      storeDelete.mockRejectedValueOnce(new Error('disk gone'));
+
+      await expect(remove()).resolves.toBeUndefined();
+
+      expect(storeDelete).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('mocks/mock-1/2'));
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+
+    it('says nothing about an object that is already gone', async () => {
+      storeDelete.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+
+      await remove();
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('refuses a missing mock and a mock of another project', async () => {
+      const notFound = { status: 404, prefix: 'mocks.notFound' };
+
+      expect(await refusal(svc.rename(USER, 'project-2', 'mock-1', 'x', false))).toEqual(notFound);
+      expect(await refusal(svc.archive(USER, 'project-1', 'absent', false))).toEqual(notFound);
+      expect(await refusal(svc.restore(USER, 'project-2', 'mock-1', false))).toEqual(notFound);
+      expect(await refusal(svc.remove(USER, 'project-2', 'mock-1', false))).toEqual(notFound);
+      expect(storeDelete).not.toHaveBeenCalled();
+    });
+
+    it('lets the creator of the thread manage without the any-row key', async () => {
+      for (const act of all(false)) await act();
+
+      expect(entries).toHaveLength(4);
+    });
+
+    it.each(['ACTIVE', 'ARCHIVED'])('forbids an own-row holder on the thread of another person (%s mock)', async (status) => {
+      mock = { ...mock, status };
+      threadGet.mockResolvedValue({ createdById: 'user-mei', createdByType: 'USER' });
+
+      for (const act of all(false)) await expect(act()).rejects.toBeInstanceOf(ForbiddenAppException);
+
+      expect(entries).toEqual([]);
+      expect(storeDelete).not.toHaveBeenCalled();
+      expect(mock).toMatchObject({ title: 'Inbox row', status });
     });
   });
 });

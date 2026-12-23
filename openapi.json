@@ -18126,6 +18126,111 @@
         "tags": [
           "fleet mocks"
         ]
+      },
+      "patch": {
+        "operationId": "MockManageController_rename",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.titleInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a mock; its slug does not change (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "MockManageController_remove",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a mock with its versions, comments and stored documents (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
       }
     },
     "/api/projects/{slug}/mocks/{mockId}/versions/{version}/content": {
@@ -18488,7 +18593,7 @@
             "description": ""
           },
           "403": {
-            "description": "mocks.commentNotYours, or mock.comment is missing"
+            "description": "mocks.commentNotYours, or the key this comment needs is missing"
           },
           "404": {
             "description": "mocks.notFound, or mocks.commentNotFound"
@@ -18502,7 +18607,7 @@
             "bearer": []
           }
         ],
-        "summary": "Delete your own comment; its replies stay (mock.comment)",
+        "summary": "Delete your own comment (mock.comment), or another author's (mock.manage); its replies stay",
         "tags": [
           "fleet mocks"
         ]
@@ -18730,6 +18835,109 @@
           }
         ],
         "summary": "Withdraw the approval of a mock (mock.approve)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/archive": {
+      "post": {
+        "operationId": "MockManageController_archive",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive a mock; an archived one stays as it is (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/restore": {
+      "post": {
+        "operationId": "MockManageController_restore",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.tooMany"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Restore an archived mock; an active one stays as it is (mock.manage)",
         "tags": [
           "fleet mocks"
         ]
@@ -35216,6 +35424,18 @@
         },
         "required": [
           "version"
+        ]
+      },
+      "RenameMockDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The new title: one line of 1 to 120 characters once trimmed"
+          }
+        },
+        "required": [
+          "title"
         ]
       },
       "KnowledgeRepoStateDto": {

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder, type AuditRecordInput } from '../../audit/audit-recorder.service';
 import { ThreadEventBus } from '../../live/thread-event-bus';
+import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { MOCK_COMMENT_LIMITS, cleanCommentBody, parseAnchor, type MockAnchor } from './mock-comment-rules';
 import {
   MOCK_COMMENT_REPOSITORY,
@@ -11,6 +13,7 @@ import {
   type MockCommentRepository,
   type MockCommentWithReplies,
 } from './mock-comment.repository';
+import { ownsMockThread } from './mock-owner';
 import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
 import { MocksService, type Actor } from './mocks.service';
@@ -67,6 +70,7 @@ export class MockCommentsService {
     @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
     private readonly threadEvents: ThreadEventBus,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'get'>,
   ) {}
 
   /** Top-level comments oldest first. A deleted one is kept, emptied, while it still has replies. */
@@ -132,16 +136,25 @@ export class MockCommentsService {
     return view;
   }
 
-  /** Soft: the row stays, and so do its replies. */
-  async remove(actor: CommentActor, projectId: string, commentId: string): Promise<void> {
+  /**
+   * Soft: the row stays, and so do its replies. The author deletes with `mock.comment` (`canComment`); anyone else
+   * needs `manage`, the caller's `mock.manage`, whose own-row form covers the threads they created.
+   */
+  async remove(
+    actor: CommentActor,
+    projectId: string,
+    commentId: string,
+    manage?: { canAny: boolean },
+    canComment = true,
+  ): Promise<void> {
     const { threadId } = await this.audit.audited(
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
-        assertAuthor(actor, comment);
+        const key = await this.deletionKey(actor, comment, mock, manage, canComment);
         await this.comments.update(commentId, { deletedAt: new Date(), pendingSendId: null });
-        return { comment, threadId: mock.threadId };
+        return { comment, key, threadId: mock.threadId };
       },
-      ({ comment }) => auditEntry(projectId, comment, changeSummary('deleted', comment)),
+      ({ comment, key }) => ({ ...auditEntry(projectId, comment, changeSummary('deleted', comment)), key }),
     );
     this.announce(threadId);
   }
@@ -251,6 +264,22 @@ export class MockCommentsService {
     return { comment, mock };
   }
 
+  /** The key the caller deletes this comment under, else the refusal. */
+  private async deletionKey(
+    actor: CommentActor,
+    comment: MockCommentRecord,
+    mock: MockRecord,
+    manage: { canAny: boolean } | undefined,
+    canComment: boolean,
+  ): Promise<'mock.comment' | 'mock.manage'> {
+    if (isAuthor(actor, comment)) {
+      if (!canComment) throw new ForbiddenAppException({}, 'permissions');
+      return 'mock.comment';
+    }
+    if (manage && (manage.canAny || (await ownsMockThread(this.threads, actor, mock)))) return 'mock.manage';
+    throw new MockException(403, 'mocks.commentNotYours');
+  }
+
   private async viewWithReplies(comment: MockCommentRecord): Promise<CommentView> {
     const replies = comment.parentId === null ? await this.comments.findReplies(comment.id) : [];
     return toView(comment, replies.map((reply) => toView(reply)));
@@ -269,10 +298,12 @@ function checkedBody(raw: unknown): string {
   return body;
 }
 
+function isAuthor(actor: CommentActor, comment: MockCommentRecord): boolean {
+  return comment.authorType === actor.type && comment.authorId === actor.id;
+}
+
 function assertAuthor(actor: CommentActor, comment: MockCommentRecord): void {
-  if (comment.authorType !== actor.type || comment.authorId !== actor.id) {
-    throw new MockException(403, 'mocks.commentNotYours');
-  }
+  if (!isAuthor(actor, comment)) throw new MockException(403, 'mocks.commentNotYours');
 }
 
 /** Ids and a length only: a body never reaches the audit log. */

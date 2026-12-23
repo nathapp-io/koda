@@ -1,6 +1,8 @@
+import { ForbiddenAppException } from '@nathapp/nestjs-common';
 import type { ITransactionManager } from '@nathapp/nestjs-data';
 import type { AuditRecorder } from '../../audit/audit-recorder.service';
 import type { ThreadEventBus } from '../../live/thread-event-bus';
+import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { MOCK_COMMENT_LIMITS } from './mock-comment-rules';
 import type {
   MockCommentChanges,
@@ -115,6 +117,7 @@ describe('MockCommentsService', () => {
   let repo: FakeComments;
   let entries: { key: string; summary: string }[];
   let publish: ReturnType<typeof vi.fn>;
+  let threadGet: ReturnType<typeof vi.fn>;
   let svc: MockCommentsService;
 
   beforeEach(() => {
@@ -122,6 +125,7 @@ describe('MockCommentsService', () => {
     repo = new FakeComments((mockId) => mocks.get(mockId)?.projectId);
     entries = [];
     publish = vi.fn();
+    threadGet = vi.fn(async () => ({ createdById: MEI.id, createdByType: 'USER' }));
     const mockRepo = {
       findById: async (mockId: string) => mocks.get(mockId) ?? null,
       lockById: async (mockId: string) => mocks.get(mockId) ?? null,
@@ -147,6 +151,7 @@ describe('MockCommentsService', () => {
       { audited } as unknown as AuditRecorder,
       { publish } as unknown as ThreadEventBus,
       { run: (fn: () => Promise<unknown>) => fn() } as unknown as ITransactionManager,
+      { get: threadGet } as unknown as ChatThreadRepository,
     );
   });
 
@@ -253,6 +258,71 @@ describe('MockCommentsService', () => {
     expect(await refusal(svc.edit(KL, 'project-1', written.id, 'mine now')))
       .toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
     expect(await refusal(svc.remove(KL, 'project-1', written.id))).toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+  });
+
+  describe('deleting the comment of another author', () => {
+    const assistant = { type: 'ASSISTANT', id: MEI.id } as const;
+    const written = (actor: typeof KL | typeof assistant = KL) =>
+      svc.create(actor, 'project-1', 'mock-1', { version: 1, body: 'Make it blue' });
+    const notYours = { status: 403, prefix: 'mocks.commentNotYours' };
+    const deletedAt = (id: string) => repo.rows.find((row) => row.id === id)?.deletedAt;
+
+    it('is allowed to a manager of any mock, audited under mock.manage', async () => {
+      const comment = await written();
+      threadGet.mockResolvedValue(null);
+
+      await svc.remove(MEI, 'project-1', comment.id, { canAny: true });
+
+      expect(deletedAt(comment.id)).toBeInstanceOf(Date);
+      expect(entries.at(-1)).toMatchObject({ key: 'mock.manage', summary: expect.stringContaining('deleted comment') });
+    });
+
+    it('is allowed to an own-row manager on a thread they created, and needs no mock.comment', async () => {
+      const comment = await written();
+
+      await svc.remove(MEI, 'project-1', comment.id, { canAny: false }, false);
+
+      expect(deletedAt(comment.id)).toBeInstanceOf(Date);
+      expect(threadGet).toHaveBeenCalledWith({ kind: 'project', projectId: 'project-1' }, 'thread-1');
+    });
+
+    it.each([
+      ['another creator', { createdById: 'user-kl', createdByType: 'USER' }],
+      ['the same id of another type', { createdById: MEI.id, createdByType: 'AGENT' }],
+      ['no thread', null],
+    ])('is refused to an own-row manager on a thread of %s', async (_label, thread) => {
+      const comment = await written();
+      threadGet.mockResolvedValue(thread);
+
+      expect(await refusal(svc.remove(MEI, 'project-1', comment.id, { canAny: false }))).toMatchObject(notYours);
+      expect(deletedAt(comment.id)).toBeNull();
+    });
+
+    it('is refused to a commenter who does not manage mocks', async () => {
+      const comment = await written();
+
+      expect(await refusal(svc.remove(MEI, 'project-1', comment.id))).toMatchObject(notYours);
+      expect(deletedAt(comment.id)).toBeNull();
+    });
+
+    it('covers a comment the assistant wrote under the id of the manager, who is not its author', async () => {
+      const comment = await written(assistant);
+
+      expect(await refusal(svc.remove(MEI, 'project-1', comment.id))).toMatchObject(notYours);
+      await svc.remove(MEI, 'project-1', comment.id, { canAny: true });
+
+      expect(deletedAt(comment.id)).toBeInstanceOf(Date);
+    });
+
+    it('keeps the delete of your own comment to mock.comment, even for a manager', async () => {
+      const comment = await written();
+
+      await expect(svc.remove(KL, 'project-1', comment.id, { canAny: true }, false)).rejects.toBeInstanceOf(ForbiddenAppException);
+      expect(deletedAt(comment.id)).toBeNull();
+
+      await svc.remove(KL, 'project-1', comment.id, { canAny: true });
+      expect(entries.at(-1)).toMatchObject({ key: 'mock.comment' });
+    });
   });
 
   it('lets only the author edit; sets editedAt; refuses a deleted comment', async () => {

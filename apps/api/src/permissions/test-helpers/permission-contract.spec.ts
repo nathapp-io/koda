@@ -28,8 +28,7 @@ describe('permission contract checker', () => {
     'fleet.job.shell.escalate',
     'fleet.budget.override',
     // mock-approval-manage declared `mock.approve` on the approval routes, so it is no longer pending.
-    // mock-approval-manage: the manage routes are not declared yet.
-    'mock.manage',
+    // mock-approval-manage declared `mock.manage` on the manage routes, so it is no longer pending.
     // mock-comments declared `mock.comment` on the comment routes, so it is no longer pending.
     // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` tool, so it is no
     // longer pending.
