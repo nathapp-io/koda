@@ -15,10 +15,29 @@ const MOCK_TOOL_NAMES = ['koda_publish_mock', 'koda_edit_mock'] as const
 /** The line a publish or edit answers with (`publishedLine` in the API's `mock-tools.ts`): id, then version. */
 const PUBLISHED_LINE = /mock (\S+) v(\d+): [a-z0-9-]+ \(\d+ bytes\)/
 
-/** The frame's `srcdoc`: the policy is always first, ahead of anything the mock says. */
+/**
+ * Koda's own script inside the frame. In a `srcdoc` document `href="#x"` resolves against the embedding page, so a
+ * click would navigate the frame away from the mock: cancel it and scroll instead. It reads no data and sends
+ * nothing. It must never contain `</script`.
+ */
+export const MOCK_FRAME_HELPER = `document.addEventListener('click', function (event) {
+  var link = event.target instanceof Element ? event.target.closest('a') : null
+  var href = link && link.getAttribute('href')
+  if (!href || href.charAt(0) !== '#') return
+  event.preventDefault()
+  var name = href.slice(1)
+  if (!name) return
+  try { name = decodeURIComponent(name) } catch (error) {}
+  var found = document.getElementById(name) || Array.prototype.find.call(document.getElementsByName(name), function (node) {
+    return node.localName === 'a'
+  })
+  if (found) found.scrollIntoView()
+}, true)`
+
+/** The frame's `srcdoc`: the policy is always first, ahead of the helper and of anything the mock says. */
 export function buildMockSrcdoc(html: string): string {
   const body = html.replace(LEADING_DOCTYPE, '')
-  return `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${MOCK_FRAME_POLICY}">${body}`
+  return `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${MOCK_FRAME_POLICY}"><script>${MOCK_FRAME_HELPER}</script>${body}`
 }
 
 /** The mock version a tool call stored, or null. */

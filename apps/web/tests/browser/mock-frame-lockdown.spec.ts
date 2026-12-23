@@ -154,6 +154,63 @@ for (const [name, mock] of ESCAPES) {
   })
 }
 
+/** A long page with in-page links; in a `srcdoc` document their URL resolves against the embedding page. */
+const ANCHOR_MOCK = `<!doctype html><body><a id="l" href="#sec"><span>go</span></a><a id="top" href="#">top</a>
+<a id="named" href="#old%20style">named</a><a id="bad" href="#%E0%A4%A">bad</a>
+<div style="height:3000px"></div><h2 id="sec">Section</h2><div style="height:3000px"></div>
+<a name="old style">Old</a><div style="height:3000px"></div>`
+
+const clickByScript = (frame: Frame, id: string) =>
+  frame.evaluate(target => document.getElementById(target)?.click(), id)
+
+async function expectMockIntact(page: Page, frame: Frame) {
+  await page.waitForTimeout(SETTLE_MS)
+  expect(frame.url()).toBe('about:srcdoc')
+  await expect(page.frameLocator('iframe').locator('#sec')).toHaveText('Section')
+  expect(page.url()).toBe(APP_URL)
+}
+
+for (const how of ['script click', 'real click'] as const) {
+  test(`an in-page link scrolls within the mock: ${how}`, async ({ page, context }) => {
+    await routeHosts(context, ANCHOR_MOCK)
+    await page.goto(APP_URL)
+    const mock = page.frameLocator('iframe')
+    await expect(mock.locator('#sec')).not.toBeInViewport()
+    const frame = await mockFrame(page)
+
+    if (how === 'real click') await mock.locator('#l span').click()
+    else await clickByScript(frame, 'l')
+
+    await expect(mock.locator('#sec')).toBeInViewport()
+    await expectMockIntact(page, frame)
+  })
+}
+
+test('an in-page link reaches an a[name] target', async ({ page, context }) => {
+  await routeHosts(context, ANCHOR_MOCK)
+  await page.goto(APP_URL)
+  const frame = await mockFrame(page)
+
+  await page.frameLocator('iframe').locator('#named').click()
+
+  await expect(page.frameLocator('iframe').locator('a[name]')).toBeInViewport()
+  await expectMockIntact(page, frame)
+})
+
+test('a bare or malformed fragment leaves the mock intact and raises nothing', async ({ page, context }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await routeHosts(context, ANCHOR_MOCK)
+  await page.goto(APP_URL)
+  const frame = await mockFrame(page)
+
+  await page.frameLocator('iframe').locator('#top').click()
+  await clickByScript(frame, 'bad')
+
+  await expectMockIntact(page, frame)
+  expect(errors).toEqual([])
+})
+
 // KNOWN GAP, expected to fail: WebRTC is governed by neither the mock's content policy nor the app's, and
 // Chromium does not implement the `webrtc 'block'` directive. A mock can send packets to an address it
 // chooses. When this starts passing, remove `test.fail`.

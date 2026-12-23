@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals'
 import {
+  MOCK_FRAME_HELPER,
   MOCK_FRAME_POLICY,
   MOCK_FRAME_SANDBOX,
   MOCK_WIDTHS,
@@ -11,6 +12,7 @@ import {
 import type { MockDto, MockVersionDto } from '~/lib/mock-types'
 
 const META = `<meta http-equiv="Content-Security-Policy" content="${MOCK_FRAME_POLICY}">`
+const HEAD = `<!DOCTYPE html>${META}<script>${MOCK_FRAME_HELPER}</script>`
 
 const version = (n: number, toolCallId: string | null): MockVersionDto => ({
   version: n,
@@ -49,7 +51,7 @@ describe('frame constants', () => {
 
 describe('buildMockSrcdoc', () => {
   it('puts the doctype then the policy first', () => {
-    expect(buildMockSrcdoc('<!doctype html><html><body>x</body></html>')).toBe(`<!DOCTYPE html>${META}<html><body>x</body></html>`)
+    expect(buildMockSrcdoc('<!doctype html><html><body>x</body></html>')).toBe(`${HEAD}<html><body>x</body></html>`)
   })
 
   it.each([
@@ -57,8 +59,19 @@ describe('buildMockSrcdoc', () => {
     ['<!doctype html SYSTEM "about:legacy-compat"><html>x</html>'],
   ])('strips the mock\'s own doctype, whatever its form: %j', (input) => {
     const out = buildMockSrcdoc(input)
-    expect(out.startsWith(`<!DOCTYPE html>${META}`)).toBe(true)
+    expect(out.startsWith(HEAD)).toBe(true)
     expect(out.toLowerCase().match(/<!doctype/g)).toHaveLength(1)
+  })
+
+  it('keeps the policy ahead of koda\'s helper, and the helper ahead of the mock', () => {
+    const out = buildMockSrcdoc('<p>mock</p>')
+    expect(out.indexOf(META)).toBeLessThan(out.indexOf('<script>'))
+    expect(out.indexOf(MOCK_FRAME_HELPER)).toBeLessThan(out.indexOf('<p>mock</p>'))
+  })
+
+  it('has a helper that cannot end its own script element early and sends nothing', () => {
+    expect(MOCK_FRAME_HELPER.toLowerCase()).not.toContain('</script')
+    expect(MOCK_FRAME_HELPER).not.toMatch(/postMessage|fetch|cookie|storage|parent|top\./)
   })
 
   it('keeps the policy first when the mock carries its own policy or a leading comment', () => {
@@ -72,13 +85,13 @@ describe('buildMockSrcdoc', () => {
     ['<script>alert(1)</script><html></html>'],
     [''],
   ])('prepends the doctype and policy to a mock with no doctype: %j', (input) => {
-    expect(buildMockSrcdoc(input)).toBe(`<!DOCTYPE html>${META}${input}`)
+    expect(buildMockSrcdoc(input)).toBe(`${HEAD}${input}`)
   })
 
   it('leaves a later doctype untouched', () => {
     const body = '<html><body><pre><!doctype html></pre></body></html>'
-    expect(buildMockSrcdoc(`<!doctype html>${body}`)).toBe(`<!DOCTYPE html>${META}${body}`)
-    expect(buildMockSrcdoc(body)).toBe(`<!DOCTYPE html>${META}${body}`)
+    expect(buildMockSrcdoc(`<!doctype html>${body}`)).toBe(`${HEAD}${body}`)
+    expect(buildMockSrcdoc(body)).toBe(`${HEAD}${body}`)
   })
 })
 

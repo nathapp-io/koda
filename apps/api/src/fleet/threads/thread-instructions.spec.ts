@@ -300,7 +300,7 @@ describe('the mock tools line (mocks-core)', () => {
 
   it('is the exact instruction text', () => {
     expect(MOCK_TOOLS_LINE).toBe(
-      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented.',
+      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages.',
     );
   });
 
