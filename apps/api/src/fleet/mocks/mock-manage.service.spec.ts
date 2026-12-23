@@ -49,7 +49,8 @@ describe('MockManageService', () => {
         approvedById: approval?.byId ?? null,
       };
     });
-    const mocks: Pick<MockRepository, 'lockById' | 'findVersion' | 'setApproval'> = {
+    const mocks: Pick<MockRepository, 'findById' | 'lockById' | 'findVersion' | 'setApproval'> = {
+      findById: async (id) => (id === mock.id ? mock : null),
       lockById: async (id) => {
         expect(inTransaction).toBe(true);
         return id === mock.id ? mock : null;
@@ -192,6 +193,56 @@ describe('MockManageService', () => {
   it('refuses to withdraw with nothing approved with mocks.notApproved', async () => {
     expect(await refusal(withdraw())).toEqual({ status: 409, prefix: 'mocks.notApproved' });
     untouched();
+  });
+
+  describe('expected version of a withdrawal', () => {
+    it('withdraws the version the caller saw', async () => {
+      await approve(2);
+
+      await svc.withdrawApproval(USER, 'project-1', 'mock-1', true, 2);
+
+      expect(mock.approvedVersion).toBeNull();
+    });
+
+    it('refuses with mocks.approvalChanged when another version is approved by then', async () => {
+      mock = { ...mock, approvedVersion: 3 };
+
+      expect(await refusal(svc.withdrawApproval(USER, 'project-1', 'mock-1', true, 2)))
+        .toEqual({ status: 409, prefix: 'mocks.approvalChanged' });
+      untouched();
+    });
+  });
+
+  describe('the precheck before a request is opened', () => {
+    const canApprove = (n = 2, canAny = true) => svc.assertCanApprove(USER, 'project-1', 'mock-1', n, canAny);
+    const canWithdraw = (canAny = true) => svc.assertCanWithdraw(USER, 'project-1', 'mock-1', canAny);
+
+    it('writes, audits and publishes nothing, and answers the approved version of a withdrawal', async () => {
+      await expect(canApprove()).resolves.toBeUndefined();
+      mock = { ...mock, approvedVersion: 3 };
+
+      await expect(canWithdraw()).resolves.toBe(3);
+      untouched();
+    });
+
+    it('refuses what the write would refuse', async () => {
+      expect(await refusal(svc.assertCanApprove(USER, 'project-2', 'mock-1', 2, true))).toEqual({ status: 404, prefix: 'mocks.notFound' });
+      expect(await refusal(svc.assertCanWithdraw(USER, 'project-1', 'absent', true))).toEqual({ status: 404, prefix: 'mocks.notFound' });
+      expect(await refusal(canApprove(9))).toEqual({ status: 404, prefix: 'mocks.versionNotFound' });
+      expect(await refusal(canApprove(1))).toEqual({ status: 410, prefix: 'mocks.versionExpired' });
+      expect(await refusal(canWithdraw())).toEqual({ status: 409, prefix: 'mocks.notApproved' });
+      mock = { ...mock, status: 'ARCHIVED', approvedVersion: 2 };
+      expect(await refusal(canApprove())).toEqual({ status: 409, prefix: 'mocks.archived' });
+      expect(await refusal(canWithdraw())).toEqual({ status: 409, prefix: 'mocks.archived' });
+      untouched();
+    });
+
+    it('forbids an own-row holder on the thread of another person', async () => {
+      threadGet.mockResolvedValue({ createdById: 'user-mei', createdByType: 'USER' });
+
+      await expect(canApprove(2, false)).rejects.toBeInstanceOf(ForbiddenAppException);
+      await expect(canWithdraw(false)).rejects.toBeInstanceOf(ForbiddenAppException);
+    });
   });
 
   describe('without the any-row key', () => {

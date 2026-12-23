@@ -5,9 +5,10 @@ import { parseBody } from '../../approvals/route/parse-body';
 import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import { routeCommand } from '../../approvals/route/route-command';
 import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
-import { isAgentPrincipal, type KodaPrincipal } from '../../auth/principal/koda-principal.types';
+import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { PermissionService } from '../../permissions/permission.service';
 import { ApproveMockDto } from './dto/mock-approval.dto';
+import { toMockActor } from './mock-actor';
 import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
 import type { Actor } from './mocks.service';
@@ -23,7 +24,16 @@ interface MockRouteInput {
   mockId: string;
 }
 
+/** `version` is the one to approve, or the approved one the requester asked to withdraw. */
+type VersionedInput = MockRouteInput & { version: number };
+
 const ROUTE_NAMES = ['slug', 'projectId', 'mockId'] as const;
+
+function parseVersionedInput(input: unknown): VersionedInput {
+  const route = parseRouteInput(input, ROUTE_NAMES);
+  const { version } = parseBody(ApproveMockDto, { version: (input as Record<string, unknown>).version });
+  return { ...route, version };
+}
 
 @Injectable()
 export class MockRouteCommands implements OnModuleInit {
@@ -36,25 +46,21 @@ export class MockRouteCommands implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.commands.register(routeCommand<MockRouteInput & { version: number }, void>({
+    this.commands.register(routeCommand<VersionedInput, void>({
       key: 'mock.approve', variant: MOCK_ROUTE_VARIANTS.approve,
-      parse: (input) => {
-        const route = parseRouteInput(input, ROUTE_NAMES);
-        const { version } = parseBody(ApproveMockDto, { version: (input as Record<string, unknown>).version });
-        return { ...route, version };
-      },
+      parse: parseVersionedInput,
       run: async (principal, input) => {
         const { actor, canAny } = await this.authorize(principal, input);
         await this.manage.approve(actor, input.projectId, input.mockId, input.version, canAny);
       },
     }, this.loader));
 
-    this.commands.register(routeCommand<MockRouteInput, void>({
+    this.commands.register(routeCommand<VersionedInput, void>({
       key: 'mock.approve', variant: MOCK_ROUTE_VARIANTS.withdraw,
-      parse: (input) => parseRouteInput(input, ROUTE_NAMES),
+      parse: parseVersionedInput,
       run: async (principal, input) => {
         const { actor, canAny } = await this.authorize(principal, input);
-        await this.manage.withdrawApproval(actor, input.projectId, input.mockId, canAny);
+        await this.manage.withdrawApproval(actor, input.projectId, input.mockId, canAny, input.version);
       },
     }, this.loader));
   }
@@ -65,6 +71,6 @@ export class MockRouteCommands implements OnModuleInit {
     // `not-owner` is an own-row holder: the service compares the thread's creator.
     if (!allowed && reason !== 'not-owner') throw new ForbiddenAppException({}, 'permissions');
     await this.reads.requireVisibleMock(input.projectId, input.mockId);
-    return { actor: { type: isAgentPrincipal(principal) ? 'AGENT' : 'USER', id: principal.id }, canAny: allowed };
+    return { actor: toMockActor(principal), canAny: allowed };
   }
 }

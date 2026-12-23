@@ -18721,7 +18721,7 @@
             "description": "mocks.notFound"
           },
           "409": {
-            "description": "mocks.archived, or mocks.notApproved"
+            "description": "mocks.archived, mocks.notApproved, or mocks.approvalChanged"
           }
         },
         "security": [

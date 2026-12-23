@@ -8,6 +8,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
@@ -53,9 +54,9 @@ describeIntegration('mock approval routes (PG)', () => {
     where: { key: 'mock.approve', resourceType: 'mock', resourceId: mockId }, orderBy: { createdAt: 'asc' },
   });
 
-  const newThread = async (createdById: string, kind = 'PROJECT') => (await prisma.chatThread.create({
+  const newThread = async (createdById: string, kind = 'PROJECT', createdByType = 'USER') => (await prisma.chatThread.create({
     data: {
-      projectId: world.projectId, kind, title: 'Mocks', createdById,
+      projectId: world.projectId, kind, title: 'Mocks', createdById, createdByType,
       backend: { kind: 'native', model: 'm1' }, skills: [],
     },
   })).id;
@@ -210,6 +211,38 @@ describeIntegration('mock approval routes (PG)', () => {
       expect(await row()).toMatchObject({ approvedVersion: 1, approvedByType: 'AGENT', approvedById: agent.id });
     });
 
+    it('opens no request for an own-row holder on the thread of another person', async () => {
+      await prisma.role.upsert({ where: { key: 'mock-approver-own' }, update: {}, create: {
+        key: 'mock-approver-own', name: 'Own mock approver', scope: 'PROJECT',
+        permissions: ['project.read', 'thread.read', 'mock.read', 'mock.approve.own'],
+      } });
+      const own = await seedFleetHttpAgent(server, world.tokens.root);
+      await grantRole(prisma, { type: 'AGENT', id: own.id }, 'mock-approver-own', world.projectId);
+      const requests = () => prisma.approvalRequest.count({ where: { actorId: own.id } });
+
+      await approve(own.apiKey).expect(403);
+      await withdraw(own.apiKey).expect(403);
+
+      expect(await requests()).toBe(0);
+      expect(await row()).toMatchObject(unmarked);
+
+      // The policy does hold this caller: on its own thread the same call opens a request.
+      const owned = await publish('Agent row', await newThread(own.id, 'PROJECT', 'AGENT'));
+      await approve(own.apiKey, 1, owned).expect(202);
+      expect(await requests()).toBe(1);
+    });
+
+    it('fails the held withdrawal when another version was approved before the decision', async () => {
+      await approve(adminToken).expect(200);
+      const id = data<{ id: string }>(await withdraw(agent.apiKey).expect(202)).id;
+      await approve(adminToken, 2).expect(200);
+
+      await decide(id).expect(200);
+
+      expect(await requestRow(id)).toMatchObject({ status: 'failed' });
+      expect(await row()).toMatchObject({ approvedVersion: 2 });
+    });
+
     it('holds a withdrawal the same way', async () => {
       await approve(adminToken).expect(200);
 
@@ -223,10 +256,14 @@ describeIntegration('mock approval routes (PG)', () => {
     it('fails the decided request without a mark when the mock was archived before the decision', async () => {
       const id = await held();
       await prisma.mock.update({ where: { id: mockId }, data: { status: 'ARCHIVED' } });
+      const warn = vi.spyOn(Logger.prototype, 'warn');
 
       await decide(id).expect(200);
 
-      expect(await requestRow(id)).toMatchObject({ status: 'failed' });
+      // The row stores the error's class only; the refusal it was is named by the engine's warning.
+      expect(await requestRow(id)).toMatchObject({ status: 'failed', result: { error: 'execution-failed', name: 'MockException' } });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`approval request ${id} failed to execute: mocks.archived`));
+      warn.mockRestore();
       expect(await row()).toMatchObject(unmarked);
       expect(await audits()).toEqual([]);
     });

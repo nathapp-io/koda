@@ -3,7 +3,12 @@ import { ApprovalCommandRegistry } from '../../approvals/approval-command.regist
 import type { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
 import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-principal.types';
 import type { PermissionService } from '../../permissions/permission.service';
-import type { MockManageService } from './mock-manage.service';
+import { AfterCommitService } from '../../permissions/after-commit.service';
+import type { AuditRecorder } from '../../audit/audit-recorder.service';
+import type { ThreadEventBus } from '../../live/thread-event-bus';
+import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import { MockManageService } from './mock-manage.service';
+import type { MockRepository } from './mock.repository';
 import type { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
 import { MOCK_ROUTE_VARIANTS, MockRouteCommands } from './mock-route.commands';
@@ -13,7 +18,7 @@ const USER = { id: 'u1', actorType: 'user', email: 'kl@koda.test', role: 'MEMBER
 const ROUTE = { slug: 'web', projectId: 'p1', mockId: 'm1' };
 
 describe('MockRouteCommands', () => {
-  function build() {
+  function build(service?: MockManageService) {
     const registry = new ApprovalCommandRegistry();
     const loader = { forContext: vi.fn().mockResolvedValue(AGENT) };
     const manage = { approve: vi.fn(), withdrawApproval: vi.fn() };
@@ -21,7 +26,7 @@ describe('MockRouteCommands', () => {
     const permissions = { can: vi.fn().mockResolvedValue({ allowed: true, reason: 'granted' }) };
     new MockRouteCommands(
       registry,
-      manage as unknown as MockManageService,
+      service ?? (manage as unknown as MockManageService),
       reads as unknown as MockReadService,
       permissions as unknown as PermissionService,
       loader as unknown as ActorPrincipalLoader,
@@ -49,13 +54,15 @@ describe('MockRouteCommands', () => {
     const { command } = build();
 
     expect(command(MOCK_ROUTE_VARIANTS.approve).parse({ ...ROUTE, version: 2, extra: true })).toEqual({ ...ROUTE, version: 2 });
-    expect(command(MOCK_ROUTE_VARIANTS.withdraw).parse({ ...ROUTE, version: 2 })).toEqual(ROUTE);
+    expect(command(MOCK_ROUTE_VARIANTS.withdraw).parse({ ...ROUTE, version: 2, extra: true })).toEqual({ ...ROUTE, version: 2 });
   });
 
   it.each([undefined, null, '2', 1.5, 0, -1, 2_147_483_648])('refuses the version %s', (version) => {
     const { command } = build();
 
-    expect(() => command(MOCK_ROUTE_VARIANTS.approve).parse({ ...ROUTE, version })).toThrow(ValidationAppException);
+    for (const variant of Object.values(MOCK_ROUTE_VARIANTS)) {
+      expect(() => command(variant).parse({ ...ROUTE, version })).toThrow(ValidationAppException);
+    }
   });
 
   it.each(['slug', 'projectId', 'mockId'])('refuses an input without %s', (name) => {
@@ -78,7 +85,7 @@ describe('MockRouteCommands', () => {
 
     expect(permissions.can).toHaveBeenCalledWith(AGENT, 'mock.approve', { projectId: 'p1' });
     expect(manage.approve).toHaveBeenCalledExactlyOnceWith({ type: 'AGENT', id: 'a1' }, 'p1', 'm1', 2, canAny);
-    expect(manage.withdrawApproval).toHaveBeenCalledExactlyOnceWith({ type: 'AGENT', id: 'a1' }, 'p1', 'm1', canAny);
+    expect(manage.withdrawApproval).toHaveBeenCalledExactlyOnceWith({ type: 'AGENT', id: 'a1' }, 'p1', 'm1', canAny, 2);
   });
 
   it('acts as the user the loader rebuilt', async () => {
@@ -99,6 +106,25 @@ describe('MockRouteCommands', () => {
     }
     expect(manage.approve).not.toHaveBeenCalled();
     expect(manage.withdrawApproval).not.toHaveBeenCalled();
+  });
+
+  it('refuses the replay of an own-row holder who did not create the thread', async () => {
+    const setApproval = vi.fn();
+    const mock = { id: 'm1', projectId: 'p1', threadId: 't1', status: 'ACTIVE', approvedVersion: 2 };
+    const manage = new MockManageService(
+      { lockById: async () => mock, setApproval } as unknown as MockRepository,
+      { audited: (fn: () => Promise<unknown>) => fn() } as unknown as AuditRecorder,
+      { publish: vi.fn() } as unknown as ThreadEventBus,
+      { get: async () => ({ createdById: 'a2', createdByType: 'AGENT' }) } as unknown as ChatThreadRepository,
+      new AfterCommitService(),
+    );
+    const { run, permissions } = build(manage);
+    permissions.can.mockResolvedValue({ allowed: false, reason: 'not-owner' });
+
+    for (const variant of Object.values(MOCK_ROUTE_VARIANTS)) {
+      await expect(run(variant)).rejects.toBeInstanceOf(ForbiddenAppException);
+    }
+    expect(setApproval).not.toHaveBeenCalled();
   });
 
   it('applies the read rule again before the write, so a replay cannot reach a hidden mock', async () => {
