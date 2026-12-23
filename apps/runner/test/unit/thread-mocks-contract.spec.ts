@@ -50,7 +50,7 @@ describe('thread mock paths', () => {
     expect(isThreadMockPath(path, 'f')).toBe(false);
   });
 
-  test.each(['..', '.', '', '.git', 'a b'])('refuses the unsafe feature %j', (feature) => {
+  test.each(['..', '.', '', '.git', 'a b', 'a/b', '../x'])('refuses the unsafe feature %j', (feature) => {
     expect(isThreadMockPath(`.nax/features/${feature}/mocks/x.html`, feature)).toBe(false);
   });
 

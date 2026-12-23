@@ -1,0 +1,117 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ThreadMockRef, ThreadMockSet } from '@nathapp/fleet-protocol';
+import { git, isolateGit } from '../../test/helpers/git-fixture';
+import { makeTempDirs } from '../../test/helpers/tmp';
+import { createGit } from '../executor/git';
+import { publishThreadDocs } from './thread-publish';
+
+beforeAll(isolateGit);
+const tmp = makeTempDirs();
+afterAll(() => tmp.cleanup());
+
+const MOCKS = '.nax/features/f/mocks';
+const SET_SHA = 'c'.repeat(64);
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
+const ref = (slug: string, body: string): ThreadMockRef =>
+  ({ id: `id-${slug}`, slug, version: 1, sha256: sha(body), bytes: Buffer.byteLength(body) });
+const setOf = (bodies: Record<string, string>): ThreadMockSet =>
+  ({ sha256: SET_SHA, mocks: Object.entries(bodies).map(([slug, body]) => ref(slug, body)) });
+
+async function repo(files: Record<string, string> = {}): Promise<string> {
+  const root = await tmp.make('publish-mocks');
+  await git(root, 'init', '-q', '-b', 'main');
+  for (const [path, content] of Object.entries({ 'README.md': 'seed\n', ...files })) {
+    await mkdir(join(root, path, '..'), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+  await git(root, 'add', '-A', '-f');
+  await git(root, 'commit', '-q', '-m', 'seed');
+  await git(root, 'checkout', '-q', '--detach');
+  return root;
+}
+
+interface Options {
+  readonly bodies?: Record<string, string>;
+  readonly set?: ThreadMockSet;
+  readonly mode?: 'read' | 'full';
+  readonly fetch?: (wanted: ThreadMockRef) => Promise<Uint8Array>;
+  readonly locked?: boolean;
+}
+
+function publish(worktree: string, options: Options = {}) {
+  const set = options.set ?? (options.bodies === undefined ? undefined : setOf(options.bodies));
+  const fetch = options.fetch ?? (async (wanted: ThreadMockRef) => new TextEncoder().encode(options.bodies?.[wanted.slug] ?? ''));
+  return publishThreadDocs({
+    git: createGit(), mutex: { acquire: async () => () => {}, isLocked: () => options.locked === true }, repoKey: 'repo', worktree,
+    feature: 'f', threadId: 't1', title: 'Mocks', identity: { name: 'Bot', email: 'bot@koda.test' },
+    mode: options.mode ?? 'read',
+    ...(set === undefined ? {} : { mocks: { set, fetch } }),
+  });
+}
+
+describe('publishThreadDocs with a mock set', () => {
+  test('commits the mocks in read mode and echoes the set digest', async () => {
+    const worktree = await repo();
+    await writeFile(join(worktree, 'code.ts'), 'left alone\n');
+    const result = await publish(worktree, { bodies: { inbox: '<p>i</p>', row: '<p>r</p>' } });
+    expect(result).toMatchObject({ ok: true, paths: [`${MOCKS}/inbox.html`, `${MOCKS}/row.html`], ignored: ['code.ts'], mockSetSha256: SET_SHA });
+    expect(result).not.toHaveProperty('mockSkip');
+    expect(await git(worktree, 'show', `refs/heads/feat/f:${MOCKS}/inbox.html`)).toBe('<p>i</p>');
+    expect(await git(worktree, 'log', '-1', '--format=%s')).toStartWith('docs(f):');
+  });
+
+  test('commits the removal of a mock the set no longer names, and of every mock for an empty set', async () => {
+    const worktree = await repo({ [`${MOCKS}/inbox.html`]: 'i', [`${MOCKS}/old.html`]: 'o' });
+    const first = await publish(worktree, { bodies: { inbox: 'i' } });
+    expect(first).toMatchObject({ ok: true, paths: [`${MOCKS}/old.html`], mockSetSha256: SET_SHA });
+    expect(first).not.toHaveProperty('mockSkip');
+    const second = await publish(worktree, { bodies: {} });
+    expect(second).toMatchObject({ ok: true, paths: [`${MOCKS}/inbox.html`], mockSetSha256: SET_SHA });
+    expect(second).not.toHaveProperty('mockSkip');
+    expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('README.md');
+  });
+
+  test('mocks already committed with the same bytes count as committed', async () => {
+    const worktree = await repo({ [`${MOCKS}/inbox.html`]: 'i' });
+    const head = await git(worktree, 'rev-parse', 'HEAD');
+    const result = await publish(worktree, { bodies: { inbox: 'i' } });
+    expect(result).toMatchObject({ ok: true, sha: head, paths: [], mockSetSha256: SET_SHA });
+    expect(result).not.toHaveProperty('mockSkip');
+  });
+
+  test('a repository that ignores .nax/ reports not_committed beside the digest', async () => {
+    const worktree = await repo({ '.gitignore': '.nax/\n' });
+    const result = await publish(worktree, { bodies: { inbox: 'i' } });
+    expect(result).toMatchObject({ ok: true, paths: [], mockSetSha256: SET_SHA, mockSkip: 'not_committed' });
+  });
+
+  test('a refused sync reports its reason and the digest, and the publish still succeeds', async () => {
+    const worktree = await repo();
+    await mkdir(join(worktree, 'docs'));
+    await writeFile(join(worktree, 'docs/a.md'), 'doc\n');
+    const result = await publish(worktree, { bodies: { inbox: 'i' }, fetch: async () => { throw new Error('gone'); } });
+    expect(result).toMatchObject({ ok: true, paths: ['docs/a.md'], mockSetSha256: SET_SHA, mockSkip: 'fetch_failed' });
+  });
+
+  test('without a set there are no mock fields and an existing mocks directory is left alone', async () => {
+    const worktree = await repo({ [`${MOCKS}/old.html`]: 'o' });
+    const result = await publish(worktree);
+    expect(result).toMatchObject({ ok: true, paths: [] });
+    expect(result).not.toHaveProperty('mockSetSha256');
+    expect(result).not.toHaveProperty('mockSkip');
+    expect(await readFile(join(worktree, MOCKS, 'old.html'), 'utf8')).toBe('o');
+  });
+
+  test('a busy repository and a missing worktree fetch nothing', async () => {
+    const worktree = await repo();
+    let fetched = 0;
+    const fetch = async () => { fetched += 1; return new Uint8Array(); };
+    expect(await publish(worktree, { bodies: { inbox: 'i' }, fetch, locked: true })).toEqual({ ok: false, reason: 'repo_busy' });
+    await rm(join(worktree, '.git'), { recursive: true });
+    expect(await publish(worktree, { bodies: { inbox: 'i' }, fetch })).toEqual({ ok: false, reason: 'no_worktree' });
+    expect(fetched).toBe(0);
+  });
+});

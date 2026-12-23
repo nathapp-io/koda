@@ -1,11 +1,12 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import type { GitIdentity, ThreadPublishFailReason } from '@nathapp/fleet-protocol';
-import { isAllowedThreadDocPath } from '@nathapp/fleet-protocol';
+import type { GitIdentity, ThreadMockSet, ThreadMockSkipReason, ThreadPublishFailReason } from '@nathapp/fleet-protocol';
+import { isAllowedThreadDocPath, isThreadMockPath, threadMockPath } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../diagnostics';
 import type { Git } from '../executor/git';
 import type { RepoMutex } from '../supervisor/repo-mutex';
+import { syncThreadMocks, type SyncThreadMocksInput } from './mocks/thread-mock-sync';
 import { THREAD_SPEC_MAX_BYTES } from './thread-spec-upload';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
 
@@ -25,9 +26,15 @@ export interface PublishThreadDocsInput {
   readonly reservePr?: boolean;
   /** PROJECT results name their repository; reserve its serialized bytes before committing. */
   readonly repoId?: string;
+  /** mock-publish: the approved mocks to write before committing; absent, the mocks directory is not touched. */
+  readonly mocks?: Pick<SyncThreadMocksInput, 'set' | 'fetch'>;
 }
 export type PublishThreadDocsResult =
-  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string }
+  | {
+    ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; specSha256?: string;
+    /** The digest of the set that was sent; `mockSkip` rides beside it when that set is not in the commit. */
+    mockSetSha256?: string; mockSkip?: ThreadMockSkipReason;
+  }
   | { ok: false; reason: ThreadPublishFailReason; detail?: string };
 
 const detailOf = (error: unknown): string => sanitizeDiagnostic(error instanceof Error ? error.message : String(error));
@@ -64,6 +71,17 @@ async function committedSpecSha256(
   }
 }
 
+/** mock-publish: whether every file of the set is in the commit; an ignored path is written but never committed. */
+async function commitHasMocks(
+  git: Git, sha: string, feature: string, set: ThreadMockSet, options: { cwd: string; timeoutMs: number },
+): Promise<boolean> {
+  for (const ref of set.mocks) {
+    const found = await git.run(['cat-file', '-e', `${sha}:${threadMockPath(feature, ref.slug)}`], options);
+    if (found.code !== 0) return false;
+  }
+  return true;
+}
+
 export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<PublishThreadDocsResult> {
   const { git, worktree } = input;
   const options = { cwd: worktree, timeoutMs: PUBLISH_GIT_TIMEOUT_MS } as const;
@@ -81,6 +99,8 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
   if (input.mutex.isLocked(input.repoKey)) return { ok: false, reason: 'repo_busy' };
   const release = await input.mutex.acquire(input.repoKey);
   try {
+    // Under the publish's mutex and before `git status`, so what the sync wrote and removed is what gets staged.
+    const synced = input.mocks === undefined ? undefined : await syncThreadMocks({ ...input.mocks, worktree, feature: input.feature });
     const status = await git.ok(['status', '--porcelain', '-z', '--untracked-files=all'], options);
     const entries = status.split('\0');
     const dirty: string[] = [];
@@ -95,13 +115,14 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     const ignored: string[] = [];
     for (const path of dirty) {
       let regular = false;
-      if (input.mode !== 'read' || isAllowedThreadDocPath(path, input.feature)) {
-        // #693: a tracked doc that delete_doc removed is staged as a removal. Only allowlisted doc paths: a deleted
+      const publishable = isAllowedThreadDocPath(path, input.feature) || isThreadMockPath(path, input.feature);
+      if (input.mode !== 'read' || publishable) {
+        // #693: a tracked doc that delete_doc removed is staged as a removal. Only allowlisted doc and mock paths: a deleted
         // code file stays in `ignored`, as before delete_doc existed.
         try {
           regular = (await lstat(join(worktree, path))).isFile();
         } catch (error) {
-          regular = isMissing(error) && isAllowedThreadDocPath(path, input.feature);
+          regular = isMissing(error) && publishable;
         }
       }
       (regular ? paths : ignored).push(path);
@@ -118,7 +139,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     else throw new Error(existing.stderr || `git show-ref failed (exit ${existing.code})`);
     if (current !== null && current !== head) return { ok: false, reason: 'branch_moved' };
     // `published` is a single protocol line: refuse an unreportable result before changing HEAD or its feature ref.
-    if (!publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined, input.repoId)) {
+    if (!publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined, input.repoId, input.mocks !== undefined)) {
       return { ok: false, reason: 'git_error', detail: 'publication result exceeds thread stream line limit' };
     }
 
@@ -133,7 +154,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
       await git.ok(['add', '--', ...literalPaths], options);
       const { name, email } = input.identity;
       const title = input.title.replace(/[\r\n]/g, ' ').slice(0, 200);
-      const hasCodePath = paths.some((path) => !isAllowedThreadDocPath(path, input.feature));
+      const hasCodePath = paths.some((path) => !isAllowedThreadDocPath(path, input.feature) && !isThreadMockPath(path, input.feature));
       const message = hasCodePath
         ? `feat(${input.feature}): changes from koda thread "${title}"\n\nKoda-Thread: ${input.threadId}`
         : `docs(${input.feature}): spec from koda thread "${title}"\n\nKoda-Thread: ${input.threadId}`;
@@ -151,10 +172,17 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
       sha = newSha;
     }
 
+    let mocks: { mockSetSha256?: string; mockSkip?: ThreadMockSkipReason } = {};
+    if (input.mocks !== undefined && synced !== undefined) {
+      const { set } = input.mocks;
+      const skip = !synced.ok ? synced.reason : await commitHasMocks(git, sha, input.feature, set, options) ? undefined : 'not_committed';
+      mocks = { mockSetSha256: set.sha256, ...(skip === undefined ? {} : { mockSkip: skip }) };
+    }
+
     const spec = await git.run(['cat-file', '-e', `${sha}:.nax/features/${input.feature}/spec.md`], options);
-    if (spec.code !== 0) return { ok: true, sha, paths, ignored, specPresent: false };
+    if (spec.code !== 0) return { ok: true, sha, paths, ignored, specPresent: false, ...mocks };
     const specSha256 = await committedSpecSha256(git, sha, input.feature, options);
-    return { ok: true, sha, paths, ignored, specPresent: true, ...(specSha256 === undefined ? {} : { specSha256 }) };
+    return { ok: true, sha, paths, ignored, specPresent: true, ...(specSha256 === undefined ? {} : { specSha256 }), ...mocks };
   } catch (error) {
     return { ok: false, reason: 'git_error', detail: detailOf(error) };
   } finally {

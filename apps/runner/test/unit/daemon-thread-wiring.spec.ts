@@ -249,6 +249,45 @@ describe('US-012 daemon thread images wiring', () => {
       await rm(socketDir, { recursive: true, force: true });
     }
   });
+
+  test('mock-publish: the thread host mock transport reaches ServerClient.getThreadMock with the same arguments', async () => {
+    const base = await tmp.make('thread-mocks-wiring');
+    const home = resolveHome({}, join(base, 'home'));
+    // The unix socket path cap (100 bytes) rules out a child of the sandbox's deep $TMPDIR.
+    const socketDir = join(tmpdir(), 'km');
+    // No capabilities block: the runner asks nax, which is what gives it a thread host at all.
+    const config = parseRunnerConfig({
+      serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'),
+      jobRetentionDays: 1, socketDir,
+    }, {});
+    const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
+    const seen: Array<{ jobId: string; leaseEpoch: number; mockId: string; version: number; signal?: AbortSignal }> = [];
+    const original = ServerClient.prototype.getThreadMock;
+    ServerClient.prototype.getThreadMock = async function (args) {
+      seen.push(args);
+      return new Uint8Array([1, 2, 3]);
+    };
+    const daemon = await startDaemon({
+      home, config, identity, log: createMemoryLogger(), fetchFn: daemonFetch(), nax: new FakeNaxCli({ version: '0.83.1' }),
+      tuning: { syncMinGapMs: 5, statusPollMs: 5, syncTimeoutMs: 2_000, ackPollMs: 5 }, executorFactory: () => new FakeExecutor(),
+    });
+    try {
+      const deps = Reflect.get(daemon.supervisor, 'deps') as { threads?: { host: ThreadHostDeps } };
+      const fetcher = deps.threads?.host.threadMocks;
+      expect(typeof fetcher?.fetch).toBe('function');
+      if (fetcher === undefined) return;
+      const signal = new AbortController().signal;
+      const bytes = await fetcher.fetch({ jobId: 'j1', leaseEpoch: 3, mockId: 'mock_1', version: 2, signal });
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ jobId: 'j1', leaseEpoch: 3, mockId: 'mock_1', version: 2 });
+      expect(seen[0]?.signal).toBe(signal);
+      expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    } finally {
+      ServerClient.prototype.getThreadMock = original;
+      await daemon.stop();
+      await rm(socketDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('US-006 daemon koda tools wiring', () => {

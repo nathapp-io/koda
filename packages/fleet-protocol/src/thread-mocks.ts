@@ -1,6 +1,6 @@
 /**
- * mock-publish: the approved mocks a thread publish writes into the repository. Pure (no I/O); the API builds the set
- * and reviews the published files with these rules, and the runner checks the set and writes the files with them.
+ * mock-publish: the approved mocks a thread publish writes into the repository. Pure (no I/O). The runner checks the
+ * set and writes the files with these rules; the API imports the types only and mirrors the rules it needs.
  */
 import { THREAD_DOC_LIMITS, isBadThreadPathSegment } from './thread-doc-paths';
 

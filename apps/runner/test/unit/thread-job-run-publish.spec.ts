@@ -128,6 +128,22 @@ test('halt waits for an already-started publish before retiring the worktree', a
   }
 });
 
+test('mock-publish: a live publish with a mock set reads each mock through the host transport for this job epoch', async () => {
+  const ctx = setup();
+  const read: unknown[] = [];
+  Object.assign(ctx.host, { threadMocks: { fetch: async (args: unknown) => { read.push(args); return new Uint8Array(); } } });
+  const { started: startedRun } = await started(ctx);
+  const ref = { id: 'mock_1', slug: 'inbox', version: 3, sha256: 'b'.repeat(64), bytes: 4 };
+  const mocks = { sha256: 'c'.repeat(64), mocks: [ref] };
+  expect(ctx.run.command('THREAD_PUBLISH', { mocks })).toEqual({ result: 'ok' });
+  await waitFor(() => ctx.calls.length === 2);
+  const input = ctx.calls.at(-1) as { mocks?: { set: unknown; fetch(wanted: unknown): Promise<Uint8Array> } };
+  expect(input.mocks?.set).toEqual(mocks);
+  await input.mocks?.fetch(ref);
+  expect(read).toEqual([{ jobId: 'thread-publish-1', leaseEpoch: 1, mockId: 'mock_1', version: 3 }]);
+  ctx.gate.resolve(); ctx.run.halt(); await startedRun; ctx.journal.close();
+});
+
 test('US-006 AC-3, AC-4, AC-5, AC-6: publish acknowledges, passes assignment and writes result', async () => {
   const ctx = setup(); const { started: startedRun } = await started(ctx);
   expect(ctx.run.command('THREAD_PUBLISH', {})).toEqual({ result: 'ok' });
