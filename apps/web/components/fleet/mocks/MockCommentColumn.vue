@@ -10,7 +10,6 @@ import type { CommentTab, MockReview } from '~/composables/useMockReview'
  * element either way and what is being typed stays.
  */
 const props = defineProps<{
-  slug: string
   store: MockComments
   review: MockReview
   version: number | null
@@ -76,7 +75,6 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       :hot-id="hotId"
       :can-comment="props.canComment"
       :user-id="props.userId"
-      :slug="props.slug"
       :reply-drafts="replyDrafts"
       :edit-drafts="editDrafts"
       :pending-ids="pendingIds"

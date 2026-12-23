@@ -10,7 +10,6 @@ import type { MockDto, MockVersionDto } from '~/lib/mock-types'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 import { permissionSet } from '~/lib/permissions'
 import { anchor, comment } from '../helpers/mock-comment-fixtures'
-import { markdownStub } from '../helpers/thread-markdown-stub'
 
 /** pages/[project]/mocks/[id].vue, mounted with the real useMock, MockFrame and thread event stream. */
 
@@ -111,7 +110,6 @@ async function mountPage(setup: Setup = {}) {
     },
     fleetComponents: ['FleetNativeSelect'],
     alias: {
-      '~/lib/thread-markdown': markdownStub,
       '~/composables/useLiveMux': {
         useLiveMux: () => ({
           createEventSource: (url: string) => {

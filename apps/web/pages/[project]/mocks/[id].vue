@@ -144,7 +144,6 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
         <MockCommentColumn
           v-if="mock"
           class="mt-3 lg:mt-0"
-          :slug="slug"
           :store="store"
           :review="review"
           :version="version"

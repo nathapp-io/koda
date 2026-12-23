@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { COMMENT_BODY_MAX } from '~/lib/mock-comment-view'
-import { renderThreadMarkdown } from '~/lib/thread-markdown'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 
 /**
- * One comment or reply: its author, its body and the author's own Edit and Delete. The body is untrusted text and
- * reaches HTML only through the thread transcript's sanitizing renderer; every other string is interpolated.
+ * One comment or reply: its author, its body and the author's own Edit and Delete. The body is untrusted text and is
+ * shown as plain text, exactly the characters the agent reads: a rendering could hide some from the person who sends
+ * it. Every string is interpolated.
  */
 const props = defineProps<{
   comment: MockCommentDto
   /** The signed-in user may comment and wrote this one. */
   own: boolean
-  slug: string
   /** The text being edited, or undefined when the comment is not being edited. */
   draft?: string
   /** A write on this comment is in flight. */
@@ -26,9 +24,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-/** Empty when the renderer drops everything (a body that is only a raw image): the text is shown instead. */
-const html = computed(() => props.comment.deleted ? '' : renderThreadMarkdown(props.comment.body, props.slug).trim())
 </script>
 
 <template>
@@ -62,8 +57,7 @@ const html = computed(() => props.comment.deleted ? '' : renderThreadMarkdown(pr
         </Button>
       </div>
     </div>
-    <div v-else-if="html" data-testid="mock-comment-body" class="markdown-body overflow-x-auto break-words text-sm" v-html="html" />
-    <p v-else data-testid="mock-comment-body" class="whitespace-pre-wrap break-words text-sm">{{ props.comment.body }}</p>
+    <p v-else data-testid="mock-comment-body" class="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{{ props.comment.body }}</p>
 
     <div v-if="props.own && !props.comment.deleted && props.draft === undefined" class="flex gap-2">
       <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-edit" :disabled="props.busy" @click="emit('edit-draft', props.comment.id, props.comment.body)">

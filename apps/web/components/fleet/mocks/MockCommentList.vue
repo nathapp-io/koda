@@ -19,7 +19,6 @@ const props = defineProps<{
   hotId: string | null
   canComment: boolean
   userId: string | null
-  slug: string
   replyDrafts: Readonly<Record<string, string>>
   editDrafts: Readonly<Record<string, string>>
   /** The comments with a write in flight. */
@@ -105,7 +104,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
             data-testid="mock-comment-number"
             class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 font-semibold text-primary-foreground"
           >{{ props.numberOf.get(entry.comment.id) }}</span>
-          <span class="min-w-0 flex-1 truncate font-mono">
+          <span class="min-w-0 flex-1 break-words font-mono [overflow-wrap:anywhere]">
             {{ target(entry.comment) }}
           </span>
           <span v-if="entry.comment.version !== props.version">{{ t('fleet.mocks.comments.versionTag', { n: entry.comment.version }) }}</span>
@@ -125,7 +124,6 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
         <MockCommentItem
           :comment="entry.comment"
           :own="isOwn(entry.comment)"
-          :slug="props.slug"
           :draft="props.editDrafts[entry.comment.id]"
           :busy="isPending(entry.comment.id)"
           @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
@@ -136,8 +134,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
           <MockCommentItem
             :comment="reply"
             :own="isOwn(reply)"
-            :slug="props.slug"
-            :draft="props.editDrafts[reply.id]"
+              :draft="props.editDrafts[reply.id]"
             :busy="isPending(reply.id)"
             @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
             @submit-edit="(id: string) => emit('submit-edit', id)"
