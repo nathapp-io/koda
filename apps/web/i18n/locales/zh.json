@@ -1771,6 +1771,7 @@
         "edited": "已编辑",
         "reply": "回复",
         "replyLabel": "回复 {author}",
+        "assistantFor": "助手（代 {name}）",
         "postReply": "发布回复",
         "resolve": "标记为已解决",
         "reopen": "重新打开",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COMMENT_BODY_MAX } from '~/lib/mock-comment-view'
+import { authorLabel, COMMENT_BODY_MAX } from '~/lib/mock-comment-view'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 
 /**
@@ -29,7 +29,7 @@ const { t } = useI18n()
 <template>
   <div class="space-y-1">
     <p class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <span class="font-medium text-foreground">{{ props.comment.author.name }}</span>
+      <span class="font-medium text-foreground">{{ authorLabel(props.comment.author, t) }}</span>
       <span v-if="props.comment.editedAt && !props.comment.deleted">{{ t('fleet.mocks.comments.edited') }}</span>
       <span v-if="props.comment.pendingSend" class="rounded border border-border px-1">{{ t('fleet.mocks.comment.pendingSend') }}</span>
       <span v-else-if="props.comment.sentAt" class="rounded border border-border px-1">{{ t('fleet.mocks.comments.sent') }}</span>

@@ -205,6 +205,25 @@ describe('MockCommentList', () => {
     expect(mounted.emitted('resolve')).toEqual([['c2', true]])
   })
 
+  test('shows a reply the assistant wrote for the viewer as the assistant\'s, with no Edit or Delete', () => {
+    const reply = comment('r1', { parentId: 'c1', author: { type: 'ASSISTANT', id: 'u1', name: 'Mei' } })
+    const mounted = mountList({ comments: [comment('c1', { author: { type: 'USER', id: 'u2', name: 'KL' }, replies: [reply] })] })
+    expect(mounted.textOf(item(mounted, 'c1'))).toContain('Assistant, for Mei')
+    expect(has(mounted, 'c1', 'mock-comment-edit')).toBe(false)
+    expect(has(mounted, 'c1', 'mock-comment-delete')).toBe(false)
+  })
+
+  test('names an assistant\'s comment the same way in the labels read aloud', async () => {
+    const author = { type: 'ASSISTANT', id: 'u1', name: 'Mei' } as const
+    const mounted = mountList({ comments: [comment('c1', { author })], replyDrafts: { c1: '' } })
+    await nextTick()
+    const button = mounted.find('[data-testid="mock-comment-select"]')[0] as FakeNode
+    const description = mounted.one(`[id="${String(button.props['aria-describedby'])}"]`) as FakeNode
+    expect(mounted.textOf(description)).toBe('Comment by Assistant, for Mei on "button: Archive"')
+    const box = mounted.find('[data-testid="mock-reply-input"]', item(mounted, 'c1'))[0] as FakeNode
+    expect(box.props['aria-label']).toBe('Reply to Assistant, for Mei')
+  })
+
   test('hides every write control without mock.comment', () => {
     const reply = comment('r1', { parentId: 'c1' })
     const mounted = mountList({ comments: [comment('c1', { replies: [reply] })], canComment: false, replyDrafts: { c1: 'x' } })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import MockCommentItem from '~/components/fleet/mocks/MockCommentItem.vue'
-import { anchorLabel, COMMENT_BODY_MAX, isOpen } from '~/lib/mock-comment-view'
+import { anchorLabel, authorLabel, COMMENT_BODY_MAX, isOpen } from '~/lib/mock-comment-view'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 import type { CommentTab } from '~/composables/useMockReview'
 
@@ -75,7 +75,7 @@ const target = (comment: MockCommentDto): string => comment.anchor
   : t('fleet.mocks.comments.wholeMock')
 
 const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments.show', {
-  author: comment.author.name,
+  author: authorLabel(comment.author, t),
   label: target(comment),
 })
 </script>
@@ -147,7 +147,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
             <Textarea
               :model-value="props.replyDrafts[entry.comment.id]"
               :maxlength="COMMENT_BODY_MAX"
-              :aria-label="t('fleet.mocks.comments.replyLabel', { author: entry.comment.author.name })"
+              :aria-label="t('fleet.mocks.comments.replyLabel', { author: authorLabel(entry.comment.author, t) })"
               data-testid="mock-reply-input"
               :disabled="isPending(entry.comment.id)"
               @update:model-value="(value: string) => emit('reply-draft', entry.comment.id, value)"

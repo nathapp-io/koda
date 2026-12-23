@@ -1771,6 +1771,7 @@
         "edited": "edited",
         "reply": "Reply",
         "replyLabel": "Reply to {author}",
+        "assistantFor": "Assistant, for {name}",
         "postReply": "Post reply",
         "resolve": "Resolve",
         "reopen": "Reopen",

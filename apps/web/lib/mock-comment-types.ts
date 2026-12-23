@@ -11,7 +11,8 @@ export interface MockAnchor {
 }
 
 export interface MockCommentPrincipalDto {
-  type: 'USER' | 'AGENT'
+  /** `ASSISTANT` is a thread's assistant acting for a person; `id` and `name` are that person's. */
+  type: 'USER' | 'AGENT' | 'ASSISTANT'
   id: string
   name: string
 }

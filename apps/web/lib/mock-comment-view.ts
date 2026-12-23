@@ -1,5 +1,5 @@
 /** What the viewer derives from a mock's comments. Every string here is untrusted and is shown as text only. */
-import type { MockAnchor, MockCommentDto } from './mock-comment-types'
+import type { MockAnchor, MockCommentDto, MockCommentPrincipalDto } from './mock-comment-types'
 
 export const COMMENT_BODY_MAX = 4000
 
@@ -15,6 +15,11 @@ export function isOpen(comment: MockCommentDto): boolean {
 export function unsentOf(comments: MockCommentDto[]): MockCommentDto[] {
   return comments.filter(entry =>
     entry.parentId === null && isOpen(entry) && entry.sentAt === null)
+}
+
+/** How an author is named wherever a name is shown or read aloud. */
+export function authorLabel(author: MockCommentPrincipalDto, t: (key: string, named: Record<string, unknown>) => string): string {
+  return author.type === 'ASSISTANT' ? t('fleet.mocks.comments.assistantFor', { name: author.name }) : author.name
 }
 
 // The API's `oneLine` and `quotable`, restated from `apps/api/src/fleet/mocks/mock-comment-rules.ts`.

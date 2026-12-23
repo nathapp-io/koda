@@ -1,7 +1,8 @@
 import { describe, expect, test } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { anchorLabel, QUOTE_LIKE_CHARACTERS } from '~/lib/mock-comment-view'
+import { anchorLabel, authorLabel, QUOTE_LIKE_CHARACTERS } from '~/lib/mock-comment-view'
+import { enI18n } from '../helpers/fleet-harness'
 import { anchor } from '../helpers/mock-comment-fixtures'
 
 /** The label is shown between quotes koda writes, so nothing from the mock may close them. */
@@ -54,5 +55,17 @@ describe('anchorLabel', () => {
 
   test('is the name alone when the text is only blanks', () => {
     expect(anchorLabel(anchor({ text: ' \n ' }))).toBe('button')
+  })
+})
+
+describe('authorLabel', () => {
+  const { t } = enI18n()
+
+  test.each(['USER', 'AGENT'] as const)('is the name of a %s author', (type) => {
+    expect(authorLabel({ type, id: 'u1', name: 'Mei' }, t)).toBe('Mei')
+  })
+
+  test('says the assistant wrote it, and for whom', () => {
+    expect(authorLabel({ type: 'ASSISTANT', id: 'u1', name: 'Mei' }, t)).toBe('Assistant, for Mei')
   })
 })
