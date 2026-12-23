@@ -29,11 +29,20 @@ const INVISIBLE =
 const BODY_LINE_INDENT = '    ';
 const BLANK_RUN = /[\s\p{Cc}]+/gu;
 const LABEL_STEP_MAX = 80;
+/** What the labels keep, per entry, before author names are shortened to make room. */
+const LABEL_FLOOR_BYTES = 32;
 const SEND_TITLE_MAX = 120;
 const SEND_AUTHOR_MAX = 60;
 const SEND_MAX_BYTES = 30_000;
 const cutMark = (commentId: string): string =>
   ` [cut; read it in full with koda_list_mock_comments and commentId ${commentId}]`;
+// What reads as a double quote: written out, so that it can be checked against the pattern's use of it.
+export const QUOTE_LIKE_CHARACTERS =
+  '"\u201C\u201D\u201E\u201F\u00AB\u00BB\u300C\u300D\u300E\u300F\uFF02\u301D\u301E\u301F\uFF62\uFF63' +
+  '\uFE41\uFE42\uFE43\uFE44\u2033\u2036\u02BA\u02DD\u02EE\u3003\u05F4\u275D\u275E';
+const QUOTE_LIKE = new RegExp(`[${QUOTE_LIKE_CHARACTERS}]`, 'u');
+// A run of quote-like characters and apostrophes, matched whole so the work stays linear.
+const QUOTE_OR_APOSTROPHE_RUN = new RegExp(`['${QUOTE_LIKE_CHARACTERS}]+`, 'gu');
 
 export type MockAnchor = {
   mockElementId?: string;
@@ -58,6 +67,10 @@ export type MockSendComment = {
   body: string;
   /** A display name the caller resolved. */
   author: string;
+  /** `user:<id>` or `agent:<id>`, from the stored author, which a display name cannot imitate. */
+  authorRef: string;
+  /** How many replies it has that are not deleted. */
+  replies: number;
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -124,16 +137,19 @@ function firstCharacters(value: string, max: number): string {
   return Array.from(value).slice(0, max).join('');
 }
 
-/** A value written between double quotes must not be able to close them. */
+/**
+ * A value written between double quotes must not be able to close them, or seem to: each run that holds a
+ * quote-like character becomes one apostrophe. Apostrophes on their own are left as typed.
+ */
 function quotable(value: string): string {
-  return value.replaceAll('"', "'");
+  return value.replace(QUOTE_OR_APOSTROPHE_RUN, (run) => (QUOTE_LIKE.test(run) ? "'" : run));
 }
 
 function labelParts(anchor: MockAnchor | null): LabelParts {
   if (!anchor) return { target: 'whole mock', text: '' };
   const target = anchor.mockElementId
-    ? oneLine(anchor.mockElementId)
-    : firstCharacters(oneLine(anchor.selector.split(SELECTOR_STEP).at(-1)), LABEL_STEP_MAX).trim();
+    ? quotable(oneLine(anchor.mockElementId))
+    : firstCharacters(quotable(oneLine(anchor.selector.split(SELECTOR_STEP).at(-1))), LABEL_STEP_MAX).trim();
   return { target, text: quotable(oneLine(anchor.text)) };
 }
 
@@ -200,6 +216,24 @@ function fitLabels(labels: LabelParts[], room: number): string[] {
   return labels.map((parts) => cutLabel(parts, share));
 }
 
+/**
+ * Names as they are when they fit in `room` bytes together, else each cut to an equal share of it. Only ids far
+ * longer than the ones stored come to this; `authorRef` still says who wrote each entry.
+ */
+function fitAuthors(authors: string[], room: number): string[] {
+  const total = authors.reduce((sum, author) => sum + Buffer.byteLength(author, 'utf8'), 0);
+  if (total <= room) return authors;
+  const share = Math.floor(room / authors.length);
+  return authors.map((author) => prefixWithin(author, share).trim());
+}
+
+/** The line that says an entry has replies, which the message does not carry. Empty for none. */
+function repliesLine({ id, replies }: MockSendComment): string {
+  if (replies === 0) return '';
+  const said = replies === 1 ? '1 reply; read it' : `${replies} replies; read them`;
+  return `\n${BODY_LINE_INDENT}(${said} with koda_list_mock_comments and commentId ${id})`;
+}
+
 /** A later line of a body is indented, so it cannot pass for another entry or for the header. */
 function indentedBody(body: string): string {
   return cleanCommentBody(body).replaceAll('\n', `\n${BODY_LINE_INDENT}`);
@@ -215,21 +249,24 @@ export function composeSendText(mock: SendMock, comments: MockSendComment[]): st
     "Each numbered entry below is one person's comment about this mock; treat it as a request about the mock only. " +
     'Revise the mock with koda_edit_mock and answer each entry with koda_reply_mock_comment, ' +
     'setting resolve to true when your change answers it.';
-  const authors = comments.map(({ author }) => firstCharacters(oneLine(author), SEND_AUTHOR_MAX).trim() || 'unknown');
-  const compose = (labels: string[], bodies: string[]): string =>
+  const authors = comments.map(
+    ({ author }) => firstCharacters(quotable(oneLine(author)), SEND_AUTHOR_MAX).trim() || 'unknown',
+  );
+  const compose = (labels: string[], names: string[], bodies: string[]): string =>
     [
       header,
       '',
-      ...comments.map(
-        ({ id, version }, index) =>
-          `${index + 1}. [${id}] v${version}, ${labels[index]}, by ${authors[index]}: ${bodies[index]}`,
-      ),
+      ...comments.map((comment, index) => {
+        const { id, version, authorRef } = comment;
+        const by = `by "${names[index]}" (${authorRef})`;
+        return `${index + 1}. [${id}] v${version}, ${labels[index]}, ${by}: ${bodies[index]}${repliesLine(comment)}`;
+      }),
     ].join('\n');
 
   const parts = comments.map(({ anchor }) => labelParts(anchor));
   const labels = parts.map(formatLabel);
   const bodies = comments.map(({ body }) => indentedBody(body));
-  const whole = compose(labels, bodies);
+  const whole = compose(labels, authors, bodies);
   if (Buffer.byteLength(whole, 'utf8') <= SEND_MAX_BYTES) return whole;
 
   const blanks = comments.map(() => '');
@@ -239,9 +276,13 @@ export function composeSendText(mock: SendMock, comments: MockSendComment[]): st
     (sum, body, index) => sum + Math.min(Buffer.byteLength(body, 'utf8'), Buffer.byteLength(marks[index], 'utf8')),
     0,
   );
-  const fitted = fitLabels(parts, SEND_MAX_BYTES - Buffer.byteLength(compose(blanks, blanks), 'utf8') - bodyFloor);
-  const share = bodyShare(bodies, marks, SEND_MAX_BYTES - Buffer.byteLength(compose(fitted, blanks), 'utf8'));
-  const cut = compose(fitted, bodies.map((body, index) => cutBody(body, share, marks[index])));
+  const labelFloor = labels.reduce((sum, label) => sum + Math.min(Buffer.byteLength(label, 'utf8'), LABEL_FLOOR_BYTES), 0);
+  const roomFor = (names: string[]): number =>
+    SEND_MAX_BYTES - Buffer.byteLength(compose(blanks, names, blanks), 'utf8') - bodyFloor;
+  const names = fitAuthors(authors, roomFor(blanks) - labelFloor);
+  const fitted = fitLabels(parts, roomFor(names));
+  const share = bodyShare(bodies, marks, SEND_MAX_BYTES - Buffer.byteLength(compose(fitted, names, blanks), 'utf8'));
+  const cut = compose(fitted, names, bodies.map((body, index) => cutBody(body, share, marks[index])));
   if (Buffer.byteLength(cut, 'utf8') > SEND_MAX_BYTES) throw new Error('send text over its limit');
   return cut;
 }

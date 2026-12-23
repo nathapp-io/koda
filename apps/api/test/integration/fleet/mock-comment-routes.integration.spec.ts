@@ -324,7 +324,8 @@ describeIntegration('mock comment routes (PG)', () => {
       expect(rest).toEqual([]);
       expect(result).toEqual({ sent: 2, messageId: message.id });
       expect(message).toMatchObject({ role: 'user', authorType: 'USER', authorUserId: world.ids.dev });
-      expect(message.content).toContain('by Mei: Make it blue');
+      expect(message.content).toContain(`by "Mei" (user:${meiId}): Make it blue`);
+      expect(message.content).toContain(`(1 reply; read it with koda_list_mock_comments and commentId ${first.id})`);
       expect(message.content).toContain('Bigger title');
       expect(message.content).not.toContain('a reply');
       expect(message.content).not.toContain('already handled');
@@ -481,6 +482,8 @@ describeIntegration('mock comment routes (PG)', () => {
         expect(await marks(comment.id)).toEqual([false, null, 1]);
         const again = await sendOk();
         expect(again.messageId).not.toBe(first.messageId);
+        expect(await contentOf(again.messageId))
+          .toContain(`(2 replies; read them with koda_list_mock_comments and commentId ${comment.id})`);
       });
 
       it('keeps a resolved comment sent when a person replies to it', async () => {

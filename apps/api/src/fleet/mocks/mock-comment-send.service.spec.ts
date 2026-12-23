@@ -129,10 +129,20 @@ describe('MockCommentSendService', () => {
     }));
     const [{ text }] = [...state.messages.values()];
     expect(text).toContain('50 comments');
-    expect(text).toContain('by KL: change number 1');
-    expect(text).toContain('by Unknown: change number 2');
+    expect(text).toContain('by "KL" (user:user-kl): change number 1');
+    expect(text).toContain('by "Unknown" (agent:agent-gone): change number 2');
     expect(state.marked).toEqual([{ ids: oldest, messageId: 'message-1' }]);
     expect(state.open).toHaveLength(2);
+  });
+
+  it('says how many replies each comment has', async () => {
+    const w = world();
+    w.state.open = w.state.open.map((row, index) => (index === 0 ? { ...row, replies: [comment(8), comment(9)] } : row));
+
+    await w.service.send(PROJECT, MOCK_ID);
+
+    const [[, { text }]] = [...w.state.messages];
+    expect(text.match(/\(\d+ repl[^)]*\)/g)).toEqual(['(2 replies; read them with koda_list_mock_comments and commentId comment-01)']);
   });
 
   it('audits the send once with ids and a count only, and publishes one thread event', async () => {

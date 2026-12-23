@@ -96,8 +96,12 @@ export class MockCommentSendService {
 
   private async authored(comments: readonly UnsentCommentView[]) {
     const names = await this.comments.principalNames(comments.map(({ author }) => author.id));
-    return comments.map(({ id, version, anchor, body, author }) => ({
-      id, version, anchor, body, author: names.get(author.id) ?? UNKNOWN_NAME,
+    return comments.map(({ id, version, anchor, body, author, replies }) => ({
+      id, version, anchor, body,
+      author: names.get(author.id) ?? UNKNOWN_NAME,
+      authorRef: `${author.type.toLowerCase()}:${author.id}`,
+      // The view holds the replies that are not deleted.
+      replies: replies.length,
     }));
   }
 
