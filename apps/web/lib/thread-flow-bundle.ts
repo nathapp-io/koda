@@ -61,10 +61,33 @@ export function publishJobActive(
   return dispatch.jobId !== null && thread.activeJob?.id === dispatch.jobId
 }
 
+/** mock-publish: the skip reasons another publish can clear (`unsupported` once the runner is updated). */
+const RETRYABLE_MOCK_SKIPS: readonly string[] = ['unsupported', 'fetch_failed', 'checksum_mismatch', 'too_many_paths']
+/** mock-publish: the skip reasons that publishing again would only repeat. */
+const FINAL_MOCK_SKIPS: readonly string[] = ['unsafe_path', 'not_committed', 'write_failed']
+
+/**
+ * mock-publish: whether the bar keeps Publish available beside a skip line. The API reports `mocksAhead` false for a
+ * skipped set, so without this a person could not try the same set again.
+ */
+export function mockSkipOffersRetry(reason: string | null): boolean {
+  return reason !== null && RETRYABLE_MOCK_SKIPS.includes(reason)
+}
+
+/** mock-publish: the i18n key of a skip line; a reason from a newer API gets the generic one. */
+export function mockSkipMessageKey(reason: string): string {
+  const known = RETRYABLE_MOCK_SKIPS.includes(reason) || FINAL_MOCK_SKIPS.includes(reason)
+  return `fleet.threads.bar.mockSkip.${known ? reason : 'other'}`
+}
+
+/** Whether the bar's publish step includes this worktree. */
+export function worktreeNeedsPublish(worktree: ThreadWorktreeDto): boolean {
+  return worktree.writtenPaths.length > 0 || worktree.publishedSha === null || draftAhead(worktree)
+    || worktree.mocksAhead || mockSkipOffersRetry(worktree.mockSkipReason)
+}
+
 export function bundleBarState(worktrees: readonly ThreadWorktreeDto[]): BundleBarStep {
-  return worktrees.some(worktree => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || draftAhead(worktree))
-    ? 'publish'
-    : 'start'
+  return worktrees.some(worktreeNeedsPublish) ? 'publish' : 'start'
 }
 
 /** The most one flow's cost cap may be, in USD (the API's `isValidCostCapUsd` bound). */

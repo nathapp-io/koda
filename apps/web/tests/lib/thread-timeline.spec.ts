@@ -75,7 +75,7 @@ const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => (
   baseRef: 'main',
   specPath: '.nax/features/add-auth/spec.md',
   writtenPaths: [],
-  publishedSha: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: false,
   lastWrite: null,
   stale: false,

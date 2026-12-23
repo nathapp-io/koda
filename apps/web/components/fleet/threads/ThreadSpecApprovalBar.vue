@@ -10,10 +10,12 @@ import {
   BUNDLE_MAX_CAP_USD,
   bundleTotal,
   isValidBundleCap,
+  mockSkipMessageKey,
   publishJobActive,
   publishOutcomeCheck,
   publishOutcomeKey,
   PUBLISH_CONFIRM_TIMEOUT_MS,
+  worktreeNeedsPublish,
   type PublishDispatch,
 } from '~/lib/thread-flow-bundle'
 import { draftWorktrees } from '~/lib/thread-spec-panel'
@@ -21,7 +23,7 @@ import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
 import { flowStatusShortKey } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
-import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
+import type { ThreadDetailDto } from '~/lib/thread-types'
 
 const props = defineProps<{
   slug: string
@@ -48,7 +50,6 @@ const started = ref(false)
 const worktrees = computed(() => draftWorktrees(props.thread))
 const step = computed(() => bundleBarState(worktrees.value))
 const total = computed(() => bundleTotal(worktrees.value.map(worktree => caps[worktree.repoId] ?? 10)))
-const unpublished = (worktree: ThreadWorktreeDto) => worktree.writtenPaths.length > 0 || worktree.publishedSha === null || (worktree.latestSpecSha256 != null && worktree.latestSpecSha256 !== worktree.publishedSpecSha256)
 
 // Branch fix B8: each step needs the keys its route requires, with the creator/any-row ownership rule the publish
 // route applies. The publish route additionally steers a live session's publish into that turn and takes only its
@@ -267,7 +268,7 @@ function isFailedResult(result: unknown): result is { ok: false; error?: unknown
 
 /** Branch fix B4: publish each unpublished worktree in turn, each only after the previous outcome is confirmed. */
 async function publishUnpublished(): Promise<void> {
-  for (const worktree of worktrees.value.filter(unpublished)) {
+  for (const worktree of worktrees.value.filter(worktreeNeedsPublish)) {
     const before = publishOutcomeKey(worktree)
     const result = await props.publish(worktree.repoId)
     if (isPendingApprovalResult(result)) {
@@ -328,6 +329,8 @@ async function submit(): Promise<void> {
         <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-invalid="invalidCapRepos.has(worktree.repoId)" :disabled="archived" :data-testid="`bundle-cap-${worktree.repoId}`" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
       </label>
       <p v-if="invalidCapRepos.has(worktree.repoId)" role="alert" class="w-full text-status-rejected" :data-testid="`bundle-cap-error-${worktree.repoId}`">{{ t('fleet.threads.specPanel.bar.capInvalid', { max: BUNDLE_MAX_CAP_USD }) }}</p>
+      <p v-if="worktree.mocksAhead" class="w-full text-muted-foreground" :data-testid="`bundle-mocks-ahead-${worktree.repoId}`">{{ t('fleet.threads.bar.mocksAhead') }}</p>
+      <p v-if="worktree.mockSkipReason" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-skip-${worktree.repoId}`">{{ t(mockSkipMessageKey(worktree.mockSkipReason)) }}</p>
     </div>
     <div v-if="needsRoles" class="flex flex-wrap gap-2 text-xs">
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.reviewer') }}

@@ -1819,7 +1819,9 @@
         "withdrawTitle": "撤销对 v{n} 的批准？",
         "withdrawBody": "此原型将没有任何已批准版本。",
         "held": "等待审批。请求获批前不会有任何变化。",
-        "dismissHeld": "忽略"
+        "dismissHeld": "忽略",
+        "publishHint": "发布该线程，即可将此变更提交到仓库。",
+        "publishHintLink": "打开线程"
       },
       "manage": {
         "menu": "管理",
@@ -2403,7 +2405,8 @@
         "moveConfirm": "移动线程",
         "movePendingApproval": "移动正在等待审批请求 {id}。",
         "actionPendingApproval": "该操作正在等待审批请求 {id}。",
-        "confirm": "确认"
+        "confirm": "确认",
+        "unpublishedMock": "有一个已批准的原型尚未发布"
       },
       "question": {
         "placeholder": "回答问题…",
@@ -2581,6 +2584,11 @@
         "removed": {
           "prDone": "已移除：功能已完成",
           "idle": "已移除：空闲 14 天"
+        },
+        "mockDraft": {
+          "title": "原型尚未发布",
+          "body": "有一个已批准的原型尚未发布到此仓库。线程归档后将无法发布。",
+          "discardBody": "丢弃此工作树中未发布的更改？该原型仍为已批准且未发布状态。"
         }
       },
       "kodaTools": {
@@ -2645,6 +2653,19 @@
           "reviewer": "评审模型",
           "supervisor": "主管模型",
           "rolesRequired": "请输入评审模型和主管模型。"
+        }
+      },
+      "bar": {
+        "mocksAhead": "上次发布后，已批准的原型有变更。",
+        "mockSkip": {
+          "unsupported": "执行发布的运行器无法写入原型。请升级运行器后重新发布。",
+          "fetch_failed": "运行器无法获取已批准的原型，因此未提交。请重新发布。",
+          "checksum_mismatch": "某个原型与其存储的校验和不一致，因此原型未提交。请重新发布。",
+          "unsafe_path": "工作树中的原型文件夹不是普通文件夹，因此原型未提交。",
+          "not_committed": "仓库忽略了 .nax/，因此原型未提交。",
+          "too_many_paths": "本次发布变更的文件过多，无法一次上报，因此原型未提交。请重新发布。",
+          "write_failed": "运行器无法将原型写入工作树，因此未提交。",
+          "other": "上次发布时原型未提交。"
         }
       }
     },

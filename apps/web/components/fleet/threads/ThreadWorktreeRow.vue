@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { handoffActionState, showDraftBanner, showStaleBanner, worktreeRemoved } from '~/lib/thread-handoff'
-import { specRefusalNotice } from '~/lib/thread-spec-panel'
+import { onlyMocksUnpublished, specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
@@ -38,6 +38,8 @@ const removedNotice = computed(() => t(`fleet.threads.worktrees.removed.${props.
 const refusalNotice = computed(() => specRefusalNotice(props.worktree))
 /** Branch fix B5: the draft banner's Discard, offered to a creator when the stale banner is not already showing one. */
 const draftDiscardOpen = ref(false)
+/** mock-publish: a mock-only change is not a draft, so the banner and its discard dialog name the mock. */
+const draftCopy = computed(() => onlyMocksUnpublished(props.worktree) ? 'fleet.threads.worktrees.mockDraft' : 'fleet.threads.worktrees.draft')
 const draftDiscardState = computed(() => handoffActionState(props.thread, props.worktree, props.messages, 'discard'))
 const showDraftDiscard = computed(() =>
   props.isCreator && showDraftBanner(props.thread, props.worktree) && !showStaleBanner(props.worktree))
@@ -81,8 +83,8 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
     />
     <!-- worktree-cleanup US-009: unpublished work on an idle thread; the row's own Publish and Discard stay. -->
     <section v-if="showDraftBanner(props.thread, props.worktree)" class="basis-full rounded-md border border-border bg-muted px-3 py-2" data-testid="thread-draft-banner">
-      <p class="text-sm font-medium">{{ t('fleet.threads.worktrees.draft.title') }}</p>
-      <p class="text-xs text-muted-foreground">{{ t('fleet.threads.worktrees.draft.body') }}</p>
+      <p class="text-sm font-medium">{{ t(`${draftCopy}.title`) }}</p>
+      <p class="text-xs text-muted-foreground">{{ t(`${draftCopy}.body`) }}</p>
       <!-- Branch fix B5: the Discard a draft needs whether or not the session went stale; the stale banner below
            carries it when it is there, so the row never offers two. -->
       <template v-if="showDraftDiscard">
@@ -92,7 +94,7 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       <Dialog :open="draftDiscardOpen" @update:open="draftDiscardOpen = $event">
         <DialogContent v-if="draftDiscardOpen">
           <DialogHeader><DialogTitle>{{ t('fleet.threads.handoff.discardDialog.title') }}</DialogTitle></DialogHeader>
-          <p>{{ t('fleet.threads.worktrees.draft.discardBody') }}</p>
+          <p>{{ t(`${draftCopy}.discardBody`) }}</p>
           <DialogFooter><Button data-testid="thread-discard-confirm" @click="confirmDraftDiscard">{{ t('fleet.threads.handoff.discardDialog.confirm') }}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

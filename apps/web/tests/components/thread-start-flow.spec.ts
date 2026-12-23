@@ -9,7 +9,7 @@ import type { FleetFlowDto, FleetFlowPage } from '~/lib/fleet-flows'
 /** thread-grow-in-place US-015: a REPO thread's published spec lives on its one worktree. */
 const worktree = (over: Record<string, unknown> = {}) => ({
   id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'f-min', baseRef: 'main',
-  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', specPublished: true,
+  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', mocksAhead: false, mockSkipReason: null, specPublished: true,
   lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
   handoff: { plan: null, run: null }, ...over,
 })

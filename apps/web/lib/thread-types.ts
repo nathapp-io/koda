@@ -248,6 +248,13 @@ export interface ThreadWorktreeDto {
    * only link to the published spec: a thread publish never pushes, so the forge cannot serve one.
    */
   publishedSpecSha256?: string | null
+  /** mock-publish: the thread's approved mocks still have to reach this worktree. */
+  mocksAhead: boolean
+  /**
+   * mock-publish: why the last publish left the mocks out; null once the approved set has changed since. A string, not
+   * a union: a newer API may answer a reason this web does not know.
+   */
+  mockSkipReason: string | null
   prUrl: string | null
   prNumber: number | null
   prError: string | null

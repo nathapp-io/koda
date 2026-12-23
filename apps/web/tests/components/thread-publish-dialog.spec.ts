@@ -27,7 +27,7 @@ const Switch = defineComponent({
 const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: 'tw1', threadId: 't', repoId: 'r1', repo: 'acme/app',
   feature: 'f', baseRef: 'main', specPath: 'spec.md',
-  writtenPaths: ['src/file.ts'], publishedSha: null,
+  writtenPaths: ['src/file.ts'], publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: true, lastWrite: null, stale: false,
   prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
   handoff: { plan: null, run: null },

@@ -9,7 +9,7 @@ import type { ThreadDetailDto, ThreadWorktreeDto, ThreadWriteResult } from '~/li
 const file = webFile('components', 'fleet', 'threads', 'ThreadSpecApprovalBar.vue')
 const wt = (repoId: string, over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: repoId, threadId: 'th', repoId, repo: `owner/${repoId}`, feature: `f-${repoId}`, baseRef: 'main', specPath: 'spec.md',
-  writtenPaths: [], publishedSha: 'sha', specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
+  writtenPaths: [], publishedSha: 'sha', mocksAhead: false, mockSkipReason: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
   prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null }, latestSpecSha256: 'hash',
   publishedSpecSha256: 'hash', latestSpecVersion: 1, ...over,
 })
@@ -729,6 +729,53 @@ describe('US-013 ThreadSpecApprovalBar start contract', () => {
     expect(publish).toBeDefined()
     expect(app.textOf(publish as FakeNode)).toBe('Publish specs')
     expect(publish?.props.disabled).toBe(false)
+    app.unmount()
+  })
+})
+
+describe('mock-publish: the approval bar and the mocks', () => {
+  const line = (app: { one: (selector: string) => FakeNode | undefined }, id: string) => app.one(`[data-testid="${id}"]`)
+
+  test('a changed mock alone asks for a publish, says why, and publishes that repository', async () => {
+    const { app, publish } = await mount({ rows: [wt('r1', { mocksAhead: true }), wt('r2')] })
+    expect(app.textOf(line(app, 'bundle-mocks-ahead-r1') as FakeNode)).toBe('An approved mock has changed since the last publish.')
+    expect(line(app, 'bundle-mocks-ahead-r2')).toBeUndefined()
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Publish specs')
+    await click(line(app, 'bundle-action'))
+    expect(publish.mock.calls.map(call => call[0])).toEqual(['r1'])
+    app.unmount()
+  })
+
+  test.each([
+    ['unsupported', 'The runner that published cannot write mocks. Update the runner, then publish again.'],
+    ['fetch_failed', 'The runner could not fetch the approved mocks, so they were not committed. Publish again.'],
+    ['checksum_mismatch', 'A mock did not match its stored checksum, so the mocks were not committed. Publish again.'],
+    ['too_many_paths', 'This publish changes too many files to report at once, so the mocks were not committed. Publish again.'],
+  ])('%s shows its line and keeps Publish', async (reason, text) => {
+    const { app, publish } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
+    expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe(text)
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Publish specs')
+    await click(line(app, 'bundle-action'))
+    expect(publish.mock.calls.map(call => call[0])).toEqual(['r1'])
+    app.unmount()
+  })
+
+  test.each([
+    ['unsafe_path', 'The mocks folder in the worktree is not a normal folder, so the mocks were not committed.'],
+    ['not_committed', 'The repository ignores .nax/, so the mocks were not committed.'],
+    ['write_failed', 'The runner could not write the mocks into the worktree, so they were not committed.'],
+    ['a_newer_reason', 'The mocks were not committed at the last publish.'],
+  ])('%s shows its line and offers the start step', async (reason, text) => {
+    const { app } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
+    expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe(text)
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
+    app.unmount()
+  })
+
+  test('a worktree with no mock change shows no mock line', async () => {
+    const { app } = await mount()
+    expect(line(app, 'bundle-mocks-ahead-r1')).toBeUndefined()
+    expect(line(app, 'bundle-mock-skip-r1')).toBeUndefined()
     app.unmount()
   })
 })

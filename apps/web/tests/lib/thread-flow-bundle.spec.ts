@@ -1,10 +1,10 @@
 import { describe, expect, test } from '@jest/globals'
-import { bundleBarState, bundleBody, bundleTotal, publishJobActive, publishOutcomeCheck, publishOutcomeKey } from '~/lib/thread-flow-bundle'
+import { bundleBarState, bundleBody, bundleTotal, mockSkipMessageKey, mockSkipOffersRetry, publishJobActive, publishOutcomeCheck, publishOutcomeKey } from '~/lib/thread-flow-bundle'
 import type { ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thread-types'
 
 const wt = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
   id: 'tw', threadId: 'th', repoId: 'r', repo: 'owner/repo', feature: 'feat', baseRef: 'main', specPath: 'spec.md',
-  writtenPaths: [], publishedSha: 'abc', specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
+  writtenPaths: [], publishedSha: 'abc', mocksAhead: false, mockSkipReason: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null,
   prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null },
   latestSpecSha256: 'hash', publishedSpecSha256: 'hash', ...over,
 })
@@ -66,5 +66,45 @@ describe('publish outcome identity (branch fix B4)', () => {
     expect(publishJobActive({ activeJob: { id: 'job-1' } }, dispatch)).toBe(true)
     expect(publishJobActive({ activeJob: { id: 'job-2' } }, dispatch)).toBe(false)
     expect(publishJobActive({ activeJob: null }, dispatch)).toBe(false)
+  })
+})
+
+const RETRY_REASONS = ['unsupported', 'fetch_failed', 'checksum_mismatch', 'too_many_paths']
+const FINAL_REASONS = ['unsafe_path', 'not_committed', 'write_failed']
+
+describe('mock-publish: the bar step and the mock skip rules', () => {
+  const written = [false, true]
+  const specAhead = [false, true]
+  const mocksAhead = [false, true]
+  const skips: Array<string | null> = [null, 'fetch_failed', 'not_committed']
+  const combinations = written.flatMap(w => specAhead.flatMap(s => mocksAhead.flatMap(m => skips.map(skip => [w, s, m, skip] as const))))
+
+  test.each(combinations)('written=%s specAhead=%s mocksAhead=%s skip=%s', (w, s, m, skip) => {
+    const expected = w || s || m || skip === 'fetch_failed' ? 'publish' : 'start'
+    expect(bundleBarState([wt({
+      writtenPaths: w ? ['spec.md'] : [], latestSpecSha256: s ? 'new' : 'hash', mocksAhead: m, mockSkipReason: skip,
+    })])).toBe(expected)
+  })
+
+  test.each(RETRY_REASONS)('%s offers another publish', (reason) => {
+    expect(mockSkipOffersRetry(reason)).toBe(true)
+    expect(bundleBarState([wt({ mockSkipReason: reason })])).toBe('publish')
+  })
+
+  test.each(FINAL_REASONS)('%s moves on to the start step', (reason) => {
+    expect(mockSkipOffersRetry(reason)).toBe(false)
+    expect(bundleBarState([wt({ mockSkipReason: reason })])).toBe('start')
+  })
+
+  test.each([null, 'a_newer_reason'])('%s offers no retry', (reason) => {
+    expect(mockSkipOffersRetry(reason)).toBe(false)
+  })
+
+  test.each([...RETRY_REASONS, ...FINAL_REASONS])('%s has its own message key', (reason) => {
+    expect(mockSkipMessageKey(reason)).toBe(`fleet.threads.bar.mockSkip.${reason}`)
+  })
+
+  test.each(['a_newer_reason', 'toString', ''])('an unknown reason %j uses the generic key', (reason) => {
+    expect(mockSkipMessageKey(reason)).toBe('fleet.threads.bar.mockSkip.other')
   })
 })

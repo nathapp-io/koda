@@ -69,7 +69,7 @@ const worktree = (overrides: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto
   baseRef: 'main',
   specPath: '.nax/features/f1/spec.md',
   writtenPaths: [],
-  publishedSha: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null,
   specPublished: false,
   lastWrite: null,
   stale: false,
