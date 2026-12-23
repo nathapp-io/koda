@@ -7,6 +7,7 @@ import {
   FLOW_VERDICT_INSTRUCTION,
   FLOW_PRD_EDITS_INSTRUCTION,
 } from './flow-steps';
+import { FLOW_MOCK_FACTS_INSTRUCTION } from './flow-mock-facts';
 
 describe('flow steps', () => {
   it('builds a SPEC_REVIEW task with the verdict instruction', () => {
@@ -102,5 +103,48 @@ describe('flow steps', () => {
     const task = buildReviewTask('SPEC_REVIEW', '.nax/features/a/spec.md', 'a');
     expect(task).not.toContain('--spec');
     expect(task).not.toContain('--prd');
+  });
+});
+
+describe('flow steps with committed mocks', () => {
+  const spec = '.nax/features/a/spec.md';
+  const facts = '- .nax/features/a/mocks/one.html\n- .nax/features/a/mocks/two.html';
+  const command = `/spec-review --spec ${spec} --prd .nax/features/a/prd.json --phase 9`;
+  const suffix = `\n\n${FLOW_CALLS_PRECEDENCE}\n\n${FLOW_VERDICT_INSTRUCTION}\n\n${FLOW_PRD_EDITS_INSTRUCTION}`;
+
+  it('states the facts and their instruction between the command and the suffix of a PRD_REVIEW', () => {
+    expect(buildReviewTask('PRD_REVIEW', spec, 'a', { prdEdits: true, mockFacts: facts }))
+      .toBe(`${command}\n\n${facts}\n\n${FLOW_MOCK_FACTS_INSTRUCTION}${suffix}`);
+  });
+
+  it('adds nothing for empty facts, or to a SPEC_REVIEW', () => {
+    expect(buildReviewTask('PRD_REVIEW', spec, 'a', { prdEdits: true, mockFacts: '' })).toBe(`${command}${suffix}`);
+    expect(buildReviewTask('SPEC_REVIEW', spec, 'a', { mockFacts: facts })).toBe(buildReviewTask('SPEC_REVIEW', spec, 'a'));
+  });
+
+  /** A command line that leaves exactly `room` characters for the facts and their instruction. */
+  const taskWithRoom = (room: number) => {
+    const fixed = command.length - spec.length + suffix.length;
+    return buildReviewTask('PRD_REVIEW', 'x'.repeat(AGENT_TASK_MAX_LENGTH - fixed - room), 'a', { prdEdits: true, mockFacts: facts });
+  };
+  const block = `\n\n${facts}\n\n${FLOW_MOCK_FACTS_INSTRUCTION}`;
+
+  it('keeps every line when the whole is exactly at the limit', () => {
+    const task = taskWithRoom(block.length);
+    expect(task).toHaveLength(AGENT_TASK_MAX_LENGTH);
+    expect(task.endsWith(`${block}${suffix}`)).toBe(true);
+  });
+
+  it('shortens the facts by whole lines and keeps the suffix', () => {
+    const task = taskWithRoom(block.length - 1);
+    expect(task.length).toBeLessThanOrEqual(AGENT_TASK_MAX_LENGTH);
+    expect(task.endsWith(`\n\n- .nax/features/a/mocks/one.html\nand 1 more\n\n${FLOW_MOCK_FACTS_INSTRUCTION}${suffix}`)).toBe(true);
+  });
+
+  it('drops the facts and their instruction when no line fits, leaving the command and suffix whole', () => {
+    const task = taskWithRoom(10);
+    expect(task).not.toContain(FLOW_MOCK_FACTS_INSTRUCTION);
+    expect(task).not.toContain('/mocks/');
+    expect(task.endsWith(`--phase 9${suffix}`)).toBe(true);
   });
 });

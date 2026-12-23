@@ -491,6 +491,11 @@ export interface ChatThreadRepository {
    */
   committedMockSlugs(threadId: string, repoId: string): Promise<string[]>;
   /**
+   * mock-flow-checks: the text of the stored draft the worktree last published; null when the publish carried no
+   * spec or that draft is not stored.
+   */
+  publishedSpecContent(threadId: string, repoId: string): Promise<string | null>;
+  /**
    * thread-grow-in-place US-009: the two fields the runner's open-worktree route judges the thread by — its kind
    * (only a PROJECT thread opens worktrees) and whether it is still ACTIVE (an archived thread opens none). Null
    * when the thread row is gone. A kind the column does not know reads as REPO, as every other read maps it.

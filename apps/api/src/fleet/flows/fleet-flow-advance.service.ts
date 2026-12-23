@@ -554,8 +554,9 @@ export class FleetFlowAdvanceService {
   ): Promise<string> {
     const { flow, feature, action, plan } = pass;
     const setSpecPaths = action.step === 'SPEC_REVIEW' ? this.setSpecPaths(flow) : undefined;
+    const specText = action.step === 'PRD_REVIEW' ? await this.mockSpecText(flow, feature) : null;
     const body = buildStepDispatch({
-      flow, feature, step: action.step,
+      flow, feature, step: action.step, specText,
       // US-006: a handoff feature runs against the head the chat run published, not a PLAN branch.
       ...(feature.handoff === true ? { handoff: true } : {}),
       // The set review covers every spec of the flow at once, in position order.
@@ -573,6 +574,15 @@ export class FleetFlowAdvanceService {
       ...(fence !== undefined ? { fence } : {}),
     });
     return result.job.id;
+  }
+
+  /**
+   * mock-flow-checks: the published spec a PRD review's mock paths are checked against. Only a thread flow has one
+   * stored here, and it is read only when the feature has mocks.
+   */
+  private async mockSpecText(flow: FleetFlowRecord, feature: FleetFlowFeatureRecord): Promise<string | null> {
+    if (flow.entry !== 'THREAD' || flow.threadId === null || feature.mockPaths.length === 0) return null;
+    return this.threads.publishedSpecContent(flow.threadId, flow.repoId);
   }
 
   /** The spec paths of the flow's set, in position order; a flow of one spec has no set. */

@@ -462,6 +462,16 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return new Map(versions.map((version) => [version.worktreeId, toSpecUiImpact(version.uiImpact)]));
   }
 
+  async publishedSpecContent(threadId: string, repoId: string): Promise<string | null> {
+    // A join, because the hash to match is a column of the worktree. The newest draft with the published text wins.
+    const rows = await this.prisma.client.$queryRaw<Array<{ content: string }>>`
+      SELECT v."content" FROM "ThreadWorktree" w
+      JOIN "ThreadSpecVersion" v ON v."worktreeId" = w."id" AND v."sha256" = w."publishedSpecSha256"
+      WHERE w."threadId" = ${threadId} AND w."repoId" = ${repoId}
+      ORDER BY v."version" DESC LIMIT 1`;
+    return rows[0]?.content ?? null;
+  }
+
   async committedMockSlugs(threadId: string, repoId: string): Promise<string[]> {
     const live = await this.prisma.client.threadWorktree.findMany({
       where: { threadId, removedAt: null },
