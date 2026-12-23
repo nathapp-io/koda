@@ -85,6 +85,7 @@ describe('US-006 AC7 (Behavioral SSR): default layout renders /admin/slos top-le
         LayoutDashboard: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Kanban: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Bot: { render() { return VueFull.h('span', { class: 'icon' }) } },
+        LayoutTemplate: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Tag: { render() { return VueFull.h('span', { class: 'icon' }) } },
         BookOpen: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Clock: { render() { return VueFull.h('span', { class: 'icon' }) } },

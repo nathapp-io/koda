@@ -16,9 +16,11 @@ for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'SVGE
 }
 let Vue: typeof import('vue')
 let helpers: typeof import('../helpers/mount-sfc')
+let mockCrumb: typeof import('~/lib/mock-crumb')['mockCrumb']
 beforeAll(async () => {
   Vue = await import('vue')
   helpers = await import('../helpers/mount-sfc')
+  mockCrumb = (await import('~/lib/mock-crumb')).mockCrumb
 })
 
 const layoutPath = join(__dirname, '..', '..', 'layouts', 'default.vue')
@@ -123,6 +125,29 @@ describe('default layout project breadcrumb leaves', () => {
     const base = [{ label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.fleetJobs', to: '/web/fleet' }]
     expect(breadcrumbItemsFor(`/web/fleet/jobs/${jobId}`, { project: 'web', id: jobId })).toEqual([...base, { label: 'fleet.jobs.crumb' }])
     expect(breadcrumbItemsFor(`/web/fleet/jobs/${jobId}/logs`, { project: 'web', id: jobId })).toEqual([...base, jobCrumb, { label: 'fleet.logs.title' }])
+  })
+
+  test('the mocks list and one mock under it have their own crumbs', () => {
+    const base = [{ label: 'Koda', to: '/' }, { label: 'web', to: '/web' }]
+    const mocks = { label: 'nav.mocks', to: '/web/mocks' }
+    expect(breadcrumbItemsFor('/web/mocks', { project: 'web' })).toEqual([...base, { label: 'nav.mocks' }])
+    expect(breadcrumbItemsFor('/web/mocks/m1', { project: 'web', id: 'm1' }))
+      .toEqual([...base, mocks, { label: 'fleet.mocks.list.detailTitle' }])
+
+    mockCrumb.value = { id: 'm1', title: 'Inbox row' }
+    expect(breadcrumbItemsFor('/web/mocks/m1', { project: 'web', id: 'm1' }))
+      .toEqual([...base, mocks, { label: 'Inbox row' }])
+    // A title left over from another mock is never shown.
+    expect(breadcrumbItemsFor('/web/mocks/m2', { project: 'web', id: 'm2' }))
+      .toEqual([...base, mocks, { label: 'fleet.mocks.list.detailTitle' }])
+    mockCrumb.value = null
+  })
+
+  test('the sidebar links the project mocks in the tools group, after Agents', () => {
+    const tools = layoutSource.slice(layoutSource.indexOf('data-testid="nav-group-tools"'), layoutSource.indexOf('data-testid="nav-group-knowledge"'))
+    expect(tools).toContain("t('nav.mocks')")
+    expect(tools.indexOf(':to="`/${projectSlug}/mocks`"')).toBeGreaterThan(tools.indexOf(':to="`/${projectSlug}/agents`"'))
+    expect(tools).toContain("activeParent === 'mocks' && activeClass")
   })
 
   test('preserves flows and project root breadcrumbs', () => {

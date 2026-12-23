@@ -106,6 +106,7 @@ async function mountPage(setup: Setup = {}) {
     useAuth: () => ({ refreshSession: async () => 'ok', user: ref({ id: 'u1' }) }),
     ...(setup.confirm ? { useConfirm: () => ({ confirm: setup.confirm }) } : {}),
   }
+  const crumb = ref<{ id: string; title: string } | null>(null)
   const app = mountSfc(pageFile, {
     globals,
     components: {
@@ -115,6 +116,7 @@ async function mountPage(setup: Setup = {}) {
     },
     fleetComponents: ['FleetNativeSelect'],
     alias: {
+      '~/lib/mock-crumb': { mockCrumb: crumb },
       '~/composables/useLiveMux': {
         useLiveMux: () => ({
           createEventSource: (url: string) => {
@@ -138,7 +140,7 @@ async function mountPage(setup: Setup = {}) {
     await flush()
   }
   return {
-    app, get, post, patch, put, remove, replace, route, sources, posted, say, attach,
+    app, get, post, patch, put, remove, replace, route, sources, posted, say, attach, crumb,
     setDto: (next: MockDto) => { dto = next },
     setComments: (next: MockCommentDto[]) => { comments = next },
   }
@@ -193,6 +195,14 @@ describe('mock viewer page', () => {
     expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(3)))
     expect(get).toHaveBeenCalledWith('/projects/acme/mocks/m1')
     expect(get).toHaveBeenCalledWith('/projects/acme/mocks/m1/versions/3/content', { responseType: 'text' })
+  })
+
+  test('names the mock for the breadcrumb while it is open', async () => {
+    const { app, crumb } = await mountPage()
+    expect(crumb.value).toEqual({ id: 'm1', title: 'Inbox row' })
+    app.unmount()
+    mounted = null
+    expect(crumb.value).toBeNull()
   })
 
   test('tells the viewer not to type secrets into a mock', async () => {

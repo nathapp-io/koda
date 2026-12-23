@@ -318,6 +318,7 @@
     "timeline": "时间线",
     "memory": "记忆",
     "codeIntel": "代码智能",
+    "mocks": "原型",
     "labels": "标签",
     "tickets": "工单",
     "toggleSidebar": "切换侧栏",
@@ -1837,7 +1838,38 @@
         "commentsMany": "{n} 条评论",
         "archivedBanner": "已归档。恢复之前此原型为只读。"
       },
-      "fromLaterVersions": "来自更新版本（{n}）"
+      "fromLaterVersions": "来自更新版本（{n}）",
+      "list": {
+        "title": "原型",
+        "detailTitle": "原型",
+        "statusFilter": "状态",
+        "status": {
+          "active": "使用中",
+          "archived": "已归档",
+          "all": "全部"
+        },
+        "approvalFilter": "批准情况",
+        "approval": {
+          "any": "不限批准情况",
+          "yes": "有已批准版本",
+          "no": "没有已批准版本"
+        },
+        "openOnly": "有未解决的评论",
+        "noMatches": "没有符合筛选条件的原型。",
+        "refused": "你无权查看此项目的原型。",
+        "column": {
+          "title": "标题",
+          "thread": "线程",
+          "ticket": "工单",
+          "latest": "最新版本",
+          "approved": "已批准版本",
+          "openComments": "未解决的评论",
+          "updated": "最近更改"
+        },
+        "pageOf": "第 {page} 页，共 {pages} 页",
+        "previous": "上一页",
+        "next": "下一页"
+      }
     },
     "flows": {
       "stopReason": {

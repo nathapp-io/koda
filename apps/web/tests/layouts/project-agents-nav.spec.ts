@@ -47,6 +47,7 @@ function render(ctx: Record<string, unknown>) {
       LayoutDashboard: iconStub(),
       Kanban: iconStub(),
       Bot: iconStub(),
+      LayoutTemplate: iconStub(),
       Tag: iconStub(),
       BookOpen: iconStub(),
       Clock: iconStub(),

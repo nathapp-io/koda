@@ -38,3 +38,26 @@ export interface MockDto {
   unsentComments: number
   threadArchived: boolean
 }
+
+/** One mock of the project's list: no versions and no HTML. The titles and the ref are untrusted text. */
+export interface MockListItemDto {
+  id: string
+  title: string
+  slug: string
+  status: string
+  latestVersion: number
+  approvedVersion: number | null
+  threadId: string
+  threadTitle: string
+  ticketId: string | null
+  ticketRef: string | null
+  openComments: number
+  updatedAt: string
+}
+
+export interface MockListDto {
+  items: MockListItemDto[]
+  total: number
+  page: number
+  limit: number
+}

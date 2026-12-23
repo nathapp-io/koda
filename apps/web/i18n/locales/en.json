@@ -318,6 +318,7 @@
     "timeline": "Timeline",
     "memory": "Memory",
     "codeIntel": "Code Intel",
+    "mocks": "Mocks",
     "labels": "Labels",
     "tickets": "Tickets",
     "toggleSidebar": "Toggle sidebar",
@@ -1837,7 +1838,38 @@
         "commentsMany": "{n} comments",
         "archivedBanner": "Archived. This mock is read-only until it is restored."
       },
-      "fromLaterVersions": "From later versions ({n})"
+      "fromLaterVersions": "From later versions ({n})",
+      "list": {
+        "title": "Mocks",
+        "detailTitle": "Mock",
+        "statusFilter": "Status",
+        "status": {
+          "active": "Active",
+          "archived": "Archived",
+          "all": "All"
+        },
+        "approvalFilter": "Approval",
+        "approval": {
+          "any": "Approved or not",
+          "yes": "Has an approved version",
+          "no": "No approved version"
+        },
+        "openOnly": "Has open comments",
+        "noMatches": "No mocks match these filters.",
+        "refused": "You cannot see the mocks of this project.",
+        "column": {
+          "title": "Title",
+          "thread": "Thread",
+          "ticket": "Ticket",
+          "latest": "Latest",
+          "approved": "Approved",
+          "openComments": "Open comments",
+          "updated": "Last change"
+        },
+        "pageOf": "Page {page} of {pages}",
+        "previous": "Previous",
+        "next": "Next"
+      }
     },
     "flows": {
       "stopReason": {

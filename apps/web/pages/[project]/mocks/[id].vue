@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MockApprovalBar from '~/components/fleet/mocks/MockApprovalBar.vue'
 import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
 import MockManageMenu from '~/components/fleet/mocks/MockManageMenu.vue'
@@ -9,6 +9,7 @@ import { useMockComments } from '~/composables/useMockComments'
 import { useMockReview } from '~/composables/useMockReview'
 import { useMockRights } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
+import { mockCrumb } from '~/lib/mock-crumb'
 import { MOCK_WIDTHS } from '~/lib/mock-frame'
 
 /** One mock: its document in a locked frame, a version switch, width presets and the comments on it. */
@@ -28,6 +29,10 @@ const { userId, canComment, canSend, canApprove, canManage } = useMockRights(slu
 const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review
 
 onMounted(() => { void store.load() })
+
+// The breadcrumb names the mock on screen.
+watch(() => mock.value?.title, (title) => { if (title !== undefined) mockCrumb.value = { id: mockId, title } }, { immediate: true })
+onBeforeUnmount(() => { if (mockCrumb.value?.id === mockId) mockCrumb.value = null })
 
 // The API refuses every write on an archived mock's comments, so none is offered.
 const archived = computed(() => mock.value?.status === 'ARCHIVED')
