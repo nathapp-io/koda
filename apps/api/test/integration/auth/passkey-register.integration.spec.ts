@@ -215,6 +215,11 @@ suite('passkey registration store and list (PG)', ORIGIN, (a) => {
     expect(JSON.stringify(entry)).not.toContain(body.credential.id as string);
   });
 
+  it('a challenge id PostgreSQL cannot store answers 401, not 500', async () => {
+    const { body } = await a().ready();
+    await a().store({ ...body, challengeId: `x${String.fromCharCode(0)}` }).expect(401);
+  });
+
   it('AC-12: the name "   " answers 400', async () => {
     const { body } = await a().ready('   ');
     await a().store(body).expect(400);

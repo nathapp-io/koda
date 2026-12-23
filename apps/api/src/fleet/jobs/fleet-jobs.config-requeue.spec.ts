@@ -30,7 +30,7 @@ describe('fleet jobs service requeue of a config job (US-003)', () => {
   const result = (outcome: ConfigJobOutcome): ConfigJobResult => ({ outcome });
 
   const build = (current: FleetJobRecord, found: ConfigEditRecord | null) => {
-    const repo = { lockById: vi.fn().mockResolvedValue(current), withdrawPendingCommands: vi.fn(), findById: vi.fn().mockResolvedValue(current) };
+    const repo = { lockById: vi.fn().mockResolvedValue(current), withdrawPendingCommands: vi.fn(), detachFromStoppedFlow: vi.fn(), findById: vi.fn().mockResolvedValue(current) };
     const transitions = { apply: vi.fn() };
     const budgets = { assertNotPaused: vi.fn() };
     const placement = { placeJob: vi.fn() };

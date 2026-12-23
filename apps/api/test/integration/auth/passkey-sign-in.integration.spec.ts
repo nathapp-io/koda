@@ -95,6 +95,14 @@ describeDb('passkey sign-in (PG)', () => {
     await requirePin(true);
   });
 
+  it('text PostgreSQL cannot store is refused like any other bad answer, not with a 500', async () => {
+    const { auth } = await seed();
+    const good = await answer(auth);
+    const nul = String.fromCharCode(0);
+    await signIn({ ...good, challengeId: `x${nul}` }).expect(401);
+    await signIn({ ...good, credential: { ...good.credential, id: `x${nul}` } }).expect(401);
+  });
+
   it('PIN rule on: an answer without user verification is refused', async () => {
     const { auth } = await seed();
     const c = await options();

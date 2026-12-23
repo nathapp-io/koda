@@ -20,7 +20,7 @@ describe('fleet jobs service requeue refuses a THREAD job (S5a)', () => {
   }) as FleetJobRecord;
 
   const build = (current: FleetJobRecord) => {
-    const repo = { lockById: vi.fn().mockResolvedValue(current), withdrawPendingCommands: vi.fn(), findById: vi.fn().mockResolvedValue(current) };
+    const repo = { lockById: vi.fn().mockResolvedValue(current), withdrawPendingCommands: vi.fn(), detachFromStoppedFlow: vi.fn(), findById: vi.fn().mockResolvedValue(current) };
     const transitions = { apply: vi.fn() };
     const budgets = { assertNotPaused: vi.fn() };
     const placement = { placeJob: vi.fn() };
@@ -46,6 +46,9 @@ describe('fleet jobs service requeue refuses a THREAD job (S5a)', () => {
     vi.mocked(placement.placeJob).mockResolvedValue({ assigned: false, runnerId: null, misfits: [] } as never);
     const result = await service.requeue('u', 'p', 'jt');
     expect(result.job.state).toBe('QUEUED');
+    // Before the transition: its result is what the caller and the placement go on with.
+    expect(repo.detachFromStoppedFlow).toHaveBeenCalledWith('jt');
+    expect(repo.detachFromStoppedFlow.mock.invocationCallOrder[0]).toBeLessThan(transitions.apply.mock.invocationCallOrder[0]);
     expect(transitions.apply).toHaveBeenCalledWith(expect.objectContaining({ extra: expect.objectContaining({ workflow: null }) }));
   });
 

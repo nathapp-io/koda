@@ -564,6 +564,7 @@ export class FleetJobsService {
    * US-003: `opts.originThreadId` names the thread the new attempt is reported to — the one that asked for this
    * requeue, so a thread's own requeue tells it about the new attempt. Without it (the job page, a budget override)
    * the job keeps the origin thread it already has, which therefore hears about the new attempt too.
+   * A job of a stopped flow leaves that flow: the new attempt stands on its own.
    */
   async requeue(actorId: string, projectId: string, jobId: string, opts: { originThreadId?: string } = {}): Promise<DispatchResultDto> {
     const now = new Date();
@@ -590,6 +591,9 @@ export class FleetJobsService {
         // can no longer ack them, and so the next sync sees no orphan ASSIGN/CANCEL.
         // ABANDON rows are deliberately preserved (they are server-issued).
         await this.repo.withdrawPendingCommands(jobId, now);
+        // A person asked for this attempt after the flow stopped, so it is no longer the flow's: the flow tick cancels
+        // every live job a stopped flow still owns (#730). A stop that commits while this runs still ends the job.
+        await this.repo.detachFromStoppedFlow(jobId);
         const result = await this.transitions.apply({
           job: current, to: 'QUEUED', by: 'server', now, actor: { type: 'USER', id: actorId }, reason: 'requeued',
           extra: {

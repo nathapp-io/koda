@@ -531,6 +531,8 @@ export interface IFleetJobRepository {
    * US-001: the flow feature is written in the same update, so an adopted job is scoped like a dispatched one.
    */
   adoptForFlow(jobId: string, flowId: string, flowFeatureId: string, step: FlowStep): Promise<boolean>;
+  /** Takes a job out of its flow when that flow is STOPPED; any other job is left as it is. Call under the job's lock. */
+  detachFromStoppedFlow(jobId: string): Promise<void>;
   /** SELECT … FOR UPDATE (inside txManager.run). With skipLocked, null when another transaction holds the row. */
   lockById(id: string, opts?: { skipLocked?: boolean }): Promise<FleetJobRecord | null>;
   findPage(filters: FleetJobFilters, page: IPageOption): Promise<IPageResult<FleetJobRecord>>;

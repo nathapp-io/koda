@@ -370,12 +370,13 @@ export const toLoads = (refs: readonly { runnerId: string; repoId: string; comma
   }, new Map<string, RunnerLoad>());
 
 export const toPlacementJob = (
-  job: Pick<FleetJobRecord, 'command' | 'repoId' | 'profiles' | 'selectorLabels' | 'pinnedRunnerId' | 'bashMode' | 'prRulings' | 'agentInput' | 'flowId'>,
+  job: Pick<FleetJobRecord, 'command' | 'repoId' | 'profiles' | 'selectorLabels' | 'pinnedRunnerId' | 'bashMode' | 'prRulings' | 'agentInput' | 'flowId' | 'flowStep'>,
   repo: Pick<FleetRepoRef, 'provider' | 'projectId'>,
   thread?: PlacementThread,
 ): PlacementJob => ({
   command: job.command, repoId: job.repoId, projectId: repo.projectId, provider: repo.provider, profiles: job.profiles, selectorLabels: job.selectorLabels, pinnedRunnerId: job.pinnedRunnerId, bashMode: job.bashMode,
-  ...(job.flowId && job.agentInput?.name === 'explore' ? { needsBuiltinExplore: true as const } : {}),
+  // `flowStep` outlives the flow link: a step requeued after its flow stopped needs the same runner.
+  ...((job.flowId || job.flowStep) && job.agentInput?.name === 'explore' ? { needsBuiltinExplore: true as const } : {}),
   ...(thread ? { thread } : {}),
   ...(job.command === 'FIX' && job.prRulings && 'rulings' in job.prRulings && job.prRulings.rulings.length > 0 ? { needsBotRulings: true as const } : {}),
 });

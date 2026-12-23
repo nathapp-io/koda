@@ -12,6 +12,14 @@ export const MAX_PASSKEYS_PER_USER = 20;
 /** How long a passkey challenge lives. */
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60_000;
 
+/**
+ * Whether an id a client sent can be looked up at all. PostgreSQL refuses text with a NUL with an error, so without
+ * this check a malformed id is a 500 instead of the "not found" it is.
+ */
+function isStorable(id: string): boolean {
+  return !id.includes(String.fromCharCode(0));
+}
+
 @Injectable()
 export class PasskeyStore {
   constructor(private readonly repo: PrismaPasskeyRepository) {}
@@ -25,7 +33,8 @@ export class PasskeyStore {
   }
 
   /** Spends the challenge and answers its value, or null. */
-  consumeChallenge(id: string, owner: ChallengeOwner, now: Date): Promise<string | null> {
+  async consumeChallenge(id: string, owner: ChallengeOwner, now: Date): Promise<string | null> {
+    if (!isStorable(id)) return null;
     return bookkeeping('auth.passkey-challenge', () => this.repo.deleteChallenge(id, owner, now));
   }
 
@@ -35,7 +44,8 @@ export class PasskeyStore {
   }
 
   /** The passkey with this credential id, or null. */
-  findByCredentialId(credentialId: string): Promise<StoredPasskey | null> {
+  async findByCredentialId(credentialId: string): Promise<StoredPasskey | null> {
+    if (!isStorable(credentialId)) return null;
     return this.repo.findByCredentialId(credentialId);
   }
 
@@ -59,12 +69,14 @@ export class PasskeyStore {
   }
 
   /** The account's own passkey (id and name), or null: another user's key looks the same as a missing one. */
-  findOwned(userId: string, id: string): Promise<{ id: string; name: string } | null> {
+  async findOwned(userId: string, id: string): Promise<{ id: string; name: string } | null> {
+    if (!isStorable(id)) return null;
     return this.repo.findOwned(userId, id);
   }
 
   /** Deletes the account's own passkey; answers how many rows went. Call inside the caller's transaction. */
-  deleteOwned(userId: string, id: string): Promise<number> {
+  async deleteOwned(userId: string, id: string): Promise<number> {
+    if (!isStorable(id)) return 0;
     return this.repo.deleteOwned(userId, id);
   }
 
