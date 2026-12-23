@@ -265,8 +265,7 @@ let disposed = false
 const previous = auth.loginAttempt?.value
 if (previous) {
   const finish = () => {
-    if (!previous.released) return
-    previous.released = false
+    if (!auth.takeReleasedLogin(previous)) return
     if (previous.status === 'completed' && auth.isAuthenticated.value) onSignedIn()
     else if (previous.status === 'refused' && previous.operation === 'passkey') showError(t('auth.passkeys.failed'))
   }

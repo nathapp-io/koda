@@ -79,6 +79,18 @@ async function mountAccountCreation(page: 'register' | 'invite', fetch: () => Pr
   return { mounted, navigateTo, toast }
 }
 
+function loginMiddleware() {
+  // During middleware Nuxt returns the target; only the guard's return value redirects.
+  const navigateTo = jest.fn((target: string) => target)
+  const toast = { success: jest.fn() }
+  Object.assign(globalThis, { useNuxtApp: () => ({ $i18n: { t: translate } }) })
+  const middleware = loadSourceModule(webFile('middleware', 'auth.global.ts'), {
+    useAuth, navigateTo, useAppToast: () => toast, defineNuxtRouteMiddleware: (fn: unknown) => fn,
+  }).default as (to: unknown) => Promise<unknown>
+  const enter = () => middleware({ path: '/login', query: { redirect: '/demo/fleet' } })
+  return { enter, navigateTo, toast }
+}
+
 async function mountLogin(setup: Setup = {}) {
   let postCount = 0
   const get = jest.fn(async () => ({ available: true, origin: 'https://koda.test' }))
@@ -152,7 +164,7 @@ describe('login page passkey autofill', () => {
   afterEach(() => {
     jest.useRealTimers()
     jest.restoreAllMocks()
-    for (const key of ['computed', '$fetch', 'useState']) {
+    for (const key of ['computed', '$fetch', 'useState', 'useNuxtApp']) {
       if (originals[key]) Object.defineProperty(globalThis, key, originals[key])
       else Reflect.deleteProperty(globalThis, key)
     }
@@ -345,11 +357,8 @@ describe('login page passkey autofill', () => {
     const first = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
     expect(fetch).toHaveBeenCalledWith('/api/auth/login/passkey', expect.anything())
     first.mounted.unmount()
-    const navigateTo = jest.fn()
-    const middleware = loadSourceModule(webFile('middleware', 'auth.global.ts'), {
-      useAuth, navigateTo, defineNuxtRouteMiddleware: (fn: unknown) => fn,
-    }).default as (to: unknown) => Promise<unknown>
-    const navigation = middleware({ path: '/login', query: { redirect: '/demo/fleet' } })
+    const { enter, navigateTo, toast } = loginMiddleware()
+    const navigation = enter()
     expect(fetch).toHaveBeenLastCalledWith('/api/auth/me')
     verification.resolve({ user: { id: 'user' } })
     await flush()
@@ -362,6 +371,53 @@ describe('login page passkey autofill', () => {
     expect(navigateTo).toHaveBeenCalledTimes(1)
     expect(navigateTo).toHaveBeenCalledWith('/demo/fleet')
     expect(first.navigateTo).not.toHaveBeenCalled()
+    expect(first.toast.success).not.toHaveBeenCalled()
+    expect(toast.success).toHaveBeenCalledWith(en.toast.loggedIn)
+    expect(toast.success.mock.invocationCallOrder[0]).toBeLessThan(navigateTo.mock.invocationCallOrder[0])
+    await enter()
+    expect(toast.success).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([401, 403])('a late refresh rejection (%i) cannot undo a replacement passkey session', async statusCode => {
+    const verification = deferred<unknown>()
+    const refresh = deferred<unknown>()
+    const fetch = jest.fn(() => verification.promise).mockReturnValueOnce(refresh.promise)
+    Object.assign(globalThis, { computed, $fetch: fetch, useState })
+    const pending = useAuth().refreshSession()
+    expect(fetch).toHaveBeenCalledWith('/api/auth/refresh', expect.anything())
+    const first = await mountLogin({ fetch, prompt: async () => ({ id: 'cred' }) })
+    expect(fetch).toHaveBeenLastCalledWith('/api/auth/login/passkey', expect.anything())
+    first.mounted.unmount()
+    verification.resolve({ user: { id: 'new' } })
+    await flush()
+    expect(useAuth().user.value).toEqual({ id: 'new' })
+    refresh.reject({ statusCode })
+    await pending
+    expect(useAuth().user.value).toEqual({ id: 'new' })
+    const current = await mountLogin({ fetch })
+    expect(current.navigateTo).toHaveBeenCalledWith('/demo/fleet')
+    expect(current.toast.success).toHaveBeenCalledTimes(1)
+    current.mounted.unmount()
+  })
+
+  test.each(['register', 'invite'] as const)('login middleware preserves the %s destination when acceptance wins the probe race', async page => {
+    const acceptance = deferred<unknown>()
+    const probe = deferred<unknown>()
+    const fetch = jest.fn(() => probe.promise).mockReturnValueOnce(acceptance.promise)
+    const first = await mountAccountCreation(page, fetch)
+    first.navigateTo.mockImplementation(target => target)
+    const { enter, toast } = loginMiddleware()
+    const navigation = enter()
+    expect(fetch).toHaveBeenLastCalledWith('/api/auth/me')
+    acceptance.resolve({ user: { id: 'new' } })
+    await flush()
+    probe.resolve({ user: null })
+    await expect(navigation).resolves.toBe(page === 'register' ? '/' : '/invited')
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(first.toast.success).toHaveBeenCalledTimes(page === 'register' ? 1 : 0)
+    first.mounted.unmount()
+    // The account destination must not override later authenticated visits.
+    await expect(enter()).resolves.toBe('/demo/fleet')
   })
 
   test.each(['register', 'invite'] as const)('login leaves pending %s navigation to its original handler', async page => {

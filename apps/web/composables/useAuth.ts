@@ -17,6 +17,7 @@ interface SessionAttempt {
   operation: 'password' | 'twoFactor' | 'passkey' | 'enrollment' | 'register' | 'invite'
   status: 'pending' | 'completed' | 'refused'
   released: boolean
+  accountDestination?: string
 }
 
 interface AuthUser {
@@ -143,22 +144,37 @@ export function useAuth() {
   const user = useState<AuthUser | null>('koda_user', () => null)
   const sessionUnavailable = useState<boolean>('koda_session_unavailable', () => false)
 
-  // A probe sent with older cookies must not change the new session, even on a 401 or outage.
+  // Probes and refreshes sent with older cookies must not change the new session.
   const sessionVersion = useState<number>('koda_session_version', () => 0)
-  function setSession(profile: AuthUser | undefined): void {
+  const sessionAttempt = useState<SessionAttempt | null>('koda_session_attempt', () => null)
+  function setSession(profile: AuthUser | undefined, accountDestination?: string): void {
     sessionVersion.value++
     user.value = profile ?? null
     sessionUnavailable.value = false
+    // Publish completion alongside the profile: middleware may resume before issuing() does.
+    const attempt = sessionAttempt.value
+    if (attempt) {
+      attempt.accountDestination = accountDestination
+      attempt.status = 'completed'
+    }
   }
 
-  // All issuers share one lock. Registration and invite acceptance keep their own navigation
-  // handlers even after unmount, so only login attempts can be handed to a replacement page.
-  const sessionAttempt = useState<SessionAttempt | null>('koda_session_attempt', () => null)
+  // Only login attempts can be handed to a replacement page. Account creation keeps its
+  // own destination even when guest middleware is responsible for returning the redirect.
+  const accountCreation = computed(() => sessionAttempt.value?.accountDestination ? sessionAttempt.value : null)
   const sessionIssuing = computed(() => sessionAttempt.value?.status === 'pending')
   const loginAttempt = computed(() => {
     const attempt = sessionAttempt.value
     return attempt?.operation === 'register' || attempt?.operation === 'invite' ? null : attempt
   })
+
+  /** The returning page and its middleware compete for the same one-shot result. */
+  function takeReleasedLogin(attempt: SessionAttempt): boolean {
+    if (attempt !== loginAttempt.value || !attempt.released || attempt.status === 'pending') return false
+    attempt.released = false
+    return true
+  }
+
   async function issuing<T>(operation: SessionAttempt['operation'], run: () => Promise<T>): Promise<T> {
     if (sessionIssuing.value) {
       const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
@@ -268,7 +284,7 @@ export function useAuth() {
         method: 'POST',
         body: credentials,
       })
-      setSession(response.user)
+      setSession(response.user, '/')
     })
   }
 
@@ -277,13 +293,13 @@ export function useAuth() {
    * The Nitro route under /api/invites/<token>/accept mirrors register, setting
    * the httpOnly cookies and returning the new user so client state matches.
    */
-  async function acceptInvite(token: string, body: { name: string; password: string }): Promise<void> {
+  async function acceptInvite(token: string, body: { name: string; password: string }, destination = '/'): Promise<void> {
     return issuing('invite', async () => {
       const response = await $fetch<{ user: AuthUser }>(apiPath`/api/invites/${token}/accept`, {
         method: 'POST',
         body,
       })
-      setSession(response.user)
+      setSession(response.user, destination)
     })
   }
 
@@ -346,13 +362,14 @@ export function useAuth() {
    * a dropped connection) leaves the session alone, so the user is not logged out mid-session.
    */
   async function refreshSession(): Promise<RefreshOutcome> {
+    const version = sessionVersion.value
     try {
       await $fetch('/api/auth/refresh', { method: 'POST' })
       return 'ok'
     } catch (error) {
       const status = errorStatus(error)
       if (status === 401 || status === 403) {
-        user.value = null
+        if (version === sessionVersion.value) user.value = null
         return 'unauthorized'
       }
       return 'unavailable'
@@ -367,5 +384,9 @@ export function useAuth() {
     return (await refreshSession()) === 'ok'
   }
 
-  return { user, sessionUnavailable, sessionIssuing, loginAttempt, isAuthenticated, login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
+  return {
+    user, sessionUnavailable, sessionIssuing, loginAttempt, takeReleasedLogin, accountCreation, isAuthenticated,
+    login, verifyTwoFactor, signInWithPasskey, startEnrollment, enrollTwoFactor, register, acceptInvite,
+    logout, fetchUser, refresh, refreshSession,
+  }
 }

@@ -13,10 +13,27 @@ const attempts = {
 
 const originals = Object.getOwnPropertyDescriptors(globalThis)
 afterEach(() => {
-  for (const key of ['computed', '$fetch', 'useState', 'useNuxtApp']) {
+  for (const key of ['computed', '$fetch', 'useState', 'useNuxtApp', 'navigateTo']) {
     if (originals[key]) Object.defineProperty(globalThis, key, originals[key])
     else Reflect.deleteProperty(globalThis, key)
   }
+})
+
+test('a successful probe started before logout cannot restore the signed-out user', async () => {
+  const user = { id: 'old', email: 'old@example.com' }
+  let resolveProbe!: (response: { user: typeof user }) => void
+  const probe = new Promise<{ user: typeof user }>(resolve => { resolveProbe = resolve })
+  const fetch = jest.fn(async (url: string) => url === '/api/auth/me' ? probe : undefined)
+  Object.assign(globalThis, { computed, $fetch: fetch, useState: nuxtUseState(), navigateTo: jest.fn() })
+  const auth = useAuth()
+  auth.user.value = user
+  const pending = auth.fetchUser()
+  await useAuth().logout()
+  expect(auth.user.value).toBeNull()
+  resolveProbe({ user })
+  await expect(pending).resolves.toBe(false)
+  expect(auth.user.value).toBeNull()
+  expect(auth.isAuthenticated.value).toBe(false)
 })
 
 test.each([

@@ -68,8 +68,9 @@ const onSubmit = handleSubmit(async (values) => {
   if (loading.value || !preview.value || invalid.value || loadFailed.value) return
   accountExists.value = false
   try {
-    await acceptInvite(token, { name: values.name, password: values.password })
-    await navigateTo(`/${preview.value?.projectSlug ?? ''}`)
+    const destination = `/${preview.value.projectSlug ?? ''}`
+    await acceptInvite(token, { name: values.name, password: values.password }, destination)
+    await navigateTo(destination)
   } catch (err: unknown) {
     if (errorCode(err) === 409) accountExists.value = true
     else if ([404, 410].includes(errorCode(err) ?? 0)) { invalid.value = true; preview.value = null }
