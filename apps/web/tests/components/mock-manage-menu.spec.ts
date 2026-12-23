@@ -83,6 +83,13 @@ const submit = async (app: Mounted): Promise<void> => {
   (byTestId(app, 'mock-rename-form').props.onSubmit as (event: unknown) => void)({ preventDefault: () => undefined })
   await flush()
 }
+/** Records, for every focus the menu button is given, whether it was disabled then. */
+const watchFocus = (app: Mounted): unknown[] => {
+  const button = byTestId(app, 'mock-manage-menu')
+  const disabled: unknown[] = []
+  Object.assign(button, { focus: () => { disabled.push(button.props.disabled) } })
+  return disabled
+}
 const ITEMS = ['mock-rename', 'mock-archive', 'mock-restore', 'mock-delete']
 const offered = (app: Mounted): string[] => ITEMS.filter(id => maybe(app, id) !== undefined)
 
@@ -114,9 +121,46 @@ describe('MockManageMenu', () => {
     expect(post.mock.calls.length + confirm.mock.calls.length + (maybe(app, 'mock-rename-input') ? 1 : 0)).toBe(1)
   })
 
-  test('leaves focus to the menu when it closes without a choice', async () => {
-    const { app } = mountMenu()
+  test('leaves focus to the menu and runs nothing when it closes without a choice', async () => {
+    const { app, post, confirm } = mountMenu()
     expect(await closeMenu(app)).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(maybe(app, 'mock-rename-input')).toBeUndefined()
+  })
+
+  test('runs only the last of two choices made before the menu closes', async () => {
+    const { app, post, confirm } = mountMenu()
+    await choose(app, 'mock-delete')
+    await choose(app, 'mock-archive')
+
+    await closeMenu(app)
+
+    expect(post.mock.calls).toEqual([[`${PATH}/archive`, {}]])
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['mock-archive', 'ACTIVE'],
+    ['mock-restore', 'ARCHIVED'],
+  ])('%s puts the focus back on the menu button once it can take it', async (item, status) => {
+    const { app } = mountMenu({ mock: mockDto({ status }) })
+    const focused = watchFocus(app)
+
+    await select(app, item)
+
+    // As the menu closes, then again after the change, during which the button was disabled.
+    expect(focused).toEqual([false, false])
+  })
+
+  test('puts the focus back on the menu button after a refused delete', async () => {
+    const { app, remove } = mountMenu()
+    remove.mockRejectedValueOnce(new Error('Mock not found'))
+    const focused = watchFocus(app)
+
+    await select(app, 'mock-delete')
+
+    expect(focused).toEqual([false, false])
   })
 
   test('renames with the title the person typed, reloads and closes the dialog', async () => {

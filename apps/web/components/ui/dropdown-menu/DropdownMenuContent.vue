@@ -5,8 +5,11 @@ import { cn } from '~/lib/utils'
 // The root is the portal, which would drop the listeners (close-auto-focus among them) meant for the content.
 defineOptions({ inheritAttrs: false })
 
+// An absent boolean prop is cast to `false`, which would switch off the library's own `true`: menus would no longer
+// flip or shift to stay on screen.
 const props = withDefaults(defineProps<DropdownMenuContentProps & { class?: string }>(), {
   sideOffset: 4,
+  avoidCollisions: undefined,
 })
 </script>
 

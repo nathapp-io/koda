@@ -34,3 +34,38 @@ describe('DropdownMenu', () => {
     expect(rootPropsFor({ open: true })).toMatchObject({ open: true })
   })
 })
+
+const contentFile = webFile('components', 'ui', 'dropdown-menu', 'DropdownMenuContent.vue')
+
+/** The props the radix content receives: its own default for `avoidCollisions` is `true`, so absent must stay absent. */
+function contentPropsFor(props: Record<string, unknown>): Record<string, unknown> {
+  let received: Record<string, unknown> = {}
+  const DropdownMenuContent = Vue.defineComponent({
+    inheritAttrs: false,
+    setup(_props, { attrs }) {
+      received = { ...attrs }
+      return () => null
+    },
+  })
+  const DropdownMenuPortal = Vue.defineComponent({
+    setup(_props, { slots }) {
+      return () => slots.default?.()
+    },
+  })
+  mountSfc(contentFile, { props, alias: { 'radix-vue': { DropdownMenuContent, DropdownMenuPortal } } }).unmount()
+  return received
+}
+
+describe('DropdownMenuContent', () => {
+  test('leaves collision handling to the library when the caller says nothing', () => {
+    const received = contentPropsFor({})
+
+    expect(received.avoidCollisions).toBeUndefined()
+    expect(received.sideOffset).toBe(4)
+  })
+
+  test('forwards collision handling the caller switches off or on', () => {
+    expect(contentPropsFor({ avoidCollisions: false }).avoidCollisions).toBe(false)
+    expect(contentPropsFor({ avoidCollisions: true }).avoidCollisions).toBe(true)
+  })
+})

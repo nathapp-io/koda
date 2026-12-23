@@ -85,7 +85,14 @@ const onDelete = async (): Promise<void> => {
     destructive: true,
   })
   // Left from here, not by an event: the live read of a deleted mock can take this menu off the page first.
-  if (confirmed && await remove()) await navigateTo(apiPath`/${props.slug}/mocks`)
+  if (!confirmed) return
+  if (await remove()) {
+    await navigateTo(apiPath`/${props.slug}/mocks`)
+    return
+  }
+  // Refused: the button was disabled while the delete ran, which drops its focus.
+  await nextTick()
+  focusMenuButton()
 }
 </script>
 
