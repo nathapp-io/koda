@@ -21,4 +21,9 @@ export interface MockDto {
   ticketId: string | null
   updatedAt: string
   versions: MockVersionDto[]
+  /** Top-level comments that are neither resolved nor deleted. */
+  openComments: number
+  /** Open comments not yet sent to the agent. */
+  unsentComments: number
+  threadArchived: boolean
 }

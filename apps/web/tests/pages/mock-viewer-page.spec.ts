@@ -40,6 +40,7 @@ const version = (n: number, over: Partial<MockVersionDto> = {}): MockVersionDto 
 const mockDto = (versions: MockVersionDto[]): MockDto => ({
   id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: Math.max(...versions.map(entry => entry.version)),
   threadId: 'th1', ticketId: null, updatedAt: '2026-12-23T00:00:00.000Z', versions,
+  openComments: 0, unsentComments: 0, threadArchived: false,
 })
 
 const htmlOf = (n: number): string => `<p>version ${n}</p>`

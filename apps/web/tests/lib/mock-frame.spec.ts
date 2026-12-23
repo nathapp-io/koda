@@ -33,6 +33,9 @@ const mock = (id: string, versions: MockVersionDto[]): MockDto => ({
   ticketId: null,
   updatedAt: '2026-12-23T00:00:00.000Z',
   versions,
+  openComments: 0,
+  unsentComments: 0,
+  threadArchived: false,
 })
 
 describe('frame constants', () => {

@@ -8,5 +8,6 @@ export const mockVersion = (version: number, over: Partial<MockVersionDto> = {})
 /** A mock with versions 2 (latest) and 1, newest first as the API answers. */
 export const mockDto = (over: Partial<MockDto> = {}): MockDto => ({
   id: 'mk1', title: 'Inbox row', slug: 'inbox-row', status: 'active', latestVersion: 2, threadId: 'th1',
-  ticketId: null, updatedAt: '2026-12-20T00:00:00.000Z', versions: [mockVersion(2), mockVersion(1)], ...over,
+  ticketId: null, updatedAt: '2026-12-20T00:00:00.000Z', versions: [mockVersion(2), mockVersion(1)],
+  openComments: 0, unsentComments: 0, threadArchived: false, ...over,
 })
