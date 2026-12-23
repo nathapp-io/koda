@@ -1819,6 +1819,23 @@
         "withdrawBody": "No version of this mock will be approved.",
         "held": "Waiting for approval. Nothing changes until the request is approved."
       },
+      "manage": {
+        "menu": "Manage",
+        "rename": "Rename",
+        "renameTitle": "Rename this mock",
+        "titleLabel": "Title",
+        "archive": "Archive",
+        "restore": "Restore",
+        "delete": "Delete",
+        "deleteTitle": "Delete this mock?",
+        "deleteBody": "\"{title}\" will be deleted with {versions}. This cannot be undone.",
+        "deleteBodyWithComments": "\"{title}\" will be deleted with {versions} and {comments}. This cannot be undone.",
+        "versionsOne": "1 version",
+        "versionsMany": "{n} versions",
+        "commentsOne": "1 comment",
+        "commentsMany": "{n} comments",
+        "archivedBanner": "Archived. This mock is read-only until it is restored."
+      },
       "fromLaterVersions": "From later versions ({n})"
     },
     "flows": {

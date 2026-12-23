@@ -3,14 +3,16 @@ import { authorLabel, COMMENT_BODY_MAX } from '~/lib/mock-comment-view'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 
 /**
- * One comment or reply: its author, its body and the author's own Edit and Delete. The body is untrusted text and is
- * shown as plain text, exactly the characters the agent reads: a rendering could hide some from the person who sends
- * it. Every string is interpolated.
+ * One comment or reply: its author, its body, the author's own Edit and Delete, and a manager's Delete. The body is
+ * untrusted text and is shown as plain text, exactly the characters the agent reads: a rendering could hide some from
+ * the person who sends it. Every string is interpolated.
  */
 const props = defineProps<{
   comment: MockCommentDto
   /** The signed-in user may comment and wrote this one. */
   own: boolean
+  /** The signed-in user manages the mock and somebody else wrote this one. */
+  moderated?: boolean
   /** The text being edited, or undefined when the comment is not being edited. */
   draft?: string
   /** A write on this comment is in flight. */
@@ -59,8 +61,8 @@ const { t } = useI18n()
     </div>
     <p v-else data-testid="mock-comment-body" class="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{{ props.comment.body }}</p>
 
-    <div v-if="props.own && !props.comment.deleted && props.draft === undefined" class="flex gap-2">
-      <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-edit" :disabled="props.busy" @click="emit('edit-draft', props.comment.id, props.comment.body)">
+    <div v-if="(props.own ? props.draft === undefined : props.moderated) && !props.comment.deleted" class="flex gap-2">
+      <Button v-if="props.own" type="button" variant="ghost" size="sm" data-testid="mock-comment-edit" :disabled="props.busy" @click="emit('edit-draft', props.comment.id, props.comment.body)">
         {{ t('fleet.mocks.comments.edit') }}
       </Button>
       <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-delete" :disabled="props.busy" @click="emit('remove', props.comment.id)">

@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { computed, ref, useId } from 'vue'
+import { useMockManage } from '~/composables/useMockManage'
+import { apiPath } from '~/lib/api-path'
+import type { MockDto } from '~/lib/mock-types'
+
+/** Rename, archive or restore, and delete. The title is untrusted text and is interpolated only. */
+const props = defineProps<{
+  slug: string
+  mock: MockDto
+  canManage: boolean
+  /** The comments and replies of the mock; null while they have not loaded. */
+  commentCount: number | null
+  /** The mock may have changed: the page reads it again. */
+  reload: () => unknown
+}>()
+
+/** The API's limit on a mock's title. */
+const TITLE_MAX = '120'
+
+const { t } = useI18n()
+const { confirm } = useConfirm()
+const { busy, error, rename, archive, restore, remove } =
+  useMockManage(props.slug, props.mock.id, () => props.reload())
+
+const archived = computed(() => props.mock.status === 'ARCHIVED')
+const inputId = useId()
+const renaming = ref(false)
+const title = ref('')
+
+const openRename = (): void => {
+  error.value = null
+  title.value = props.mock.title
+  renaming.value = true
+}
+
+const setRenaming = (open: boolean): void => {
+  renaming.value = open
+  if (!open) error.value = null
+}
+
+const onRename = async (): Promise<void> => {
+  if (!title.value.trim()) return
+  if (await rename(title.value)) renaming.value = false
+}
+
+const count = (key: 'versions' | 'comments', n: number): string =>
+  t(`fleet.mocks.manage.${key}${n === 1 ? 'One' : 'Many'}`, { n })
+
+const onDelete = async (): Promise<void> => {
+  const named = { title: props.mock.title, versions: count('versions', props.mock.versions.length) }
+  const confirmed = await confirm({
+    title: t('fleet.mocks.manage.deleteTitle'),
+    body: props.commentCount === null
+      ? t('fleet.mocks.manage.deleteBody', named)
+      : t('fleet.mocks.manage.deleteBodyWithComments', { ...named, comments: count('comments', props.commentCount) }),
+    confirmLabel: t('fleet.mocks.manage.delete'),
+    destructive: true,
+  })
+  // Left from here, not by an event: the live read of a deleted mock can take this menu off the page first.
+  if (confirmed && await remove()) await navigateTo(apiPath`/${props.slug}/mocks`)
+}
+</script>
+
+<template>
+  <div v-if="props.canManage" class="flex flex-wrap items-center gap-2" data-testid="mock-manage">
+    <DropdownMenu>
+      <DropdownMenuTrigger as-child>
+        <Button type="button" variant="outline" size="sm" data-testid="mock-manage-menu" :disabled="busy">
+          {{ t('fleet.mocks.manage.menu') }}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem v-if="!archived" data-testid="mock-rename" @select="openRename">
+          {{ t('fleet.mocks.manage.rename') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="!archived" data-testid="mock-archive" @select="archive">
+          {{ t('fleet.mocks.manage.archive') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="archived" data-testid="mock-restore" @select="restore">
+          {{ t('fleet.mocks.manage.restore') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem data-testid="mock-delete" @select="onDelete">
+          {{ t('fleet.mocks.manage.delete') }}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+
+    <p v-if="error && !renaming" role="alert" class="text-sm text-status-rejected" data-testid="mock-manage-error">{{ error }}</p>
+
+    <Dialog :open="renaming" @update:open="setRenaming">
+      <DialogContent v-if="renaming" class="sm:max-w-[420px]">
+        <DialogHeader>
+          <DialogTitle>{{ t('fleet.mocks.manage.renameTitle') }}</DialogTitle>
+        </DialogHeader>
+        <form class="space-y-3" data-testid="mock-rename-form" @submit.prevent="onRename">
+          <Label :for="inputId">{{ t('fleet.mocks.manage.titleLabel') }}</Label>
+          <Input
+            :id="inputId"
+            :model-value="title"
+            :maxlength="TITLE_MAX"
+            data-testid="mock-rename-input"
+            @update:model-value="(value: string) => (title = value)"
+          />
+          <p v-if="error" role="alert" class="text-sm text-status-rejected" data-testid="mock-rename-error">{{ error }}</p>
+          <DialogFooter>
+            <Button type="button" variant="outline" data-testid="mock-rename-cancel" @click="setRenaming(false)">
+              {{ t('common.cancel') }}
+            </Button>
+            <Button type="submit" data-testid="mock-rename-save" :disabled="busy || !title.trim()">
+              {{ t('common.save') }}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>

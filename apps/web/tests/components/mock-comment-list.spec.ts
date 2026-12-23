@@ -239,3 +239,42 @@ describe('MockCommentList', () => {
     expect(mounted.textOf(item(mounted, 'c1'))).toContain('sent')
   })
 })
+
+describe("MockCommentList: a manager's delete", () => {
+  const other = { type: 'USER' as const, id: 'u2', name: 'KL' }
+  const assistant = { type: 'ASSISTANT' as const, id: 'u1', name: 'Mei' }
+  const thread = () => [
+    comment('c1', { author: other, replies: [comment('r1', { parentId: 'c1', author: assistant })] }),
+    comment('c2'),
+  ]
+  const reply = (mounted: Mounted): FakeNode => item(mounted, 'c1')
+  const controls = (mounted: Mounted, scope: FakeNode): number[] => ['mock-comment-edit', 'mock-comment-delete']
+    .map(testid => mounted.find(`[data-testid="${testid}"]`, scope).length)
+
+  test('offers Delete, not Edit, on the comments and replies of other authors', () => {
+    const mounted = mountList({ comments: thread(), canModerate: true })
+    // c1 and the assistant's reply under it: two deletes, no edit.
+    expect(controls(mounted, reply(mounted))).toEqual([0, 2])
+    expect(controls(mounted, item(mounted, 'c2'))).toEqual([1, 1])
+    press(mounted, 'mock-comment-delete', reply(mounted))
+    expect(mounted.emitted('remove')).toEqual([['c1']])
+  })
+
+  test('offers neither on another author\'s comment to someone who may not manage', () => {
+    const mounted = mountList({ comments: thread() })
+    expect(controls(mounted, reply(mounted))).toEqual([0, 0])
+    expect(controls(mounted, item(mounted, 'c2'))).toEqual([1, 1])
+  })
+
+  test('does not need the right to comment', () => {
+    const mounted = mountList({ comments: thread(), canComment: false, canModerate: true })
+    expect(controls(mounted, reply(mounted))).toEqual([0, 2])
+    // The person's own comment needs that right to be deleted.
+    expect(controls(mounted, item(mounted, 'c2'))).toEqual([0, 0])
+  })
+
+  test('offers nothing on a comment already deleted', () => {
+    const mounted = mountList({ comments: [comment('c1', { author: other, deleted: true, body: '' })], canModerate: true, tab: 'resolved' })
+    expect(controls(mounted, item(mounted, 'c1'))).toEqual([0, 0])
+  })
+})

@@ -1819,6 +1819,23 @@
         "withdrawBody": "此原型将没有任何已批准版本。",
         "held": "等待审批。请求获批前不会有任何变化。"
       },
+      "manage": {
+        "menu": "管理",
+        "rename": "重命名",
+        "renameTitle": "重命名此原型",
+        "titleLabel": "标题",
+        "archive": "归档",
+        "restore": "恢复",
+        "delete": "删除",
+        "deleteTitle": "删除此原型？",
+        "deleteBody": "将删除“{title}”及其 {versions}。此操作无法撤销。",
+        "deleteBodyWithComments": "将删除“{title}”及其 {versions}和 {comments}。此操作无法撤销。",
+        "versionsOne": "1 个版本",
+        "versionsMany": "{n} 个版本",
+        "commentsOne": "1 条评论",
+        "commentsMany": "{n} 条评论",
+        "archivedBanner": "已归档。恢复之前此原型为只读。"
+      },
       "fromLaterVersions": "来自更新版本（{n}）"
     },
     "flows": {

@@ -883,3 +883,71 @@ describe('mock viewer page: approval while the page is still reading', () => {
     expect(maybe(app, 'mock-approve')).toBeUndefined()
   })
 })
+
+describe('mock viewer page: managing the mock', () => {
+  const manager = ['mock.read', 'mock.comment', 'mock.manage', 'mock.approve', 'thread.message.send']
+  const archived = (): MockDto => ({ ...threeVersions(), status: 'ARCHIVED' })
+  const by = { type: 'USER' as const, id: 'u2', name: 'KL' }
+  const others = () => [openComment('c1', { author: by, replies: [openComment('r1', { parentId: 'c1' })] })]
+
+  test('has no menu without mock.manage', async () => {
+    const { app } = await mountPage()
+    expect(maybe(app, 'mock-manage')).toBeUndefined()
+    expect(maybe(app, 'mock-archived')).toBeUndefined()
+  })
+
+  test('takes a title as text in the header', async () => {
+    const title = '<img src=x onerror=1>'
+    const { app } = await mountPage({ dto: () => ({ ...threeVersions(), title }) })
+    expect(app.textOf(one(app, 'h1'))).toBe(title)
+    expect(app.find('img')).toHaveLength(0)
+  })
+
+  test('archives, reads the mock again and turns comment mode, the writes and the approval off', async () => {
+    const page = await mountPage({ permissions: manager, comments: others() })
+    const { app, post, say, setDto, posted } = page
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-mode'))
+    post.mockImplementationOnce(async () => { setDto(archived()); return {} })
+
+    ;(byTestId(app, 'mock-archive').props.onSelect as () => void)()
+    await flush()
+
+    expect(post).toHaveBeenCalledWith('/projects/acme/mocks/m1/archive', {})
+    expect(app.textOf(byTestId(app, 'mock-archived'))).toContain('Archived')
+    expect(lastOf(posted, 'mode')).toEqual({ koda: 1, type: 'mode', commenting: false })
+    for (const id of [
+      'mock-comment-mode', 'mock-send', 'mock-comment-whole', 'mock-comment-reply', 'mock-comment-resolve',
+      'mock-comment-edit', 'mock-comment-delete', 'mock-approve', 'mock-withdraw', 'mock-rename', 'mock-archive',
+    ]) expect([id, maybe(app, id)]).toEqual([id, undefined])
+    expect(maybe(app, 'mock-comment-c1')).toBeDefined()
+    expect(maybe(app, 'mock-restore')).toBeDefined()
+    expect(maybe(app, 'mock-delete')).toBeDefined()
+  })
+
+  test('a manager deletes another author\'s comment on the same route, and sees why it was refused', async () => {
+    const { app, remove } = await mountPage({ permissions: ['mock.read', 'mock.manage'], comments: others() })
+    remove.mockRejectedValueOnce(new ApiError(403, 'This comment is not yours', undefined, 403))
+
+    await click(byTestId(app, 'mock-comment-delete'))
+
+    expect(remove).toHaveBeenCalledWith(`${PATH}/c1`)
+    expect(app.textOf(byTestId(app, 'mock-comment-error'))).toBe('This comment is not yours')
+  })
+
+  test.each([
+    ['counts comments and replies once they have loaded', {}, 'and 2 comments.'],
+    ['leaves the comments out until they have loaded', { commentsRead: () => new Promise<MockCommentDto[]>(() => undefined) }, '3 versions.'],
+  ])('the delete confirm %s', async (_name, setup: Setup, expected) => {
+    const bodies: string[] = []
+    const { app } = await mountPage({
+      ...setup, permissions: manager, comments: others(),
+      confirm: async (options) => { bodies.push(String(options.body)); return false },
+    })
+
+    ;(byTestId(app, 'mock-delete').props.onSelect as () => void)()
+    await flush()
+
+    expect(bodies[0]).toContain(expected)
+  })
+})
