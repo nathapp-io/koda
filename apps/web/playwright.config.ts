@@ -70,6 +70,8 @@ export default defineConfig({
       env: {
         DATABASE_URL: E2E_DATABASE_URL,
         API_PORT: String(API_PORT),
+        // Passkeys work only at the address the server names (account-passkeys, #734).
+        WEB_PUBLIC_URL: WEB_URL,
         // The seed writes the auth fixtures the password journeys read (koda #466).
         E2E_AUTH_FIXTURE_FILE: AUTH_FIXTURE_FILE,
         VCS_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',

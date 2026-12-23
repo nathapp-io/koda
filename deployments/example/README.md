@@ -110,6 +110,11 @@ Notes:
 - The HTTP-to-HTTPS redirect targets the standard port 443. With another `HTTPS_PORT`, open the `https://` URL
   with its port directly.
 - Set `WEB_PUBLIC_URL` (the links in emails) and the GitHub App callback and webhook URLs to the `https://` address.
+- Passkey sign-in also needs `WEB_PUBLIC_URL`. Set it to the exact address people open, with the port if it is not 443
+  (for example `https://koda.example.com`). Passkeys work only at that address: at any other address, or when the
+  value is empty, the login page shows no passkey button. A passkey belongs to the host name, so changing the host
+  name makes existing passkeys unusable; people then sign in with their password and add a new one. Plain `http://`
+  works only for `http://localhost`, and an IP address does not work.
 - Runners connect over TLS too. A runner on another machine must trust the certificate's CA: a public CA works as
   is; for mkcert, point the runner's runtime at mkcert's root (`NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"`).
 - Runner bundle uploads are capped at 256 MiB by `proxy` (`client_max_body_size` in `nginx/default.conf`); if you
