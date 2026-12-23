@@ -11,21 +11,33 @@ import { webUrl } from './fixtures/password-journeys'
  */
 const PASSWORD = 'E2ePassword1!'
 
-/** Answers a switch for the person's PIN: `false` makes the authenticator answer without it. */
-async function addVirtualAuthenticator(page: Page): Promise<(verified: boolean) => Promise<void>> {
+const DEVICE = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, automaticPresenceSimulation: true } as const
+
+/** Answers `skipPin`: from then on the device holds the same passkey but answers without the person's PIN. */
+async function addVirtualAuthenticator(page: Page): Promise<() => Promise<void>> {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
+    options: { ...DEVICE, hasUserVerification: true, isUserVerified: true },
   })
-  return async (isUserVerified) => { await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified }) }
+  return async () => {
+    const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId })
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+    const next = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...DEVICE, hasUserVerification: false } })
+    await cdp.send('WebAuthn.addCredential', { authenticatorId: next.authenticatorId, credential: credentials[0] })
+    // Without a PIN this device shows a passkey only when the page names it; a password manager has no such
+    // limit. The name is added in the browser alone: what koda asks for and checks stays as it is.
+    await page.addInitScript((id) => {
+      const get = navigator.credentials.get.bind(navigator.credentials)
+      navigator.credentials.get = (options) => get({
+        ...options,
+        publicKey: {
+          ...(options?.publicKey as PublicKeyCredentialRequestOptions),
+          allowCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(id), char => char.charCodeAt(0)) }],
+        },
+      })
+    }, credentials[0].credentialId)
+  }
 }
 
 /** The virtual authenticator also answers autofill by itself, so the button journeys turn autofill off. */
@@ -57,13 +69,13 @@ async function openLoginSignedOut(page: Page): Promise<void> {
 
 test.describe('the passkey journey', () => {
   let email: string
-  let givePin: (verified: boolean) => Promise<void>
+  let skipPin: () => Promise<void>
 
   test.beforeEach(async ({ page }) => {
     email = `passkey-${randomBytes(4).toString('hex')}@koda-e2e.test`
     const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password)
     await createUser(token, { email, name: 'Passkey E2E', password: PASSWORD })
-    givePin = await addVirtualAuthenticator(page)
+    skipPin = await addVirtualAuthenticator(page)
   })
 
   test('add a passkey, sign in with the button, then remove it', async ({ page }) => {
@@ -123,7 +135,7 @@ test.describe('the passkey journey', () => {
       await addPasskey(page, 'E2E no PIN')
 
       // While the rule is on, an answer without the PIN is refused.
-      await givePin(false)
+      await skipPin()
       await openLoginSignedOut(page)
       await waitForHydration(page)
       const asked = page.waitForResponse(res => res.url().endsWith('/auth/login/passkey/options'))
@@ -141,6 +153,7 @@ test.describe('the passkey journey', () => {
       await page.getByTestId('identity-proof-value').fill('WrongPassword1!')
       await page.getByTestId('identity-proof-confirm').click()
       await expect(page.getByTestId('identity-proof-error')).toHaveText('The current password is incorrect')
+      await expect(page.getByTestId('identity-proof-value')).toBeFocused()
       await expect(rule).toBeChecked()
       await page.getByTestId('identity-proof-value').fill(E2E_ADMIN.password)
       await page.getByTestId('identity-proof-confirm').click()

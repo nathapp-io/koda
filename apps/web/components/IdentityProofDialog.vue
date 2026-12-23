@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { cancelPasskeyPrompt, isPasskeyCancelled, pageOrigin, passkeysSupported, signInPasskey } from '~/lib/passkey-browser'
 import type { PasskeyOptions } from '~/lib/passkey-browser'
@@ -60,6 +60,14 @@ onBeforeUnmount(() => {
   if (prompting.value) cancelPasskeyPrompt()
 })
 
+// The pressed button was disabled while saving, which drops the focus: a refusal gives it back to the field.
+const field = ref<HTMLInputElement | null>(null)
+watch(() => props.error, async (error) => {
+  if (!error) return
+  await nextTick()
+  field.value?.focus()
+})
+
 function choose(next: Method): void {
   method.value = next
   value.value = ''
@@ -82,9 +90,9 @@ async function submit(): Promise<void> {
     localError.value = t('identityProof.required')
     return
   }
-  const field = { code: '2fa', recovery: 'recoveryCode', password: 'password' }[method.value]
+  const name = { code: '2fa', recovery: 'recoveryCode', password: 'password' }[method.value]
   value.value = ''
-  send({ [field]: typed })
+  send({ [name]: typed })
 }
 
 async function submitPasskey(): Promise<void> {
@@ -128,6 +136,7 @@ async function submitPasskey(): Promise<void> {
         </fieldset>
         <input
           v-if="method !== 'passkey'"
+          ref="field"
           :key="method"
           :value="value"
           :type="method === 'password' ? 'password' : 'text'"
