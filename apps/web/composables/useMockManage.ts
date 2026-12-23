@@ -19,13 +19,23 @@ export interface MockManage {
   remove: () => Promise<boolean>
 }
 
-export function useMockManage(slug: string, mockId: string, reload: () => unknown): MockManage {
+/** `onTargetRefused` runs after a target the API would not take: the list it was chosen from is out of date. */
+export function useMockManage(
+  slug: string,
+  mockId: string,
+  reload: () => unknown,
+  onTargetRefused: () => unknown = () => undefined,
+): MockManage {
   const { $api } = useApi()
   const path = apiPath`/projects/${slug}/mocks/${mockId}`
   const busy = ref(false)
   const error = ref<string | null>(null)
 
-  const change = async (call: () => Promise<unknown>, done: () => unknown = reload): Promise<boolean> => {
+  const change = async (
+    call: () => Promise<unknown>,
+    done: () => unknown = reload,
+    refused: (refusal: unknown) => unknown = () => undefined,
+  ): Promise<boolean> => {
     if (busy.value) return false
     busy.value = true
     error.value = null
@@ -36,6 +46,7 @@ export function useMockManage(slug: string, mockId: string, reload: () => unknow
     } catch (refusal) {
       // A refusal can mean the page is out of date: the mock was archived or deleted meanwhile.
       const message = extractApiError(refusal)
+      await refused(refusal)
       await reload()
       error.value = message
       return false
@@ -48,7 +59,9 @@ export function useMockManage(slug: string, mockId: string, reload: () => unknow
     busy,
     error,
     rename: title => change(() => $api.patch(path, { title })),
-    setTargets: repoIds => change(() => $api.put(`${path}/targets`, { repoIds })),
+    setTargets: repoIds => change(() => $api.put(`${path}/targets`, { repoIds }), reload, refusal =>
+      // 400 is `mocks.targetInvalid`: a repository that was closed since the list was read.
+      (refusal as { status?: number } | null)?.status === 400 ? onTargetRefused() : undefined),
     archive: () => change(() => $api.post(`${path}/archive`, {})),
     restore: () => change(() => $api.post(`${path}/restore`, {})),
     remove: () => change(() => $api.delete(path), () => undefined),

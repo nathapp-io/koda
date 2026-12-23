@@ -18,6 +18,8 @@ export interface MockRights {
   canManage: ComputedRef<boolean>
   /** Empty while the thread is not read, or cannot be. */
   liveRepos: ComputedRef<MockTargetRepo[]>
+  /** Reads the thread once more, for a list that turned out stale; a failed read keeps the last one. */
+  reloadRepos: () => Promise<void>
 }
 
 /** The repository of a live worktree of the thread. The name is untrusted text. */
@@ -53,10 +55,20 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
 
   // Only an own-row holder or a caller that wants the repositories needs the thread; one read serves all of it.
   const threadNeeded = computed(() => ownRowOnly.value || reposWanted.value)
+  const readThread = (id: string): Promise<ThreadRead> => $api.get<ThreadRead>(apiPath`/projects/${slug}/threads/${id}`)
+  const reloadRepos = async (): Promise<void> => {
+    const id = threadId.value
+    if (!id) return
+    try {
+      thread.value = await readThread(id)
+    } catch {
+      // The last read stays: the refusal that asked for this one is already on screen.
+    }
+  }
   watch([threadNeeded, threadId], async ([needed, id]) => {
     if (!needed || !id) return
     try {
-      thread.value = await $api.get<ThreadRead>(apiPath`/projects/${slug}/threads/${id}`)
+      thread.value = await readThread(id)
     } catch {
       thread.value = null
     }
@@ -68,6 +80,6 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
 
   return {
     userId, canComment, canSend: may('thread.message.send'), canApprove: may('mock.approve'), canManage: may('mock.manage'),
-    liveRepos,
+    liveRepos, reloadRepos,
   }
 }

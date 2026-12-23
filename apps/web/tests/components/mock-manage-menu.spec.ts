@@ -5,6 +5,7 @@ import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { mockDto, mockVersion } from '../helpers/mock-fixtures'
 import type { MockDto } from '~/lib/mock-types'
+import { ApiError } from '../../composables/useApi'
 
 const menuFile = webFile('components', 'fleet', 'mocks', 'MockManageMenu.vue')
 const PATH = '/projects/web/mocks/mk1'
@@ -35,12 +36,13 @@ function mountMenu(setup: Setup = {}) {
   const remove = jest.fn(async (_path: string): Promise<unknown> => undefined)
   const put = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}))
   const reload = jest.fn(async (): Promise<void> => undefined)
+  const reloadRepos = jest.fn(async (): Promise<void> => undefined)
   const confirm = jest.fn(async (_options: { title: string; body?: string }) => setup.agree ?? true)
   const navigateTo = jest.fn(async (_to: string) => undefined)
   const app = mountSfc(menuFile, {
     props: {
       slug: 'web', mock: setup.mock ?? mockDto(), canManage: setup.canManage ?? true,
-      commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload, repos: setup.repos ?? [],
+      commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload, reloadRepos, repos: setup.repos ?? [],
     },
     components: uiStubs,
     globals: {
@@ -51,7 +53,7 @@ function mountMenu(setup: Setup = {}) {
     },
   })
   mounted = app
-  return { app, patch, post, put, remove, reload, confirm, navigateTo }
+  return { app, patch, post, put, remove, reload, reloadRepos, confirm, navigateTo }
 }
 
 const maybe = (app: Mounted, id: string): FakeNode | undefined => app.one(`[data-testid="${id}"]`)
@@ -422,5 +424,76 @@ describe('MockManageMenu: target repositories', () => {
     await select(app, 'mock-targets')
     expect(app.textOf(byTestId(app, 'mock-targets-form'))).toContain(HOSTILE)
     expect(app.find('img')).toHaveLength(0)
+  })
+
+  const ARCHIVED_REFUSAL = 'An archived mock cannot be changed'
+
+  test('closes when a refused save finds the mock archived, and keeps the refusal beside the menu', async () => {
+    const { app, put, reload, reloadRepos } = mountMenu({ repos })
+    put.mockRejectedValueOnce(new ApiError(409, ARCHIVED_REFUSAL, undefined, 409))
+    reload.mockImplementationOnce(async () => { app.setProps({ mock: mockDto({ status: 'ARCHIVED' }) }) })
+    await select(app, 'mock-targets')
+    await toggle(app, 'r1', true)
+    const focused = watchFocus(app)
+
+    await save(app)
+
+    expect(maybe(app, 'mock-targets-form')).toBeUndefined()
+    expect(app.textOf(byTestId(app, 'mock-manage-error'))).toBe(ARCHIVED_REFUSAL)
+    expect(focused.at(-1)).toBe(false)
+    expect(reloadRepos).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['the mock is archived meanwhile', { mock: mockDto({ status: 'ARCHIVED' }) }],
+    ['only one live worktree is left', { repos: [API] }],
+    ['the viewer may no longer manage', { canManage: false }],
+  ])('closes without a save when %s', async (_name, next) => {
+    const { app, put } = mountMenu({ repos })
+    await select(app, 'mock-targets')
+
+    app.setProps(next)
+    await flush()
+
+    expect(maybe(app, 'mock-targets-form')).toBeUndefined()
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  test('groups the choices under one name for a screen reader', async () => {
+    const { app } = mountMenu({ repos })
+    await select(app, 'mock-targets')
+
+    const group = app.find('fieldset')
+    expect(group).toHaveLength(1)
+    expect(app.find('legend').map(node => app.textOf(node))).toEqual(['Repositories this mock is published to'])
+  })
+
+  test('reads the repositories again after a refused target, dropping the closed one and keeping the rest', async () => {
+    const THIRD = { repoId: 'r3', name: 'acme/cli' }
+    const { app, put, reloadRepos } = mountMenu({ repos: [API, WEB, THIRD] })
+    put.mockRejectedValueOnce(new ApiError(400, 'A target must be a repository this thread is working in', undefined, 400))
+    reloadRepos.mockImplementationOnce(async () => { app.setProps({ repos: [API, THIRD] }) })
+    await select(app, 'mock-targets')
+    await toggle(app, 'r1', true)
+    await toggle(app, 'r2', true)
+
+    await save(app)
+
+    expect(reloadRepos).toHaveBeenCalledTimes(1)
+    expect(maybe(app, 'mock-target-r2')).toBeUndefined()
+    expect([isChecked(app, 'mock-target-r1'), isChecked(app, 'mock-target-r3')]).toEqual([true, false])
+    expect(app.textOf(byTestId(app, 'mock-targets-error'))).toBe('A target must be a repository this thread is working in')
+
+    await save(app)
+    expect(put).toHaveBeenLastCalledWith(`${PATH}/targets`, { repoIds: ['r1'] })
+  })
+
+  test('does not read the repositories again after a save that was not refused as a bad target', async () => {
+    const { app, put, reloadRepos } = mountMenu({ repos })
+    put.mockRejectedValueOnce(new ApiError(500, 'Server error', undefined, 500))
+    await select(app, 'mock-targets')
+    await save(app)
+    await save(app)
+    expect(reloadRepos).not.toHaveBeenCalled()
   })
 })

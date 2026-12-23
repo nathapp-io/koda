@@ -1824,6 +1824,7 @@
         "publishHintLink": "打开线程"
       },
       "targets": {
+        "legend": "此原型发布到的仓库",
         "menu": "目标仓库",
         "title": "目标仓库",
         "default": "默认：规格中改动界面的所有仓库",

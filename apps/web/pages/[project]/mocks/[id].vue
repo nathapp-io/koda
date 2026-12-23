@@ -26,7 +26,7 @@ const { mock, version, html, state, newVersion, selectVersion, refresh } = useMo
 const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
 const targeted = computed(() => (mock.value?.targetRepoIds.length ?? 0) > 0)
-const { userId, canComment, canSend, canApprove, canManage, liveRepos } = useMockRights(slug, threadId, targeted)
+const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos } = useMockRights(slug, threadId, targeted)
 /** The live repositories the mock is aimed at, by name; empty on the default. */
 const targetNames = computed(() => liveRepos.value
   .filter(repo => mock.value?.targetRepoIds.includes(repo.repoId))
@@ -135,6 +135,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
               :comment-count="commentCount"
               :repos="liveRepos"
               :reload="refresh"
+              :reload-repos="reloadRepos"
             />
           </div>
         </div>

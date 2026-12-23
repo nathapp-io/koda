@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import MockTargetsDialog from '~/components/fleet/mocks/MockTargetsDialog.vue'
 import { useMockManage } from '~/composables/useMockManage'
 import type { MockTargetRepo } from '~/composables/useMockRights'
@@ -17,6 +17,8 @@ const props = defineProps<{
   repos: MockTargetRepo[]
   /** The mock may have changed: the page reads it again. */
   reload: () => unknown
+  /** The repository list may be out of date: the page reads the thread again. */
+  reloadRepos?: () => unknown
 }>()
 
 /** The API's limit on a mock's title. */
@@ -25,7 +27,7 @@ const TITLE_MAX = '120'
 const { t } = useI18n()
 const { confirm } = useConfirm()
 const { busy, error, rename, setTargets, archive, restore, remove } =
-  useMockManage(props.slug, props.mock.id, () => props.reload())
+  useMockManage(props.slug, props.mock.id, () => props.reload(), () => props.reloadRepos?.())
 
 const archived = computed(() => props.mock.status === 'ARCHIVED')
 const inputId = useId()
@@ -92,8 +94,20 @@ const closeTargets = async (): Promise<void> => {
   focusMenuButton()
 }
 
+/** A live read can take the choice away under an open dialog. The refusal stays for the line beside the menu. */
+watch(() => props.canManage && canAim.value, async (offered) => {
+  if (offered || !aiming.value) return
+  aiming.value = false
+  await nextTick()
+  focusMenuButton()
+})
+
 const onSaveTargets = async (repoIds: string[]): Promise<void> => {
-  if (await setTargets(repoIds)) await closeTargets()
+  if (await setTargets(repoIds)) return closeTargets()
+  if (aiming.value) return
+  // Closed by the refusal's own read, while the menu button was still disabled.
+  await nextTick()
+  focusMenuButton()
 }
 
 const count = (key: 'versions' | 'comments', n: number): string =>

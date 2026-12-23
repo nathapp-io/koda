@@ -1824,6 +1824,7 @@
         "publishHintLink": "Open the thread"
       },
       "targets": {
+        "legend": "Repositories this mock is published to",
         "menu": "Target repositories",
         "title": "Target repositories",
         "default": "Default: every repository whose spec changes UI",

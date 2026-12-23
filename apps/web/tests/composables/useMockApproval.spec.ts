@@ -188,3 +188,39 @@ describe('useMockRights: the live worktrees', () => {
     expect(repos).toEqual([])
   })
 })
+
+describe('useMockRights: reading the repositories again', () => {
+  const worktree = (repoId: string) => ({ repoId, repo: `acme/${repoId}`, removedAt: null })
+
+  async function managing() {
+    const get = jest.fn(async (_path: string): Promise<unknown> => ({ createdById: 'u1', worktrees: [worktree('a'), worktree('b')] }))
+    const module = loadSourceModule(rightsFile, {
+      useApi: () => ({ $api: { get } }),
+      useAuth: () => ({ user: ref({ id: 'u1' }) }),
+      useProjectPermissions: () => ({ permissions: ref(permissionSet(['mock.manage'])) }),
+    })
+    const make = module.useMockRights as (slug: string, threadId: unknown, targeted: unknown) => MockRights
+    let result: MockRights | undefined
+    const app = mountSetup(() => { result = make('acme', ref('th1'), ref(false)) })
+    await flush()
+    if (!result) throw new Error('not mounted')
+    return { rights: result, get, app }
+  }
+
+  test('reloadRepos reads the thread once more', async () => {
+    const { rights, get, app } = await managing()
+    get.mockResolvedValueOnce({ createdById: 'u1', worktrees: [worktree('a')] })
+    await rights.reloadRepos()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(rights.liveRepos.value.map(repo => repo.repoId)).toEqual(['a'])
+    app.unmount()
+  })
+
+  test('a failed read keeps the repositories of the last one', async () => {
+    const { rights, get, app } = await managing()
+    get.mockRejectedValueOnce(new Error('offline'))
+    await rights.reloadRepos()
+    expect(rights.liveRepos.value.map(repo => repo.repoId)).toEqual(['a', 'b'])
+    app.unmount()
+  })
+})

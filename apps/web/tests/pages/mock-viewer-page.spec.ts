@@ -1028,3 +1028,22 @@ describe('mock viewer page: target repositories', () => {
     expect(get.mock.calls.filter(([path]) => path.includes('/threads/'))).toHaveLength(1)
   })
 })
+
+test('reads the thread again after a target repository is refused', async () => {
+  const worktrees = [{ repoId: 'r1', repo: 'acme/api', removedAt: null }, { repoId: 'r2', repo: 'acme/web', removedAt: null }]
+  const { app, get, put } = await mountPage({
+    permissions: ['mock.read', 'mock.manage'], getThread: async () => ({ createdById: 'u1', worktrees }),
+  })
+  const threadReads = (): number => get.mock.calls.filter(([path]) => path === '/projects/acme/threads/th1').length
+  const before = threadReads()
+  put.mockRejectedValueOnce(new ApiError(400, 'A target must be a repository this thread is working in', undefined, 400))
+  ;(byTestId(app, 'mock-targets').props.onSelect as () => void)()
+  const menu = app.one('[data-stub="dropdown-menu-content"]')
+  ;(menu?.props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+  await flush()
+
+  ;(byTestId(app, 'mock-targets-form').props.onSubmit as (event: unknown) => void)({ preventDefault: () => undefined })
+  await flush()
+
+  expect(threadReads()).toBe(before + 1)
+})
