@@ -1,7 +1,8 @@
 import type { FleetJobKind, FleetJobState } from '../../common/enums';
+import type { AgentJobInput } from '../common/agent-jobs';
 import type { BashMode, RunnerCapabilities } from '../common/protocol';
 import type { ChatThreadKind, ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-jobs';
-import type { FleetJobStory } from '../jobs/domain/fleet-job.domain';
+import type { FleetJobPrRulings, FleetJobStory } from '../jobs/domain/fleet-job.domain';
 import type { MisfitReason } from '../jobs/placement-rules';
 import type { UnplaceableVerdict } from '../jobs/unplaceable-verdict';
 
@@ -85,6 +86,17 @@ export interface DashboardJobRow {
    * every other command, and for a THREAD row with no turn (a broken row placement skips too).
    */
   threadTurn?: { backend: ThreadBackend; action: ThreadAction; kind: ChatThreadKind; mode: ThreadMode };
+}
+
+/**
+ * #745: a QUEUED job as the dry-run judges it. Placement reads these as optional fields, so they are required here:
+ * a read that forgets one fails to compile instead of hiding the misfit it decides (`builtin_explore`, `bot_rulings`).
+ */
+export interface DashboardQueuedJobRow extends DashboardJobRow {
+  agentInput: AgentJobInput | null;
+  flowId: string | null;
+  flowStep: string | null;
+  prRulings: FleetJobPrRulings | null;
 }
 
 /** A terminal job finished inside the recent window (spec §1.2). */

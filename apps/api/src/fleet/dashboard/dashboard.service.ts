@@ -6,7 +6,7 @@ import { ProviderCredentialsService } from '../provider-credentials/provider-cre
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
 import { buildAttention } from './attention-rules';
 import { buildDashboardView, DashboardView, readCapabilities } from './dashboard-view';
-import { AttentionThresholds, DASHBOARD_LIMITS, DashboardJobRow, DashboardRunnerRow, DashboardScope } from './dashboard.types';
+import { AttentionThresholds, DASHBOARD_LIMITS, DashboardQueuedJobRow, DashboardRunnerRow, DashboardScope } from './dashboard.types';
 import { DASHBOARD_REPOSITORY, IDashboardRepository } from './domain/dashboard.domain';
 
 type DashboardConfig = Pick<IFleetConfig, 'runnerOfflineSec' | 'jobSilentSec' | 'jobSilentErrorSec' | 'jobStartSec' | 'jobQueuedWarnSec' | 'credentialExpiryWarnDays' | 'threadsEnabled'>;
@@ -60,9 +60,9 @@ export class FleetDashboardService {
    * today's stricter rules, which is the same answer placement gives.
    */
   private async vaultAvailability(
-    queued: readonly DashboardJobRow[],
+    queued: readonly DashboardQueuedJobRow[],
     runners: readonly DashboardRunnerRow[],
-  ): Promise<{ vaultProviders?: (job: DashboardJobRow) => ReadonlySet<string> }> {
+  ): Promise<{ vaultProviders?: (job: DashboardQueuedJobRow) => ReadonlySet<string> }> {
     if (queued.length === 0 || !runners.some((runner) => runner.capabilities?.providerVault === true)) return {};
     const scopes: ProviderLookupScope[] = queued.map((job) => ({ projectId: job.projectId, repoId: job.repoId }));
     const answers = await this.credentials.availableProviders(scopes);

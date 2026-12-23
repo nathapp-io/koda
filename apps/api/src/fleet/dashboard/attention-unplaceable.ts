@@ -3,7 +3,7 @@ import { jobItem } from './attention-jobs';
 import { isThreadKind } from '../common/thread-jobs';
 import { judgeUnplaceable, UnplaceableVerdict } from '../jobs/unplaceable-verdict';
 import {
-  AttentionItem, AttentionReason, AttentionThresholds, DASHBOARD_LIMITS, DashboardJobRow, DashboardRunnerRow, secondsSince, Severity,
+  AttentionItem, AttentionReason, AttentionThresholds, DASHBOARD_LIMITS, DashboardQueuedJobRow, DashboardRunnerRow, secondsSince, Severity,
 } from './dashboard.types';
 
 /** The parts of PauseSnapshot the dry-run needs. */
@@ -14,7 +14,7 @@ export interface DryRunPauses {
 
 export interface DryRunInput {
   /** The globally oldest QUEUED jobs: the window fillRunner scans (D407). */
-  queued: readonly DashboardJobRow[];
+  queued: readonly DashboardQueuedJobRow[];
   runners: readonly DashboardRunnerRow[];
   /** Runner-held loads across all projects. */
   loads: ReadonlyMap<string, RunnerLoad>;
@@ -26,7 +26,7 @@ export interface DryRunInput {
    * Absent means the vault serves none, and a `providerVault` runner is then judged like any other — the
    * same rule placement applies, so the dry-run cannot call a job unplaceable that dispatch would place.
    */
-  vaultProviders?: (job: DashboardJobRow) => ReadonlySet<string>;
+  vaultProviders?: (job: DashboardQueuedJobRow) => ReadonlySet<string>;
 }
 
 export interface ScopedItem {

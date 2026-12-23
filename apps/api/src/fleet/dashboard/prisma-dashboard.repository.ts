@@ -4,9 +4,9 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { FleetJobKind, FleetJobState } from '../../common/enums';
 import type { BashMode } from '../common/protocol';
 import type { ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-jobs';
-import type { ActiveJobRef, FleetJobStory } from '../jobs/domain/fleet-job.domain';
+import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobStory } from '../jobs/domain/fleet-job.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
-import type { DashboardJobRow, DashboardRecentRow, DashboardScope, PendingSummary } from './dashboard.types';
+import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, PendingSummary } from './dashboard.types';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
 const JOB_SELECT = {
@@ -20,10 +20,11 @@ const JOB_SELECT = {
 
 /**
  * US-002 (#425): the queued window also reads a THREAD job's turn, so the dry-run can judge the job the way
- * placement does (backend, action, kind and mode).
+ * placement does (backend, action, kind and mode). #745: it also reads what the explore and ruling rules judge.
  */
 const QUEUED_SELECT = {
   ...JOB_SELECT,
+  agentInput: true, flowId: true, flowStep: true, prRulings: true,
   threadTurn: { select: { action: true, backend: true, mode: true, thread: { select: { kind: true } } } },
 } satisfies Prisma.FleetJobSelect;
 
@@ -60,8 +61,10 @@ const toThreadTurn = (turn: { action: string; backend: Prisma.JsonValue; mode: s
   mode: (turn.mode || 'read') as ThreadMode,
 });
 
-const toQueuedJobRow = (r: QueuedSelected): DashboardJobRow => ({
+const toQueuedJobRow = (r: QueuedSelected): DashboardQueuedJobRow => ({
   ...toJobRow(r),
+  agentInput: agentInputOf(r.agentInput), flowId: r.flowId, flowStep: r.flowStep,
+  prRulings: r.prRulings as unknown as FleetJobPrRulings | null,
   ...(r.command === 'THREAD' && r.threadTurn ? { threadTurn: toThreadTurn(r.threadTurn) } : {}),
 });
 
@@ -113,7 +116,7 @@ export class PrismaDashboardRepository implements IDashboardRepository {
     return rows.map(toJobRow);
   }
 
-  async findQueuedWindow(limit: number): Promise<DashboardJobRow[]> {
+  async findQueuedWindow(limit: number): Promise<DashboardQueuedJobRow[]> {
     const rows = await this.db.fleetJob.findMany({
       where: { state: FleetJobState.QUEUED },
       orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }], take: limit, select: QUEUED_SELECT,
