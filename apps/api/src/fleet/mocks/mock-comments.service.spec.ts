@@ -100,6 +100,7 @@ describe('MockCommentsService', () => {
     entries = [];
     publish = vi.fn();
     const mockRepo = {
+      findById: async (mockId: string) => mocks.get(mockId) ?? null,
       lockById: async (mockId: string) => mocks.get(mockId) ?? null,
       findVersion: async (mockId: string, version: number) =>
         mocks.has(mockId) && version >= 1 && version <= 2 ? { mockId, version } : null,
@@ -357,6 +358,17 @@ describe('MockCommentsService', () => {
     for (const [mockId, commentId] of [['mock-2', id], ['mock-1', 'nope']]) {
       expect(await refusal(svc.requireOnMock(mockId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
     }
+  });
+
+  it('locates a live comment of the project, and no other', async () => {
+    const { id } = await add();
+
+    await expect(svc.locate('project-1', id)).resolves.toEqual({ mockId: 'mock-1', version: 1 });
+    for (const [projectId, commentId] of [['project-2', id], ['project-1', 'nope']]) {
+      expect(await refusal(svc.locate(projectId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
+    }
+    await svc.remove(KL, 'project-1', id);
+    expect(await refusal(svc.locate('project-1', id))).toMatchObject({ prefix: 'mocks.commentNotFound' });
   });
 
   it('publishes one thread event per change and writes an audit entry for create, edit, resolve and delete', async () => {

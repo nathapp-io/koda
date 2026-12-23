@@ -1,0 +1,387 @@
+import { createMock } from '@golevelup/ts-vitest';
+import { NotFoundAppException } from '@nathapp/nestjs-common';
+import { MockException } from '../../mocks/mock.exception';
+import { MockCommentsService, type CommentView } from '../../mocks/mock-comments.service';
+import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
+import { AssistantToolRegistry } from '../assistant-tool.registry';
+import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
+import { MockCommentTools } from './mock-comment-tools';
+
+const ANCHOR = { selector: 'body > button:nth-of-type(1)', text: 'Send', x: 0.5, y: 0.5, frameWidth: 800 };
+const LABEL = 'button:nth-of-type(1) "Send"';
+const NAMES = ['koda_list_mock_comments', 'koda_reply_mock_comment'] as const;
+const VALID: Record<(typeof NAMES)[number], unknown> = {
+  koda_list_mock_comments: { mockId: 'm1' },
+  koda_reply_mock_comment: { commentId: 'c1', body: 'done' },
+};
+
+function view(id: string, over: Partial<CommentView> = {}): CommentView {
+  return {
+    id, mockId: 'm1', version: 2, parentId: null, author: { type: 'USER', id: 'user-kl' }, body: `body of ${id}`,
+    anchor: ANCHOR, resolvedAt: null, resolvedBy: null, sentAt: null, createdAt: new Date(), editedAt: null,
+    deleted: false, replies: [], ...over,
+  };
+}
+
+const reply = (id: string, over: Partial<CommentView> = {}): CommentView =>
+  view(id, { parentId: 'c1', anchor: null, author: { type: 'AGENT', id: 'agent-1' }, ...over });
+
+const many = (count: number, over: Partial<CommentView> = {}): CommentView[] =>
+  Array.from({ length: count }, (_, i) => view(`c${i + 1}`, over));
+
+function setup(over: Partial<ToolContext> = {}) {
+  const service = createMock<MockCommentsService>();
+  const registry = new AssistantToolRegistry();
+  new MockCommentTools(registry, service).onModuleInit();
+  const ctx = {
+    projectId: 'p1', projectSlug: 'web', actor: { actorType: 'user', id: 'u1' }, threadId: 't1', jobId: 'j1', toolCallId: 'c1',
+    now: new Date(), data: (text: string) => `<data>${text}</data>`, can: async () => true, ...over,
+  } as ToolContext;
+  const tool = (name: string): AssistantTool => {
+    const found = registry.get(name);
+    if (!found) throw new Error(`${name} is not registered`);
+    return found;
+  };
+  const run = async (name: string, input: unknown) => tool(name).execute(ctx, tool(name).parse(input));
+  const list = async (comments: CommentView[], input: Record<string, unknown> = {}) => {
+    service.list.mockResolvedValue(comments);
+    return run('koda_list_mock_comments', { mockId: 'm1', ...input });
+  };
+  return { service, tool, run, list };
+}
+
+const RESULT = /^(mock m1: \d+ comments, page \d+ of \d+)\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\2>>(?:\n(more: .*))?$/;
+
+/** A non-empty list result, checked whole and under the executor's cap. */
+function parts(result: string) {
+  expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
+  const match = RESULT.exec(result);
+  if (!match) throw new Error(`not a whole list: ${result.slice(0, 300)}`);
+  const [, header = '', , block = '', more] = match;
+  return { header, lines: block.split('\n'), more };
+}
+
+/** The ids of the top-level comments on every page, followed as an agent reads them. */
+async function allPages(s: ReturnType<typeof setup>, comments: CommentView[]) {
+  const first = parts(await s.list(comments));
+  const total = Number(/of (\d+)$/.exec(first.header)?.[1]);
+  const pages = [first];
+  for (let page = 2; page <= total; page += 1) pages.push(parts(await s.list(comments, { page })));
+  return pages.map((read) => read.lines.flatMap((line) => /^\[([^\]]+)\]/.exec(line)?.[1] ?? []));
+}
+
+describe('mock comment tools', () => {
+  it('registers each tool with its permission key, none of kind write and none with a stored form', () => {
+    const { tool } = setup();
+    const keys = ['mock.read', 'mock.comment'];
+    NAMES.forEach((name, index) => {
+      expect(tool(name).descriptor.name).toBe(name);
+      expect(tool(name).key).toBe(keys[index]);
+      expect(tool(name).kind).toBeUndefined();
+      expect(tool(name).stored).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ['koda_list_mock_comments', 'mockId', {}],
+    ['koda_list_mock_comments', 'mockId', { mockId: '' }],
+    ['koda_list_mock_comments', 'mockId', { mockId: 'x'.repeat(65) }],
+    ['koda_list_mock_comments', 'open', { mockId: 'm1', open: 'true' }],
+    ['koda_list_mock_comments', 'page', { mockId: 'm1', page: 0 }],
+    ['koda_list_mock_comments', 'page', { mockId: 'm1', page: 1.5 }],
+    ['koda_list_mock_comments', 'page', { mockId: 'm1', page: '1' }],
+    ['koda_reply_mock_comment', 'commentId', { body: 'x' }],
+    ['koda_reply_mock_comment', 'commentId', { commentId: 'x'.repeat(65), body: 'x' }],
+    ['koda_reply_mock_comment', 'body', { commentId: 'c1', body: '' }],
+    ['koda_reply_mock_comment', 'body', { commentId: 'c1', body: 'x'.repeat(4001) }],
+    ['koda_reply_mock_comment', 'body', { commentId: 'c1', body: 1, resolve: true }],
+    ['koda_reply_mock_comment', 'resolve', { commentId: 'c1', body: 'x', resolve: 'true' }],
+  ])('%s refuses a bad %s (%#)', (name, field, input) => {
+    expect(() => setup().tool(name).parse(input)).toThrow(new ToolInputError(field));
+  });
+
+  it.each([
+    [{ commentId: 'c1' }],
+    [{ commentId: 'c1', resolve: false }],
+  ])('koda_reply_mock_comment refuses a call that does nothing (%#)', (input) => {
+    const parse = () => setup().tool('koda_reply_mock_comment').parse(input);
+    expect(parse).toThrow(new ToolInputError('body', 'give a body, resolve: true, or both'));
+  });
+
+  it('accepts inputs at the limits', () => {
+    const { tool } = setup();
+    expect(() => tool('koda_list_mock_comments').parse({ mockId: 'x'.repeat(64), open: false, page: 1 })).not.toThrow();
+    expect(() => tool('koda_reply_mock_comment').parse({ commentId: 'x'.repeat(64), body: 'x'.repeat(4000) })).not.toThrow();
+  });
+
+  it.each([
+    ['threadId', { threadId: null }],
+    ['jobId', { jobId: null }],
+    ['toolCallId', { toolCallId: null }],
+  ])('every tool refuses a caller with no %s', async (_field, over) => {
+    const s = setup(over);
+    for (const name of NAMES) {
+      await expect(s.run(name, VALID[name])).rejects.toEqual(new ToolActionError('mock tools need a thread'));
+    }
+    expect(s.service.list).not.toHaveBeenCalled();
+    expect(s.service.create).not.toHaveBeenCalled();
+    expect(s.service.setResolved).not.toHaveBeenCalled();
+  });
+
+  describe('koda_list_mock_comments', () => {
+    it('answers only the header when there are no comments', async () => {
+      const s = setup();
+      expect(await s.list([])).toBe('mock m1: 0 comments, page 1 of 1');
+      expect(s.service.list).toHaveBeenCalledWith('p1', 'm1');
+      await expect(s.list([], { page: 2 })).rejects.toEqual(new ToolInputError('page'));
+    });
+
+    it('lists a comment with its replies in one fence', async () => {
+      const read = parts(await setup().list([view('c1', { replies: [reply('r1')] })]));
+      expect(read.header).toBe('mock m1: 1 comments, page 1 of 1');
+      expect(read.lines).toEqual([
+        `[c1] v2 open by user:user-kl, ${LABEL}: body of c1`,
+        '  [r1] by agent:agent-1: body of r1',
+      ]);
+      expect(read.more).toBeUndefined();
+    });
+
+    it('says resolved and names the whole mock for a comment with no anchor', async () => {
+      const read = parts(await setup().list([view('c1', { resolvedAt: new Date(), anchor: null })]));
+      expect(read.lines).toEqual(['[c1] v2 resolved by user:user-kl, whole mock: body of c1']);
+    });
+
+    it('lists 20 comments on one page and the 21st on the next', async () => {
+      const s = setup();
+      const twenty = parts(await s.list(many(20)));
+      expect(twenty.header).toBe('mock m1: 20 comments, page 1 of 1');
+      expect(twenty.lines).toHaveLength(20);
+      expect(twenty.more).toBeUndefined();
+
+      const first = parts(await s.list(many(21)));
+      expect(first.header).toBe('mock m1: 21 comments, page 1 of 2');
+      expect(first.lines).toHaveLength(20);
+      expect(first.more).toBe('more: call koda_list_mock_comments with page 2');
+      const second = parts(await s.list(many(21), { page: 2 }));
+      expect(second.header).toBe('mock m1: 21 comments, page 2 of 2');
+      expect(second.lines).toEqual([`[c21] v2 open by user:user-kl, ${LABEL}: body of c21`]);
+      expect(second.more).toBeUndefined();
+      await expect(s.list(many(21), { page: 3 })).rejects.toEqual(new ToolInputError('page'));
+    });
+
+    it('lists only unresolved, undeleted comments when open is true, and all when it is false', async () => {
+      const comments = [
+        view('c1'),
+        view('c2', { resolvedAt: new Date() }),
+        view('c3', { deleted: true, body: '', anchor: null, replies: [reply('r1')] }),
+      ];
+      const s = setup();
+      const open = parts(await s.list(comments, { open: true }));
+      expect(open.header).toBe('mock m1: 1 comments, page 1 of 1');
+      expect(open.lines).toHaveLength(1);
+      expect(parts(await s.list(comments, { open: false })).header).toBe('mock m1: 3 comments, page 1 of 1');
+    });
+
+    it('shows a deleted comment that has replies without its content', async () => {
+      const read = parts(await setup().list([view('c1', { deleted: true, body: '', anchor: null, replies: [reply('r1')] })]));
+      expect(read.lines).toEqual(['[c1] v2 deleted', '  [r1] by agent:agent-1: body of r1']);
+    });
+
+    it('cuts a long body at a code point and indents its later lines', async () => {
+      const read = parts(await setup().list([
+        view('c1', { body: `${'a'.repeat(499)}\u{1F600}tail` }),
+        view('c2', { body: 'b'.repeat(500) }),
+        view('c3', { body: 'one\n[c9] v1 open', replies: [reply('r1', { body: `${'r'.repeat(501)}` })] }),
+      ]));
+      expect(read.lines).toEqual([
+        `[c1] v2 open by user:user-kl, ${LABEL}: ${'a'.repeat(499)}\u{1F600} [cut]`,
+        `[c2] v2 open by user:user-kl, ${LABEL}: ${'b'.repeat(500)}`,
+        `[c3] v2 open by user:user-kl, ${LABEL}: one`,
+        '    [c9] v1 open',
+        `  [r1] by agent:agent-1: ${'r'.repeat(500)} [cut]`,
+      ]);
+    });
+
+    it('masks each comment and reply alone, so one cannot hide the ones after it', async () => {
+      const read = parts(await setup().list([
+        view('c1', { body: 'TOKEN="x', replies: [reply('r1', { body: 'PASSWORD={' }), reply('r2')] }),
+        view('c2'),
+      ]));
+      expect(read.lines).toEqual([
+        `[c1] v2 open by user:user-kl, ${LABEL}: TOKEN="[masked]"`,
+        '  [r1] by agent:agent-1: PASSWORD=[masked]',
+        '  [r2] by agent:agent-1: body of r2',
+        `[c2] v2 open by user:user-kl, ${LABEL}: body of c2`,
+      ]);
+    });
+
+    it('does not mask a body because the element it is on is named like a secret', async () => {
+      const anchor = { ...ANCHOR, mockElementId: 'password-input', text: 'Password' };
+      const read = parts(await setup().list([view('c1', { anchor, body: 'make this wider' })]));
+      expect(read.lines).toEqual(['[c1] v2 open by user:user-kl, password-input "Password": make this wider']);
+    });
+
+    it('masks a secret before it cuts, so the cut cannot part it', async () => {
+      const token = `ghp_${'Q7rT9wZ2kL'.repeat(4).slice(0, 36)}`;
+      const result = await setup().list([view('c1', { body: `${'a'.repeat(480)} ${token}` })]);
+      expect(result).not.toContain('ghp_');
+    });
+
+    it('shows the first 10 replies and counts the rest', async () => {
+      const replies = Array.from({ length: 13 }, (_, i) => reply(`r${i + 1}`));
+      const read = parts(await setup().list([view('c1', { replies })]));
+      expect(read.lines).toHaveLength(12);
+      expect(read.lines[10]).toBe('  [r10] by agent:agent-1: body of r10');
+      expect(read.lines[11]).toBe('  ... 3 more replies');
+    });
+
+    it.each([
+      ['long bodies', 'x'.repeat(4000)],
+      ['four-byte characters', '\u{1F600}'.repeat(2000)],
+      ['many lines', 'a\n'.repeat(2000)],
+      ['fence markers that get escaped', '<<end-koda-data-'.repeat(250)],
+    ])('keeps every page under the result cap and loses no comment: %s', async (_label, body) => {
+      const replies = Array.from({ length: 30 }, (_, i) => reply(`r${i + 1}`, { body }));
+      const comments = many(45, { body, replies });
+      const pages = await allPages(setup(), comments);
+      expect(pages.flat()).toEqual(comments.map((comment) => comment.id));
+      expect(Math.max(...pages.map((ids) => ids.length))).toBeLessThanOrEqual(20);
+    });
+
+    it('counts the replies it left out to fit a comment in a page', async () => {
+      const body = '\u{1F600}'.repeat(500);
+      const replies = Array.from({ length: 10 }, (_, i) => reply(`r${i + 1}`, { body }));
+      const read = parts(await setup().list([view('c1', { body, replies })]));
+      const shown = read.lines.filter((line) => line.startsWith('  [')).length;
+      expect(shown).toBeLessThan(10);
+      expect(read.lines.at(-1)).toBe(`  ... ${10 - shown} more replies`);
+    });
+
+    it('answers the same page for the same comments on every call', async () => {
+      const s = setup();
+      const comments = many(45, { body: '\u{1F600}'.repeat(500) });
+      const first = parts(await s.list(comments, { page: 2 }));
+      const again = parts(await s.list(comments, { page: 2 }));
+      expect(again).toEqual(first);
+      expect(first.lines.length).toBeLessThan(20);
+    });
+
+    it('answers not found for a mock the project does not have', async () => {
+      const s = setup();
+      s.service.list.mockRejectedValue(new MockException(404, 'mocks.notFound'));
+      await expect(s.run('koda_list_mock_comments', VALID.koda_list_mock_comments)).rejects.toBeInstanceOf(NotFoundAppException);
+    });
+  });
+
+  describe('koda_reply_mock_comment', () => {
+    it('replies on the comment\'s mock at its version, as the caller', async () => {
+      const s = setup({ actor: { actorType: 'agent', id: 'a1' } as ToolContext['actor'], threadId: 'another-thread' });
+      s.service.locate.mockResolvedValue({ mockId: 'm7', version: 3 });
+      s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
+      expect(await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done' })).toBe('reply r9 on comment c1');
+      expect(s.service.locate).toHaveBeenCalledWith('p1', 'c1');
+      expect(s.service.create).toHaveBeenCalledWith({ type: 'AGENT', id: 'a1' }, 'p1', 'm7', { version: 3, body: 'done', parentId: 'c1' });
+    });
+
+    it('answers not found for a comment the project does not have', async () => {
+      const s = setup();
+      s.service.locate.mockRejectedValue(new MockException(404, 'mocks.commentNotFound'));
+      await expect(s.run('koda_reply_mock_comment', VALID.koda_reply_mock_comment)).rejects.toBeInstanceOf(NotFoundAppException);
+      expect(s.service.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [new MockException(400, 'mocks.commentInvalid', { field: 'parentId' }), new ToolInputError('commentId', 'reply to the top-level comment')],
+      [new MockException(400, 'mocks.commentInvalid', { field: 'body' }), new ToolInputError('body')],
+      [new MockException(409, 'mocks.commentTooMany'), new ToolActionError('this mock already has 500 comments')],
+      [new MockException(409, 'mocks.archived'), new ToolActionError('mock is archived')],
+    ])('maps the service refusal %#', async (thrown, expected) => {
+      const s = setup();
+      s.service.locate.mockResolvedValue({ mockId: 'm1', version: 1 });
+      s.service.create.mockRejectedValue(thrown);
+      const error: unknown = await s.run('koda_reply_mock_comment', VALID.koda_reply_mock_comment).catch((e: unknown) => e);
+      expect(error).toEqual(expected);
+      if (expected instanceof ToolInputError) expect((error as ToolInputError).refusalText).toBe(expected.refusalText);
+    });
+  });
+
+  describe('koda_reply_mock_comment with resolve', () => {
+    function ready(over: Partial<ToolContext> = {}) {
+      const s = setup(over);
+      s.service.locate.mockResolvedValue({ mockId: 'm1', version: 1 });
+      s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
+      s.service.setResolved.mockResolvedValue(view('c1', { resolvedAt: new Date() }));
+      return s;
+    }
+    const call = (s: ReturnType<typeof setup>, input: Record<string, unknown>) =>
+      s.run('koda_reply_mock_comment', { commentId: 'c1', ...input });
+
+    it('resolves alone as the caller, adds no reply and answers the same line each time', async () => {
+      const s = ready();
+      for (let i = 0; i < 2; i += 1) expect(await call(s, { resolve: true })).toBe('comment c1: resolved');
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'p1', 'c1', true);
+      expect(s.service.create).not.toHaveBeenCalled();
+      expect(s.service.locate).not.toHaveBeenCalled();
+    });
+
+    it('adds the reply and then resolves when both are given', async () => {
+      const s = ready();
+      expect(await call(s, { body: 'done', resolve: true })).toBe('reply r9 on comment c1; resolved');
+      expect(s.service.create.mock.invocationCallOrder[0]).toBeLessThan(s.service.setResolved.mock.invocationCallOrder[0] ?? 0);
+    });
+
+    it('treats resolve: false as absent and never reopens', async () => {
+      const s = ready();
+      expect(await call(s, { body: 'done', resolve: false })).toBe('reply r9 on comment c1');
+      expect(s.service.setResolved).not.toHaveBeenCalled();
+    });
+
+    it('does not resolve when the reply is refused', async () => {
+      const s = ready();
+      s.service.create.mockRejectedValue(new MockException(400, 'mocks.commentInvalid', { field: 'parentId' }));
+      await expect(call(s, { body: 'done', resolve: true }))
+        .rejects.toEqual(new ToolInputError('commentId', 'reply to the top-level comment'));
+      expect(s.service.setResolved).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [new MockException(400, 'mocks.commentInvalid', { field: 'commentId' }), new ToolInputError('commentId', 'only a top-level comment can be resolved')],
+      [new MockException(409, 'mocks.archived'), new ToolActionError('mock is archived')],
+    ])('maps a refused resolve %#', async (thrown, expected) => {
+      const s = ready();
+      s.service.setResolved.mockRejectedValue(thrown);
+      const error: unknown = await call(s, { resolve: true }).catch((e: unknown) => e);
+      expect(error).toEqual(expected);
+      expect((error as Error).message).toBe(expected.message);
+      if (expected instanceof ToolInputError) expect((error as ToolInputError).refusalText).toBe(expected.refusalText);
+    });
+
+    it.each([
+      [new MockException(409, 'mocks.archived'), 'mock is archived'],
+      [new MockException(404, 'mocks.commentNotFound'), 'comment not found'],
+      [new MockException(400, 'mocks.commentInvalid', { field: 'commentId' }), 'only a top-level comment can be resolved'],
+      [new Error('database down at 10.0.0.1'), 'unexpected error'],
+    ])('says the reply was stored when the resolve then fails %#', async (thrown, reason) => {
+      const s = ready();
+      s.service.setResolved.mockRejectedValue(thrown);
+      const error: unknown = await call(s, { body: 'done', resolve: true }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ToolActionError);
+      expect((error as ToolActionError).text).toBe(`reply r9 stored; resolve failed: ${reason}`);
+    });
+
+    it('answers not found for a comment the project does not have, and rethrows what it does not know', async () => {
+      const s = ready();
+      s.service.setResolved.mockRejectedValueOnce(new MockException(404, 'mocks.commentNotFound'));
+      await expect(call(s, { resolve: true })).rejects.toBeInstanceOf(NotFoundAppException);
+      const broken = new Error('broken');
+      s.service.setResolved.mockRejectedValueOnce(broken);
+      await expect(call(s, { resolve: true })).rejects.toBe(broken);
+    });
+
+    it('tells the model it replies, resolves or both, and when to resolve', () => {
+      const { description } = setup().tool('koda_reply_mock_comment').descriptor;
+      expect(description).toContain('Reply to a comment on a mock, resolve it, or both');
+      expect(description).toContain('only when your change answers it');
+    });
+  });
+});

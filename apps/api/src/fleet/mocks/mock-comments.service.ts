@@ -154,6 +154,16 @@ export class MockCommentsService {
     return view;
   }
 
+  /** For a caller that names a comment alone: its mock and version. A deleted comment is not found. */
+  async locate(projectId: string, commentId: string): Promise<{ mockId: string; version: number }> {
+    const comment = await this.comments.findById(commentId);
+    const mock = comment && (await this.mockRows.findById(comment.mockId));
+    if (!comment || comment.deletedAt !== null || mock?.projectId !== projectId) {
+      throw new MockException(404, 'mocks.commentNotFound');
+    }
+    return { mockId: comment.mockId, version: comment.version };
+  }
+
   /** For the routes, which name a comment under its mock. A deleted comment is refused by the change itself. */
   async requireOnMock(mockId: string, commentId: string): Promise<void> {
     const comment = await this.comments.findById(commentId);

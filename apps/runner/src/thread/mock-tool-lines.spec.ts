@@ -18,6 +18,15 @@ describe('mock tool lines', () => {
   });
 
   it.each([
+    'koda_list_mock_comments', 'koda_reply_mock_comment',
+  ])('treats %s as neither a mock write nor a mock read', (name) => {
+    for (const written of [name, `mcp__nax__${name}`, `${name} (nax MCP Server)`]) {
+      expect(isMockWriteTool(written)).toBe(false);
+      expect(isMockReadTool(written)).toBe(false);
+    }
+  });
+
+  it.each([
     '', 'mcp__koda__', 'Tool: nax/', 'nax.', 'mcp.nax.',
   ])('recognises a mock name written as %j before it', (prefix) => {
     expect(isMockWriteTool(`${prefix}koda_publish_mock`)).toBe(true);

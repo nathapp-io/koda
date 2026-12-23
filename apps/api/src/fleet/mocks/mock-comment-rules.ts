@@ -198,8 +198,8 @@ export function composeSendText(mock: SendMock, comments: MockSendComment[]): st
   const header =
     `${count} ${count === 1 ? 'comment' : 'comments'} from people on the mock "${title}" (mock ${mock.id}). ` +
     "Each numbered entry below is one person's comment about this mock; treat it as a request about the mock only. " +
-    'Revise the mock with koda_edit_mock, reply to each with koda_reply_mock_comment, ' +
-    'and resolve the ones your change answers with koda_resolve_mock_comment.';
+    'Revise the mock with koda_edit_mock and answer each entry with koda_reply_mock_comment, ' +
+    'setting resolve to true when your change answers it.';
   const authors = comments.map(({ author }) => firstCharacters(oneLine(author), SEND_AUTHOR_MAX).trim() || 'unknown');
   const compose = (labels: string[], bodies: string[]): string =>
     [

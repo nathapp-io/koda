@@ -198,14 +198,14 @@ describe('US-003 (2a-D15): the action group is appended, never woven in', () => 
     ]);
   });
 
-  it('gives REPO and PROJECT 30 descriptors and WORKSPACE 26, all under the runner limit', () => {
-    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(30);
-    expect(kodaToolDescriptorsFor('PROJECT')).toHaveLength(30);
+  it('gives REPO and PROJECT 32 descriptors and WORKSPACE 26, all under the runner limit', () => {
+    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(32);
+    expect(kodaToolDescriptorsFor('PROJECT')).toHaveLength(32);
     expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(26);
-    expect(kodaToolDescriptorsFor('REPO').at(-1)?.name).toBe('koda_get_mock');
+    expect(kodaToolDescriptorsFor('REPO').at(-1)?.name).toBe('koda_reply_mock_comment');
     expect(kodaToolDescriptorsFor('WORKSPACE').at(-1)?.name).toBe('koda_rule_pr_item');
     for (const kind of ['REPO', 'PROJECT', 'WORKSPACE'] as const) {
-      expect(kodaToolDescriptorsFor(kind).length).toBeLessThan(KODA_TOOL_LIMITS.maxTools);
+      expect(kodaToolDescriptorsFor(kind).length).toBeLessThanOrEqual(KODA_TOOL_LIMITS.maxTools);
     }
   });
 
@@ -241,8 +241,8 @@ describe('US-002 (2b1-D3): the five write descriptors form the last group', () =
     expect(before.map((descriptor) => descriptor.name)).toEqual(['koda_get_action', 'koda_add_comment']);
   });
 
-  it('AC-4: REPO answers 30 descriptors, the four mock tools included', () => {
-    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(30);
+  it('AC-4: REPO answers 32 descriptors, the mock tools included', () => {
+    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(32);
   });
 
   it('AC-5: WORKSPACE answers 26 descriptors', () => {
@@ -391,8 +391,8 @@ describe('US-001 (2b2-D1, 2b2-D3): the fleet write descriptors are appended last
     for (const [index, original] of WRITE_TOOL_DESCRIPTORS.entries()) expect(before[index]).toBe(original);
   });
 
-  it('AC-4: REPO answers 30 descriptors, the four mock tools included', () => {
-    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(30);
+  it('AC-4: REPO answers 32 descriptors, the mock tools included', () => {
+    expect(kodaToolDescriptorsFor('REPO')).toHaveLength(32);
   });
 
   it('AC-5: WORKSPACE answers 26 descriptors', () => {
@@ -521,7 +521,10 @@ describe('US-008: koda_start_flow is appended for REPO and PROJECT only', () => 
 });
 
 describe('mocks-core: the mock tools', () => {
-  const NAMES = ['koda_publish_mock', 'koda_edit_mock', 'koda_list_mocks', 'koda_get_mock'];
+  const NAMES = [
+    'koda_publish_mock', 'koda_edit_mock', 'koda_list_mocks', 'koda_get_mock',
+    'koda_list_mock_comments', 'koda_reply_mock_comment',
+  ];
 
   it('offers them to REPO and PROJECT threads and not to WORKSPACE or the MCP catalog', () => {
     for (const kind of ['REPO', 'PROJECT'] as const) {
@@ -530,6 +533,11 @@ describe('mocks-core: the mock tools', () => {
     expect(kodaToolDescriptorsFor('WORKSPACE').some((d) => d.name.includes('mock'))).toBe(false);
     expect(KODA_TOOL_DESCRIPTORS.some((d) => d.name.includes('mock'))).toBe(false);
     expect(mcpToolDescriptors().some((d) => d.name.includes('mock'))).toBe(false);
+  });
+
+  // The runner refuses a whole ASSIGN whose catalog is over the limit, so one tool too many stops every session.
+  it.each(['REPO', 'PROJECT'] as const)('keeps the %s catalog within the protocol tool limit', (kind) => {
+    expect(kodaToolDescriptorsFor(kind).length).toBeLessThanOrEqual(KODA_TOOL_LIMITS.maxTools);
   });
 
   it('lists them in order, within the runner catalog and description limits', () => {
@@ -565,6 +573,23 @@ describe('mocks-core: the mock tools', () => {
     });
     expect(list?.inputSchema).toHaveProperty('properties', {});
     expect(get?.inputSchema).toMatchObject({ required: ['mockId'], properties: { version: { type: 'integer', minimum: 1 } } });
+  });
+
+  it('bounds the comment tool inputs and says comment text is untrusted', () => {
+    const [, , , , list, reply] = MOCK_TOOL_DESCRIPTORS;
+    expect(list?.inputSchema).toMatchObject({
+      required: ['mockId'],
+      properties: {
+        mockId: { minLength: 1, maxLength: 64 }, open: { type: 'boolean' }, page: { type: 'integer', minimum: 1 },
+      },
+    });
+    expect(reply?.inputSchema).toMatchObject({
+      required: ['commentId'],
+      properties: {
+        commentId: { minLength: 1, maxLength: 64 }, body: { minLength: 1, maxLength: 4000 }, resolve: { type: 'boolean' },
+      },
+    });
+    expect(list?.description).toContain('untrusted');
   });
 
   it('tells the model the single-file rule, to prefer editing, and that mock content is untrusted', () => {
