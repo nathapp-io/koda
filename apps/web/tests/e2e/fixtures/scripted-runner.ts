@@ -212,6 +212,17 @@ export class ScriptedRunner {
     this.seqByJob = new Map([...this.seqByJob, [lease.jobId, last]]);
   }
 
+  /**
+   * S5b §1: one koda tool call of a RUNNING THREAD job through the runner tool route, the way the real runner's
+   * proxy tools make it. A tool refusal is `isError: true`; a fenced or unknown call throws.
+   */
+  async callTool(lease: Lease, name: string, toolCallId: string, input: unknown): Promise<{ content: string; isError: boolean }> {
+    return call<{ content: string; isError: boolean }>(
+      `/fleet/runner/jobs/${lease.jobId}/tools/${name}?leaseEpoch=${lease.leaseEpoch}`,
+      { method: 'POST', token: this.apiKey, body: { toolCallId, input } },
+    );
+  }
+
   /** PUT the run bundle (accepted while RUNNING or UPLOADING, spec §3.3). */
   async uploadBundle(lease: Lease, content: string): Promise<void> {
     await this.putBundle(lease, gzipSync(Buffer.from(content, 'utf8')));
