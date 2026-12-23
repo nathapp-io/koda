@@ -1735,7 +1735,7 @@
       "expired": "This version was removed to save space.",
       "notFound": "This mock does not exist, or you cannot open it.",
       "error": "The mock could not be loaded.",
-      "frameLabel": "Locked frame: no network, no koda access",
+      "frameLabel": "Locked frame: cannot reach koda or load outside content",
       "backToThread": "Back to the thread",
       "width": "Width",
       "fit": "Fit",

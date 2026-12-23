@@ -38,7 +38,7 @@ describe('MockFrame', () => {
   test('applies the chosen width and labels the frame', () => {
     const app = mountFrame(390)
     expect(propsOf(app, WRAPPER).style).toEqual({ maxWidth: '390px' })
-    expect(app.text()).toContain('Locked frame: no network, no koda access')
+    expect(app.text()).toContain('Locked frame: cannot reach koda or load outside content')
     expect(propsOf(app, 'iframe').title).toBe('Inbox row')
     app.unmount()
   })

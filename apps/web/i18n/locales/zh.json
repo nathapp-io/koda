@@ -1735,7 +1735,7 @@
       "expired": "为节省空间，此版本已被移除。",
       "notFound": "该原型不存在，或你无权打开。",
       "error": "原型加载失败。",
-      "frameLabel": "锁定框架：无网络，无法访问 koda",
+      "frameLabel": "锁定框架：无法访问 koda，也无法加载外部内容",
       "backToThread": "返回线程",
       "width": "宽度",
       "fit": "自适应",
