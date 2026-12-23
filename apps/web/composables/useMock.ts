@@ -1,6 +1,7 @@
 /**
  * The viewer's state for one mock: the mock and its versions, the shown version's document, and the
- * mock's thread live events (the same stream and multiplexer the thread page uses).
+ * mock's thread live events (the same stream and multiplexer the thread page uses; the comments reload
+ * through `onThreadChange` rather than a second connection).
  *
  * Client-only: everything is read on mount. The document is untrusted model output; it is only ever
  * handed on as text, to be shown by `MockFrame`.
@@ -27,7 +28,12 @@ export interface MockViewer {
   refresh: () => Promise<void>
 }
 
-export function useMock(slug: string, mockId: string): MockViewer {
+export interface UseMockOptions {
+  /** Called when the thread announces a change, and after a reconnect: the mock's comments may have changed. */
+  onThreadChange?: () => void
+}
+
+export function useMock(slug: string, mockId: string, options: UseMockOptions = {}): MockViewer {
   const { $api } = useApi()
   const { refreshSession } = useAuth()
   const route = useRoute()
@@ -130,9 +136,13 @@ export function useMock(slug: string, mockId: string): MockViewer {
 
   const follow = (threadId: string): void => {
     const onEvent = (): void => { void refresh() }
+    const onChange = (): void => {
+      onEvent()
+      options.onThreadChange?.()
+    }
     stream = createThreadEventStream(
       apiPath`/api/projects/${slug}/threads/${threadId}/events`,
-      { onMessage: onEvent, onThread: onEvent, onResync: onEvent, onLiveChange: () => undefined },
+      { onMessage: onEvent, onThread: onChange, onResync: onChange, onLiveChange: () => undefined },
       {
         createEventSource: url => useLiveMux().createEventSource(url),
         refreshAuth: () => refreshSession(),

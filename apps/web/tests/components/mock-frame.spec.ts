@@ -1,14 +1,15 @@
-import { describe, expect, test } from '@jest/globals'
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
-import { enI18n } from '../helpers/fleet-harness'
+import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { buildMockSrcdoc } from '~/lib/mock-frame'
 
 const frameFile = webFile('components', 'fleet', 'mocks', 'MockFrame.vue')
 const html = '<!doctype html><section id="inner" onclick="steal()"><h2>Inside the mock</h2></section>'
 
 const mountFrame = (width: number | 'fit' = 'fit') =>
-  mountSfc(frameFile, { props: { html, width, title: 'Inbox row' }, globals: { useI18n: enI18n } })
+  mountSfc(frameFile, { props: { html, width, title: 'Inbox row' }, globals: { useI18n: enI18n }, components: { ...uiStubs } })
 
 /** The props of the first node matching `selector`; empty when there is none, so assertions fail loudly. */
 const propsOf = (app: Mounted, selector: string): Record<string, unknown> => app.one(selector)?.props ?? {}
@@ -47,5 +48,151 @@ describe('MockFrame', () => {
     const app = mountFrame('fit')
     expect(propsOf(app, WRAPPER).style).toEqual({ maxWidth: '100%' })
     app.unmount()
+  })
+})
+
+describe('MockFrame conversation with the frame', () => {
+  const g = globalThis as Record<string, unknown>
+  let listeners: ((event: unknown) => void)[] = []
+  let app: Mounted | null = null
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    listeners = []
+    g.window = {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        if (type === 'message') listeners = [...listeners, listener]
+      },
+      removeEventListener: (_type: string, listener: (event: unknown) => void) => {
+        listeners = listeners.filter(entry => entry !== listener)
+      },
+    }
+  })
+  afterEach(() => {
+    app?.unmount()
+    app = null
+    delete g.window
+    jest.useRealTimers()
+  })
+
+  const pins = [{ n: 1, selector: 'body', x: 0.1, y: 0.2, hot: false }]
+
+  function open(props: Record<string, unknown> = {}) {
+    const mounted = mountSfc(frameFile, {
+      props: { html, width: 'fit', title: 'Inbox row', commenting: false, pins, ...props },
+      globals: { useI18n: enI18n },
+      components: { ...uiStubs },
+    })
+    app = mounted
+    const postMessage = jest.fn()
+    const contentWindow = { postMessage }
+    const attach = (): void => { Object.assign(mounted.one('iframe') ?? {}, { contentWindow }) }
+    attach()
+    const say = async (data: unknown, source: unknown = contentWindow): Promise<void> => {
+      for (const listener of listeners) listener({ data, source })
+      await nextTick()
+    }
+    const load = async (): Promise<void> => {
+      (mounted.one('iframe')?.props.onLoad as () => void)()
+      await nextTick()
+    }
+    const posted = (): unknown[] => postMessage.mock.calls.map(call => call[0])
+    return { mounted, say, load, postMessage, posted, attach }
+  }
+
+  const ready = { koda: 1, type: 'ready' }
+  const picked = { koda: 1, type: 'pick', anchor: { selector: 'body', text: 'Hi', x: 0.5, y: 0.5, frameWidth: 800 } }
+
+  test('adds one message listener and removes it on unmount', () => {
+    const { mounted } = open()
+    expect(listeners).toHaveLength(1)
+    mounted.unmount()
+    app = null
+    expect(listeners).toHaveLength(0)
+  })
+
+  test('posts nothing before ready, then mode and pins with target origin "*" after every ready', async () => {
+    const { say, postMessage, posted, mounted } = open()
+    mounted.setProps({ commenting: true })
+    await nextTick()
+    expect(postMessage).not.toHaveBeenCalled()
+    await say(ready)
+    const expected = [{ koda: 1, type: 'mode', commenting: true }, { koda: 1, type: 'pins', pins }]
+    expect(posted()).toEqual(expected)
+    expect(postMessage.mock.calls.every(call => call[1] === '*')).toBe(true)
+    await say(ready)
+    expect(posted()).toEqual([...expected, ...expected])
+    expect(mounted.emitted('ready')).toHaveLength(2)
+  })
+
+  test('posts a change of mode or pins, with only the protocol keys', async () => {
+    const { say, posted, mounted } = open()
+    await say(ready)
+    mounted.setProps({ commenting: true, pins: [{ ...pins[0], hot: true, body: 'secret', author: 'Mei' }] })
+    await nextTick()
+    const messages = posted() as Record<string, unknown>[]
+    expect(messages).toHaveLength(4)
+    for (const message of messages) {
+      const allowed = message.type === 'mode' ? ['commenting', 'koda', 'type'] : ['koda', 'pins', 'type']
+      expect(Object.keys(message).sort()).toEqual(allowed)
+      for (const pin of (message.pins ?? []) as Record<string, unknown>[]) {
+        expect(Object.keys(pin).every(key => ['n', 'mockElementId', 'selector', 'x', 'y', 'hot'].includes(key))).toBe(true)
+      }
+    }
+  })
+
+  test('emits pick, pin and placed from its own frame only', async () => {
+    const { say, mounted } = open()
+    await say(picked, {})
+    await say(picked, null)
+    expect(mounted.emitted()).toEqual([])
+    await say({ koda: 1, type: 'pick' })
+    await say('hello')
+    expect(mounted.emitted()).toEqual([])
+    await say(picked)
+    await say({ koda: 1, type: 'pin', n: 1 })
+    await say({ koda: 1, type: 'placed', missing: [1] })
+    expect(mounted.emitted('pick')).toEqual([[picked.anchor]])
+    expect(mounted.emitted('pin')).toEqual([[1]])
+    expect(mounted.emitted('placed')).toEqual([[[1]]])
+  })
+
+  const notice = (mounted: Mounted): boolean => mounted.text().includes('The mock did not start. Reload.')
+
+  test('says the mock did not start when no ready arrives within 3 seconds of loading', async () => {
+    const { mounted, load, say } = open()
+    await load()
+    jest.advanceTimersByTime(2999)
+    await nextTick()
+    expect(notice(mounted)).toBe(false)
+    jest.advanceTimersByTime(1)
+    await nextTick()
+    expect(notice(mounted)).toBe(true)
+    await say(ready)
+    expect(notice(mounted)).toBe(false)
+  })
+
+  test('shows no notice when ready came before the load event', async () => {
+    const { mounted, load, say } = open()
+    await say(ready)
+    await load()
+    jest.advanceTimersByTime(5000)
+    await nextTick()
+    expect(notice(mounted)).toBe(false)
+  })
+
+  test('the notice button reloads the frame and waits for a new ready', async () => {
+    const { mounted, load, say, postMessage, attach } = open()
+    await load()
+    jest.advanceTimersByTime(3000)
+    await nextTick()
+    const before = mounted.one('iframe')
+    ;(mounted.one('[data-testid="mock-frame-reload"]')?.props.onClick as () => void)()
+    await nextTick()
+    expect(mounted.one('iframe')).not.toBe(before)
+    expect(notice(mounted)).toBe(false)
+    attach()
+    await say(ready)
+    expect(postMessage).toHaveBeenCalled()
   })
 })
