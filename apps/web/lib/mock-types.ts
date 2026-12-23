@@ -10,6 +10,13 @@ export interface MockVersionDto {
   expired: boolean
 }
 
+/** Who approved a version of a mock. */
+export interface MockApproverDto {
+  type: 'USER' | 'AGENT'
+  id: string
+  name: string
+}
+
 /** A versioned HTML mock of a thread. `versions` is newest first. */
 export interface MockDto {
   id: string
@@ -20,6 +27,10 @@ export interface MockDto {
   threadId: string
   ticketId: string | null
   updatedAt: string
+  /** The approved version; null until one is approved. */
+  approvedVersion: number | null
+  approvedAt: string | null
+  approvedBy: MockApproverDto | null
   versions: MockVersionDto[]
   /** Top-level comments that are neither resolved nor deleted. */
   openComments: number

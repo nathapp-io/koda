@@ -9,11 +9,17 @@ const { t } = useI18n()
 const noteId = useId()
 const expiredId = useId()
 const countId = useId()
+const approvedId = useId()
 const openCount = computed(() => props.mock.openComments > 0
   ? t(props.mock.openComments === 1 ? 'fleet.mocks.openCountOne' : 'fleet.mocks.openCountMany', { n: props.mock.openComments })
   : null)
 const describedBy = computed(() =>
-  [props.version.note ? noteId : null, props.version.expired ? expiredId : null, openCount.value ? countId : null]
+  [
+    props.mock.approvedVersion !== null ? approvedId : null,
+    props.version.note ? noteId : null,
+    props.version.expired ? expiredId : null,
+    openCount.value ? countId : null,
+  ]
     .filter(Boolean).join(' ') || undefined)
 </script>
 
@@ -29,6 +35,7 @@ const describedBy = computed(() =>
     <span class="min-w-0 flex-1 break-words">
       <span class="font-semibold">{{ props.mock.title }}</span>
       <span class="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">v{{ props.version.version }}</span>
+      <span v-if="props.mock.approvedVersion !== null" :id="approvedId" class="ml-2 rounded border border-border px-1.5 py-0.5 text-xs" data-testid="mock-approved-chip">{{ t('fleet.mocks.approval.chip', { n: props.mock.approvedVersion }) }}</span>
       <span v-if="props.version.expired" :id="expiredId" class="ml-2 text-xs text-muted-foreground">{{ t('fleet.mocks.expiredShort') }}</span>
       <span v-if="props.version.note" :id="noteId" class="block text-xs text-muted-foreground">{{ props.version.note }}</span>
       <span v-if="openCount" :id="countId" class="block text-xs text-muted-foreground">{{ openCount }}</span>

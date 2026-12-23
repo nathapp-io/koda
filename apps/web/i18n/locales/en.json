@@ -1803,6 +1803,22 @@
       "comment": {
         "pendingSend": "waiting for approval"
       },
+      "approval": {
+        "approved": "Approved: v{n}",
+        "approvedBy": "Approved: v{n} by {name}",
+        "chip": "Approved v{n}",
+        "versionMark": "v{n} - approved",
+        "approve": "Approve v{n}",
+        "approveTitle": "Approve v{n}?",
+        "becomes": "v{n} becomes the approved version.",
+        "replaces": "v{n} replaces v{current} as the approved version.",
+        "stillOpenOne": "1 comment is still open.",
+        "stillOpenMany": "{n} comments are still open.",
+        "withdraw": "Withdraw approval",
+        "withdrawTitle": "Withdraw the approval of v{n}?",
+        "withdrawBody": "No version of this mock will be approved.",
+        "held": "Waiting for approval. Nothing changes until the request is approved."
+      },
       "fromLaterVersions": "From later versions ({n})"
     },
     "flows": {

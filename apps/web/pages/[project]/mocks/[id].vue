@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import MockApprovalBar from '~/components/fleet/mocks/MockApprovalBar.vue'
 import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
 import MockSendNotice from '~/components/fleet/mocks/MockSendNotice.vue'
 import { useMock } from '~/composables/useMock'
@@ -17,12 +18,12 @@ const slug = route.params.project as string
 const { t } = useI18n()
 const mockId = route.params.id as string
 const store = useMockComments(slug, mockId)
-const { mock, version, html, state, newVersion, selectVersion } = useMock(slug, mockId, {
+const { mock, version, html, state, newVersion, selectVersion, refresh } = useMock(slug, mockId, {
   onThreadChange: () => { void store.load() },
 })
 const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
-const { userId, canComment, canSend } = useMockRights(slug, threadId)
+const { userId, canComment, canSend, canApprove } = useMockRights(slug, threadId)
 const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review
 
 onMounted(() => { void store.load() })
@@ -47,10 +48,12 @@ const onEscape = (): void => {
 const width = ref<number | 'fit'>('fit')
 const widths = [...MOCK_WIDTHS, 'fit' as const]
 
-const versionOptions = computed(() => (mock.value?.versions ?? []).map(entry => ({
-  value: String(entry.version),
-  label: entry.note ? `v${entry.version} - ${entry.note}` : `v${entry.version}`,
-})))
+const versionOptions = computed(() => (mock.value?.versions ?? []).map((entry) => {
+  const name = entry.version === mock.value?.approvedVersion
+    ? t('fleet.mocks.approval.versionMark', { n: entry.version })
+    : `v${entry.version}`
+  return { value: String(entry.version), label: entry.note ? `${name} - ${entry.note}` : name }
+}))
 
 const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.value.threadId}` : null)
 </script>
@@ -101,6 +104,14 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
             </Button>
           </div>
         </div>
+        <MockApprovalBar
+          :slug="slug"
+          :mock="mock"
+          :version="version"
+          :can-approve="canApprove"
+          :open-count="openCount"
+          @changed="refresh"
+        />
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
         <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />
       </template>

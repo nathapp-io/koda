@@ -44,6 +44,7 @@ const mockDto = (versions: MockVersionDto[]): MockDto => ({
   id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: Math.max(...versions.map(entry => entry.version)),
   threadId: 'th1', ticketId: null, updatedAt: '2026-12-23T00:00:00.000Z', versions,
   openComments: 0, unsentComments: 0, threadArchived: false,
+  approvedVersion: null, approvedAt: null, approvedBy: null,
 })
 
 const htmlOf = (n: number): string => `<p>version ${n}</p>`
@@ -813,5 +814,41 @@ describe('mock viewer page: a held send', () => {
     await click(send(app))
     expect(post).toHaveBeenCalledWith(`${PATH}/send`, {})
     expect(status(app)).toContain('Sent 1 comment to the thread.')
+  })
+})
+
+describe('mock viewer page: approval', () => {
+  const by = { type: 'USER' as const, id: 'u1', name: 'Mei' }
+  const approvedAt = (n: number): MockDto => ({ ...threeVersions(), approvedVersion: n, approvedAt: '2026-12-23T01:00:00.000Z', approvedBy: by })
+  const approver = ['mock.read', 'mock.approve']
+  const labels = (app: Mounted): unknown[] => app.find('option').map(option => app.textOf(option))
+
+  test('marks the approved version in the version switch', async () => {
+    const { app } = await mountPage({ dto: () => approvedAt(2) })
+    expect(labels(app)).toEqual(['v3 - note 3', 'v2 - approved - note 2', 'v1 - note 1'])
+    expect(app.textOf(byTestId(app, 'mock-approval-state'))).toBe('Approved: v2 by Mei')
+    expect(maybe(app, 'mock-approve')).toBeUndefined()
+  })
+
+  test('approves the version on screen with the open count, then reads the mock again', async () => {
+    const page = await mountPage({ permissions: approver, query: { v: '2' }, comments: [openComment('c1'), openComment('c2')] })
+    const { app, put, setDto } = page
+    put.mockImplementationOnce(async () => {
+      setDto(approvedAt(2))
+      return approvedAt(2)
+    })
+    await click(byTestId(app, 'mock-approve'))
+    expect(put).toHaveBeenCalledWith('/projects/acme/mocks/m1/approval', { version: 2 })
+    expect(app.textOf(byTestId(app, 'mock-approval-state'))).toBe('Approved: v2 by Mei')
+    expect(maybe(app, 'mock-withdraw')).toBeDefined()
+    expect(labels(app)).toContain('v2 - approved - note 2')
+  })
+
+  test('offers approval with the own-row key only on the viewer\'s own thread', async () => {
+    const mine = await mountPage({ permissions: ['mock.read', 'mock.approve.own'] })
+    expect(maybe(mine.app, 'mock-approve')).toBeDefined()
+    mine.app.unmount()
+    const theirs = await mountPage({ permissions: ['mock.read', 'mock.approve.own'], creatorId: 'u2' })
+    expect(maybe(theirs.app, 'mock-approve')).toBeUndefined()
   })
 })

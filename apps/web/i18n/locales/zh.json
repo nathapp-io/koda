@@ -1803,6 +1803,22 @@
       "comment": {
         "pendingSend": "等待审批"
       },
+      "approval": {
+        "approved": "已批准：v{n}",
+        "approvedBy": "已批准：v{n}，批准人 {name}",
+        "chip": "已批准 v{n}",
+        "versionMark": "v{n} - 已批准",
+        "approve": "批准 v{n}",
+        "approveTitle": "批准 v{n}？",
+        "becomes": "v{n} 将成为已批准版本。",
+        "replaces": "v{n} 将取代 v{current} 成为已批准版本。",
+        "stillOpenOne": "仍有 1 条评论未解决。",
+        "stillOpenMany": "仍有 {n} 条评论未解决。",
+        "withdraw": "撤销批准",
+        "withdrawTitle": "撤销对 v{n} 的批准？",
+        "withdrawBody": "此原型将没有任何已批准版本。",
+        "held": "等待审批。请求获批前不会有任何变化。"
+      },
       "fromLaterVersions": "来自更新版本（{n}）"
     },
     "flows": {
