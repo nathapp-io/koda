@@ -6,7 +6,7 @@ import { renderThreadMarkdown } from '~/lib/thread-markdown'
 import { parseSystemNote } from '~/lib/thread-system-note'
 import { formatTurnSeconds, turnTiming } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
-import { isMockToolName, mockForCall } from '~/lib/mock-frame'
+import { mockForEntry } from '~/lib/mock-frame'
 import type { MockDto } from '~/lib/mock-types'
 import FleetThreadsThreadMockCard from '~/components/fleet/threads/ThreadMockCard.vue'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
@@ -129,8 +129,7 @@ const systemNotePr = computed(() => systemNote.value && 'prNumber' in systemNote
 const calls = computed(() => props.message.toolSummary ?? [])
 /** The mock versions this message's successful calls stored; they show outside the folded activity. */
 const mockCards = computed(() => !props.slug ? [] : calls.value.flatMap((call) => {
-  if (call.isError !== false || !isMockToolName(call.name)) return []
-  const found = mockForCall(props.mocks, call.callId)
+  const found = mockForEntry(props.mocks, call)
   return found ? [{ callId: call.callId, ...found }] : []
 }))
 const problems = computed(() => calls.value.filter(call => call.decision === 'deny' || call.isError

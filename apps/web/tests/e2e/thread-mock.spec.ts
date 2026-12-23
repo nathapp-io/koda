@@ -92,10 +92,12 @@ test('thread mock: publish, edit, two cards, both versions in a locked frame', a
 
   /** One mock tool call as the agent makes it, with its two stream lines (the input already without the content). */
   const useTool = async (name: string, callId: string, input: unknown, streamed: Record<string, unknown>): Promise<string> => {
-    await append({ type: 'tool_call', turnId: 't1', callId, name, input: streamed });
+    // An ACP backend's transcript carries its own call id, not the one the tool route stored.
+    const streamId = `agent-${callId}`;
+    await append({ type: 'tool_call', turnId: 't1', callId: streamId, name, input: streamed });
     const result = await runner.callTool(lease, name, callId, input);
     expect(result.isError, result.content).toBe(false);
-    await append({ type: 'tool_result', turnId: 't1', callId, isError: false, preview: result.content.split('\n')[0] });
+    await append({ type: 'tool_result', turnId: 't1', callId: streamId, isError: false, preview: result.content.split('\n')[0] });
     return result.content;
   };
 

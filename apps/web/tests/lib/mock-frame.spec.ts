@@ -6,6 +6,7 @@ import {
   buildMockSrcdoc,
   isMockToolName,
   mockForCall,
+  mockForEntry,
 } from '~/lib/mock-frame'
 import type { MockDto, MockVersionDto } from '~/lib/mock-types'
 
@@ -97,6 +98,44 @@ describe('mockForCall', () => {
     expect(mockForCall(mocks, '')).toBeNull()
     expect(mockForCall([mock('c', [version(1, '')])], '')).toBeNull()
     expect(mockForCall([], 'call-1')).toBeNull()
+  })
+})
+
+describe('mockForEntry', () => {
+  const mocks = [mock('mk-a', [version(2, 'mcp-2'), version(1, 'mcp-1')])]
+  const line = 'mock mk-a v2: inbox-row (120 bytes)'
+  const entry = (over: Partial<{ callId: string; name: string; isError: boolean | null; preview: string }> = {}) =>
+    ({ callId: 'toolu_1', name: 'koda_edit_mock', isError: false, preview: '', ...over })
+  const found = { mock: mocks[0], version: mocks[0].versions[0] }
+
+  it('finds the version by the call id of a mock tool', () => {
+    expect(mockForEntry(mocks, entry({ callId: 'mcp-2' }))).toEqual(found)
+  })
+
+  it('does not match the call id of another tool', () => {
+    expect(mockForEntry(mocks, entry({ callId: 'mcp-2', name: 'read_file' }))).toBeNull()
+  })
+
+  it.each([
+    ['the result line', line],
+    ['the result line and its note', `${line}\nnote: 1 reference to outside resources will not load`],
+    ['a JSON-escaped string', JSON.stringify([{ type: 'text', text: `${line}\nnote: x` }])],
+  ])('finds the version from %s when the ids differ, under any tool name', (_label, preview) => {
+    expect(mockForEntry(mocks, entry({ preview }))).toEqual(found)
+    expect(mockForEntry(mocks, entry({ preview, name: 'Tool: koda' }))).toEqual(found)
+  })
+
+  it.each([
+    ['a koda_get_mock header', 'mock mk-a v2: chars 0-5000 of 20000'],
+    ['a mock that is not in the thread', 'mock other v2: inbox-row (120 bytes)'],
+    ['a version the mock does not have', 'mock mk-a v9: inbox-row (120 bytes)'],
+    ['no line', 'done'],
+  ])('finds none for %s', (_label, preview) => {
+    expect(mockForEntry(mocks, entry({ preview }))).toBeNull()
+  })
+
+  it.each([true, null])('finds none while isError is %s', (isError) => {
+    expect(mockForEntry(mocks, entry({ isError, callId: 'mcp-2', preview: line }))).toBeNull()
   })
 })
 

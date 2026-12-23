@@ -12,6 +12,8 @@ export const MOCK_WIDTHS = [390, 768, 1280] as const
 
 const LEADING_DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i
 const MOCK_TOOL_NAMES = ['koda_publish_mock', 'koda_edit_mock'] as const
+/** The line a publish or edit answers with (`publishedLine` in the API's `mock-tools.ts`): id, then version. */
+const PUBLISHED_LINE = /mock (\S+) v(\d+): [a-z0-9-]+ \(\d+ bytes\)/
 
 /** The frame's `srcdoc`: the policy is always first, ahead of anything the mock says. */
 export function buildMockSrcdoc(html: string): string {
@@ -27,6 +29,25 @@ export function mockForCall(mocks: MockDto[], callId: string): { mock: MockDto; 
     if (version) return { mock, version }
   }
   return null
+}
+
+/**
+ * The mock version a successful transcript entry stored, or null. The stored call id is the transcript's only on the
+ * native backend (ACP backends number tool-host calls themselves), so the result line in the preview is the fallback,
+ * under any tool name since ACP names are not verified.
+ */
+export function mockForEntry(
+  mocks: MockDto[],
+  entry: { callId: string; name: string; isError: boolean | null; preview: string },
+): { mock: MockDto; version: MockVersionDto } | null {
+  if (entry.isError !== false) return null
+  const byCall = isMockToolName(entry.name) ? mockForCall(mocks, entry.callId) : null
+  if (byCall) return byCall
+  const line = PUBLISHED_LINE.exec(entry.preview)
+  if (!line) return null
+  const mock = mocks.find(candidate => candidate.id === line[1])
+  const version = mock?.versions.find(candidate => candidate.version === Number(line[2]))
+  return mock && version ? { mock, version } : null
 }
 
 /** True for a tool that writes a mock, also under a backend's `<prefix>__` name. */

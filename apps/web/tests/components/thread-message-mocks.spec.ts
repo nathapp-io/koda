@@ -10,7 +10,7 @@ const messageFile = webFile('components', 'fleet', 'threads', 'ThreadMessage.vue
 const timelineFile = webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue')
 
 const entry = (over: Partial<ToolSummaryEntry> = {}): ToolSummaryEntry =>
-  ({ callId: 'call-1', name: 'koda_publish_mock', isError: false, ...over }) as ToolSummaryEntry
+  ({ callId: 'call-1', name: 'koda_publish_mock', isError: false, preview: '', ...over }) as ToolSummaryEntry
 
 /** The timeline and message children these tests do not look into; Vue warns about any it cannot resolve. */
 const unused = Object.fromEntries(
@@ -65,6 +65,23 @@ describe('ThreadMessage mock cards', () => {
     const mocks = [mockDto({ latestVersion: 3, versions: [mockVersion(3), mockVersion(2), mockVersion(1)] })]
     const app = mountMessage([entry({ callId: 'call-2', name: 'koda__koda_edit_mock' })], { mocks })
     expect(cards(app).map(card => card.props.to)).toEqual(['/web/mocks/mk1?v=2'])
+    app.unmount()
+  })
+
+  test("shows the card from the result line when the call ids differ, with that call's version", () => {
+    const mocks = [mockDto({ latestVersion: 2, versions: [mockVersion(2), mockVersion(1)] })]
+    const preview = 'mock mk1 v2: inbox-row (120 bytes)'
+    const app = mountMessage([entry({ callId: 'toolu_9', name: 'Tool: koda', preview })], { mocks })
+    expect(cards(app).map(card => card.props.to)).toEqual(['/web/mocks/mk1?v=2'])
+    app.unmount()
+  })
+
+  test.each([
+    ['a koda_get_mock header', 'mock mk1 v1: chars 0-5000 of 20000'],
+    ['a mock that is not in this thread', 'mock other v1: inbox-row (120 bytes)'],
+  ])('shows no card when the preview holds %s', (_label, preview) => {
+    const app = mountMessage([entry({ callId: 'toolu_9', preview })])
+    expect(cards(app)).toHaveLength(0)
     app.unmount()
   })
 
