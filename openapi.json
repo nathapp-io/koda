@@ -36337,7 +36337,7 @@
             }
           },
           "mockRefsMissing": {
-            "description": "Committed mocks the spec names that the PRD no longer does, as found after the latest PRD review",
+            "description": "Committed mocks the spec names that the PRD no longer does, as found by the latest check that completed; a failed later check keeps the previous list; cleared when the flow's mock record is refreshed",
             "type": "array",
             "items": {
               "type": "string"

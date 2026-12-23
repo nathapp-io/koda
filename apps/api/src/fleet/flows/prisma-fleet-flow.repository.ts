@@ -139,7 +139,7 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
   async updateMockRecord(id: string, { uiMockGap, uiMockGapAcked, features }: FlowMockRecord): Promise<void> {
     await this.prisma.client.fleetFlow.update({ where: { id }, data: {
       uiMockGap, uiMockGapAcked,
-      features: { update: features.map((feature) => ({ where: { id: feature.id }, data: { mockPaths: feature.mockPaths } })) },
+      features: { update: features.map((feature) => ({ where: { id: feature.id }, data: { mockPaths: feature.mockPaths, mockRefsMissing: [] } })) },
     } });
   }
   async updateMockRefsMissing(featureId: string, mockRefsMissing: string[]): Promise<void> {

@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException, type IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
@@ -104,6 +104,8 @@ interface FlowTarget extends ResolvedFlowTarget {
  */
 @Injectable()
 export class FleetFlowsService {
+  private readonly logger = new Logger(FleetFlowsService.name);
+
   constructor(
     @Inject(FLEET_FLOW_REPOSITORY) private readonly flows: IFleetFlowRepository,
     private readonly threads: ThreadsService,
@@ -233,20 +235,21 @@ export class FleetFlowsService {
       const reask = flow.state === 'PENDING' || event.previousSha !== flow.specSha ||
         flow.features.some(({ specPath }) => publishedPaths.has(posix.normalize(specPath)));
       if (reask && !canTransitionFlow(flow.state, 'PENDING')) return;
-      // mock-flow-checks: the flow has not started, so its mock record follows the publication it is pinned to.
-      await this.refreshMockRecord(flow, thread);
       if (reask) {
-        await this.reaskLocked(flow, event.sha, new Date());
+        await this.reaskLocked(flow, event.sha, new Date(), thread);
       } else {
+        // mock-flow-checks: the flow has not started, so its mock record follows the publication it is pinned to.
+        await this.refreshMockRecord(flow, thread);
         await this.recordRespec(await this.flows.updateSha(flow.id, event.sha));
       }
     });
   }
 
   /**
-   * The missing-mock notice and the mock paths of a flow that is re-pinned before it starts, read as creation reads
-   * them. The acknowledgement stands only for the notice it was given to. A removed checkout leaves the record as is.
-   * Writes only a record that differs, and says whether it did.
+   * The missing-mock notice and the mock paths of a flow that is re-pinned or sent back to approval, read as creation
+   * reads them. The acknowledgement stands only for the notice it was given to. A removed checkout leaves the record as
+   * is. A refresh also clears the PRD check's result, which described the old spec. Writes only a record that differs,
+   * and says whether it did.
    */
   private async refreshMockRecord(flow: FleetFlowRecord, thread: FlowThreadRecord): Promise<boolean> {
     const worktree = thread.worktrees.find((row) => row.repoId === flow.repoId && row.removedAt === null);
@@ -258,7 +261,8 @@ export class FleetFlowsService {
       features: flow.features.map(({ id, feature }) => ({ id, mockPaths: mockPathsOf(mocks, feature) })),
     };
     const unchanged = record.uiMockGap === flow.uiMockGap && record.uiMockGapAcked === flow.uiMockGapAcked
-      && record.features.every(({ mockPaths }, index) => isDeepStrictEqual(mockPaths, flow.features[index].mockPaths));
+      && record.features.every(({ mockPaths }, index) => isDeepStrictEqual(mockPaths, flow.features[index].mockPaths))
+      && flow.features.every(({ mockRefsMissing }) => mockRefsMissing.length === 0);
     if (unchanged) return false;
     await this.flows.updateMockRecord(flow.id, record);
     return true;
@@ -272,8 +276,12 @@ export class FleetFlowsService {
     };
   }
 
-  /** Caller holds parent then flow locks. Reapproval starts no more work; it never cancels a job. */
-  async reaskLocked(flow: FleetFlowRecord, specSha: string, now: Date): Promise<FleetFlowRecord> {
+  /**
+   * Caller holds parent then flow locks. Reapproval starts no more work; it never cancels a job. The mock record of a
+   * thread flow follows the spec the flow is sent back on; `thread` is the locked parent when the caller has it.
+   */
+  async reaskLocked(flow: FleetFlowRecord, specSha: string, now: Date, thread?: FlowThreadRecord): Promise<FleetFlowRecord> {
+    await this.refreshMockRecordOnReask(flow, thread);
     // close uses SKIP LOCKED. Even when a decision holds the old ask, the new request id
     // and sha on the flow make that late decision a no-op after our transaction commits.
     if (flow.approvalRequestId !== null) {
@@ -285,6 +293,21 @@ export class FleetFlowsService {
     const changed = await this.flows.reask(flow.id, { specSha, approvalRequestId });
     await this.recordRespec(changed);
     return changed;
+  }
+
+  /**
+   * A record that cannot be refreshed never stops the re-ask. The re-ask's own audit entry covers the write. A failed
+   * database statement still aborts the whole transaction, as any other statement of the re-ask would.
+   */
+  private async refreshMockRecordOnReask(flow: FleetFlowRecord, locked?: FlowThreadRecord): Promise<void> {
+    if (flow.entry !== 'THREAD' || flow.threadId === null) return;
+    try {
+      // Locking the thread again is free: this transaction already holds it.
+      const thread = locked ?? await this.threads.lockForFlowTransition(flow.projectId, flow.threadId, flow.repoId);
+      if (thread) await this.refreshMockRecord(flow, thread);
+    } catch {
+      this.logger.warn(`Flow ${flow.id}: mock record refresh skipped`);
+    }
   }
 
   private auditRespec(flow: FleetFlowRecord, summary: string): Promise<unknown> {

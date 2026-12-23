@@ -4,6 +4,7 @@ import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-d
 import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { FleetFlowsService } from '../../src/fleet/flows/fleet-flows.service';
+import { FleetFlowTicker } from '../../src/fleet/flows/fleet-flow.ticker';
 import { FleetFlowStartCommand } from '../../src/fleet/flows/fleet-flow-start.command';
 import { PrismaThreadIngestRepository } from '../../src/fleet/threads/ingest/prisma-thread-ingest.repository';
 import type { ThreadIngestBatch } from '../../src/fleet/threads/ingest/domain/thread-ingest.domain';
@@ -342,6 +343,45 @@ integration('thread publication -> flow respec', () => {
       await db.threadWorktree.updateMany({ where: { threadId }, data: { latestSpecSha256: sha256, publishedSpecSha256: sha256, latestSpecUiImpact: 'changes' } });
       await publishEvent();
       expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'changes', uiMockGapAcked: false });
+    });
+
+    describe('publish while RUNNING, then the advance service re-asks', () => {
+      /** The flow started before the publication, so the listener drops the event and the ticker finds it behind. */
+      const publishWhileRunning = async (id: string) => {
+        await db.fleetFlow.update({ where: { id }, data: { state: 'RUNNING', approvalMode: 'REQUEST', approverId: creatorId, approvedAt: new Date() } });
+        await publishEvent();
+        expect((await record(id)).specSha).toBe(OLD);
+        await app.get(FleetFlowTicker).tick(new Date());
+      };
+      const missing = async (id: string) => (await db.fleetFlowFeature.findFirstOrThrow({ where: { flowId: id } })).mockRefsMissing;
+
+      it('clears the gap and lists the mock committed meanwhile', async () => {
+        const flow = await create();
+        await acknowledge(flow.id);
+        await commitMock();
+        await publishWhileRunning(flow.id);
+        expect(await record(flow.id)).toEqual({ specSha: NEW, state: 'PENDING', uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
+        expect(await db.auditEntry.findMany({ where: { key: 'system.flow.respec' } })).toMatchObject([{ actorType: 'SYSTEM', resourceId: flow.id }]);
+      });
+
+      it('records the gap, empties the paths and clears the old check when the mock was withdrawn', async () => {
+        await commitMock();
+        const flow = await create();
+        await db.fleetFlowFeature.updateMany({ where: { flowId: flow.id }, data: { mockRefsMissing: [MOCK_PATH] } });
+        await dropMock();
+        await publishWhileRunning(flow.id);
+        expect(await record(flow.id)).toEqual({ specSha: NEW, state: 'PENDING', uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+        expect(await missing(flow.id)).toEqual([]);
+      });
+
+      it('clears the old check even when the mocks are the same', async () => {
+        await commitMock();
+        const flow = await create();
+        await db.fleetFlowFeature.updateMany({ where: { flowId: flow.id }, data: { mockRefsMissing: [MOCK_PATH] } });
+        await publishWhileRunning(flow.id);
+        expect(await record(flow.id)).toMatchObject({ specSha: NEW, state: 'PENDING', mockPaths: [MOCK_PATH] });
+        expect(await missing(flow.id)).toEqual([]);
+      });
     });
 
     it('leaves a RUNNING flow as it started', async () => {

@@ -44,8 +44,9 @@ export interface FleetFlowFeatureRecord {
   /** mock-flow-checks: the mock files committed for this feature when the flow was created. */
   mockPaths: string[];
   /**
-   * mock-flow-checks: the committed mocks the published spec names and the PRD no longer does, as found after the
-   * latest PRD review. Empty also when no check has been made.
+   * mock-flow-checks: the committed mocks the published spec names and the PRD no longer does, as found by the latest
+   * check that completed; a failed later check keeps the previous list; cleared when the flow's mock record is
+   * refreshed. Empty also when no check has been made.
    */
   mockRefsMissing: string[];
 }
@@ -147,7 +148,7 @@ export interface IFleetFlowRepository {
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<FleetFlowRecord>;
   reask(id: string, data: { specSha: string; approvalRequestId: string }): Promise<FleetFlowRecord>;
   updateSha(id: string, specSha: string): Promise<FleetFlowRecord>;
-  /** mock-flow-checks: replaces the mock record of a flow that is re-pinned before it starts. */
+  /** mock-flow-checks: replaces the mock record of a re-pinned or re-asked flow and clears `mockRefsMissing`. */
   updateMockRecord(id: string, data: FlowMockRecord): Promise<void>;
   /** mock-flow-checks: replaces the result of the feature's mock reference check. */
   updateMockRefsMissing(featureId: string, mockRefsMissing: string[]): Promise<void>;

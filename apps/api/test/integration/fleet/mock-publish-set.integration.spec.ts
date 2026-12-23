@@ -16,7 +16,7 @@ import { EMPTY_MOCK_SET_SHA256 } from '../../../src/fleet/mocks/mock-set';
 import { MocksService, type Published } from '../../../src/fleet/mocks/mocks.service';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
-import { FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -39,6 +39,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
   let threadId: string;
   let artifactDir: string;
   let savedArtifactDir: string | undefined;
+  let savedThreadsEnabled: string | undefined;
   let calls = 0;
   let threads = 0;
 
@@ -79,6 +80,8 @@ describeIntegration('fleet mock publish set (PG)', () => {
     savedArtifactDir = process.env.FLEET_ARTIFACT_DIR;
     artifactDir = mkdtempSync(join(tmpdir(), 'koda-mock-set-'));
     process.env.FLEET_ARTIFACT_DIR = artifactDir;
+    savedThreadsEnabled = process.env.FLEET_THREADS_ENABLED;
+    process.env.FLEET_THREADS_ENABLED = 'true';
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
     server = app.getHttpServer();
@@ -100,6 +103,8 @@ describeIntegration('fleet mock publish set (PG)', () => {
     } finally {
       if (savedArtifactDir === undefined) delete process.env.FLEET_ARTIFACT_DIR;
       else process.env.FLEET_ARTIFACT_DIR = savedArtifactDir;
+      if (savedThreadsEnabled === undefined) delete process.env.FLEET_THREADS_ENABLED;
+      else process.env.FLEET_THREADS_ENABLED = savedThreadsEnabled;
       rmSync(artifactDir, { recursive: true, force: true });
     }
   });
@@ -229,6 +234,49 @@ describeIntegration('fleet mock publish set (PG)', () => {
 
     await declare(secondRepoId, 'changes');
     expect(flags(await detail())).toEqual(AHEAD);
+  });
+
+  it('judges each of two worktrees holding different sets by its own set', async () => {
+    const shared = await publish('Inbox row', page('shared'));
+    const onlyFirst = await publish('Zed panel', page('first'));
+    await approve(shared.mockId, 1);
+    await approve(onlyFirst.mockId, 1);
+    await setTargets(onlyFirst.mockId, [world.repoId]);
+    expect(await digestOf(world.repoId)).not.toBe(await digestOf(secondRepoId));
+    await markPublished();
+    expect(flags(await detail())).toEqual(LEVEL);
+
+    await publish('Zed panel', page('first, again'), onlyFirst.mockId);
+    await approve(onlyFirst.mockId, 2);
+    const archive = () => request(server).post(`/api/projects/web/threads/${threadId}/archive`).set(auth());
+
+    expect(flags(await detail())).toEqual([[true, true], [false, false]]);
+    expect(flags(await listed())).toEqual([[true, true], [false, false]]);
+    await archive().expect(409);
+
+    // A skip of the first worktree's set is answered there and nowhere else.
+    await prisma.threadWorktree.updateMany({
+      where: { threadId, repoId: world.repoId },
+      data: { mockSkipReason: 'fetch_failed', mockSkipSetSha256: await digestOf(world.repoId) },
+    });
+    expect((await detail()).map((row) => row.mockSkipReason)).toEqual(['fetch_failed', null]);
+
+    // Read mode publishes only for a worktree with mocks to carry: the second is level, the first is worth a retry.
+    const { runnerId } = await enrollRunner(server, world.tokens.root, `mock-set-runner-${threads}`);
+    await prisma.runner.update({
+      where: { id: runnerId },
+      data: { protocolVersion: 4, lastSeenAt: new Date(), enabled: true, capabilities: { threadWrite: true, threadMocks: true } },
+    });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { mode: 'read', runnerId } });
+    const publishThread = (repoId: string) =>
+      request(server).post(`/api/projects/web/threads/${threadId}/publish`).set(auth()).send({ repoId });
+    const refused = await publishThread(secondRepoId).expect(409);
+    expect(JSON.stringify(refused.body)).toContain('nothing to publish');
+    await publishThread(world.repoId).expect(200);
+
+    await markPublished();
+    expect(flags(await detail())).toEqual(LEVEL);
+    await archive().expect(200);
   });
 
   it('applies the default again once the only named worktree is removed', async () => {

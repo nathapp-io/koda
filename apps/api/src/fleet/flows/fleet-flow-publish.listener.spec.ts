@@ -1,4 +1,5 @@
 import { createMock } from '@golevelup/ts-vitest';
+import { Logger } from '@nestjs/common';
 import type { ITransactionManager } from '@nathapp/nestjs-data';
 import { currentContext, runWithActionContext } from '../../action-context/action-context';
 import { ApprovalAskService } from '../../approvals/approval-ask.service';
@@ -65,10 +66,25 @@ describe('FleetFlowsService shared reapproval', () => {
     }, now);
     expect(s.flows.reask).toHaveBeenCalledWith('F', { specSha: NEW, approvalRequestId: 'new' });
     expect(changed).toBe(s.row());
-    // The advance service re-asks running flows through this: their mock record stays as they started with it.
+    // The locked thread has no live worktree here, so there is nothing to read the mock record from.
     expect(s.flows.updateMockRecord).not.toHaveBeenCalled();
     expect(s.audit.record).toHaveBeenCalledOnce();
     expect(s.activity.record).toHaveBeenCalledOnce();
+  });
+
+  it('mock-flow-checks: a mock record that cannot be read does not stop the re-ask', async () => {
+    const s = setup('RUNNING');
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    s.threads.lockForFlowTransition.mockResolvedValue({
+      id: 'T', projectId: 'P', publishedSha: NEW, worktrees: [{ repoId: 'R', feature: 'flow', removedAt: null, uiMockGap: null }],
+    } as never);
+    s.threads.committedMockSlugs.mockRejectedValue(new Error('postgres://secret'));
+
+    await s.service.reaskLocked(s.row(), NEW, now);
+
+    expect(s.row()).toMatchObject({ state: 'PENDING', specSha: NEW, approvalRequestId: 'new' });
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Flow F: mock record refresh skipped');
+    warn.mockRestore();
   });
 
   it('US-015 AC-3: respec delegates reapproval and audits exactly once', async () => {
@@ -76,7 +92,7 @@ describe('FleetFlowsService shared reapproval', () => {
     const reask = vi.spyOn(s.service, 'reaskLocked');
     const previous = s.row();
     await s.service.respec({ threadId: 'T', repoId: 'R', previousPrNumber: null, sha: NEW, previousSha: OLD, paths: [PATH] });
-    expect(reask).toHaveBeenCalledWith(previous, NEW, expect.any(Date));
+    expect(reask).toHaveBeenCalledWith(previous, NEW, expect.any(Date), expect.objectContaining({ id: 'T' }));
     expect(s.row()).toMatchObject({ state: 'PENDING', specSha: NEW });
     expect(s.audit.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: 'system.flow.respec' }));
     expect(s.activity.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'flow.respec' }));
