@@ -1,0 +1,114 @@
+import { describe, expect, it } from '@jest/globals'
+import {
+  MOCK_FRAME_POLICY,
+  MOCK_FRAME_SANDBOX,
+  MOCK_WIDTHS,
+  buildMockSrcdoc,
+  isMockToolName,
+  mockForCall,
+} from '~/lib/mock-frame'
+import type { MockDto, MockVersionDto } from '~/lib/mock-types'
+
+const META = `<meta http-equiv="Content-Security-Policy" content="${MOCK_FRAME_POLICY}">`
+
+const version = (n: number, toolCallId: string | null): MockVersionDto => ({
+  version: n,
+  bytes: 10,
+  note: '',
+  toolCallId,
+  createdAt: '2026-12-23T00:00:00.000Z',
+  expired: false,
+})
+
+const mock = (id: string, versions: MockVersionDto[]): MockDto => ({
+  id,
+  title: id,
+  slug: id,
+  status: 'ACTIVE',
+  latestVersion: versions[0]?.version ?? 0,
+  threadId: 't1',
+  ticketId: null,
+  updatedAt: '2026-12-23T00:00:00.000Z',
+  versions,
+})
+
+describe('frame constants', () => {
+  it('pins the policy, the sandbox and the widths', () => {
+    expect(MOCK_FRAME_POLICY).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'",
+    )
+    expect(MOCK_FRAME_SANDBOX).toBe('allow-scripts')
+    expect(MOCK_WIDTHS).toEqual([390, 768, 1280])
+  })
+
+  it('cannot break out of the content attribute', () => {
+    expect(MOCK_FRAME_POLICY).not.toContain('"')
+  })
+})
+
+describe('buildMockSrcdoc', () => {
+  it('puts the doctype then the policy first', () => {
+    expect(buildMockSrcdoc('<!doctype html><html><body>x</body></html>')).toBe(`<!DOCTYPE html>${META}<html><body>x</body></html>`)
+  })
+
+  it.each([
+    ['\uFEFF \n<!DOCTYPE HTML>\n<html>x</html>'],
+    ['<!doctype html SYSTEM "about:legacy-compat"><html>x</html>'],
+  ])('strips the mock\'s own doctype, whatever its form: %j', (input) => {
+    const out = buildMockSrcdoc(input)
+    expect(out.startsWith(`<!DOCTYPE html>${META}`)).toBe(true)
+    expect(out.toLowerCase().match(/<!doctype/g)).toHaveLength(1)
+  })
+
+  it('keeps the policy first when the mock carries its own policy or a leading comment', () => {
+    const out = buildMockSrcdoc('<!doctype html><!-- hi --><meta http-equiv="Content-Security-Policy" content="default-src *"><p>x</p>')
+    expect(out.indexOf(META)).toBeGreaterThanOrEqual(0)
+    expect(out.indexOf(META)).toBeLessThan(out.indexOf('default-src *'))
+  })
+
+  it.each([
+    ['<p>x</p>'],
+    ['<script>alert(1)</script><html></html>'],
+    [''],
+  ])('prepends the doctype and policy to a mock with no doctype: %j', (input) => {
+    expect(buildMockSrcdoc(input)).toBe(`<!DOCTYPE html>${META}${input}`)
+  })
+
+  it('leaves a later doctype untouched', () => {
+    const body = '<html><body><pre><!doctype html></pre></body></html>'
+    expect(buildMockSrcdoc(`<!doctype html>${body}`)).toBe(`<!DOCTYPE html>${META}${body}`)
+    expect(buildMockSrcdoc(body)).toBe(`<!DOCTYPE html>${META}${body}`)
+  })
+})
+
+describe('mockForCall', () => {
+  const second = version(2, 'call-2')
+  const first = version(1, 'call-1')
+  const other = version(1, null)
+  const mocks = [mock('a', [other]), mock('b', [second, first])]
+
+  it('finds the version a tool call made, across mocks', () => {
+    expect(mockForCall(mocks, 'call-1')).toEqual({ mock: mocks[1], version: first })
+    expect(mockForCall(mocks, 'call-2')).toEqual({ mock: mocks[1], version: second })
+  })
+
+  it('finds none for an unknown or empty call', () => {
+    expect(mockForCall(mocks, 'call-9')).toBeNull()
+    expect(mockForCall(mocks, '')).toBeNull()
+    expect(mockForCall([mock('c', [version(1, '')])], '')).toBeNull()
+    expect(mockForCall([], 'call-1')).toBeNull()
+  })
+})
+
+describe('isMockToolName', () => {
+  it.each(['koda_publish_mock', 'koda_edit_mock', 'mcp__koda__koda_publish_mock', 'mcp__koda__koda_edit_mock'])(
+    'recognises %s',
+    (name) => {
+      expect(isMockToolName(name)).toBe(true)
+    },
+  )
+
+  it.each(['koda_list_mocks', 'xkoda_edit_mock', 'mcp_koda_edit_mock', 'koda_edit_mock__x', ''])('rejects %j', (name) => {
+    expect(isMockToolName(name)).toBe(false)
+  })
+})
