@@ -52,6 +52,7 @@ const slug = route.params.project as string
 const threadId = route.params.id as string
 const needsYouState = createThreadNeedsYouState()
 const controller = useThread(slug, threadId)
+const { mocks } = useThreadMocks(slug, threadId)
 const specSheetOpen = ref(false)
 const { collapsed: specPanelCollapsed } = useThreadPanelState(threadId)
 /**
@@ -124,8 +125,9 @@ const onFlowStarted = (): void => {
  * cannot start) for "Start again", falling back to the flow list when the control is absent.
  */
 const revealFlowTarget = async (target: 'flow' | 'start'): Promise<void> => {
+  // A panel that is there for its mocks alone has no approval bar to start from.
+  if (target === 'start' && !hasSpec.value && focusElement('thread-start-flow')) return
   if (!specAvailable.value) {
-    if (target === 'start' && focusElement('thread-start-flow')) return
     focusElement('thread-flows-panel')
     return
   }
@@ -152,7 +154,9 @@ const onOpenFlowTab = async (): Promise<void> => {
   if (specAvailable.value) specAllRepos.value = true
   await revealFlowTarget('flow')
 }
-const specAvailable = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
+const hasSpec = computed(() => controller.thread.value !== null && panelWorktrees(controller.thread.value).length > 0)
+/** The side panel (and the phone sheet) is there for a spec, and also for a thread that only has mocks. */
+const specAvailable = computed(() => hasSpec.value || (controller.thread.value !== null && mocks.value.length > 0))
 // A worktree choice or leaving the Flow tab restores the panel's ordinary worktree-specific flow list.
 watch(specRepoId, () => { specAllRepos.value = false })
 watch(specTab, (tab) => { if (tab !== 'flow') specAllRepos.value = false })
@@ -479,6 +483,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :can-answer="canAnswer"
         :jobs="handoffJobs.jobs.value"
         :slug="slug"
+        :mocks="mocks"
         :image-base-path="imageBasePath"
         :discard-authority="discardAuthority"
         :question-elsewhere="true"
@@ -534,7 +539,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           :aria-describedby="undefined"
         >
           <div class="mb-3 flex items-center justify-between"><DialogTitle class="text-lg font-semibold">{{ t('fleet.threads.specPanel.title') }}</DialogTitle><Button type="button" variant="outline" data-testid="thread-spec-close" @click="specSheetOpen = false">{{ t('common.close') }}</Button></div>
-          <FleetThreadsThreadSpecPanel v-model:repo-id="specRepoId" v-model:tab="specTab" :flow-all-repos="specAllRepos" :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk">
+          <FleetThreadsThreadSpecPanel v-model:repo-id="specRepoId" v-model:tab="specTab" :flow-all-repos="specAllRepos" :mocks="mocks" :slug="slug" :thread="controller.thread.value" @ask="onSheetAsk">
             <template #flow><FleetThreadsThreadPreApprovalCard class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" /></template>
             <template #bar><FleetThreadsThreadSpecApprovalBar ref="specApprovalBar" :slug="slug" :thread="controller.thread.value" :publish="(repoId) => controller.publish(repoId)" :flow-status="flowStatus" @started="onFlowStarted" /></template>
           </FleetThreadsThreadSpecPanel>
@@ -545,7 +550,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       <FleetThreadsThreadPreApprovalCard v-if="!specAvailable" class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>
     </div>
-    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :flow-all-repos="specAllRepos" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-24' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
+    <FleetThreadsThreadSpecPanel v-if="specAvailable && controller.thread.value && !specSheetOpen && specSideWide" v-model:repo-id="specRepoId" v-model:tab="specTab" v-model:collapsed="specPanelCollapsed" :flow-all-repos="specAllRepos" :mocks="mocks" :rail="{ needsYou: needsYou.length, todo: todoRail, flowKind: flowStatus?.kind ?? null }" collapsible :class="['hidden min-w-0 lg:flex lg:shrink-0', specPanelCollapsed ? 'lg:w-24' : 'lg:w-[32rem]']" :slug="slug" :thread="controller.thread.value" @ask="composerHandle?.insertQuote($event)">
       <template #pinned>
         <FleetThreadsThreadNeedsYou
           v-if="showNeedsYouInPanel"

@@ -1,0 +1,118 @@
+import { describe, expect, test } from '@jest/globals'
+import { loadSfc, mountSfc, textOf, webFile } from '../helpers/mount-sfc'
+import type { FakeNode, Mounted } from '../helpers/mount-sfc'
+import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { mockDto, mockVersion } from '../helpers/mock-fixtures'
+import type { MockDto } from '~/lib/mock-types'
+import type { ChatMessageDto, ToolSummaryEntry } from '~/lib/thread-types'
+
+const messageFile = webFile('components', 'fleet', 'threads', 'ThreadMessage.vue')
+const timelineFile = webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue')
+
+const entry = (over: Partial<ToolSummaryEntry> = {}): ToolSummaryEntry =>
+  ({ callId: 'call-1', name: 'koda_publish_mock', isError: false, ...over }) as ToolSummaryEntry
+
+const message = (toolSummary: ToolSummaryEntry[]): ChatMessageDto => ({
+  id: 'm1', seq: 1, jobId: 'j1', turnId: 't1', role: 'assistant', authorUserId: null, clientMessageId: null,
+  content: '', toolSummary, status: 'complete', errorReason: null, usage: null, costUsd: null, costSource: null,
+  createdAt: '2026-10-14T00:00:00.000Z',
+})
+
+function mountMessage(toolSummary: ToolSummaryEntry[], props: { slug?: string; mocks?: MockDto[] } = {}): Mounted {
+  return mountSfc(messageFile, {
+    props: { message: message(toolSummary), slug: 'web', mocks: [mockDto()], ...props },
+    components: { ...uiStubs, FleetThreadsThreadToolChip: { template: '<span />' } },
+    alias: {
+      '~/lib/thread-markdown': { renderThreadMarkdown: (content: string) => content },
+      '~/components/fleet/threads/ThreadToolChip.vue': {
+        __esModule: true, default: { template: '<span data-testid="tool-chip" />' },
+      },
+    },
+    globals: { useI18n: enI18n },
+  })
+}
+
+const cards = (app: Mounted): FakeNode[] => app.find('[data-testid="thread-mock-card"]')
+const inside = (node: FakeNode, tag: string): boolean => {
+  for (let parent = node.parent; parent; parent = parent.parent) if (parent.tag === tag) return true
+  return false
+}
+
+describe('ThreadMessage mock cards', () => {
+  test('shows a card outside the folded activity for a successful koda_publish_mock entry', () => {
+    const app = mountMessage([entry()])
+    const [card] = cards(app)
+    expect(cards(app)).toHaveLength(1)
+    expect(inside(card, 'details')).toBe(false)
+    expect(card.props['data-stub']).toBe('nuxt-link')
+    expect(card.props.to).toBe('/web/mocks/mk1?v=1')
+    expect(card.props['aria-label']).toBe('Mock: Inbox row, v1')
+    expect(textOf(card)).toContain('Inbox row')
+    expect(textOf(card)).toContain('v1')
+    expect(textOf(card)).toContain('note 1')
+    // The entry stays in the activity list as well.
+    expect(app.find('[data-testid="tool-chip"]')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test("shows the card for koda_edit_mock with that call's version, not the latest", () => {
+    const mocks = [mockDto({ latestVersion: 3, versions: [mockVersion(3), mockVersion(2), mockVersion(1)] })]
+    const app = mountMessage([entry({ callId: 'call-2', name: 'koda__koda_edit_mock' })], { mocks })
+    expect(cards(app).map(card => card.props.to)).toEqual(['/web/mocks/mk1?v=2'])
+    app.unmount()
+  })
+
+  test.each([
+    ['an error', entry({ isError: true })],
+    ['still running', entry({ isError: null })],
+    ['without a matching version', entry({ callId: 'other' })],
+    ['for another tool', entry({ name: 'koda_get_mock' })],
+  ])('keeps only the plain tool chip when the entry is %s', (_label, value) => {
+    const app = mountMessage([value])
+    expect(cards(app)).toHaveLength(0)
+    expect(app.find('[data-testid="tool-chip"]')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('says a version the card points at was removed', () => {
+    const mocks = [mockDto({ versions: [mockVersion(2), mockVersion(1, { expired: true })] })]
+    const app = mountMessage([entry()], { mocks })
+    expect(textOf(cards(app)[0])).toContain('removed')
+    app.unmount()
+  })
+
+  test('shows no card without a project slug, as in a workspace thread', () => {
+    const app = mountMessage([entry()], { slug: '' })
+    expect(cards(app)).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('the timeline hands its mocks to the message, and a workspace thread has none', () => {
+    const threadMessage = loadSfc(messageFile, { useI18n: enI18n }, {
+      '~/lib/thread-markdown': { renderThreadMarkdown: (content: string) => content },
+    })
+    const mount = (mocks?: MockDto[]): Mounted => mountSfc(timelineFile, {
+      props: {
+        thread: { id: 'th1', pendingQuestion: null, session: null, handoff: { plan: null, run: null }, worktrees: [] },
+        messages: [message([entry()])],
+        isCreator: false,
+        canAnswer: false,
+        slug: 'web',
+        ...(mocks ? { mocks } : {}),
+      },
+      components: {
+        ...uiStubs,
+        FleetThreadsThreadMessage: threadMessage,
+        FleetThreadsThreadToolChip: { template: '<span />' },
+      },
+      globals: { useI18n: enI18n, useAppToast: () => ({}) },
+      alias: { '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: 0 }) } },
+    })
+    const withMocks = mount([mockDto()])
+    expect(cards(withMocks)).toHaveLength(1)
+    withMocks.unmount()
+    const without = mount()
+    expect(cards(without)).toHaveLength(0)
+    without.unmount()
+  })
+})

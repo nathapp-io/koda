@@ -6,6 +6,9 @@ import { renderThreadMarkdown } from '~/lib/thread-markdown'
 import { parseSystemNote } from '~/lib/thread-system-note'
 import { formatTurnSeconds, turnTiming } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
+import { isMockToolName, mockForCall } from '~/lib/mock-frame'
+import type { MockDto } from '~/lib/mock-types'
+import FleetThreadsThreadMockCard from '~/components/fleet/threads/ThreadMockCard.vue'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
 
 /**
@@ -56,7 +59,9 @@ const props = withDefaults(defineProps<{
   canDiscard?: boolean
   /** True only when the timeline positioned this steered message inside its assistant turn. */
   steered?: boolean
-}>(), { canDiscard: true, steered: false })
+  /** The thread's mocks; a workspace thread has none. */
+  mocks?: MockDto[]
+}>(), { canDiscard: true, steered: false, mocks: () => [] })
 const emit = defineEmits<{
   /** thread-steer US-007: take back this waiting message (the page runs the discard route). */
   (event: 'discard', messageId: string): void
@@ -122,6 +127,12 @@ const systemNotePr = computed(() => systemNote.value && 'prNumber' in systemNote
   ? ` (PR #${systemNote.value.prNumber})`
   : '')
 const calls = computed(() => props.message.toolSummary ?? [])
+/** The mock versions this message's successful calls stored; they show outside the folded activity. */
+const mockCards = computed(() => !props.slug ? [] : calls.value.flatMap((call) => {
+  if (call.isError !== false || !isMockToolName(call.name)) return []
+  const found = mockForCall(props.mocks, call.callId)
+  return found ? [{ callId: call.callId, ...found }] : []
+}))
 const problems = computed(() => calls.value.filter(call => call.decision === 'deny' || call.isError
   || (call.isError === null && props.message.status !== 'streaming')).length)
 </script>
@@ -226,6 +237,16 @@ const problems = computed(() => calls.value.filter(call => call.decision === 'de
       data-testid="thread-terminal"
     >
       {{ t(`fleet.threads.detail.status.${props.message.status}`) }}<span v-if="props.message.errorReason"> — {{ t(errorReasonKey) }}</span>
+    </div>
+
+    <div v-if="mockCards.length" class="mt-2 space-y-2">
+      <FleetThreadsThreadMockCard
+        v-for="card in mockCards"
+        :key="card.callId"
+        :slug="props.slug ?? ''"
+        :mock="card.mock"
+        :version="card.version"
+      />
     </div>
 
     <details v-if="calls.length" class="mt-2 min-w-0">

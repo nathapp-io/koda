@@ -8,6 +8,8 @@ import type { DiffLine } from '~/lib/nax-config-diff'
 import type { AskTarget, SpecPanelTab } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import { flowStatusShortKey } from '~/lib/thread-flow-status'
+import FleetThreadsThreadMocksList from '~/components/fleet/threads/ThreadMocksList.vue'
+import type { MockDto } from '~/lib/mock-types'
 import type { FlowStatusKind } from '~/lib/thread-flow-status'
 
 /**
@@ -29,7 +31,7 @@ import type { FlowStatusKind } from '~/lib/thread-flow-status'
  * open); the panel reports changes to them so the page can keep them. Both are optional: alone, the panel keeps its
  * own state.
  */
-const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null } }>(), { collapsible: false, collapsed: false, flowAllRepos: false })
+const props = withDefaults(defineProps<{ slug: string; thread: ThreadDetailDto; repoId?: string | null; tab?: SpecPanelTab; collapsible?: boolean; collapsed?: boolean; flowAllRepos?: boolean; rail?: { needsYou: number; todo: { done: number; total: number } | null; flowKind: FlowStatusKind | null }; mocks?: MockDto[] }>(), { collapsible: false, collapsed: false, flowAllRepos: false, mocks: () => [] })
 const emit = defineEmits<{
   (event: 'ask', quote: string): void
   (event: 'update:repoId', repoId: string | null): void
@@ -110,6 +112,11 @@ const DIFF_CLASSES: Readonly<Record<DiffLine['kind'], string>> = {
 const displayText = (target: AskTarget): string =>
   target.kind === 'heading' ? target.text.replace(/^#{1,6}\s+/, '') : target.text
 
+const tabLabel = (name: SpecPanelTab): string => {
+  if (name !== 'mocks') return t(`fleet.threads.specPanel.tab.${name}`)
+  return props.mocks.length === 0 ? t('fleet.mocks.tab') : t('fleet.mocks.tabCount', { count: props.mocks.length })
+}
+
 function chooseWorktree(repoId: string): void {
   selectedRepoId.value = repoId
 }
@@ -117,7 +124,7 @@ function chooseWorktree(repoId: string): void {
 
 <template>
   <aside
-    v-if="worktrees.length > 0"
+    v-if="worktrees.length > 0 || mocks.length > 0"
     :class="['flex min-w-0 flex-col', collapsed && collapsible ? 'w-24 items-center gap-1' : 'gap-3']"
     :aria-label="t('fleet.threads.specPanel.title')"
     data-testid="thread-spec-panel"
@@ -177,11 +184,11 @@ function chooseWorktree(repoId: string): void {
         :data-testid="`spec-tab-${name}`"
         @click="activeTab = name"
       >
-        {{ t(`fleet.threads.specPanel.tab.${name}`) }}
+        {{ tabLabel(name) }}
       </Button>
     </div>
 
-    <p v-if="failed && activeTab !== 'flow'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
+    <p v-if="failed && activeTab !== 'flow' && activeTab !== 'mocks'" class="text-xs text-muted-foreground" data-testid="spec-load-failed">
       {{ t('fleet.threads.specPanel.loadFailed') }}
     </p>
 
@@ -237,6 +244,10 @@ function chooseWorktree(repoId: string): void {
       <p v-if="diff?.approximate" class="text-xs text-muted-foreground" data-testid="spec-diff-approximate">
         {{ t('fleet.threads.specPanel.approximate') }}
       </p>
+    </div>
+
+    <div v-else-if="activeTab === 'mocks'" role="tabpanel" class="min-w-0" data-testid="spec-pane-mocks">
+      <FleetThreadsThreadMocksList :slug="props.slug" :mocks="props.mocks" />
     </div>
 
     <div v-else role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-flow">

@@ -1727,6 +1727,11 @@
   },
   "fleet": {
     "mocks": {
+      "tab": "Mocks",
+      "tabCount": "Mocks ({count})",
+      "empty": "No mocks yet. Ask the agent to show you.",
+      "card": "Mock: {title}, v{version}",
+      "expiredShort": "removed",
       "expired": "This version was removed to save space.",
       "notFound": "This mock does not exist, or you cannot open it.",
       "error": "The mock could not be loaded.",

@@ -5,7 +5,8 @@ import * as Vue from 'vue'
 import { ref } from 'vue'
 import { createRequire } from 'node:module'
 import { createI18n } from 'vue-i18n'
-import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
+import { mountSfc, webFile, loadSfc, loadSourceModule } from '../helpers/mount-sfc'
+import { mockDto } from '../helpers/mock-fixtures'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, enI18n } from '../helpers/fleet-harness'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -211,6 +212,24 @@ const message = (over: Record<string, unknown> = {}): ChatMessageDto => ({
   ...over,
 })
 
+/** Handlers of the live stream useThreadMocks opened, newest last. */
+const mockStreams: Array<{ onMessage: () => void; onThread: () => void; onResync: () => void }> = []
+
+function realThreadMocks(get: jest.Mock): unknown {
+  return loadSourceModule(
+    webFile('composables', 'useThreadMocks.ts'),
+    { useApi: () => ({ $api: { get } }), useAuth: () => ({ refreshSession: async () => 'ok' }) },
+    {
+      '~/lib/thread-event-stream': {
+        createThreadEventStream: (_url: string, handlers: (typeof mockStreams)[number]) => {
+          mockStreams.push(handlers)
+          return { close: () => undefined }
+        },
+      },
+    },
+  ).useThreadMocks
+}
+
 interface CapturedHead {
   title?: unknown
 }
@@ -350,6 +369,8 @@ function mountPage(over: {
   /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
   archive?: jest.Mock
   flowStatus?: Record<string, unknown> | null
+  /** When set, the page runs the real useThreadMocks over this API read. */
+  mocksGet?: jest.Mock
   /** US-013: what the spec approval bar's `focusStart()` answers (the page leaves the panel on the Flow tab either way). */
   focusStartResult?: boolean
 } = {}) {
@@ -563,6 +584,7 @@ function mountPage(over: {
       // Permissions P1 US-007: the page's archive-any control follows `thread.archive`; US-012 adds
       // the three mode keys the REPO mode control is limited to.
       useProjectPermissions: () => permissionSetStub,
+      ...(over.mocksGet === undefined ? {} : { useThreadMocks: realThreadMocks(over.mocksGet) }),
     },
   })
   mountedRef.app = app
@@ -2855,5 +2877,98 @@ describe('US-013: project thread page — the Flow tab, start and start again', 
       await m.settle()
       expect(m.app.one('[data-testid="thread-review-jump"]')).toBeUndefined()
     } finally { m.app.unmount() }
+  })
+})
+
+describe('mocks in the thread page', () => {
+  const published = message({ toolSummary: [{ callId: 'call-1', name: 'koda_publish_mock', isError: false }] })
+  const withEventSource = async (run: () => Promise<void>): Promise<void> => {
+    const g = globalThis as { EventSource?: unknown }
+    g.EventSource = class {}
+    try {
+      await run()
+    } finally {
+      delete g.EventSource
+      mockStreams.length = 0
+    }
+  }
+
+  test('loads the thread mocks and shows the card in the transcript', async () => {
+    const mocksGet = jest.fn(async () => [mockDto()])
+    const page = mountPage({ messages: [published], mocksGet })
+    await page.settle()
+    expect(mocksGet).toHaveBeenCalledWith('/projects/web/threads/th1/mocks')
+    expect(page.app.one('[data-testid="thread-mock-card"]')?.props.to).toBe('/web/mocks/mk1?v=1')
+    page.app.unmount()
+  })
+
+  test('reloads the list on a thread live event', async () => {
+    await withEventSource(async () => {
+      let list: unknown[] = []
+      const mocksGet = jest.fn(async () => list)
+      const page = mountPage({ messages: [published], mocksGet })
+      await page.settle()
+      expect(page.app.one('[data-testid="thread-mock-card"]')).toBeUndefined()
+      list = [mockDto()]
+      mockStreams[0]?.onMessage()
+      await page.settle()
+      expect(mocksGet).toHaveBeenCalledTimes(2)
+      expect(page.app.one('[data-testid="thread-mock-card"]')).toBeDefined()
+      page.app.unmount()
+    })
+  })
+
+  test('shows no mocks and no error when the read is refused', async () => {
+    const mocksGet = jest.fn(async () => { throw new ApiError(40003, 'Forbidden', undefined, 403) })
+    const page = mountPage({ messages: [published], mocksGet })
+    await page.settle()
+    expect(page.app.one('[data-testid="thread-mock-card"]')).toBeUndefined()
+    expect(page.app.one('[data-testid="thread-load-error"]')).toBeUndefined()
+    expect(page.toasts.errors).toEqual([])
+    page.app.unmount()
+  })
+
+  test('offers the panel and its phone opener for a thread with mocks and no spec', async () => {
+    const page = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+      mocksGet: jest.fn(async () => [mockDto()]),
+      specPanelMarker: true,
+    })
+    await page.settle()
+    expect(page.app.one('[data-testid="thread-spec-panel-marker"]')).toBeDefined()
+    expect(page.app.one('[data-testid="thread-spec-open"]')).toBeDefined()
+    page.app.unmount()
+  })
+
+  test('start again on a thread with only mocks still reaches the start-flow control', async () => {
+    const focused: string[] = []
+    const g = globalThis as { document?: unknown }
+    g.document = { getElementById: (id: string) => ({ focus: () => { focused.push(id) } }) }
+    try {
+      const page = mountPage({
+        thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+        mocksGet: jest.fn(async () => [mockDto()]),
+        flowStatus: { kind: 'stopped' },
+        specPanelMarker: true,
+      })
+      await page.settle()
+      const button = page.app.one('[data-testid="strip-start-again"]')
+      ;(button?.props.onClick as () => void)()
+      await page.settle()
+      expect(focused).toEqual(['thread-start-flow'])
+      page.app.unmount()
+    } finally {
+      delete g.document
+    }
+  })
+
+  test('has no panel for a thread with neither a spec nor a mock', async () => {
+    const page = mountPage({
+      thread: threadDetail({ kind: 'PROJECT', worktrees: [] }),
+      mocksGet: jest.fn(async () => []),
+    })
+    await page.settle()
+    expect(page.app.one('[data-testid="thread-spec-panel-marker"]')).toBeUndefined()
+    page.app.unmount()
   })
 })
