@@ -50,6 +50,21 @@ export interface DashboardRunnerRow {
   threadCapacity: number;
 }
 
+/**
+ * #746: a queued turn as the dry-run judges it. `PlacementThread` leaves `images` and `worktreeCount` optional, so they
+ * are required here: a read that forgets one fails to compile instead of hiding `thread_images` or `thread_worktrees`.
+ */
+export interface DashboardThreadTurn {
+  backend: ThreadBackend;
+  action: ThreadAction;
+  kind: ChatThreadKind;
+  mode: ThreadMode;
+  /** Some message of the batch this turn starts with carries an image. */
+  images: boolean;
+  /** Worktrees the thread still holds; a removed one is history. */
+  worktreeCount: number;
+}
+
 /** An active (or dry-run QUEUED) job with what the rules and the DTO need. */
 export interface DashboardJobRow {
   id: string;
@@ -82,10 +97,10 @@ export interface DashboardJobRow {
   pinnedRunnerId: string | null;
   bashMode: BashMode;
   /**
-   * US-002 (#425): a THREAD job's turn — the backend, action, kind and mode placement judges it by. Absent for
-   * every other command, and for a THREAD row with no turn (a broken row placement skips too).
+   * US-002 (#425): a THREAD job's turn — the facts placement judges it by. Absent for every other command, and for a
+   * THREAD row with no turn (a broken row placement skips too).
    */
-  threadTurn?: { backend: ThreadBackend; action: ThreadAction; kind: ChatThreadKind; mode: ThreadMode };
+  threadTurn?: DashboardThreadTurn;
 }
 
 /**

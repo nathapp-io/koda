@@ -6,7 +6,7 @@ import type { BashMode } from '../common/protocol';
 import type { ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-jobs';
 import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobStory } from '../jobs/domain/fleet-job.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
-import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, PendingSummary } from './dashboard.types';
+import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, PendingSummary } from './dashboard.types';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
 const JOB_SELECT = {
@@ -25,7 +25,11 @@ const JOB_SELECT = {
 const QUEUED_SELECT = {
   ...JOB_SELECT,
   agentInput: true, flowId: true, flowStep: true, prRulings: true,
-  threadTurn: { select: { action: true, backend: true, mode: true, thread: { select: { kind: true } } } },
+  threadTurn: { select: {
+    action: true, backend: true, mode: true, initialMessageId: true,
+    // #746: a removed worktree is history, as in `findThreadAssign`.
+    thread: { select: { kind: true, _count: { select: { worktrees: { where: { removedAt: null } } } } } },
+  } },
 } satisfies Prisma.FleetJobSelect;
 
 const RECENT_SELECT = {
@@ -54,18 +58,20 @@ const toJobRow = (r: JobSelected): DashboardJobRow => ({
  * US-002 (#425): the turn as placement reads it. The kind mapping is the one `findThreadAssign` uses: the API
  * always names the thread's kind, and a row that says something else (or nothing) is a REPO thread.
  */
-const toThreadTurn = (turn: { action: string; backend: Prisma.JsonValue; mode: string; thread: { kind: string } }): DashboardJobRow['threadTurn'] => ({
+const toThreadTurn = (turn: NonNullable<QueuedSelected['threadTurn']>, imageLeads: ReadonlySet<string>): DashboardThreadTurn => ({
   backend: turn.backend as unknown as ThreadBackend,
   action: turn.action as ThreadAction,
   kind: turn.thread.kind === 'WORKSPACE' ? 'WORKSPACE' : turn.thread.kind === 'PROJECT' ? 'PROJECT' : 'REPO',
   mode: (turn.mode || 'read') as ThreadMode,
+  images: turn.initialMessageId !== null && imageLeads.has(turn.initialMessageId),
+  worktreeCount: turn.thread._count.worktrees,
 });
 
-const toQueuedJobRow = (r: QueuedSelected): DashboardQueuedJobRow => ({
+const toQueuedJobRow = (r: QueuedSelected, imageLeads: ReadonlySet<string>): DashboardQueuedJobRow => ({
   ...toJobRow(r),
   agentInput: agentInputOf(r.agentInput), flowId: r.flowId, flowStep: r.flowStep,
   prRulings: r.prRulings as unknown as FleetJobPrRulings | null,
-  ...(r.command === 'THREAD' && r.threadTurn ? { threadTurn: toThreadTurn(r.threadTurn) } : {}),
+  ...(r.command === 'THREAD' && r.threadTurn ? { threadTurn: toThreadTurn(r.threadTurn, imageLeads) } : {}),
 });
 
 const toRecentRow = (r: RecentSelected): DashboardRecentRow => ({
@@ -121,7 +127,21 @@ export class PrismaDashboardRepository implements IDashboardRepository {
       where: { state: FleetJobState.QUEUED },
       orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }], take: limit, select: QUEUED_SELECT,
     });
-    return rows.map(toQueuedJobRow);
+    const imageLeads = await this.findImageLeads(rows.flatMap((r) => r.threadTurn?.initialMessageId ?? []));
+    return rows.map((r) => toQueuedJobRow(r, imageLeads));
+  }
+
+  /**
+   * #746: the turns' initial messages whose batch carries an image. A batch is the lead and the messages joined to it
+   * (`batchLeadId`), as `findThreadAssign` builds it. One read for the whole window, and none when no turn waits.
+   */
+  private async findImageLeads(leadIds: readonly string[]): Promise<ReadonlySet<string>> {
+    if (leadIds.length === 0) return new Set();
+    const rows = await this.db.chatMessage.findMany({
+      where: { OR: [{ id: { in: [...leadIds] } }, { batchLeadId: { in: [...leadIds] } }], images: { some: {} } },
+      select: { id: true, batchLeadId: true },
+    });
+    return new Set(rows.flatMap((r) => (r.batchLeadId === null ? [r.id] : [r.id, r.batchLeadId])));
   }
 
   async findRecentJobs(scope: DashboardScope, finishedSince: Date, limit: number): Promise<DashboardRecentRow[]> {

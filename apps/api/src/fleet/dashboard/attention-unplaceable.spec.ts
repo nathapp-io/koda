@@ -20,7 +20,7 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
    * US-002 (#425): a queued THREAD job is judged like any other job, so the thread page can explain why it waits.
    * The turn carries what placement needs (backend, action, kind, mode); the kill switch comes from the config.
    */
-  const THREAD_TURN = { backend: { kind: 'native', model: 'm1' }, action: 'SESSION', kind: 'REPO', mode: 'read' } as const;
+  const THREAD_TURN = { backend: { kind: 'native', model: 'm1' }, action: 'SESSION', kind: 'REPO', mode: 'read', images: false, worktreeCount: 0 } as const;
   const THREAD = { ...QUEUED, command: 'THREAD', threadTurn: THREAD_TURN };
   /** A protocol-4 runner that offers the backend and has a free thread slot. */
   const threadHost = (over: Partial<DashboardRunnerRow> = {}) => dashRunner({
@@ -58,6 +58,26 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
     // fitness and not the dry-run skipping THREAD jobs.
     const held = new Map<string, RunnerLoad>([['r1', { active: 0, repoIds: new Set(), projectIds: new Set(), rawProjectIds: new Set(), threads: 1 }]]);
     expect(run({ queued: [THREAD], runners: [threadHost({ threadCapacity: 1 })], loads: held }).items).toHaveLength(1);
+  });
+
+  it('#746: names thread_images for a queued turn with images when no runner can receive them', () => {
+    const queued = [{ ...THREAD, threadTurn: { ...THREAD_TURN, images: true } }];
+    expect(only({ queued, runners: [threadHost()] }).item).toMatchObject({
+      verdict: 'no_fit', severity: 'warning', reasons: [{ runnerName: 'wk-mac', reason: 'thread_images' }], reasonsTotal: 1,
+    });
+    const capable = dashCaps({ threadBackends: { native: ['m1'], acp: [] }, threadImages: true });
+    expect(run({ queued, runners: [threadHost({ capabilities: capable })] }).items).toEqual([]);
+  });
+
+  it('#746: names thread_worktrees for a queued read turn of a PROJECT thread with open worktrees', () => {
+    const caps = { threadBackends: { native: ['m1'], acp: [] }, projectThreads: true } as const;
+    const turn = (worktreeCount: number) => [{ ...THREAD, threadTurn: { ...THREAD_TURN, kind: 'PROJECT' as const, worktreeCount } }];
+    const without = [threadHost({ capabilities: dashCaps(caps) })];
+    expect(only({ queued: turn(1), runners: without }).item).toMatchObject({
+      verdict: 'no_fit', severity: 'warning', reasons: [{ runnerName: 'wk-mac', reason: 'thread_worktrees' }], reasonsTotal: 1,
+    });
+    expect(run({ queued: turn(0), runners: without }).items).toEqual([]);
+    expect(run({ queued: turn(1), runners: [threadHost({ capabilities: dashCaps({ ...caps, threadWorktrees: true }) })] }).items).toEqual([]);
   });
 
   it('AC-15: a RUN job whose every runner is disabled is still never (error)', () => {

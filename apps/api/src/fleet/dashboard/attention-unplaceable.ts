@@ -1,9 +1,10 @@
-import { jobScopePause, MisfitReason, PlacementRunner, RunnerLoad, toPlacementJob, withVaultProviders } from '../jobs/placement-rules';
+import { jobScopePause, MisfitReason, PlacementRunner, PlacementThread, RunnerLoad, toPlacementJob, withVaultProviders } from '../jobs/placement-rules';
 import { jobItem } from './attention-jobs';
 import { isThreadKind } from '../common/thread-jobs';
 import { judgeUnplaceable, UnplaceableVerdict } from '../jobs/unplaceable-verdict';
 import {
-  AttentionItem, AttentionReason, AttentionThresholds, DASHBOARD_LIMITS, DashboardQueuedJobRow, DashboardRunnerRow, secondsSince, Severity,
+  AttentionItem, AttentionReason, AttentionThresholds, DASHBOARD_LIMITS, DashboardQueuedJobRow, DashboardRunnerRow, DashboardThreadTurn,
+  secondsSince, Severity,
 } from './dashboard.types';
 
 /** The parts of PauseSnapshot the dry-run needs. */
@@ -52,6 +53,10 @@ const toCandidate = (r: DashboardRunnerRow): PlacementRunner | null =>
       capabilities: r.capabilities, protocolVersion: r.protocolVersion, threadCapacity: r.threadCapacity,
     };
 
+/** #746: every fact `placementThreadOf` hands placement, from the dashboard's own turn row. */
+const toPlacementThread = ({ images, ...turn }: DashboardThreadTurn, enabled: boolean): PlacementThread =>
+  ({ ...turn, enabled, ...(images ? { images: true as const } : {}) });
+
 /**
  * Spec §2.3. Evaluated in the global context; the caller filters `items` to its scope. Same inputs as
  * PlacementService.placeJob, but no locks and no assignment.
@@ -69,7 +74,7 @@ export function jobUnplaceableItems(input: DryRunInput, now: Date, t: AttentionT
       projectId: job.projectId,
       item: jobItem('job_unplaceable', job, severity, job.queuedAt, { verdict, reasons: reasons.slice(0, DASHBOARD_LIMITS.reasonsShown), reasonsTotal }),
     }];
-    const judged = toPlacementJob(job, job, thread ? { ...thread, enabled: input.threadsEnabled } : undefined);
+    const judged = toPlacementJob(job, job, thread ? toPlacementThread(thread, input.threadsEnabled) : undefined);
     const placement = input.vaultProviders ? withVaultProviders(judged, input.vaultProviders(job)) : judged;
     const pool = job.pinnedRunnerId ? candidates.filter((r) => r.id === job.pinnedRunnerId) : candidates;
     // The one judgement every queued job's verdict comes from (US-002): the dashboard and the thread detail read
