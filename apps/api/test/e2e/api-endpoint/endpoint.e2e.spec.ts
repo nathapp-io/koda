@@ -8837,7 +8837,7 @@ describeIntegration('two-factor account and admin endpoints (US-010)', () => {
       .set(auth(admin.accessToken)).expect(200));
     expect(read.requirePasskeyVerification).toBe(true);
     const off = body<{ requirePasskeyVerification: boolean }>(await request(server()).patch(path)
-      .set(auth(admin.accessToken)).send({ requirePasskeyVerification: false }).expect(200));
+      .set(auth(admin.accessToken)).send({ requirePasskeyVerification: false, password: 'Password123!' }).expect(200));
     expect(off.requirePasskeyVerification).toBe(false);
     await request(server()).patch(path).set(auth(admin.accessToken)).send({ requirePasskeyVerification: true }).expect(200);
     await request(server()).patch(path).set(auth(member.accessToken)).send({ requirePasskeyVerification: false }).expect(403);

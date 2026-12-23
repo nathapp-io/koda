@@ -1,4 +1,14 @@
 {
+  "identityProof": {
+    "title": "Confirm it is you",
+    "required": "Enter a value to continue",
+    "methods": {
+      "passkey": "Passkey",
+      "code": "Authenticator code",
+      "recovery": "Recovery code",
+      "password": "Password"
+    }
+  },
   "threadReview": {
     "expired": "This request has expired.",
     "refreshFailed": "Decision queued. Waiting for an updated thread before retrying.",

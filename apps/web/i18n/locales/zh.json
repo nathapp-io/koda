@@ -1,4 +1,14 @@
 {
+  "identityProof": {
+    "title": "确认是你本人",
+    "required": "请输入内容以继续",
+    "methods": {
+      "passkey": "通行密钥",
+      "code": "身份验证器验证码",
+      "recovery": "恢复代码",
+      "password": "密码"
+    }
+  },
   "threadReview": {
     "expired": "该请求已过期。",
     "refreshFailed": "决定已排队。请等待会话更新后再重试。",

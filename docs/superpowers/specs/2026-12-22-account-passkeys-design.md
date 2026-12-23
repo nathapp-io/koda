@@ -58,7 +58,7 @@ Password  [                        ]
 
 1. The page asks the API for sign-in options. The answer names no account, so it reveals nothing about who has one.
 2. The browser shows its passkey prompt, from the button or from the email field's autofill.
-3. The device checks a fingerprint, face or PIN. koda **requires** this check; it is what makes one tap worth two factors.
+3. The device checks a fingerprint, face or PIN. koda **requires** this check unless an admin turned the rule off (section 7, rule 1); it is what makes one tap worth two factors.
 4. The API verifies the answer and issues the same session a password sign-in issues. The user continues to the page they came from.
 
 A passkey sign-in satisfies "Require two-factor authentication for all users". It never leads to the code step or the enrollment step. The password route does not change: an account with no authenticator app must still enroll when it signs in by password on such an instance.
@@ -119,6 +119,8 @@ Changing the domain makes existing passkeys unusable. Everyone still has a passw
 | `POST /auth/passkeys/options` | own account, step-up | Registration options and a `challengeId` |
 | `POST /auth/passkeys` | own account | Verifies the new passkey and stores it with its name |
 | `POST /auth/passkeys/:id/remove` | own account, step-up | Removes one (a POST, because it carries the password in its body) |
+| `POST /auth/passkeys/step-up/options` | own account | Options and a `challengeId` for proving with an own passkey that the person is present |
+| `GET`, `PATCH /admin/security/passkeys` | as the 2FA setting; turning the rule off also needs a proof of identity | Whether passkey sign-in requires the PIN |
 | `POST /admin/users/:id/remove-passkeys` | as Reset 2FA | Removes all of a user's passkeys |
 
 - **Permissions.** The three sign-in routes use the public key `session.login`. The account routes use new keys `auth.passkey.read` and `auth.passkey.manage`, granted like `auth.twoFactor.read` and `auth.twoFactor.manage`. The admin route uses `user.update` with a new variant beside `resetTwoFactor`.
@@ -126,14 +128,14 @@ Changing the domain makes existing passkeys unusable. Everyone still has a passw
 - **Step-up** is `CurrentPasswordGuard`, then the 2FA check only when the account has 2FA on. The core `TwoFactorForceGuard` refuses accounts without 2FA, so this needs a small guard that skips it for them. The password is checked first, so a wrong one never spends a code.
 - **Password reset confirm** answers `{ hasPasskeys }` after a successful reset (today it answers an empty body), and the web passes it on to the sign-in page for the notice in section 4. Only someone who used a valid reset link learns it.
 - **Registration proves the step-up once**, when it asks for options. The challenge it returns belongs to that user and session, so `POST /auth/passkeys` needs no second proof.
-- **Throttling.** Sign-in and step-up routes use the login limit. Availability and sign-in options are read on every visit to the login page, so they use the looser limit of `registration-status` (30 per minute); otherwise opening the page would use up password attempts.
+- **Throttling.** Sign-in and step-up routes use the login limit. Changing the PIN rule does too. Availability and sign-in options are read on every visit to the login page, so they, and the step-up options, use the looser limit of `registration-status` (30 per minute); otherwise opening the page would use up password attempts.
 - **Errors.** Every refused sign-in is 401 with one message. 409 covers a passkey that is already registered and the limit of 20. 503 answers any passkey route except availability, the list and the two removals when the feature is unavailable; removal must keep working.
 
 ## 6. Data
 
 **`Passkey`**: `id`, `userId` (cascade), `credentialId` (unique), `publicKey` (base64url text), `counter` (big integer), `transports` (JSON list), `aaguid` (nullable), `name`, `createdAt`, `lastUsedAt` (nullable). Index on `userId`.
 
-**`PasskeyChallenge`**: `id`, `kind` (`signIn` or `registration`), `challenge`, `userId` and `sessionId` (set for registration only), `expiresAt`, `createdAt`. Index on `expiresAt`.
+**`PasskeyChallenge`**: `id`, `kind` (`signIn`, `registration` or `stepUp`), `challenge`, `userId` and `sessionId` (set for registration and step-up), `expiresAt`, `createdAt`. Index on `expiresAt`.
 
 - A challenge lives 5 minutes and works once. Using it deletes the row in one conditional statement, before the answer is verified, so two requests cannot share it and a failed answer cannot be retried.
 - Creating a challenge also deletes expired ones. The table stays small although the options route is public.
@@ -141,14 +143,14 @@ Changing the domain makes existing passkeys unusable. Everyone still has a passw
 
 ## 7. Rules the build must keep
 
-1. Adding a passkey always requires user verification, in the options **and** in the check. Sign-in requires it too unless an admin turns the rule off in Admin > Security (`requirePasskeyVerification`, on by default, also when no row exists); then the options say `preferred` and the check accepts an answer without it. The check reads the setting itself, so turning the rule on also covers prompts already open.
+1. Adding a passkey always requires user verification, in the options **and** in the check. Sign-in requires it too unless an admin turns the rule off in Admin > Security (`requirePasskeyVerification`, on by default, also when no row exists); then the options say `preferred` and the check accepts an answer without it. The check reads the setting itself, so turning the rule on also covers prompts already open. Turning the rule off needs one fresh proof of identity: a passkey with its PIN, a two-factor or recovery code, or the password (`@RequiresIdentityProof()`, reusable for other sensitive changes).
 2. Registration sets `residentKey: 'required'`. A passkey that needs an email first cannot do a one-tap sign-in.
 3. The expected origin and domain are the configured ones.
 4. The user handle in the passkey is the UTF-8 user id. When a sign-in answer carries a handle, it must match the passkey's owner.
 5. **Cloned keys:** when either the stored or the new counter is above 0, the new one must be higher. Otherwise the sign-in is refused and logged as a warning with the passkey id. Many passkeys always report 0, which is fine. The update is conditional on the stored value, so two parallel answers cannot both pass.
 6. **Session issue follows the password route:** in one transaction, lock the user row, check that the account is enabled and the passkey still exists, then write the session. A removal or a disable that commits first therefore wins.
 7. Adding a passkey takes the same user lock, and re-checks that the account is enabled, the session is active and the limit holds.
-8. The admin removal reuses the lock order and owner rule of `UsersAdminService.resetTwoFactor`, deletes passkeys and open registration challenges, and revokes sessions with a new reason `passkeys-removed`.
+8. The admin removal reuses the lock order and owner rule of `UsersAdminService.resetTwoFactor`, deletes passkeys and open registration and step-up challenges, and revokes sessions with a new reason `passkeys-removed`.
 9. **Audit:** add and remove record `auth.passkey.manage`, the admin removal records `user.update`, and a passkey sign-in records `session.login` with the user as actor. Password sign-ins record no entry today and that does not change; issue #734 asks for this one. Challenge rows, the counter and `lastUsedAt` are bookkeeping with their own reasons.
 10. Logs, audit summaries and errors never contain a challenge, a public key or a full credential id.
 

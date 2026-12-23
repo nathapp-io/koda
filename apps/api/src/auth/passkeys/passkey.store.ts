@@ -44,6 +44,11 @@ export class PasskeyStore {
     return this.repo.advanceCounter(id, expected, next, now);
   }
 
+  /** The same compare-and-set for a passkey that only proved who is present: no session follows it. */
+  recordStepUp(id: string, expected: number, next: number, now: Date): Promise<number> {
+    return bookkeeping('auth.passkey-step-up', () => this.repo.advanceCounter(id, expected, next, now));
+  }
+
   countByUser(userId: string): Promise<number> {
     return this.repo.countByUser(userId);
   }
@@ -68,7 +73,7 @@ export class PasskeyStore {
     return this.repo.deleteAllForUser(userId);
   }
 
-  /** Deletes the account's open registration challenges. Call inside the caller's transaction. */
+  /** Deletes the account's open registration and step-up challenges. Call inside the caller's transaction. */
   deleteChallengesOf(userId: string): Promise<number> {
     return this.repo.deleteChallengesOf(userId);
   }

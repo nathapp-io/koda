@@ -10,7 +10,6 @@ import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../auth-repository.module';
 import { CurrentPasswordGuard } from './current-password.guard';
 import { InstanceMcpHostsController } from './instance-mcp-hosts.controller';
-import { InstancePasskeysController } from './instance-passkeys.controller';
 import { InstanceSecurityController } from './instance-security.controller';
 import { InstanceSecurityRouteCommands } from './instance-security-route.commands';
 import { InstanceSecurityService } from './instance-security.service';
@@ -97,7 +96,7 @@ import { TwoFactorService } from './two-factor.service';
       twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },
     }),
   ],
-  controllers: [InstanceSecurityController, InstanceMcpHostsController, InstancePasskeysController],
+  controllers: [InstanceSecurityController, InstanceMcpHostsController],
   providers: [
     TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorStepUpGuard,
     PrismaTwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,

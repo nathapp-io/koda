@@ -10,6 +10,7 @@ import { ThrottlerModule, DefaultThrottlerGuard } from '@nathapp/nestjs-throttle
 import { KodaPrismaClient } from './prisma/koda-prisma-client';
 import { createPgAdapter } from './prisma/pg-adapter';
 import { AuthModule } from './auth/auth.module';
+import { PasskeyRuleModule } from './auth/passkeys/passkey-rule.module';
 import { PasskeysModule } from './auth/passkeys/passkeys.module';
 import { PasswordResetModule } from './auth/password-reset/password-reset.module';
 import { UsersModule } from './users/users.module';
@@ -98,6 +99,7 @@ import { KodaI18nModule } from './common/koda-i18n.module';
     // `PasswordResetStoreModule`, so this import does not close the auth → notifications cycle.
     PasswordResetModule,
     PasskeysModule,
+    PasskeyRuleModule,
     UsersModule,
     AgentsModule,
     ProjectsModule,

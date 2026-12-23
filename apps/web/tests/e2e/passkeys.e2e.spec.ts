@@ -11,10 +11,11 @@ import { webUrl } from './fixtures/password-journeys'
  */
 const PASSWORD = 'E2ePassword1!'
 
-async function addVirtualAuthenticator(page: Page): Promise<void> {
+/** Answers a switch for the person's PIN: `false` makes the authenticator answer without it. */
+async function addVirtualAuthenticator(page: Page): Promise<(verified: boolean) => Promise<void>> {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: {
       protocol: 'ctap2',
       transport: 'internal',
@@ -24,6 +25,7 @@ async function addVirtualAuthenticator(page: Page): Promise<void> {
       automaticPresenceSimulation: true,
     },
   })
+  return async (isUserVerified) => { await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified }) }
 }
 
 /** The virtual authenticator also answers autofill by itself, so the button journeys turn autofill off. */
@@ -55,12 +57,13 @@ async function openLoginSignedOut(page: Page): Promise<void> {
 
 test.describe('the passkey journey', () => {
   let email: string
+  let givePin: (verified: boolean) => Promise<void>
 
   test.beforeEach(async ({ page }) => {
     email = `passkey-${randomBytes(4).toString('hex')}@koda-e2e.test`
     const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password)
     await createUser(token, { email, name: 'Passkey E2E', password: PASSWORD })
-    await addVirtualAuthenticator(page)
+    givePin = await addVirtualAuthenticator(page)
   })
 
   test('add a passkey, sign in with the button, then remove it', async ({ page }) => {
@@ -101,5 +104,55 @@ test.describe('the passkey journey', () => {
     await expect(page).not.toHaveURL(/\/login/)
     await openPasskeys(page)
     await expect(page.getByTestId('account-passkey-row')).toContainText('Last used')
+  })
+  test.describe('with the PIN rule turned off', () => {
+    // The rule is instance-wide: always turn it back on, which needs no proof.
+    test.afterEach(async () => {
+      const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password)
+      const res = await fetch(`${process.env['E2E_API_URL']}/api/admin/security/passkeys`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ requirePasskeyVerification: true }),
+      })
+      expect(res.ok).toBe(true)
+    })
+
+    test('an admin proves who they are, and a passkey then signs in without its PIN', async ({ page }) => {
+      await disableAutofill(page)
+      await webLogin(page, email, PASSWORD)
+      await addPasskey(page, 'E2E no PIN')
+
+      // While the rule is on, an answer without the PIN is refused.
+      await givePin(false)
+      await openLoginSignedOut(page)
+      await waitForHydration(page)
+      const asked = page.waitForResponse(res => res.url().endsWith('/auth/login/passkey/options'))
+      await page.getByTestId('passkey-sign-in').click()
+      await asked
+      // The browser refuses silently, so give a wrongly accepted sign-in the time to leave the page.
+      await page.waitForTimeout(1_500)
+      await expect(page).toHaveURL(/\/login/)
+
+      await webLogin(page)
+      await page.goto(`${webUrl()}/admin/security`)
+      await waitForHydration(page)
+      const rule = page.getByTestId('security-passkey-pin')
+      await rule.click()
+      await page.getByTestId('identity-proof-value').fill('WrongPassword1!')
+      await page.getByTestId('identity-proof-confirm').click()
+      await expect(page.getByTestId('identity-proof-error')).toHaveText('The current password is incorrect')
+      await expect(rule).toBeChecked()
+      await page.getByTestId('identity-proof-value').fill(E2E_ADMIN.password)
+      await page.getByTestId('identity-proof-confirm').click()
+      await expect(page.getByTestId('identity-proof-dialog')).toHaveCount(0)
+      await page.reload()
+      await waitForHydration(page)
+      await expect(rule).not.toBeChecked()
+
+      await openLoginSignedOut(page)
+      await waitForHydration(page)
+      await page.getByTestId('passkey-sign-in').click()
+      await expect(page).not.toHaveURL(/\/login/)
+    })
   })
 })

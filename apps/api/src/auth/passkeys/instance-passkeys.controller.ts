@@ -6,15 +6,17 @@ import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
-import { InstancePasskeysDto, UpdateInstancePasskeysDto } from './dto/instance-passkeys.dto';
-import { INSTANCE_SECURITY_ROUTE_VARIANTS } from './instance-security-route.commands';
-import { InstanceSecurityService } from './instance-security.service';
+import { RequiresIdentityProof } from '../identity-proof/identity-proof.decorator';
+import { ChangeInstancePasskeysDto, InstancePasskeysDto } from '../two-factor/dto/instance-passkeys.dto';
+import { INSTANCE_SECURITY_ROUTE_VARIANTS } from '../two-factor/instance-security-route.commands';
+import { InstanceSecurityService } from '../two-factor/instance-security.service';
 
 /**
  * The instance-wide PIN rule for passkey sign-in.
  *
  * Its own route beside `/admin/security`, like the MCP host allowlist: it shares the settings row and the
- * two permission keys, but a write to one setting never rewrites another.
+ * two permission keys, but a write to one setting never rewrites another. Turning the rule off also needs a
+ * fresh proof of identity (`@RequiresIdentityProof`).
  */
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -40,16 +42,17 @@ export class InstancePasskeysController {
   @HttpCode(HttpStatus.OK)
   @Requires('instance.security.update')
   @ApprovalGated()
+  // Only turning the rule off weakens sign-in. A value that is not a boolean is the DTO's 400.
+  @RequiresIdentityProof((body) => body['requirePasskeyVerification'] === false)
   @ApiOperation({ summary: 'Require (or stop requiring) a PIN or biometrics for passkey sign-in (global admin)' })
   @ApiResponse({ status: 200, type: InstancePasskeysDto })
   @ApiResponse({ status: 400, description: 'The body is not a boolean setting' })
-  @ApiResponse({ status: 403, description: 'Global admin required' })
-  async update(@Body() dto: UpdateInstancePasskeysDto) {
+  async update(@Body() dto: ChangeInstancePasskeysDto) {
     const outcome = await this.routeGate.run<InstancePasskeysDto>({
       key: 'instance.security.update',
       variant: INSTANCE_SECURITY_ROUTE_VARIANTS.passkeys,
       projectId: null,
-      input: { passkeys: dto },
+      input: { passkeys: { requirePasskeyVerification: dto.requirePasskeyVerification } },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

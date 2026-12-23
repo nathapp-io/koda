@@ -26,6 +26,8 @@ export const INSTANCE_SECURITY_ROUTE_VARIANTS = {
  * hands over `{ mcpHosts }` and runs as its own variant, so an approval frozen for one setting can
  * never run the other — the registry keys a command by `(key, variant)`, and the frozen input is
  * re-parsed by the command that opened the request.
+ *
+ * `PATCH /admin/security/passkeys` is the third, `{ passkeys }`, for the PIN rule of passkey sign-in.
  */
 @Injectable()
 export class InstanceSecurityRouteCommands implements OnModuleInit {

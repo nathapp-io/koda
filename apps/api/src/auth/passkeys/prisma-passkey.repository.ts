@@ -10,7 +10,7 @@ import { PasskeyChallenge as PasskeyChallengeModel, PrismaClient } from '../../g
 
 export type ChallengeOwner =
   | { kind: 'signIn' }
-  | { kind: 'registration'; userId: string; sessionId: string };
+  | { kind: 'registration' | 'stepUp'; userId: string; sessionId: string };
 
 /** The public face of a stored passkey. */
 export interface PasskeyRow {
@@ -91,8 +91,8 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
       data: {
         kind: owner.kind,
         challenge,
-        userId: owner.kind === 'registration' ? owner.userId : null,
-        sessionId: owner.kind === 'registration' ? owner.sessionId : null,
+        userId: owner.kind === 'signIn' ? null : owner.userId,
+        sessionId: owner.kind === 'signIn' ? null : owner.sessionId,
         expiresAt,
       },
       select: { id: true, expiresAt: true },
@@ -109,7 +109,7 @@ export class PrismaPasskeyRepository extends AbstractPrismaRepository<
       id,
       kind: owner.kind,
       expiresAt: { gt: now },
-      ...(owner.kind === 'registration' ? { userId: owner.userId, sessionId: owner.sessionId } : {}),
+      ...(owner.kind === 'signIn' ? {} : { userId: owner.userId, sessionId: owner.sessionId }),
     };
     const row = await this.db.passkeyChallenge.findFirst({ where, select: { challenge: true } });
     if (row === null) return null;

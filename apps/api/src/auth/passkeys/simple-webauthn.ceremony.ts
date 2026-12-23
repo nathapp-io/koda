@@ -71,10 +71,15 @@ export class SimpleWebAuthnCeremony implements PasskeyCeremony {
     }
   }
 
-  async signInOptions(rp: PasskeyRelyingParty, requireVerification: boolean): Promise<{ options: object; challenge: string }> {
+  async signInOptions(
+    rp: PasskeyRelyingParty,
+    requireVerification: boolean,
+    allowCredentialIds?: readonly string[],
+  ): Promise<{ options: object; challenge: string }> {
     const options = await generateAuthenticationOptions({
       rpID: rp.rpId,
       userVerification: requireVerification ? 'required' : 'preferred',
+      ...(allowCredentialIds ? { allowCredentials: allowCredentialIds.map((id) => ({ id })) } : {}),
     });
     return { options, challenge: options.challenge };
   }

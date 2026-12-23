@@ -14,6 +14,7 @@ import { CurrentPasswordGuard } from '../two-factor/current-password.guard';
 import { TwoFactorStepUpGuard } from '../two-factor/two-factor-step-up.guard';
 import { PasskeyDto, RegisterPasskeyDto } from './dto/passkey.dto';
 import { PasskeyRegistrationService } from './passkey-registration.service';
+import { PasskeyStepUpService } from './passkey-step-up.service';
 import { PASSKEY_CEREMONY, type PasskeyCeremony } from './passkey-ceremony';
 import { passkeyRelyingParty } from './passkey-relying-party';
 import { MAX_PASSKEYS_PER_USER, PasskeyStore, type PasskeyRow } from './passkey.store';
@@ -36,6 +37,7 @@ export class PasskeysController {
     @Inject(PASSKEY_CEREMONY) private readonly ceremony: PasskeyCeremony,
     private readonly store: PasskeyStore,
     private readonly registration: PasskeyRegistrationService,
+    private readonly stepUp: PasskeyStepUpService,
   ) {}
 
   @Get('availability')
@@ -80,6 +82,21 @@ export class PasskeysController {
       new Date(),
     );
     return JsonResponse.Ok({ challengeId: issued.id, options });
+  }
+
+  @Post('step-up/options')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Start proving with one of the caller\'s own passkeys that they are present' })
+  @ApiResponse({ status: 200, description: 'The challenge id and the WebAuthn request options' })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 404, description: 'The account has no passkeys' })
+  @ApiResponse({ status: 503, description: 'Passkeys are not available on this server' })
+  @UseGuards(RequiresGuard)
+  @Requires('auth.passkey.manage')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  async stepUpOptions(@Principal() principal: KodaPrincipal) {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    return JsonResponse.Ok(await this.stepUp.options(principal.id, principal.sessionId, new Date()));
   }
 
   @Post()

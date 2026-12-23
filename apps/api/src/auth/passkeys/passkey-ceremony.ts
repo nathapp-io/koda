@@ -19,7 +19,12 @@ export interface PasskeyCeremony {
     input: { response: unknown; challenge: string },
   ): Promise<PasskeyRegistration | null>;
   /** `requireVerification` false lets the browser skip the PIN; the caller reads the instance setting. */
-  signInOptions(rp: PasskeyRelyingParty, requireVerification: boolean): Promise<{ options: object; challenge: string }>;
+  signInOptions(
+    rp: PasskeyRelyingParty,
+    requireVerification: boolean,
+    /** Limits the prompt to these passkeys. Absent at sign-in, which names no account. */
+    allowCredentialIds?: readonly string[],
+  ): Promise<{ options: object; challenge: string }>;
   verifySignIn(
     rp: PasskeyRelyingParty,
     input: { response: unknown; challenge: string; credentialId: string; publicKey: string; requireVerification: boolean },

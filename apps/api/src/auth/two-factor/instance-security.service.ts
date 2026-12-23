@@ -31,6 +31,9 @@ import {
  * row: a native thread may reach an MCP server on a host only when the host is on this list. It is read
  * by the project URL rule (US-004) and by the runner's fetch (US-010), so the read is cheap, total and
  * answerable with no row at all.
+ *
+ * The third setting in the row is whether a passkey sign-in must verify the person (PIN or biometrics). It
+ * is on without a row. The proof of identity turning it off needs is judged in front of the route.
  */
 @Injectable()
 export class InstanceSecurityService {

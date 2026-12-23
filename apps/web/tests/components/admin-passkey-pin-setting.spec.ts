@@ -7,7 +7,6 @@ import { globalPermissionsStub } from '../helpers/permission-nav'
 const PATH = '/admin/security/passkeys'
 const get = jest.fn<(path: string) => Promise<unknown>>()
 const patch = jest.fn<(path: string, body: Record<string, unknown>) => Promise<unknown>>()
-const confirm = jest.fn<(options: Record<string, unknown>) => Promise<boolean>>()
 const toast = { success: jest.fn(), error: jest.fn() }
 
 const Switch = {
@@ -15,6 +14,19 @@ const Switch = {
   setup(props: { checked?: boolean; disabled?: boolean }, { attrs }: { attrs: Record<string, unknown> }) {
     return () => h('x-switch', { ...attrs, 'data-checked': String(props.checked === true), 'data-disabled': String(props.disabled === true) })
   },
+}
+
+/** Stands in for the proof dialog, which has its own spec. */
+const Dialog = {
+  props: ['saving', 'error'],
+  setup(props: { error?: string }, { attrs }: { attrs: Record<string, unknown> }) {
+    return () => h('x-dialog', { ...attrs, 'data-error': props.error })
+  },
+}
+const dialog = (mounted: Mounted) => mounted.one('x-dialog')
+async function prove(mounted: Mounted, proof: Record<string, unknown> = { password: 'pw' }): Promise<void> {
+  (dialog(mounted)?.props.onConfirm as (value: object) => void)(proof)
+  await settle()
 }
 
 async function mountSetting(keys: readonly string[] = ['instance.security.read', 'instance.security.update']): Promise<Mounted> {
@@ -25,9 +37,8 @@ async function mountSetting(keys: readonly string[] = ['instance.security.read',
       useAppToast: () => toast,
       useApi: () => ({ $api: { get, patch } }),
       useGlobalPermissions: () => globalPermissionsStub(keys),
-      useConfirm: () => ({ confirm }),
     },
-    components: { Switch, Button: { template: '<button><slot /></button>' }, LoadingState: { template: '<div />' } },
+    components: { Switch, IdentityProofDialog: Dialog, Button: { template: '<button><slot /></button>' }, LoadingState: { template: '<div />' } },
   })
   await settle()
   return mounted
@@ -42,7 +53,6 @@ async function flip(mounted: Mounted, next: boolean): Promise<void> {
 beforeEach(() => {
   get.mockReset().mockResolvedValue({ requirePasskeyVerification: true })
   patch.mockReset().mockImplementation(async (_path, body) => body)
-  confirm.mockReset().mockResolvedValue(true)
   toast.success.mockClear()
   toast.error.mockClear()
 })
@@ -55,28 +65,33 @@ describe('the passkey PIN switch', () => {
     expect(attr(mounted, 'data-checked')).toBe(String(stored))
   })
 
-  test('turning it off warns, then saves', async () => {
+  test('turning it off asks for a proof first, then sends it with the change', async () => {
     const mounted = await mountSetting()
     await flip(mounted, false)
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ body: 'admin.security.passkeyPin.confirmOff', destructive: true }))
-    expect(patch).toHaveBeenCalledWith(PATH, { requirePasskeyVerification: false })
+    expect(patch).not.toHaveBeenCalled()
+    expect(attr(mounted, 'data-checked')).toBe('true')
+    await prove(mounted, { password: 'pw' })
+    expect(patch).toHaveBeenCalledWith(PATH, { requirePasskeyVerification: false, password: 'pw' })
     expect(attr(mounted, 'data-checked')).toBe('false')
+    expect(dialog(mounted)).toBeFalsy()
     expect(toast.success).toHaveBeenCalledWith('admin.security.saved')
   })
 
-  test('turning it on saves without a warning', async () => {
+  test('turning it on saves at once, without a proof', async () => {
     get.mockResolvedValue({ requirePasskeyVerification: false })
     const mounted = await mountSetting()
     await flip(mounted, true)
-    expect(confirm).not.toHaveBeenCalled()
+    expect(dialog(mounted)).toBeFalsy()
     expect(patch).toHaveBeenCalledWith(PATH, { requirePasskeyVerification: true })
     expect(attr(mounted, 'data-checked')).toBe('true')
   })
 
-  test('declining the warning changes nothing', async () => {
-    confirm.mockResolvedValue(false)
+  test('closing the dialog changes nothing', async () => {
     const mounted = await mountSetting()
     await flip(mounted, false)
+    ;(dialog(mounted)?.props.onClose as () => void)()
+    await settle()
+    expect(dialog(mounted)).toBeFalsy()
     expect(patch).not.toHaveBeenCalled()
     expect(attr(mounted, 'data-checked')).toBe('true')
   })
@@ -85,16 +100,29 @@ describe('the passkey PIN switch', () => {
     patch.mockResolvedValue({ id: 'apr-1', permissionKey: 'instance.security.update', status: 'pending' })
     const mounted = await mountSetting()
     await flip(mounted, false)
+    await prove(mounted)
     expect(attr(mounted, 'data-checked')).toBe('true')
     expect(mounted.text()).toContain('admin.security.pending')
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  test('a refused change restores the switch and reports it', async () => {
-    patch.mockRejectedValue(new Error('refused'))
+  test('a refused proof keeps the dialog open with the reason, and the next one can succeed', async () => {
+    patch.mockRejectedValueOnce(new Error('refused'))
     const mounted = await mountSetting()
     await flip(mounted, false)
+    await prove(mounted)
     expect(attr(mounted, 'data-checked')).toBe('true')
+    expect(dialog(mounted)?.props['data-error']).toBe('refused')
+    await prove(mounted)
+    expect(attr(mounted, 'data-checked')).toBe('false')
+  })
+
+  test('a refused change to on is reported', async () => {
+    get.mockResolvedValue({ requirePasskeyVerification: false })
+    patch.mockRejectedValue(new Error('refused'))
+    const mounted = await mountSetting()
+    await flip(mounted, true)
+    expect(attr(mounted, 'data-checked')).toBe('false')
     expect(toast.error).toHaveBeenCalledWith('refused')
   })
 
@@ -109,6 +137,7 @@ describe('the passkey PIN switch', () => {
     const mounted = await mountSetting(['instance.security.read'])
     expect(attr(mounted, 'data-disabled')).toBe('true')
     await flip(mounted, false)
+    expect(dialog(mounted)).toBeFalsy()
     expect(patch).not.toHaveBeenCalled()
   })
 })
