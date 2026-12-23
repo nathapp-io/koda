@@ -69,10 +69,11 @@ class FakeComments implements MockCommentRepository {
     );
     return marked;
   }
-  async unmarkForMessage(messageId: string) {
-    const marked = this.rows.filter((row) => row.sentMessageId === messageId).length;
+  async unmarkForMessages(messageIds: readonly string[]) {
+    const sent = (row: MockCommentRecord) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
+    const marked = this.rows.filter(sent).length;
     this.rows = this.rows.map((row) =>
-      row.sentMessageId === messageId ? { ...row, sentAt: null, sentMessageId: null } as MockCommentRecord : row,
+      sent(row) ? { ...row, sentAt: null, sentMessageId: null } as MockCommentRecord : row,
     );
     return marked;
   }
@@ -287,16 +288,17 @@ describe('MockCommentsService', () => {
       .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'commentId' } });
   });
 
-  it("returns a message's comments to unsent, answers how many, and touches no other", async () => {
+  it("returns the messages' comments to unsent in one call, answers how many, and touches no other", async () => {
     const [first, second, other] = [await add('first'), await add('second'), await add('other')];
-    await svc.markSent([first.id, second.id], 'message-1', new Date());
-    await svc.markSent([other.id], 'message-2', new Date());
+    await svc.markSent([first.id], 'message-1', new Date());
+    await svc.markSent([second.id], 'message-2', new Date());
+    await svc.markSent([other.id], 'message-3', new Date());
 
-    expect(await svc.unmarkForMessage('message-1')).toBe(2);
+    expect(await svc.unmarkForMessages(['message-1', 'message-2'])).toBe(2);
 
     expect((await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => c.id)).toEqual([first.id, second.id]);
-    expect(repo.rows.map((row) => row.sentMessageId ?? null)).toEqual([null, null, 'message-2']);
-    expect(await svc.unmarkForMessage('message-1')).toBe(0);
+    expect(repo.rows.map((row) => row.sentMessageId ?? null)).toEqual([null, null, 'message-3']);
+    expect(await svc.unmarkForMessages(['message-1', 'message-2'])).toBe(0);
   });
 
   it('counts open (unresolved, undeleted, top-level) and unsent per mock', async () => {

@@ -1999,6 +1999,7 @@ model MockComment {
 
   @@index([mockId, parentId, createdAt])
   @@index([mockId, resolvedAt])
+  @@index([sentMessageId])
 }
 
 /// Fleet S5a §1: one THREAD job's input (1:1, like FleetConfigEdit for config jobs).

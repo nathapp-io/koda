@@ -400,6 +400,8 @@ export interface ChatThreadRepository {
   pendingActions(scope: ThreadScope, threadId: string): Promise<ChatThreadPendingAction[]>;
   sendRefusalOf(projectId: string, thread: ChatThreadRecord): Promise<ThreadSendRefusal | null>;
   messages(threadId: string, afterSeq: number, limit: number): Promise<ChatMessageRecord[]>;
+  /** The status of one message, or null when there is no such message. */
+  messageStatus(messageId: string): Promise<string | null>;
   /**
    * #436: `assertServed`, when given, judges the stored thread (backend, kind, mode) before a send that would queue a
    * new turn writes anything, and only after the duplicate check, so a retry of an accepted message still answers the
@@ -408,8 +410,6 @@ export interface ChatThreadRepository {
    * thread-images US-005: `imageIds` are attached to the new message inside the same transaction, in array order.
    * A deduplicated resend answers the original message with its own images and attaches nothing.
    */
-  /** The status of one message, or null when there is no such message. */
-  messageStatus(messageId: string): Promise<string | null>;
   sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>;
   /**
    * thread-steer US-004: the kind and repository of a thread, read before a waiting start takes its locks so the

@@ -190,9 +190,9 @@ export class MockCommentsService {
     return this.comments.markSent(commentIds, messageId, at);
   }
 
-  /** The message will never reach the agent: its comments are unsent again. Answers how many. */
-  async unmarkForMessage(messageId: string): Promise<number> {
-    return bookkeeping('mock.comment-unsent', () => this.comments.unmarkForMessage(messageId));
+  /** The messages will never reach the agent: their comments are unsent again. Answers how many. */
+  async unmarkForMessages(messageIds: readonly string[]): Promise<number> {
+    return bookkeeping('mock.comment-unsent', () => this.comments.unmarkForMessages(messageIds));
   }
 
   private async asReply(mockId: string, parentId: string): Promise<Placement> {

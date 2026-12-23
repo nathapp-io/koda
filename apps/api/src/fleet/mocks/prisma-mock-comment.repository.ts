@@ -82,9 +82,10 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return count;
   }
 
-  async unmarkForMessage(messageId: string): Promise<number> {
+  async unmarkForMessages(messageIds: readonly string[]): Promise<number> {
+    if (messageIds.length === 0) return 0;
     const { count } = await this.db.mockComment.updateMany({
-      where: { sentMessageId: messageId },
+      where: { sentMessageId: { in: [...messageIds] } },
       data: { sentAt: null, sentMessageId: null },
     });
     return count;

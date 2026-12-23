@@ -22,6 +22,6 @@ export class MockCommentUnsendHook implements OnModuleInit {
    */
   private async unsend(threadId: string, messageIds: readonly string[]): Promise<void> {
     await this.threads.threadGate(threadId, { lock: true });
-    for (const messageId of messageIds) await this.comments.unmarkForMessage(messageId);
+    await this.comments.unmarkForMessages(messageIds);
   }
 }

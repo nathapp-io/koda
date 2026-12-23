@@ -459,6 +459,22 @@ describeIntegration('mock comment routes (PG)', () => {
       expect((await rows())[0].sentMessageId).toBe((await messages())[0].id);
     });
 
+    it("unmarks two messages' comments in one call, counts both, and touches no other comment", async () => {
+      const [first, second, other] = [await add({ body: 'first' }), await add({ body: 'second' }), await add({ body: 'other' })];
+      const sentAt = new Date();
+      for (const [id, sentMessageId] of [[first.id, 'message-1'], [second.id, 'message-2'], [other.id, 'message-3']]) {
+        await prisma.mockComment.update({ where: { id }, data: { sentAt, sentMessageId } });
+      }
+      const service = app.get(MockCommentsService, { strict: false });
+
+      expect(await withTestActor({ type: 'USER', id: world.ids.dev }, () =>
+        service.unmarkForMessages(['message-1', 'message-2']))).toBe(2);
+
+      expect((await rows()).map((row) => [row.id, row.sentAt, row.sentMessageId])).toEqual([
+        [first.id, null, null], [second.id, null, null], [other.id, sentAt, 'message-3'],
+      ]);
+    });
+
     it('answers 403 without both mock.comment and thread.message.send', async () => {
       await add();
 
