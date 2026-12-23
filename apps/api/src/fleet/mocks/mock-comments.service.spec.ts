@@ -29,6 +29,7 @@ class FakeComments implements MockCommentRepository {
     const created: MockCommentRecord = {
       ...row, id: `comment-${this.nextId}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.nextId)),
       resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, editedAt: null, deletedAt: null,
+      sendSeq: 0,
     };
     this.rows = [...this.rows, created];
     return created;
@@ -73,11 +74,18 @@ class FakeComments implements MockCommentRepository {
       commentIds.includes(row.id) && row.sentAt === null ? { ...row, pendingSendId } : row,
     );
   }
+  async returnToUnsent(commentId: string) {
+    this.rows = this.rows.map((row) =>
+      row.id === commentId && row.parentId === null && (row.sentAt !== null || row.pendingSendId !== null)
+        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord
+        : row,
+    );
+  }
   async unmarkForMessages(messageIds: readonly string[]) {
     const sent = (row: MockCommentRecord) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
     const marked = this.rows.filter(sent).length;
     this.rows = this.rows.map((row) =>
-      sent(row) ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null } as MockCommentRecord : row,
+      sent(row) ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord : row,
     );
     return marked;
   }
@@ -425,5 +433,96 @@ describe('MockCommentsService', () => {
       { ...common, summary: `reopened comment ${id} on mock mock-1, 12 characters` },
       { ...common, summary: `deleted comment ${id} on mock mock-1, 12 characters` },
     ]);
+  });
+
+  describe('feedback added after a send', () => {
+    const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
+    const delivered = {
+      sent: async (id: string) => { await svc.markSent([id], 'message-1', new Date()); },
+      held: async (id: string) => { await svc.markPending([id], 'mock-send-abc'); },
+    };
+    const stored = (id: string) => repo.rows.find((row) => row.id === id);
+    const marks = (id: string) => {
+      const row = stored(id);
+      return [row.sentAt !== null, row.sentMessageId ?? null, row.pendingSendId, row.sendSeq];
+    };
+    const unsentAgain = [false, null, null, 1];
+    const unsentIds = async () => (await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => [c.id, c.sendSeq]);
+
+    it.each(['sent', 'held'] as const)('returns a %s comment to unsent when its author edits it', async (state) => {
+      const { id } = await add();
+      await delivered[state](id);
+
+      expect(await svc.edit(KL, 'project-1', id, 'Make it green')).toMatchObject({ sentAt: null, pendingSend: false });
+
+      expect(marks(id)).toEqual(unsentAgain);
+      expect(await unsentIds()).toEqual([[id, 1]]);
+    });
+
+    it('changes only the body of an edited comment that is unsent', async () => {
+      const { id } = await add();
+      const before = stored(id);
+
+      await svc.edit(KL, 'project-1', id, 'Make it green');
+
+      expect(stored(id)).toEqual({ ...before, body: 'Make it green', editedAt: expect.any(Date) });
+    });
+
+    it.each(['sent', 'held'] as const)('returns a %s comment to unsent when a person replies to it', async (state) => {
+      const { id } = await add();
+      await delivered[state](id);
+
+      await add('Not that blue', { parentId: id }, MEI);
+
+      expect(marks(id)).toEqual(unsentAgain);
+    });
+
+    it('keeps a sent comment sent when an agent replies to it', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+
+      await svc.create(AGENT, 'project-1', 'mock-1', { version: 1, body: 'Which blue?', parentId: id });
+
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it('keeps a resolved comment sent when a person replies to it', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+      await svc.setResolved(AGENT, 'project-1', id, true);
+
+      await add('thanks', { parentId: id }, MEI);
+
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it.each(['sent', 'held'] as const)('returns a %s comment to unsent when a person reopens it', async (state) => {
+      const { id } = await add();
+      await delivered[state](id);
+      await svc.setResolved(AGENT, 'project-1', id, true);
+
+      expect(await svc.setResolved(MEI, 'project-1', id, false)).toMatchObject({ sentAt: null, pendingSend: false });
+
+      expect(marks(id)).toEqual(unsentAgain);
+    });
+
+    it('keeps a comment sent when an agent reopens it, when it is resolved, and when a reopen changes nothing', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+      await svc.setResolved(MEI, 'project-1', id, false);
+      await svc.setResolved(MEI, 'project-1', id, true);
+      await svc.setResolved(AGENT, 'project-1', id, false);
+
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it('counts a return to unsent when the message is never delivered', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+
+      await svc.unmarkForMessages(['message-1']);
+
+      expect(marks(id)).toEqual(unsentAgain);
+    });
   });
 });

@@ -11,7 +11,7 @@ import { MOCK_SEND_ID_PREFIX } from '../threads/reserved-client-message-ids';
 import { sendThreadMessage } from '../threads/send-thread-message';
 import { UNDELIVERED_MESSAGE_STATUSES } from '../threads/thread-undelivered-hooks';
 import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
-import { MockCommentsService, type CommentView } from './mock-comments.service';
+import { MockCommentsService, type UnsentCommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
 
@@ -22,6 +22,7 @@ const UNKNOWN_NAME = 'Unknown';
 
 type SendingProject = { id: string; slug: string };
 type SendResult = { sent: number; messageId: string };
+type ComposedComment = Pick<UnsentCommentView, 'id' | 'sendSeq'>;
 
 /**
  * Hands a mock's open comments to the thread's agent: one message, sent as the caller through the same gate and
@@ -31,8 +32,9 @@ type SendResult = { sent: number; messageId: string };
  *
  * No `Mock` row lock is held across the send: the thread send commits its own transaction and then wakes the runner
  * and places the job, which an outer transaction would run before the commit. Instead sends of one mock run one at a
- * time in this process (the API is a single instance), and `clientMessageId` is derived from the message text, so a
- * repeat of the same text is one message however it arrives, and changed text is a new one.
+ * time in this process (the API is a single instance), and `clientMessageId` is derived from the message text and
+ * each comment's `sendSeq`, so a repeat of the same send is one message however it arrives, and changed text, or a
+ * comment that has returned to unsent since, makes a new one.
  */
 @Injectable()
 export class MockCommentSendService {
@@ -60,7 +62,7 @@ export class MockCommentSendService {
 
     const text = composeSendText(mock, await this.authored(open));
     const ids = open.map((comment) => comment.id);
-    const messageId = await this.deliver(project, mock, ids, text);
+    const messageId = await this.deliver(project, mock, open, text);
     const sent = await this.markSent(project.id, mock, ids, messageId);
     this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
     return { sent, messageId };
@@ -73,15 +75,17 @@ export class MockCommentSendService {
   private async deliver(
     project: SendingProject,
     mock: { id: string; threadId: string },
-    ids: string[],
+    comments: readonly ComposedComment[],
     text: string,
   ): Promise<string> {
     let deadId: string | undefined;
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
-      const clientMessageId = clientMessageIdOf(mock.id, text, deadId);
+      const clientMessageId = clientMessageIdOf(mock.id, text, comments, deadId);
       const { message } = await sendThreadMessage(this.routeGate, project, mock.threadId, { text, clientMessageId })
         .catch(async (error: unknown) => {
-          if (error instanceof ApprovalPending) await this.comments.markPending(ids, clientMessageId);
+          if (error instanceof ApprovalPending) {
+            await this.comments.markPending(comments.map(({ id }) => id), clientMessageId);
+          }
           throw error;
         });
       if (!UNDELIVERED_MESSAGE_STATUSES.includes(message.status)) return message.id;
@@ -90,7 +94,7 @@ export class MockCommentSendService {
     throw new MockException(409, 'mocks.sendDiscarded');
   }
 
-  private async authored(comments: readonly CommentView[]) {
+  private async authored(comments: readonly UnsentCommentView[]) {
     const names = await this.comments.principalNames(comments.map(({ author }) => author.id));
     return comments.map(({ id, version, anchor, body, author }) => ({
       id, version, anchor, body, author: names.get(author.id) ?? UNKNOWN_NAME,
@@ -124,8 +128,9 @@ export class MockCommentSendService {
   }
 }
 
-function clientMessageIdOf(mockId: string, text: string, deadId?: string): string {
-  const parts = deadId === undefined ? [mockId, text] : [mockId, text, deadId];
+function clientMessageIdOf(mockId: string, text: string, comments: readonly ComposedComment[], deadId?: string): string {
+  const seqs = comments.map(({ id, sendSeq }) => `${id}:${sendSeq}`).sort().join(',');
+  const parts = [mockId, text, seqs, ...(deadId === undefined ? [] : [deadId])];
   const digest = createHash('sha256').update(parts.join('\n')).digest('hex');
   return `${MOCK_SEND_ID_PREFIX}${digest.slice(0, 32)}`;
 }

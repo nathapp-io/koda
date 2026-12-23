@@ -15,7 +15,7 @@ describe('PrismaMockCommentRepository.unmarkForMessages', () => {
 
     expect(updateMany.mock.calls).toEqual([[{
       where: { sentMessageId: { in: ['message-1', 'message-2'] } },
-      data: { sentAt: null, sentMessageId: null, pendingSendId: null },
+      data: { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } },
     }]]);
   });
 
@@ -35,6 +35,15 @@ describe('PrismaMockCommentRepository held sends', () => {
   const at = new Date('2026-01-01T00:00:00Z');
 
   beforeEach(() => updateMany.mockClear());
+
+  it('returns a sent or held top-level comment to unsent with one statement', async () => {
+    await repo.returnToUnsent('comment-1');
+
+    expect(updateMany.mock.calls).toEqual([[{
+      where: { id: 'comment-1', parentId: null, OR: [{ sentAt: { not: null } }, { pendingSendId: { not: null } }] },
+      data: { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } },
+    }]]);
+  });
 
   it('records the held send on the named comments that are not sent', async () => {
     await repo.markPending(['comment-1', 'comment-2'], 'mock-send-abc');

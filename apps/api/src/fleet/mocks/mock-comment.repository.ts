@@ -25,6 +25,8 @@ export interface MockCommentRecord {
   sentAt: Date | null;
   /** The client message id of a held send that carries the comment. */
   pendingSendId: string | null;
+  /** How often the comment has returned to unsent. */
+  sendSeq: number;
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
@@ -69,7 +71,12 @@ export interface MockCommentRepository {
    * and the ones already marked with the same id.
    */
   markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number>;
-  /** Unmarks the comments sent as any of those messages, and answers how many that was. */
+  /**
+   * Returns a top-level comment that is sent or held to unsent and counts that in `sendSeq`, in one statement.
+   * Any other comment is left as it is.
+   */
+  returnToUnsent(commentId: string): Promise<void>;
+  /** Unmarks the comments sent as any of those messages, counts it in their `sendSeq`, and answers how many. */
   unmarkForMessages(messageIds: readonly string[]): Promise<number>;
   /** The version numbers that carry an open comment. */
   findProtectedVersions(mockId: string): Promise<number[]>;

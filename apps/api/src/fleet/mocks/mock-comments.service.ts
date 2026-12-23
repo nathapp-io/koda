@@ -35,6 +35,9 @@ export type CommentView = {
   replies: CommentView[];
 };
 
+/** A comment the next send carries, with the count that is part of that send's client message id. */
+export type UnsentCommentView = CommentView & { sendSeq: number };
+
 export type CommentCounts = { open: number; unsent: number };
 
 type NewCommentInput = { version: number; body: string; anchor?: unknown; parentId?: string };
@@ -86,11 +89,16 @@ export class MockCommentsService {
         if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
         if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
         const body = checkedBody(input.body);
-        const placement = input.parentId ? await this.asReply(mockId, input.parentId) : await this.asTopLevel(mockId, input);
+        const parent = input.parentId ? await this.parentOf(mockId, input.parentId) : null;
+        const placement = parent
+          ? { parentId: parent.id, version: parent.version, anchor: null }
+          : await this.asTopLevel(mockId, input);
         if ((await this.comments.countLive(mockId)) >= MOCK_COMMENT_LIMITS.perMock) {
           throw new MockException(409, 'mocks.commentTooMany');
         }
         const created = await this.comments.create({ mockId, ...placement, body, authorType: actor.type, authorId: actor.id });
+        // A person's answer is news to the agent. A resolved comment is not sent to it, so it stays as it is.
+        if (parent && actor.type === 'USER' && parent.resolvedAt === null) await this.comments.returnToUnsent(parent.id);
         return { row: created, threadId: mock.threadId };
       },
       ({ row: created }) =>
@@ -109,10 +117,10 @@ export class MockCommentsService {
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
         assertAuthor(actor, comment);
-        // A held send carries the old text, so its message must not mark this comment.
-        const updated = await this.comments.update(commentId, {
-          body: checkedBody(body), editedAt: new Date(), pendingSendId: null,
-        });
+        const changes = { body: checkedBody(body), editedAt: new Date() };
+        // A sent or held message carries the old text, so the comment goes to the agent again.
+        await this.comments.returnToUnsent(commentId);
+        const updated = await this.comments.update(commentId, changes);
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
       },
       ({ updated }) => auditEntry(projectId, updated, changeSummary('edited', updated)),
@@ -142,6 +150,8 @@ export class MockCommentsService {
         const { comment, mock } = await this.lockComment(projectId, commentId);
         if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
         const changes = (comment.resolvedAt !== null) !== resolved;
+        // What a person reopens was not answered to their liking: the agent has to hear of it again.
+        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId);
         const current = changes
           ? await this.comments.update(commentId, {
               resolvedAt: resolved ? new Date() : null,
@@ -182,9 +192,10 @@ export class MockCommentsService {
   }
 
   /** The open comments not yet sent to the agent, oldest first. */
-  async openUnsent(projectId: string, mockId: string, limit: number): Promise<CommentView[]> {
+  async openUnsent(projectId: string, mockId: string, limit: number): Promise<UnsentCommentView[]> {
     await this.mocks.get(projectId, mockId);
-    return (await this.comments.listOpenUnsent(mockId, limit)).map(toThreadView);
+    const rows = await this.comments.listOpenUnsent(mockId, limit);
+    return rows.map((row) => ({ ...toThreadView(row), sendSeq: row.sendSeq }));
   }
 
   /**
@@ -210,12 +221,13 @@ export class MockCommentsService {
     return bookkeeping('mock.comment-unsent', () => this.comments.unmarkForMessages(messageIds));
   }
 
-  private async asReply(mockId: string, parentId: string): Promise<Placement> {
+  /** The comment a reply goes under, whose version the reply takes. */
+  private async parentOf(mockId: string, parentId: string): Promise<MockCommentRecord> {
     const parent = await this.comments.findById(parentId);
     if (!parent || parent.mockId !== mockId || parent.parentId !== null || parent.deletedAt !== null) {
       throw new MockException(400, 'mocks.commentInvalid', { field: 'parentId' });
     }
-    return { parentId, version: parent.version, anchor: null };
+    return parent;
   }
 
   private async asTopLevel(mockId: string, { version, anchor }: NewCommentInput): Promise<Placement> {

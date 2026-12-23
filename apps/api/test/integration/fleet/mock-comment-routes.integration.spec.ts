@@ -432,6 +432,68 @@ describeIntegration('mock comment routes (PG)', () => {
       });
     });
 
+    describe('feedback added after a send', () => {
+      const sendOk = async () => data<{ sent: number; messageId: string }>(await send().expect(200));
+      const contentOf = async (id: string) => (await prisma.chatMessage.findUniqueOrThrow({ where: { id } })).content;
+      const resolve = (id: string, resolved: boolean, token?: string) =>
+        request(server).put(`${comments()}/${id}/resolved`).set(as(token)).send({ resolved }).expect(200);
+      const marks = async (id: string) => {
+        const row = await prisma.mockComment.findUniqueOrThrow({ where: { id } });
+        return [row.sentAt !== null, row.sentMessageId, row.sendSeq];
+      };
+
+      it('sends the new text of an edited comment as a new message', async () => {
+        const comment = await add({ body: 'Make it blue' });
+        const first = await sendOk();
+
+        await request(server).patch(`${comments()}/${comment.id}`).set(as()).send({ body: 'Make it green' }).expect(200);
+        expect(await marks(comment.id)).toEqual([false, null, 1]);
+        const again = await sendOk();
+
+        expect(again.messageId).not.toBe(first.messageId);
+        expect(await contentOf(again.messageId)).toContain('Make it green');
+      });
+
+      it('sends a comment a person reopens as a new message, though nothing in its text changed', async () => {
+        const comment = await add();
+        const first = await sendOk();
+        await resolve(comment.id, true, agent.apiKey);
+        expect(await marks(comment.id)).toEqual([true, first.messageId, 0]);
+
+        await resolve(comment.id, false);
+        expect(await marks(comment.id)).toEqual([false, null, 1]);
+        const again = await sendOk();
+
+        expect(again.messageId).not.toBe(first.messageId);
+        expect(await contentOf(again.messageId)).toBe(await contentOf(first.messageId));
+        expect(await messages()).toHaveLength(2);
+      });
+
+      it("keeps a comment sent on an agent's reply, and returns it to unsent on a person's", async () => {
+        const comment = await add();
+        const first = await sendOk();
+
+        await add({ body: 'Which blue?', parentId: comment.id }, agent.apiKey);
+        expect(await marks(comment.id)).toEqual([true, first.messageId, 0]);
+        expect((await send().expect(409)).body.message).toContain('no open comments to send');
+        await add({ body: 'The darker one', parentId: comment.id }, meiToken);
+
+        expect(await marks(comment.id)).toEqual([false, null, 1]);
+        const again = await sendOk();
+        expect(again.messageId).not.toBe(first.messageId);
+      });
+
+      it('keeps a resolved comment sent when a person replies to it', async () => {
+        const comment = await add();
+        const first = await sendOk();
+        await resolve(comment.id, true);
+
+        await add({ body: 'thanks', parentId: comment.id }, meiToken);
+
+        expect(await marks(comment.id)).toEqual([true, first.messageId, 0]);
+      });
+    });
+
     it('answers 404 for a mock of another project', async () => {
       await add();
 

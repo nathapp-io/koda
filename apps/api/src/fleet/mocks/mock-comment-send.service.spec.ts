@@ -8,7 +8,7 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import type { ThreadEventBus } from '../../live/thread-event-bus';
 import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { MockCommentSendService } from './mock-comment-send.service';
-import type { MockCommentsService, CommentView } from './mock-comments.service';
+import type { MockCommentsService, UnsentCommentView } from './mock-comments.service';
 import type { MockReadService } from './mock-read.service';
 
 const PROJECT = { id: 'project-1', slug: 'web' };
@@ -16,17 +16,17 @@ const MOCK_ID = 'mock-1';
 
 type SentInput = { id: string; message: { text: string; clientMessageId: string } };
 
-const comment = (n: number): CommentView => ({
+const comment = (n: number): UnsentCommentView => ({
   id: `comment-${String(n).padStart(2, '0')}`, mockId: MOCK_ID, version: 1, parentId: null,
   author: n % 2 ? { type: 'USER', id: 'user-kl' } : { type: 'AGENT', id: 'agent-gone' },
   body: `change number ${n}`, anchor: null, resolvedAt: null, resolvedBy: null, sentAt: null,
-  createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)), editedAt: null, deleted: false, replies: [],
+  createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)), editedAt: null, deleted: false, replies: [], sendSeq: 0,
 });
 
 /** The service over in-memory collaborators; the gate deduplicates on `clientMessageId` as the thread does. */
 function world(count = 2) {
   const state = {
-    open: Array.from({ length: count }, (_, i) => comment(i + 1)) as readonly CommentView[],
+    open: Array.from({ length: count }, (_, i) => comment(i + 1)) as readonly UnsentCommentView[],
     mock: { id: MOCK_ID, threadId: 'thread-1', title: 'Inbox row', status: 'ACTIVE', threadArchived: false },
     marked: [] as { ids: string[]; messageId: string }[],
     messages: new Map<string, { id: string; text: string; status: string }>(),
@@ -111,6 +111,7 @@ const unmarkedSends: [string, (w: World) => Promise<void>][] = [
   }],
 ];
 
+const seqs = (first = 0, second = 0) => `comment-01:${first},comment-02:${second}`;
 const idFor = (...parts: string[]) => `mock-send-${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32)}`;
 
 describe('MockCommentSendService', () => {
@@ -146,7 +147,7 @@ describe('MockCommentSendService', () => {
     expect(state.events).toEqual([expect.objectContaining({ type: 'thread', threadId: 'thread-1' })]);
   });
 
-  it('uses a clientMessageId derived from the mock and the composed text, so a repeated call is deduplicated by the thread and marks nothing twice', async () => {
+  it('uses a clientMessageId derived from the mock, the composed text and each comment\'s return count, so a repeated call is deduplicated by the thread and marks nothing twice', async () => {
     const { service, state, comments } = world();
     comments.markSent.mockRejectedValueOnce(new Error('database gone'));
 
@@ -155,7 +156,7 @@ describe('MockCommentSendService', () => {
 
     expect(repeated).toEqual({ sent: 2, messageId: 'message-1' });
     const [{ text }] = [...state.messages.values()];
-    expect([...state.messages.keys()]).toEqual([idFor(MOCK_ID, text)]);
+    expect([...state.messages.keys()]).toEqual([idFor(MOCK_ID, text, seqs())]);
     expect([...state.messages.keys()][0]).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     expect(state.marked).toHaveLength(1);
     await expect(service.send(PROJECT, MOCK_ID)).rejects.toMatchObject({ prefix: 'mocks.nothingToSend' });
@@ -231,6 +232,28 @@ describe('MockCommentSendService', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('sends the same text as a new message once a comment has returned to unsent', async () => {
+    const w = world();
+    await unmarkedSends[0][1](w);
+    w.state.open = w.state.open.map((row) => (row.id === 'comment-02' ? { ...row, sendSeq: 1 } : row));
+
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2' });
+
+    const [[firstId, { text }], [secondId, second]] = [...w.state.messages];
+    expect(second.text).toBe(text);
+    expect([firstId, secondId]).toEqual([idFor(MOCK_ID, text, seqs()), idFor(MOCK_ID, text, seqs(0, 1))]);
+  });
+
+  it('lists the return counts in comment id order, whatever order the comments were composed in', async () => {
+    const w = world();
+    w.state.open = [...w.state.open].reverse();
+
+    await w.service.send(PROJECT, MOCK_ID);
+
+    const [[id, { text }]] = [...w.state.messages];
+    expect(id).toBe(idFor(MOCK_ID, text, seqs()));
+  });
+
   it.each(unmarkedSends)('sends an edited comment as a new message when %s', async (_name, firstSend) => {
     const w = world();
     await firstSend(w);
@@ -252,8 +275,8 @@ describe('MockCommentSendService', () => {
     expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2' });
 
     const [[firstId, { text }], [secondId, second]] = [...w.state.messages];
-    expect(firstId).toBe(idFor(MOCK_ID, text));
-    expect(secondId).toBe(idFor(MOCK_ID, text, 'message-1'));
+    expect(firstId).toBe(idFor(MOCK_ID, text, seqs()));
+    expect(secondId).toBe(idFor(MOCK_ID, text, seqs(), 'message-1'));
     expect(second.text).toBe(text);
     expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-2' }]);
   });

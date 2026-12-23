@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "MockComment" ADD COLUMN "sendSeq" INTEGER NOT NULL DEFAULT 0;
