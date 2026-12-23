@@ -21,7 +21,7 @@ import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
  * discarded from this row whether or not the session went stale. A worktree the runner reported removed names why it
  * went and offers no action at all.
  */
-const props = defineProps<{ thread: ThreadDetailDto; worktree: ThreadWorktreeDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string; flowStatus?: ThreadFlowStatus | null }>()
+const props = defineProps<{ thread: ThreadDetailDto; worktree: ThreadWorktreeDto; messages: ChatMessageDto[]; isCreator: boolean; slug: string; flowStatus?: ThreadFlowStatus | null; listedInBar?: boolean }>()
 const flowStep = computed(() => props.flowStatus && ['running', 'needs', 'waiting_merge'].includes(props.flowStatus.kind) && props.flowStatus.repoId === props.worktree.repoId ? props.flowStatus.currentStep : null)
 const emit = defineEmits<{
   (event: 'publish', payload: { repoId: string; openPr: boolean }): void
@@ -61,8 +61,9 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       <!-- worktree-cleanup US-009: a removed worktree says why it went and offers nothing to act on. -->
       <span v-if="worktreeRemoved(props.worktree)" role="status" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
       <span v-if="refusalNotice" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-spec-refused">{{ t(refusalNotice.key, refusalNotice.params ?? {}) }}</span>
-      <!-- mock-publish: a thread with no spec draft has no approval bar, so the row says why the mocks were left out. -->
-      <span v-if="props.worktree.mockSkipReason" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-mock-skip">{{ t(mockSkipMessageKey(props.worktree.mockSkipReason)) }}</span>
+      <!-- mock-publish: why the mocks were left out. The approval bar says it for a worktree it lists, so the row only
+           says it when the bar is not on screen or does not list this one. -->
+      <span v-if="props.worktree.mockSkipReason && !props.listedInBar" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-mock-skip">{{ t(mockSkipMessageKey(props.worktree.mockSkipReason)) }}</span>
     </header>
     <FleetThreadsThreadPrStatus
       :slug="props.slug"

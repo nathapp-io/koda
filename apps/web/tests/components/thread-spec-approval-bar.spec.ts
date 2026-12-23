@@ -795,6 +795,14 @@ describe('mock-publish: the approval bar and the mocks', () => {
     app.unmount()
   })
 
+  test('Publish again is not offered while the bar is on Publish, which covers the skipped worktree', async () => {
+    const { app } = await mount({ rows: [wt('r1', { mockSkipReason: 'fetch_failed', writtenPaths: ['spec.md'] })] })
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Publish specs')
+    expect(line(app, 'bundle-publish-again')).toBeUndefined()
+    expect(line(app, 'bundle-publish-again-reason')).toBeUndefined()
+    app.unmount()
+  })
+
   test('a live flow blocks Start and leaves Publish again available', async () => {
     const { app } = await mount({ rows: [wt('r1', { mockSkipReason: 'fetch_failed' })], flowRecords: Vue.ref([{ id: 'f', repoId: 'r1', state: 'RUNNING' }]) })
     expect(line(app, 'bundle-action')?.props.disabled).toBe(true)

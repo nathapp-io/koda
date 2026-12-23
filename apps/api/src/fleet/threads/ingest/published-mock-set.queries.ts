@@ -8,7 +8,7 @@ import type { PublishedMockSet } from './thread-write-fold';
 
 /** The turn columns a `published` line reads. */
 export const PUBLISHED_TURN_SELECT = {
-  openPr: true, action: true, mockSetSha256: true, mockSetSent: true, mockSetLeaseEpoch: true,
+  openPr: true, action: true, repoId: true, mockSetSha256: true, mockSetSent: true, mockSetLeaseEpoch: true,
 } as const;
 
 /** The most publish commands of one session attempt that are searched for the line's worktree. */
@@ -20,11 +20,13 @@ export async function readPublishedMockSet(
     jobId: string;
     leaseEpoch: number;
     repoId: string;
-    turn: { action: string; mockSetSha256: string | null; mockSetSent: boolean; mockSetLeaseEpoch: number | null } | null;
+    turn: { action: string; repoId: string | null; mockSetSha256: string | null; mockSetSent: boolean; mockSetLeaseEpoch: number | null } | null;
   },
 ): Promise<PublishedMockSet> {
   const { jobId, leaseEpoch, repoId, turn } = input;
   if (turn?.action === 'PUBLISH') {
+    // The turn addressed one worktree; a line naming another records nothing there. No repository means the only one.
+    if (turn.repoId && turn.repoId !== repoId) return {};
     // A line of an attempt that was requeued and assigned again must not read the newer assignment's set.
     if (turn.mockSetLeaseEpoch !== leaseEpoch || !turn.mockSetSha256) return {};
     return turn.mockSetSent ? { sent: [turn.mockSetSha256] } : { unsent: turn.mockSetSha256 };

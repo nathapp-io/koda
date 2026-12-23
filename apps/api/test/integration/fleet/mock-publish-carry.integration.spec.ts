@@ -230,12 +230,28 @@ describeIntegration('fleet mock publish carry (PG)', () => {
         .toEqual({ publishedMockSetSha256: null, mockSkipReason: 'unsupported', mockSkipSetSha256: sha256 });
       expect(await view(seed.threadId)).toMatchObject({ mocksAhead: false, mockSkipReason: 'unsupported' });
     });
+
+    it('never records the unsent digest as published, even when the runner echoes it', async () => {
+      const { seed, ingest } = await live({});
+      await approvedMock(seed.threadId, 'Inbox row');
+      const { sha256 } = await svc.publishSet(seed.threadId);
+      await publish(seed.threadId);
+
+      await ingest(line({ mockSetSha256: sha256 }));
+      expect(await stored(seed.threadId))
+        .toEqual({ publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null });
+      await ingest(line());
+      await ingest(line({ mockSetSha256: sha256 }));
+
+      expect(await stored(seed.threadId))
+        .toEqual({ publishedMockSetSha256: null, mockSkipReason: 'unsupported', mockSkipSetSha256: sha256 });
+    });
   });
 
   describe('the digests a line may name', () => {
     const sha = (char: string) => char.repeat(64);
-    const session = { action: 'SESSION', mockSetSha256: null, mockSetSent: false, mockSetLeaseEpoch: null };
-    const job = { action: 'PUBLISH', mockSetSha256: sha('a'), mockSetSent: true, mockSetLeaseEpoch: 2 };
+    const session = { action: 'SESSION', repoId: null, mockSetSha256: null, mockSetSent: false, mockSetLeaseEpoch: null };
+    const job = { action: 'PUBLISH', repoId: null, mockSetSha256: sha('a'), mockSetSent: true, mockSetLeaseEpoch: 2 };
 
     it('reads a job turn only under the lease that sent its set', async () => {
       const read = (turn: typeof job, leaseEpoch: number) =>
@@ -300,7 +316,11 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     const assign = await prisma.fleetCommand.findFirstOrThrow({ where: { jobId, type: 'ASSIGN', leaseEpoch } });
     expect(assign.payload).toMatchObject({ thread: { targetRepoId: otherRepo.id, mocks: { sha256 } } });
 
-    await putThreadLines(server, runner.apiKey, { id: jobId, leaseEpoch }, [line({ mockSetSha256: sha256, repoId: otherRepo.id })]);
+    // The publish turn addressed the second repository, so a line naming the other one records nothing there.
+    await putThreadLines(server, runner.apiKey, { id: jobId, leaseEpoch }, [
+      line({ mockSetSha256: sha256, repoId: world.repoId }),
+      line({ mockSetSha256: sha256, repoId: otherRepo.id }),
+    ]);
 
     const rows = await prisma.threadWorktree.findMany({ where: { threadId: thread.id }, select: { repoId: true, publishedMockSetSha256: true } });
     expect(Object.fromEntries(rows.map((row) => [row.repoId, row.publishedMockSetSha256])))

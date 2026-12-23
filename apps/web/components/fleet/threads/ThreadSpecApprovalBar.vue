@@ -94,8 +94,8 @@ const blockedReason = computed<null | 'archived' | 'sessionOther' | 'sessionAgen
 })
 
 // mock-publish: a skipped mock set never holds the bar on Publish, so trying it again is its own secondary action,
-// gated exactly like Publish.
-const retryable = computed(() => worktrees.value.filter(worktree => mockSkipOffersRetry(worktree.mockSkipReason)))
+// gated exactly like Publish. While the bar is on Publish it has none: the primary action publishes.
+const retryable = computed(() => step.value === 'publish' ? [] : worktrees.value.filter(worktree => mockSkipOffersRetry(worktree.mockSkipReason)))
 const republishRefusal = computed<null | 'archived' | 'sessionOther' | 'sessionAgent' | 'permission'>(() => {
   if (archived.value) return 'archived'
   if (!ownsLiveSession.value) return liveSessionRequester.value === null ? 'sessionAgent' : 'sessionOther'
