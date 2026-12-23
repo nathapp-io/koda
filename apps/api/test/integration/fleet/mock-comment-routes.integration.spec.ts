@@ -1,7 +1,7 @@
 import { canRunDbTests } from '../../helpers/test-environment';
 /**
  * mock-comments: the HTTP routes of a mock's comments — permission, project and thread visibility, input checks,
- * author names, and the comment counts on the mock reads.
+ * author names, the comment counts on the mock reads, and sending the open comments to the thread.
  *
  * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/fleet/mock-comment-routes.integration.spec.ts
  */
@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
+import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
 import { MocksService } from '../../../src/fleet/mocks/mocks.service';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { resetDb } from '../../helpers/reset-db';
@@ -271,5 +272,128 @@ describeIntegration('mock comment routes (PG)', () => {
     const after = await read();
     expect(after.one).toMatchObject({ threadArchived: true });
     expect([...after.many.values()].map((mock) => mock.threadArchived)).toEqual([true, true]);
+  });
+
+  describe('POST comments/send', () => {
+    let previousThreadsEnabled: boolean;
+    let senderAgent: { id: string; apiKey: string };
+    let ownToken: string;
+    let sendOnlyToken: string;
+
+    const config = () => app.get<IFleetConfig>(FLEET_CFG, { strict: false });
+    const send = (token?: string, id = mockId) => request(server).post(`${comments(id)}/send`).set(as(token)).send({});
+    const messages = () => prisma.chatMessage.findMany({ where: { threadId }, orderBy: { seq: 'asc' } });
+    const rows = () => prisma.mockComment.findMany({ where: { mockId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const unmarked = async () => (await rows()).every((row) => row.sentAt === null && row.sentMessageId === null);
+
+    beforeAll(async () => {
+      previousThreadsEnabled = config().threadsEnabled;
+      config().threadsEnabled = true;
+      const reading = ['project.read', 'thread.read', 'mock.read'];
+      await prisma.role.create({ data: { key: 'mock-own-sender', name: 'Own sender', scope: 'PROJECT', permissions: [...reading, 'mock.comment', 'thread.message.send.own'] } });
+      await prisma.role.create({ data: { key: 'mock-send-only', name: 'Send only', scope: 'PROJECT', permissions: [...reading, 'thread.message.send'] } });
+      await prisma.role.create({ data: { key: 'mock-sender', name: 'Mock sender', scope: 'PROJECT', permissions: [...reading, 'mock.comment', 'thread.message.send'] } });
+      resetThrottle(app);
+      ownToken = (await member('own@koda.test', 'Own', 'mock-own-sender')).token;
+      sendOnlyToken = (await member('send@koda.test', 'Send', 'mock-send-only')).token;
+      senderAgent = await seedFleetHttpAgent(server, world.tokens.root);
+      await grantRole(prisma, { type: 'AGENT', id: senderAgent.id }, 'mock-sender', world.projectId);
+    }, 60_000);
+
+    afterAll(() => { config().threadsEnabled = previousThreadsEnabled; });
+    afterEach(async () => { await prisma.approvalPolicy.deleteMany(); });
+
+    it('sends the open unsent top-level comments as the caller, marks them, and audits ids only', async () => {
+      const first = await add({ body: 'Make it blue', anchor: ANCHOR }, meiToken);
+      const second = await add({ body: 'Bigger title' });
+      await add({ body: 'a reply', parentId: first.id });
+      const resolved = await add({ body: 'already handled' });
+      await request(server).put(`${comments()}/${resolved.id}/resolved`).set(as()).send({ resolved: true }).expect(200);
+
+      const result = data<{ sent: number; messageId: string }>(await send().expect(200));
+
+      const [message, ...rest] = await messages();
+      expect(rest).toEqual([]);
+      expect(result).toEqual({ sent: 2, messageId: message.id });
+      expect(message).toMatchObject({ role: 'user', authorType: 'USER', authorUserId: world.ids.dev });
+      expect(message.content).toContain('by Mei: Make it blue');
+      expect(message.content).toContain('Bigger title');
+      expect(message.content).not.toContain('a reply');
+      expect(message.content).not.toContain('already handled');
+      const marked = (await rows()).filter((row) => row.sentAt !== null);
+      expect(marked.map((row) => [row.id, row.sentMessageId])).toEqual([[first.id, message.id], [second.id, message.id]]);
+      const entries = await prisma.auditEntry.findMany({ where: { key: 'mock.comment', resourceType: 'mock', resourceId: mockId } });
+      expect(entries.map((entry) => entry.summary)).toEqual([`sent 2 comments on mock ${mockId} as message ${message.id}`]);
+      expect((await send().expect(409)).body.message).toContain('no open comments to send');
+    });
+
+    it('is deduplicated by the thread when the same comments are sent again', async () => {
+      await add();
+      const first = data<{ messageId: string }>(await send().expect(200));
+      await prisma.mockComment.updateMany({ where: { mockId }, data: { sentAt: null, sentMessageId: null } });
+
+      const again = data<{ messageId: string }>(await send().expect(200));
+
+      expect(again.messageId).toBe(first.messageId);
+      expect(await messages()).toHaveLength(1);
+      expect((await rows())[0].sentMessageId).toBe(first.messageId);
+    });
+
+    it('produces one message for two concurrent sends', async () => {
+      await add();
+
+      const answers = await Promise.all([send(), send()]);
+
+      expect(answers.map((res) => res.status).sort()).toEqual([200, 409]);
+      expect(await messages()).toHaveLength(1);
+      expect((await rows())[0].sentMessageId).toBe((await messages())[0].id);
+    });
+
+    it('answers 403 without both mock.comment and thread.message.send', async () => {
+      await add();
+
+      await send(meiToken).expect(403);
+      await send(sendOnlyToken).expect(403);
+
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
+    });
+
+    it("marks nothing when the thread refuses the caller's message", async () => {
+      await add();
+
+      // An own-row sender in another person's thread: the message route's refusal.
+      await send(ownToken).expect(403);
+
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
+    });
+
+    it('refuses an archived mock and an archived thread before sending', async () => {
+      await add();
+      await prisma.mock.update({ where: { id: mockId }, data: { status: 'ARCHIVED' } });
+      expect((await send().expect(409)).body.message).toContain('Mock is archived');
+      await prisma.mock.update({ where: { id: mockId }, data: { status: 'ACTIVE' } });
+      await prisma.chatThread.update({ where: { id: threadId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
+      expect((await send().expect(409)).body.message).toContain('archived');
+
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
+    });
+
+    it('passes a held send through as 202 and marks nothing', async () => {
+      await add();
+      await prisma.approvalPolicy.create({ data: {
+        selector: `${world.projectId}|thread.message.send|type:AGENT`, projectId: world.projectId,
+        permissionPattern: 'thread.message.send', principalType: 'AGENT', mode: 'human',
+        updatedByType: 'SYSTEM', updatedById: 'test',
+      } });
+
+      const held = await send(senderAgent.apiKey).expect(202);
+
+      expect(data(held)).toMatchObject({ permissionKey: 'thread.message.send', projectId: world.projectId });
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
+    });
   });
 });

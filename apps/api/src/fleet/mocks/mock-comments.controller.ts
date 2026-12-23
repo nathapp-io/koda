@@ -3,12 +3,14 @@ import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@ne
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { isAgentPrincipal, type KodaPrincipal } from '../../auth/principal/koda-principal.types';
+import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
-import { CreateMockCommentDto, EditMockCommentDto, MockCommentDto, ResolveMockCommentDto } from './dto/mock-comment.dto';
+import { CreateMockCommentDto, EditMockCommentDto, MockCommentDto, ResolveMockCommentDto, SendMockCommentsResultDto } from './dto/mock-comment.dto';
+import { MockCommentSendService } from './mock-comment-send.service';
 import { MockCommentsService } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import type { Actor } from './mocks.service';
@@ -31,6 +33,7 @@ export class MockCommentsController {
   constructor(
     private readonly reads: MockReadService,
     private readonly comments: MockCommentsService,
+    private readonly sender: MockCommentSendService,
   ) {}
 
   @Get()
@@ -60,6 +63,19 @@ export class MockCommentsController {
     await this.reads.requireVisibleMock(ctx.project.id, mockId);
     const created = await this.comments.create(toActor(principal), ctx.project.id, mockId, dto);
     return JsonResponse.Ok(await this.reads.presentComment(created));
+  }
+
+  @Post('send')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires(['mock.comment', 'thread.message.send'])
+  @ApiOperation({ summary: "Send a mock's open unsent comments to its thread as one message (mock.comment and thread.message.send)" })
+  @ApiResponse({ status: 200, type: SendMockCommentsResultDto })
+  @ApiResponse({ status: 403, description: 'Project membership, mock.comment or thread.message.send is missing, or the caller may not send into this thread' })
+  @ApiResponse({ status: 409, description: "mocks.nothingToSend, mocks.archived, threads.archived, or any other refusal of the thread's message route" })
+  @ApprovalGated()
+  async send(@Param('mockId') mockId: string, @CurrentProject() ctx: ProjectContext) {
+    return JsonResponse.Ok(await this.sender.send(ctx.project, mockId));
   }
 
   @Patch(':commentId')

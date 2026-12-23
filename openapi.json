@@ -18311,6 +18311,77 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks/{mockId}/comments/send": {
+      "post": {
+        "operationId": "MockCommentsController_send",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendMockCommentsResultDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership, mock.comment or thread.message.send is missing, or the caller may not send into this thread"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.nothingToSend, mocks.archived, threads.archived, or any other refusal of the thread's message route"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a mock's open unsent comments to its thread as one message (mock.comment and thread.message.send)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/projects/{slug}/mocks/{mockId}/comments/{commentId}": {
       "patch": {
         "operationId": "MockCommentsController_edit",
@@ -34885,6 +34956,23 @@
         "required": [
           "version",
           "body"
+        ]
+      },
+      "SendMockCommentsResultDto": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "number",
+            "description": "How many comments the message carries"
+          },
+          "messageId": {
+            "type": "string",
+            "description": "The thread message that carries them"
+          }
+        },
+        "required": [
+          "sent",
+          "messageId"
         ]
       },
       "EditMockCommentDto": {

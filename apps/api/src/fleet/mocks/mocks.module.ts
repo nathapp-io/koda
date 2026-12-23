@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
+import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { LiveModule } from '../../live/live.module';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { ArtifactStoreModule } from '../artifacts/artifact-store.module';
 import { ThreadStoreModule } from '../threads/thread-store.module';
 import { MOCK_COMMENT_REPOSITORY } from './mock-comment.repository';
+import { MockCommentSendService } from './mock-comment-send.service';
 import { MockCommentsController } from './mock-comments.controller';
 import { MockCommentsService } from './mock-comments.service';
 import { MockContentController } from './mock-content.controller';
@@ -17,7 +19,7 @@ import { PrismaMockRepository } from './prisma-mock.repository';
 
 /** Versioned HTML mocks. The agent tools and HTTP routes consume `MocksService`; the routes go through `MockReadService`. */
 @Module({
-  imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule],
+  imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule, ApprovalEngineModule],
   controllers: [MocksController, MockContentController, MockCommentsController],
   providers: [
     PrismaMockRepository,
@@ -27,6 +29,7 @@ import { PrismaMockRepository } from './prisma-mock.repository';
     MocksService,
     MockReadService,
     MockCommentsService,
+    MockCommentSendService,
   ],
   exports: [MocksService, MockCommentsService],
 })

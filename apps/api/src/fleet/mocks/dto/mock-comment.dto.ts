@@ -91,3 +91,10 @@ export class MockCommentDto {
   @ApiProperty({ type: () => [MockCommentDto], description: 'Oldest first; empty for a reply' })
   replies: MockCommentDto[];
 }
+
+export class SendMockCommentsResultDto {
+  @ApiProperty({ description: 'How many comments the message carries' })
+  sent: number;
+  @ApiProperty({ description: 'The thread message that carries them' })
+  messageId: string;
+}
