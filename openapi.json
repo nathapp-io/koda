@@ -18582,6 +18582,159 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks/{mockId}/approval": {
+      "put": {
+        "operationId": "MockApprovalController_approve",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveMockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.approve is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.versionNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          },
+          "410": {
+            "description": "mocks.versionExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve one version of a mock, replacing any earlier approval (mock.approve)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "MockApprovalController_withdraw",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.approve is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived, or mocks.notApproved"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw the approval of a mock (mock.approve)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",
@@ -35049,6 +35202,20 @@
         },
         "required": [
           "resolved"
+        ]
+      },
+      "ApproveMockDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "The version of the mock to approve"
+          }
+        },
+        "required": [
+          "version"
         ]
       },
       "KnowledgeRepoStateDto": {

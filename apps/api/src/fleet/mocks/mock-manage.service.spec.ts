@@ -116,6 +116,15 @@ describe('MockManageService', () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
+  it('publishes nothing when the transaction of an outer owner fails after the approval', async () => {
+    await expect(afterCommit.scope(async () => {
+      await approve();
+      throw new Error('commit failed');
+    })).rejects.toThrow('commit failed');
+
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('records the actor type of an agent that approves', async () => {
     await svc.approve(AGENT, 'project-1', 'mock-1', 2, true);
 
