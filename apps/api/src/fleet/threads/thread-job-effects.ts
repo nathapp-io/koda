@@ -13,6 +13,7 @@ import { allocateThreadSeq } from './domain/chat-thread.domain';
 import { APPROVAL_DELIVERY_DETAIL_MAX, readPendingApprovals, setApprovalDelivery } from './domain/pending-approvals';
 import { readApprovalDecision } from './thread-decision';
 import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from './thread-waiting-check.event';
+import { ThreadUndeliveredHooks } from './thread-undelivered-hooks';
 
 /** Job ends that mean the runner died or failed; the session snapshot shows them as `failed`, the rest as `closed`. */
 const FAILED_END_STATES: readonly string[] = [FleetJobState.CRASHED, FleetJobState.FAILED];
@@ -45,6 +46,7 @@ export class ThreadJobEffects {
     private readonly prisma: PrismaService<PrismaClient>,
     @Inject(TRANSACTION_MANAGER) private readonly txManager?: ITransactionManager,
     private readonly emitter?: EventEmitter2,
+    private readonly undelivered?: ThreadUndeliveredHooks,
   ) {}
 
   /**
@@ -102,6 +104,7 @@ export class ThreadJobEffects {
     const failed = result === 'rejected' && lead ? [lead.id, ...joined.map(({ id }) => id)] : [];
     if (failed.length) {
       await db.chatMessage.updateMany({ where: { id: { in: failed } }, data: { status: 'errored', errorReason: detail.slice(0, ERROR_REASON_MAX) } });
+      if (lead) await this.undelivered?.run(lead.threadId, failed);
     }
     await this.replaceCommandPayload(command.id, { messageId });
     return lead ? [...this.messagesChanged(lead.threadId, failed), ...(failed.length ? this.threadChanged(lead.threadId) : [])] : [];
@@ -169,6 +172,7 @@ export class ThreadJobEffects {
     const open = { threadId, status: { in: ['pending', 'streaming'] } };
     const errored = await this.prisma.client.chatMessage.findMany({ where: open, select: { id: true } });
     await this.prisma.client.chatMessage.updateMany({ where: open, data: { status: 'errored', errorReason: job.state.toLowerCase() } });
+    await this.undelivered?.run(threadId, errored.map(({ id }) => id));
     // A message already `waiting` is the queued batch the next turn starts with: it stays untouched.
     const steering = await this.prisma.client.chatMessage.findMany({ where: { threadId, status: 'steering' }, select: { id: true } });
     await this.prisma.client.chatMessage.updateMany({ where: { threadId, status: 'steering' }, data: { status: 'waiting' } });

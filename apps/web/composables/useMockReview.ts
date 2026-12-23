@@ -1,0 +1,217 @@
+/**
+ * The viewer's review state: comment mode, the composer, the reply and edit drafts, the pins, and the send.
+ *
+ * Drafts live here, not in the components, so a reload of the comments or a move of a comment between groups never
+ * loses what someone is typing.
+ */
+import { computed, nextTick, ref, watch, type Ref } from 'vue'
+import type { MockComments, WriteResult } from '~/composables/useMockComments'
+import { isOpen, unsentOf } from '~/lib/mock-comment-view'
+import type { MockAnchor } from '~/lib/mock-comment-types'
+import { pinsFor } from '~/lib/mock-frame-protocol'
+
+export interface MockComposerDraft {
+  /**
+   * The version an anchored comment is on: the one its element was picked on. A comment on the whole mock is saved
+   * on the version shown when it is posted.
+   */
+  version: number
+  anchor: MockAnchor | null
+  body: string
+}
+
+export type CommentTab = 'open' | 'resolved'
+type Drafts = Readonly<Record<string, string>>
+
+/** The write key of the new comment; every other write is keyed by its comment's id. */
+const COMPOSER = 'composer'
+/** A `pin` message can be forged by the mock, so only this often is one acted on. */
+const PIN_GAP_MS = 500
+
+const withDraft = (drafts: Drafts, id: string, value: string | null): Drafts => {
+  const { [id]: _previous, ...rest } = drafts
+  return value === null ? rest : { ...rest, [id]: value }
+}
+
+export function useMockReview(
+  slug: string,
+  mockId: string,
+  store: MockComments,
+  version: Ref<number | null>,
+) {
+  const { t } = useI18n()
+  const { confirm } = useConfirm()
+
+  const commenting = ref(false)
+  const composer = ref<MockComposerDraft | null>(null)
+  const replyDrafts = ref<Drafts>({})
+  const editDrafts = ref<Drafts>({})
+  const tab = ref<CommentTab>('open')
+  const sheetOpen = ref(false)
+  const hotId = ref<string | null>(null)
+  const missingIds = ref<ReadonlySet<string>>(new Set())
+  const pendingIds = ref<ReadonlySet<string>>(new Set())
+  const sending = ref(false)
+  /** The request the last held send waits on, for the inbox link. Whether anything waits comes from the comments. */
+  const heldRequestId = ref<string | null>(null)
+  let pinHandledAt = -PIN_GAP_MS
+  const error = ref<string | null>(null)
+  const notice = ref<string | null>(null)
+
+  const pinned = computed(() => pinsFor(store.comments.value, hotId.value))
+  const openCount = computed(() => store.comments.value.filter(isOpen).length)
+  const unsent = computed(() => unsentOf(store.comments.value))
+  const pendingUnsent = computed(() => unsent.value.filter(entry => entry.pendingSend))
+  const waiting = computed(() => pendingUnsent.value.length > 0)
+  const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
+  const saving = computed(() => pendingIds.value.has(COMPOSER))
+  const busy = computed(() => sending.value || pendingIds.value.size > 0)
+
+  watch(waiting, (value) => {
+    if (!value) heldRequestId.value = null
+  })
+
+  // The frame reports on the document it shows: another version starts with nothing reported.
+  watch(version, () => {
+    missingIds.value = new Set()
+    hotId.value = null
+    commenting.value = false
+  })
+
+  const openComposer = (anchor: MockAnchor | null): void => {
+    if (version.value === null) return
+    composer.value = { version: version.value, anchor, body: composer.value?.body ?? '' }
+    commenting.value = false
+    sheetOpen.value = true
+  }
+
+  const toggleCommenting = (): void => {
+    // A pick during a save would start a second draft holding the text being posted.
+    if (saving.value) return
+    commenting.value = !commenting.value
+    if (commenting.value) sheetOpen.value = false
+  }
+
+  /** A draft being saved is kept until the server has answered. */
+  const cancel = (): void => {
+    if (!saving.value) composer.value = null
+    commenting.value = false
+  }
+
+  /** Escape during a re-pick only leaves comment mode: the composer and its text stay, in sight on a phone too. */
+  const escape = (): void => {
+    if (!commenting.value) {
+      cancel()
+      return
+    }
+    commenting.value = false
+    if (composer.value) sheetOpen.value = true
+  }
+
+  /** A pick opens the composer only; the person still has to press Comment. */
+  const onPick = (anchor: MockAnchor): void => {
+    if (commenting.value && !saving.value) openComposer(anchor)
+  }
+
+  const onPlaced = (missing: number[]): void => {
+    missingIds.value = new Set([...pinned.value.numberOf].filter(([, n]) => missing.includes(n)).map(([id]) => id))
+  }
+
+  const onPin = async (n: number): Promise<void> => {
+    const id = [...pinned.value.numberOf].find(([, number]) => number === n)?.[0]
+    if (!id || Date.now() - pinHandledAt < PIN_GAP_MS) return
+    pinHandledAt = Date.now()
+    hotId.value = id
+    tab.value = 'open'
+    // A closed phone sheet stays closed: scrolling inside it then does nothing.
+    await nextTick()
+    if (typeof document !== 'undefined') {
+      document.getElementById(`mock-comment-${id}`)?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }
+
+  /** One write at a time per comment, whose buttons are disabled meanwhile; a refusal keeps the draft. */
+  const run = async (
+    key: string,
+    call: () => Promise<WriteResult>,
+    done: () => void = () => undefined,
+  ): Promise<void> => {
+    if (pendingIds.value.has(key)) return
+    pendingIds.value = new Set([...pendingIds.value, key])
+    error.value = null
+    try {
+      const result = await call()
+      if (result.ok) done()
+      else error.value = result.error
+    } finally {
+      pendingIds.value = new Set([...pendingIds.value].filter(entry => entry !== key))
+    }
+  }
+
+  const save = (): Promise<void> => {
+    const draft = composer.value
+    const body = draft?.body.trim()
+    const shown = version.value
+    if (!draft || !body || shown === null) return Promise.resolve()
+    const on = draft.anchor ? draft.version : shown
+    commenting.value = false
+    return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), () => {
+      composer.value = null
+    })
+  }
+
+  const setComposerBody = (body: string): void => {
+    if (composer.value) composer.value = { ...composer.value, body }
+  }
+  const setReplyDraft = (id: string, value: string | null): void => {
+    replyDrafts.value = withDraft(replyDrafts.value, id, value)
+  }
+  const setEditDraft = (id: string, value: string | null): void => {
+    editDrafts.value = withDraft(editDrafts.value, id, value)
+  }
+
+  const submitReply = (id: string): Promise<void> => {
+    const body = replyDrafts.value[id]?.trim()
+    return body ? run(id, () => store.reply(id, body), () => setReplyDraft(id, null)) : Promise.resolve()
+  }
+  const submitEdit = (id: string): Promise<void> => {
+    const body = editDrafts.value[id]?.trim()
+    return body ? run(id, () => store.edit(id, body), () => setEditDraft(id, null)) : Promise.resolve()
+  }
+  const resolve = (id: string, resolved: boolean): Promise<void> => run(id, () => store.setResolved(id, resolved))
+  const remove = async (id: string): Promise<void> => {
+    const confirmed = await confirm({
+      title: t('fleet.mocks.comments.deleteTitle'),
+      body: t('fleet.mocks.comments.deleteBody'),
+      confirmLabel: t('fleet.mocks.comments.delete'),
+      destructive: true,
+    })
+    if (confirmed) await run(id, () => store.remove(id))
+  }
+
+  const send = async (): Promise<void> => {
+    if (busy.value) return
+    sending.value = true
+    error.value = null
+    notice.value = null
+    try {
+      const outcome = await store.send()
+      heldRequestId.value = outcome.kind === 'held' ? outcome.requestId : null
+      if (outcome.kind === 'refused') error.value = outcome.error
+      else if (outcome.kind === 'sent') {
+        notice.value = t(outcome.n === 1 ? 'fleet.mocks.send.sentOne' : 'fleet.mocks.send.sentMany', { n: outcome.n })
+      } else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
+    } finally {
+      sending.value = false
+    }
+  }
+
+  return {
+    commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
+    pendingIds, saving, busy, pinned, openCount, unsent, waiting, allPending, heldRequestId,
+    openComposer, toggleCommenting, cancel, escape, onPick, onPlaced, onPin, save, setComposerBody,
+    setReplyDraft, setEditDraft, submitReply, submitEdit, resolve, remove, send,
+  }
+}
+
+export type MockReview = ReturnType<typeof useMockReview>

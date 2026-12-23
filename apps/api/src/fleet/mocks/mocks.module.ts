@@ -1,21 +1,42 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
+import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { LiveModule } from '../../live/live.module';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { ArtifactStoreModule } from '../artifacts/artifact-store.module';
+import { ThreadMessageCreatedHooksModule } from '../threads/thread-message-created-hooks';
 import { ThreadStoreModule } from '../threads/thread-store.module';
+import { ThreadUndeliveredHooksModule } from '../threads/thread-undelivered-hooks';
+import { MockCommentDeliveredHook } from './mock-comment-delivered.hook';
+import { MOCK_COMMENT_REPOSITORY } from './mock-comment.repository';
+import { MockCommentSendService } from './mock-comment-send.service';
+import { MockCommentUnsendHook } from './mock-comment-unsend.hook';
+import { MockCommentsController } from './mock-comments.controller';
+import { MockCommentsService } from './mock-comments.service';
 import { MockContentController } from './mock-content.controller';
 import { MockReadService } from './mock-read.service';
 import { MOCK_REPOSITORY } from './mock.repository';
 import { MocksController } from './mocks.controller';
 import { MocksService } from './mocks.service';
+import { PrismaMockCommentRepository } from './prisma-mock-comment.repository';
 import { PrismaMockRepository } from './prisma-mock.repository';
 
 /** Versioned HTML mocks. The agent tools and HTTP routes consume `MocksService`; the routes go through `MockReadService`. */
 @Module({
-  imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule],
-  controllers: [MocksController, MockContentController],
-  providers: [PrismaMockRepository, { provide: MOCK_REPOSITORY, useExisting: PrismaMockRepository }, MocksService, MockReadService],
-  exports: [MocksService],
+  imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule, ApprovalEngineModule, ThreadUndeliveredHooksModule, ThreadMessageCreatedHooksModule],
+  controllers: [MocksController, MockContentController, MockCommentsController],
+  providers: [
+    PrismaMockRepository,
+    { provide: MOCK_REPOSITORY, useExisting: PrismaMockRepository },
+    PrismaMockCommentRepository,
+    { provide: MOCK_COMMENT_REPOSITORY, useExisting: PrismaMockCommentRepository },
+    MocksService,
+    MockReadService,
+    MockCommentsService,
+    MockCommentSendService,
+    MockCommentUnsendHook,
+    MockCommentDeliveredHook,
+  ],
+  exports: [MocksService, MockCommentsService],
 })
 export class MocksModule {}

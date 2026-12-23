@@ -70,6 +70,7 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
+  // mock-comments declared `mock.comment` on the comment routes, so it left this list.
   // thread-spec-panel-flow US-008 declared `fleet.flow.start` on the `koda_start_flow` write tool, so it
   // left this list.
   // thread-mcp US-007 declared `project.mcp.connect` on the OAuth Connect route, so it left this list.
@@ -175,6 +176,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // mocks-core: reading a thread's mocks and writing a new one or a new version.
   'mock.read': 'project',
   'mock.create': 'project',
+  // mock-comments: commenting on a mock, replying and resolving.
+  'mock.comment': 'project',
   // C10 US-003: the GLOBAL provider key writes. Their surface arrives in two steps — the create route
   // ships now, the update and delete routes with US-004 — which is why the two later keys are also
   // listed in `PENDING_SURFACE_KEYS` until those routes declare them.
@@ -569,6 +572,8 @@ export const NON_APPROVABLE_KEYS: ReadonlySet<string> = new Set([
   'thread.workspace.image.upload',
   // mocks-core: a mock write stores a preview file and is not approval-gated.
   'mock.create',
+  // mock-comments: a comment is discussion on a preview and is not approval-gated.
+  'mock.comment',
 ]);
 
 /** Keys whose decision needs the decider's input, so nobody-asked (`none`) cannot run them. */

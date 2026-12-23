@@ -6,6 +6,7 @@ import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-pr
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { AnswerQuestionDto, ChatMessageListDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, UpdateThreadDto } from './dto/thread.dto';
+import { assertClientMessageIdNotReserved } from './reserved-client-message-ids';
 import { CreateWorkspaceThreadDto, WorkspaceThreadDetailDto, WorkspaceThreadDto, UnifiedThreadListDto, WorkspaceHomeDto, WorkspaceThreadListDto } from './dto/workspace-thread.dto';
 import { WorkspaceThreadsService } from './workspace-threads.service';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
@@ -146,6 +147,7 @@ export class WorkspaceThreadsController {
   @ApiResponse({ status: 409, description: 'threads.backendUnavailable (or the hosting-capability or mode cause) when no enabled thread-capable runner serves the thread any more, before anything is written' })
   @ApprovalGated()
   async send(@Param('id') id: string, @Body() dto: SendMessageDto, @Principal() principal: UserPrincipal | AgentPrincipal, @Res({ passthrough: true }) response: { status: (code: number) => unknown }) {
+    assertClientMessageIdNotReserved(dto.clientMessageId);
     const outcome = await this.routeGate.run<{ message: Awaited<ReturnType<WorkspaceThreadsService['sendMessage']>>['message']; jobId: string | null; deduplicated: boolean }>({
       key: 'thread.workspace.message.send', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.message, projectId: null,
       input: { id, message: dto },

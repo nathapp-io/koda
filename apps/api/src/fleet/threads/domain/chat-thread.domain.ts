@@ -400,6 +400,8 @@ export interface ChatThreadRepository {
   pendingActions(scope: ThreadScope, threadId: string): Promise<ChatThreadPendingAction[]>;
   sendRefusalOf(projectId: string, thread: ChatThreadRecord): Promise<ThreadSendRefusal | null>;
   messages(threadId: string, afterSeq: number, limit: number): Promise<ChatMessageRecord[]>;
+  /** The status of one message, or null when there is no such message. */
+  messageStatus(messageId: string): Promise<string | null>;
   /**
    * #436: `assertServed`, when given, judges the stored thread (backend, kind, mode) before a send that would queue a
    * new turn writes anything, and only after the duplicate check, so a retry of an accepted message still answers the

@@ -161,10 +161,10 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
   return { client, messages, thread, worktree };
 }
 
-function repoWith(client: unknown, audit = { record: vi.fn().mockResolvedValue(undefined) }, emitter = new EventEmitter2(), committed = () => {}, projectMcp: unknown = { replacePendingTools: vi.fn(async () => undefined) }): PrismaThreadIngestRepository {
+function repoWith(client: unknown, audit = { record: vi.fn().mockResolvedValue(undefined) }, emitter = new EventEmitter2(), committed = () => {}, projectMcp: unknown = { replacePendingTools: vi.fn(async () => undefined) }, undelivered?: unknown): PrismaThreadIngestRepository {
   const prisma = { client } as never;
   const txManager = { run: async (fn: () => Promise<unknown>) => { const result = await fn(); committed(); return result; } } as never;
-  return new PrismaThreadIngestRepository(prisma, txManager, { signal: vi.fn() } as never, audit as never, projectMcp as never, emitter);
+  return new PrismaThreadIngestRepository(prisma, txManager, { signal: vi.fn() } as never, audit as never, projectMcp as never, emitter, undelivered as never);
 }
 
 function batch(lines: ThreadLine[], overrides: Partial<ThreadIngestBatch> = {}): ThreadIngestBatch {
@@ -610,6 +610,21 @@ describe('PrismaThreadIngestRepository.fold tools and approvals (US-004)', () =>
     const { client, thread } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([{ type: 'session_failed', reason: 'model_unknown' }]));
     expect(thread.session).toMatchObject({ jobId: 'J', state: 'failed', reason: 'model_unknown', resumed: false, contextReset: false });
+  });
+
+  it('session_failed reports the messages it errored as undelivered', async () => {
+    const { client } = fakeClient({
+      nextSeq: 1,
+      messages: [
+        { id: 'm1', threadId: 'T', seq: 1, jobId: null, turnId: null, role: 'user', content: 'hi', status: 'pending', errorReason: null, streamRound: null, streamRoundStart: null },
+      ],
+    });
+    const undelivered = { run: vi.fn(async () => undefined) };
+
+    await repoWith(client, undefined, undefined, undefined, undefined, undelivered)
+      .fold(batch([{ type: 'session_failed', reason: 'model_unknown' }]));
+
+    expect(undelivered.run).toHaveBeenCalledExactlyOnceWith('T', ['m1']);
   });
 
   it('US-004 AC14: session_failed errors the pending and streaming messages and keeps their content', async () => {

@@ -100,6 +100,8 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       'thread.image.upload',
       // mocks-core: a mock row has no owner to compare when it is created. `mock.read` comes with `*.read`.
       'mock.create',
+      // mock-comments: comments are not ownable keys either, so `thread.*.own` cannot reach this one.
+      'mock.comment',
       'kb.document.add',
       'kb.document.delete.own',
       'kb.search',

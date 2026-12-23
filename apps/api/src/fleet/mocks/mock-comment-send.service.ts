@@ -1,0 +1,142 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { KeyedAsyncLock } from '@nathapp/nestjs-common';
+import { ApprovalPending } from '../../approvals/route/approval-pending';
+import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { ThreadEventBus } from '../../live/thread-event-bus';
+import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import { MOCK_SEND_ID_PREFIX } from '../threads/reserved-client-message-ids';
+import { sendThreadMessage } from '../threads/send-thread-message';
+import { UNDELIVERED_MESSAGE_STATUSES } from '../threads/thread-undelivered-hooks';
+import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
+import { MockCommentsService, type UnsentCommentView } from './mock-comments.service';
+import { MockReadService } from './mock-read.service';
+import { MockException } from './mock.exception';
+
+/** Messages tried for one call, each but the first replacing one that was discarded or errored. */
+const SEND_ATTEMPTS = 10;
+/** The name of a user or agent that no longer exists. */
+const UNKNOWN_NAME = 'Unknown';
+
+type SendingProject = { id: string; slug: string };
+type SendResult = { sent: number; messageId: string };
+type ComposedComment = Pick<UnsentCommentView, 'id' | 'sendSeq'>;
+
+/**
+ * Hands a mock's open comments to the thread's agent: one message, sent as the caller through the same gate and
+ * command as their own message. Comments are marked sent only once that message is accepted, and never for a
+ * message that was discarded or errored. One that dies later gives its comments back (`MockCommentUnsendHook`). A
+ * held send is recorded on its comments, which are marked when its message is created (`MockCommentDeliveredHook`).
+ *
+ * No `Mock` row lock is held across the send: the thread send commits its own transaction and then wakes the runner
+ * and places the job, which an outer transaction would run before the commit. Instead sends of one mock run one at a
+ * time in this process (the API is a single instance), and `clientMessageId` is derived from the message text and
+ * each comment's `sendSeq`, so a repeat of the same send is one message however it arrives, and changed text, or a
+ * comment that has returned to unsent since, makes a new one.
+ */
+@Injectable()
+export class MockCommentSendService {
+  private readonly sends = new KeyedAsyncLock();
+
+  constructor(
+    private readonly reads: MockReadService,
+    private readonly comments: MockCommentsService,
+    private readonly routeGate: ApprovalRouteGate,
+    @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
+    private readonly threadEvents: ThreadEventBus,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'threadGate' | 'messageStatus'>,
+  ) {}
+
+  send(project: SendingProject, mockId: string): Promise<SendResult> {
+    return this.sends.run(mockId, () => this.sendUnsent(project, mockId));
+  }
+
+  private async sendUnsent(project: SendingProject, mockId: string): Promise<SendResult> {
+    const mock = await this.reads.get(project.id, mockId);
+    if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
+    if (mock.threadArchived) throw new ConflictAppException({}, 'threads.archived');
+    const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax);
+    if (open.length === 0) throw new MockException(409, 'mocks.nothingToSend');
+
+    const text = composeSendText(mock, await this.authored(open));
+    const ids = open.map((comment) => comment.id);
+    const messageId = await this.deliver(project, mock, open, text);
+    const sent = await this.markSent(project.id, mock, ids, messageId);
+    if (sent > 0) {
+      this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
+    }
+    return { sent, messageId };
+  }
+
+  /**
+   * The thread deduplicates on `clientMessageId` whatever became of the message, so a discarded or errored one
+   * comes back as it is. It will never reach the agent: the text is sent again under an id that names it.
+   */
+  private async deliver(
+    project: SendingProject,
+    mock: { id: string; threadId: string },
+    comments: readonly ComposedComment[],
+    text: string,
+  ): Promise<string> {
+    let deadId: string | undefined;
+    for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
+      const clientMessageId = clientMessageIdOf(mock.id, text, comments, deadId);
+      const { message } = await sendThreadMessage(this.routeGate, project, mock.threadId, { text, clientMessageId })
+        .catch(async (error: unknown) => {
+          if (error instanceof ApprovalPending) {
+            await this.comments.markPending(comments.map(({ id }) => id), clientMessageId);
+          }
+          throw error;
+        });
+      if (!UNDELIVERED_MESSAGE_STATUSES.includes(message.status)) return message.id;
+      deadId = message.id;
+    }
+    throw new MockException(409, 'mocks.sendDiscarded');
+  }
+
+  private async authored(comments: readonly UnsentCommentView[]) {
+    const names = await this.comments.principalNames(comments.map(({ author }) => author.id));
+    return comments.map(({ id, version, anchor, body, author, replies }) => ({
+      id, version, anchor, body,
+      author: names.get(author.id) ?? UNKNOWN_NAME,
+      authorRef: `${author.type.toLowerCase()}:${author.id}`,
+      // The view holds the replies that are not deleted.
+      replies: replies.length,
+    }));
+  }
+
+  /**
+   * The message can die between the send and here: the send's own waiting check may already have refused it. Its
+   * status is read again under the thread row lock, which whatever discards or errors it takes too.
+   *
+   * The audit entry holds ids and a count only: a body never reaches the audit log. Nothing marked, no entry.
+   */
+  private markSent(
+    projectId: string,
+    mock: { id: string; threadId: string },
+    ids: string[],
+    messageId: string,
+  ): Promise<number> {
+    return this.audit.audited(
+      async () => {
+        await this.threads.threadGate(mock.threadId, { lock: true });
+        const status = await this.threads.messageStatus(messageId);
+        if (status !== null && UNDELIVERED_MESSAGE_STATUSES.includes(status)) return 0;
+        return this.comments.markSent(ids, messageId, new Date());
+      },
+      (marked) => (marked === 0 ? [] : {
+        key: 'mock.comment', resourceType: 'mock', resourceId: mock.id, projectId,
+        summary: `sent ${marked} comments on mock ${mock.id} as message ${messageId}`,
+      }),
+    );
+  }
+}
+
+function clientMessageIdOf(mockId: string, text: string, comments: readonly ComposedComment[], deadId?: string): string {
+  const seqs = comments.map(({ id, sendSeq }) => `${id}:${sendSeq}`).sort().join(',');
+  const parts = [mockId, text, seqs, ...(deadId === undefined ? [] : [deadId])];
+  const digest = createHash('sha256').update(parts.join('\n')).digest('hex');
+  return `${MOCK_SEND_ID_PREFIX}${digest.slice(0, 32)}`;
+}

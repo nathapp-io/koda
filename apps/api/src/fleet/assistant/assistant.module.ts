@@ -43,6 +43,7 @@ import { FleetWriteTools } from './tools/fleet-write-tools';
 import { FleetFlowWriteTools } from './tools/fleet-flow-write-tools';
 import { KnowledgeTools } from './tools/knowledge-tools';
 import { MemoryWriteTools } from './tools/memory-write-tools';
+import { MockCommentTools } from './tools/mock-comment-tools';
 import { MockTools } from './tools/mock-tools';
 import { TicketTools } from './tools/ticket-tools';
 import { TicketWriteTools } from './tools/ticket-write-tools';
@@ -76,7 +77,7 @@ import { WorkspaceTools } from './tools/workspace-tools';
     FlowsModule,
     // The flow bundle card names each pinned repository as `owner/name` through the repos service.
     FleetReposModule,
-    // mocks-core: the four mock tools publish, edit and read through MocksService.
+    // mocks-core: the mock tools publish, edit and read through MocksService; the comment tools use MockCommentsService.
     MocksModule,
   ],
   controllers: [RunnerToolController, McpController],
@@ -116,6 +117,7 @@ import { WorkspaceTools } from './tools/workspace-tools';
     MemoryWriteTools,
     // mocks-core: the mock tools. They write at once, with no approval, and register on init.
     MockTools,
+    MockCommentTools,
     AssistantToolCommands,
   ],
   exports: [AssistantToolRegistry, AssistantToolExecutor],

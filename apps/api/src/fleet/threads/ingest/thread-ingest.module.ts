@@ -8,6 +8,7 @@ import { LogAppendHooks } from '../../logs/log-append-hooks';
 import { THREAD_STREAM } from '../../common/thread-jobs';
 import { ProjectMcpModule } from '../../../projects/mcp/project-mcp.module';
 import { ThreadIngestor } from './thread-ingestor';
+import { ThreadUndeliveredHooksModule } from '../thread-undelivered-hooks';
 import { ThreadIngestBootstrap } from './thread-ingest.bootstrap';
 import { THREAD_INGEST_REPOSITORY, THREAD_UNFOLDED_STREAM_SOURCE } from './domain/thread-ingest.domain';
 import { PrismaThreadIngestRepository } from './prisma-thread-ingest.repository';
@@ -23,7 +24,7 @@ export class ThreadIngestHook implements OnModuleInit {
 }
 
 @Module({
-  imports: [LogsModule, BudgetsModule, LiveModule, PrismaModule, ProjectMcpModule],
+  imports: [LogsModule, BudgetsModule, LiveModule, PrismaModule, ProjectMcpModule, ThreadUndeliveredHooksModule],
   providers: [
     PrismaThreadIngestRepository,
     { provide: THREAD_INGEST_REPOSITORY, useExisting: PrismaThreadIngestRepository },

@@ -45,6 +45,27 @@ Found while reading the tool executor for the `mocks-core` plan; both are Claude
   in an approval request and stop every revision for a click, which would also rule out live edit. The mock
   tools are offered to threads only, never through the MCP catalog.
 
+### Build amendments (mock-comments, 2026-12-24)
+
+Changed while building feature 2; all are Claude's calls. Sections 5.1, 5.2 and 5.5 below are updated to match.
+
+- **Comment bodies are plain text, not Markdown.** A Markdown body can hold text the viewer does not show
+  (HTML comments, link definitions, titles) while the agent reads the raw body. The person who presses Send
+  must see exactly what the agent will read, so the viewer shows the body as written. Invisible and
+  direction-control characters are removed when a comment is saved.
+- **Two comment tools, not three.** The agent protocol allows 32 tools and REPO and PROJECT threads already
+  offered 26. Resolving is folded into the reply tool. The thread now offers exactly 32; a later feature that
+  needs an agent tool has to merge or retire one.
+- **A sent comment can go back to unsent.** It does when its text is edited, when a person replies to it
+  while it is open, when a person reopens it, or when the message that carried it was discarded or failed.
+  An agent's reply or resolve never does this. Section 5.5 has the rules.
+- **A send can wait for approval.** When the sender's message needs approval, the comments show as waiting
+  and become sent when the message is delivered.
+- **The assistant is its own author type.** `authorType` and `resolvedByType` can be `ASSISTANT`, the thread's
+  assistant acting for a person; the id is that person's. A thread tool call runs with the requester's
+  identity, so without it the assistant's reply would be shown as the person's and would return the comment to
+  unsent.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals
@@ -175,11 +196,13 @@ A second choice, Claude's call: **how the agent hands the HTML over.**
 | `id`, `mockId` | |
 | `versionId` | the version it was written on |
 | `parentId` | nullable; a reply points at a top-level comment (one level of replies) |
-| `authorType`, `authorId` | USER or AGENT |
-| `body` | 1..4000 chars, plain text with the thread's Markdown rendering |
+| `authorType`, `authorId` | USER, AGENT or ASSISTANT (the thread's assistant acting for a person; the id is that person's) |
+| `body` | 1..4000 chars, plain text, shown as written (no Markdown); invisible and direction-control characters are removed on save |
 | `anchor` | Json, nullable (a comment about the whole mock has none); section 5.5 |
 | `resolvedAt`, `resolvedByType`, `resolvedById` | top-level comments only |
-| `sentAt`, `sentMessageId` | set when "Send to agent" carried it into the thread |
+| `sentAt`, `sentMessageId` | set when "Send to agent" carried it into the thread; cleared when the comment returns to unsent (5.5) |
+| `pendingSendId` | set while the send that carries it waits for approval |
+| `sendSeq` | counts returns to unsent; part of the send's idempotency key, so unchanged text can be delivered again |
 | `createdAt`, `editedAt`, `deletedAt` | soft delete keeps the reply chain readable |
 
 Limits: 512 KiB per version (UTF-8 bytes); 50 versions kept per mock, oldest pruned first, the approved
@@ -195,9 +218,8 @@ Server-side `koda_*` tools, added to the descriptor set and offered in every thr
 | `koda_edit_mock` | `{ mockId, edits: [{ oldText, newText }], note? }`. The next version, made by replacing text in the latest one. Each `oldText` must occur exactly once; if any edit does not apply, nothing is stored and the answer says which. Answers as `koda_publish_mock`. |
 | `koda_list_mocks` | The thread's mocks: id, title, latest and approved version, open comment count. |
 | `koda_get_mock` | `{ mockId, version? }`: the HTML of one version, fenced as data, so a later session can revise it. |
-| `koda_list_mock_comments` | `{ mockId, open? }`: comments with id, version, author, anchor (the element name and its text), body, replies, resolved state. Fenced as data. |
-| `koda_reply_mock_comment` | `{ commentId, body }`. |
-| `koda_resolve_mock_comment` | `{ commentId }`. |
+| `koda_list_mock_comments` | `{ mockId, open?, page?, commentId? }`: comments with id, version, author, anchor (the element name and its text), body, replies, resolved state. `commentId` reads one comment with all its replies. Fenced as data. |
+| `koda_reply_mock_comment` | `{ commentId, body?, resolve? }`: reply, resolve, or both in one call. |
 
 `koda_edit_mock` exists because a revision is usually small. Without it every change makes the model write
 the whole file again, which is slow, costs the full output each time and lets untouched parts drift. Live
@@ -315,6 +337,22 @@ does not.
 **Send to agent.** Posts one ordinary message into the mock's thread, sent by the person who pressed it,
 through the existing send path and its permission: a short line plus the mock id, and the list of open unsent
 comment ids with their anchors and bodies. It marks those comments sent. The agent's reply is a normal turn.
+
+Each entry in the message is one line, `<n>. [<id>] v<version>, <label>, by "<author>" (<authorRef>): <body>`,
+with later body lines indented. Replies are not copied in: an entry with replies ends with a line that gives
+the count and says to read them with `koda_list_mock_comments` and the comment id. The whole message stays
+under 30,000 bytes. Quote-like characters in names and labels are replaced, so a name or an element's text
+cannot imitate the start of another entry.
+
+A sent comment returns to unsent, and so is carried by the next Send, when:
+- its text is edited;
+- a person replies to it while it is open;
+- a person reopens it after it was resolved;
+- the message that carried it was discarded or failed before the agent read it.
+
+An agent's reply or resolve does not return a comment to unsent, so the two sides cannot bounce a comment
+between them: every new message needs a person to press Send. When the sender's message needs approval, the
+comments show as waiting until it is delivered.
 Agents that hold the keys can also read comments at any time with `koda_list_mock_comments`, without a send.
 
 ### 5.6 Approval

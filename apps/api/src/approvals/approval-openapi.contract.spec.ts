@@ -171,6 +171,8 @@ const gatedOperations = [
   ['post', '/api/projects/{slug}/threads/{id}/messages'],
   // thread-steer US-005: discarding a waiting message is a gated write under the send key.
   ['post', '/api/projects/{slug}/threads/{id}/messages/{messageId}/discard'],
+  // mock-comments: sending a mock's comments posts a thread message, gated as that route is.
+  ['post', '/api/projects/{slug}/mocks/{mockId}/comments/send'],
   ['post', '/api/threads'],
   ['patch', '/api/threads/{id}'],
   ['post', '/api/threads/{id}/messages'],
@@ -229,7 +231,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 171 gated operations', () => {
+describe('OpenAPI contract for 172 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -336,9 +338,9 @@ describe('OpenAPI contract for 171 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 171 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 172 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(171);
+    expect(expected).toHaveLength(172);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

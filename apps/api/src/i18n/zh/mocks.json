@@ -6,5 +6,12 @@
   "notThisThread": { "409": "该原型属于另一个线程" },
   "archived": { "409": "原型已归档" },
   "tooMany": { "409": "该线程的有效原型过多" },
+  "commentNotFound": { "404": "未找到评论" },
+  "commentInvalid": { "400": "评论无效：{field}" },
+  "commentNotYours": { "403": "只有作者可以修改此评论" },
+  "commentTooMany": { "409": "该原型的评论过多" },
+  "commentVersion": { "400": "该原型没有这个版本" },
+  "nothingToSend": { "409": "此原型没有可发送的未处理评论" },
+  "sendDiscarded": { "409": "这些评论之前的发送已被丢弃。请编辑或添加评论后再发送。" },
   "input": { "-2": "原型请求无效：{reason}", "400": "原型请求无效：{reason}" }
 }

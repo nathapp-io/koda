@@ -17,6 +17,8 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { ThreadsService } from './threads.service';
+import { assertClientMessageIdNotReserved } from './reserved-client-message-ids';
+import { sendThreadMessage } from './send-thread-message';
 import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
 import { DiscardThreadDto } from './dto/discard-thread.dto';
@@ -372,12 +374,8 @@ export class ThreadsController {
     @Principal() principal: KodaPrincipal,
     @Res({ passthrough: true }) response: { status: (code: number) => unknown },
   ) {
-    const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['sendMessage']>>>({
-      key: 'thread.message.send', variant: THREAD_ROUTE_VARIANTS.message, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, message: dto },
-    });
-    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
-    const result = outcome.result;
+    assertClientMessageIdNotReserved(dto.clientMessageId);
+    const result = await sendThreadMessage(this.routeGate, ctx.project, id, dto);
     if (result.deduplicated) response.status(200);
     return JsonResponse.Ok({ message: result.message, jobId: result.jobId });
   }

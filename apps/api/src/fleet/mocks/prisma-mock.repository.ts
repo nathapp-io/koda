@@ -86,11 +86,10 @@ export class PrismaMockRepository implements MockRepository {
     return rows.map((row) => ({ ...toMock(row), versions: row.versions.map(toVersion) }));
   }
 
-  async findPrunable(mockId: string, keep: number): Promise<MockVersionRecord[]> {
+  async findUnexpired(mockId: string): Promise<MockVersionRecord[]> {
     const rows = await this.db.mockVersion.findMany({
       where: { mockId, expiredAt: null },
       orderBy: { version: 'desc' },
-      skip: keep,
     });
     return rows.map(toVersion);
   }

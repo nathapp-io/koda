@@ -116,12 +116,12 @@ export class MockTools implements OnModuleInit {
 }
 
 /** Only a thread call has a thread, a job and a call id; MCP has none of them. */
-function callRef({ projectId, threadId, jobId, toolCallId }: ToolContext): CallRef {
+export function callRef({ projectId, threadId, jobId, toolCallId }: ToolContext): CallRef {
   if (threadId === null || jobId === null || toolCallId === null) throw new ToolActionError('mock tools need a thread');
   return { threadId, projectId, jobId, toolCallId };
 }
 
-function actorOf({ actor }: ToolContext): Actor {
+export function actorOf({ actor }: ToolContext): Actor {
   return { type: isAgentPrincipal(actor) ? 'AGENT' : 'USER', id: actor.id };
 }
 

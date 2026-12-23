@@ -9,11 +9,16 @@ import { ScriptedRunner, type Lease } from './fixtures/scripted-runner';
  * the runner tool route (publish, then edit), the thread shows a card per version, and the viewer shows each version
  * in a locked frame. The frame's escape cases live in tests/browser/mock-frame-lockdown.spec.ts; here only the real
  * page's wiring is checked.
+ *
+ * mock comments: on version 2 a person picks an element in the frame and comments on it, the pin is drawn on it, the
+ * send puts the comment into the thread, and the scripted agent replies and resolves through the same tool route.
  */
 const SLUG = 'fleet-e2e';
 const suffix = Date.now().toString().slice(-6);
 const threadModel = `e2e-mock-${suffix}`;
 const MOCK_TITLE = 'Checkout';
+const COMMENT = 'Make the heading say what is being bought';
+const REPLY = 'The next version names the items';
 const HTML_V1 = '<!doctype html><html><body><h1 data-mock-id="heading">First draft</h1></body></html>';
 /** Version 3 tries to take its own frame to an outside address, and says so first. */
 const LEAVING = 'mock-leaving';
@@ -57,6 +62,18 @@ async function waitForTurn(token: string, threadId: string, text: string): Promi
   throw new Error(`No live THREAD job / user message for thread ${threadId} within 20 s`);
 }
 
+/**
+ * The frame cannot reach the app: its origin is opaque, and the address that answers the app's own page is refused
+ * from inside it.
+ */
+async function expectLockedFrame(page: Page): Promise<void> {
+  const frame = await mockFrame(page);
+  expect(await frame.evaluate(() => origin)).toBe('null');
+  // The same address answers the app's page, so the rejection below comes from the frame.
+  expect(await page.evaluate(() => fetch('/api/auth/me').then(() => 'answered', () => 'rejected'))).toBe('answered');
+  expect(await frame.evaluate(() => fetch('/api/auth/me').then(() => 'answered', () => 'rejected'))).toBe('rejected');
+}
+
 /** The document inside the viewer's iframe. */
 async function mockFrame(page: Page): Promise<Frame> {
   const element = await page.getByTestId('mock-frame').locator('iframe').elementHandle();
@@ -65,8 +82,8 @@ async function mockFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-test('thread mock: publish, edit, a card per version, every version in a locked frame', async ({ page }) => {
-  test.setTimeout(180_000);
+test('thread mock: publish, edit, a card per version, every version in a locked frame, comments', async ({ page }) => {
+  test.setTimeout(240_000);
   const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password);
   const runner = await ScriptedRunner.enroll(token, `e2e-mock-runner-${suffix}`, { threads: true, threadModel });
   await call<void>('PATCH', `/fleet/runners/${runner.id}`, token, { threadCapacity: 1 });
@@ -93,14 +110,21 @@ test('thread mock: publish, edit, a card per version, every version in a locked 
     { type: 'turn_start', turnId: 't1' },
   );
 
+  const endTurn = (turnId: string, output: string): Promise<void> => append({
+    type: 'turn_end', turnId, status: 'completed', output,
+    usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, costUsd: 0,
+  });
+
   /** One mock tool call as the agent makes it, with its two stream lines (the input already without the content). */
-  const useTool = async (name: string, callId: string, input: unknown, streamed: Record<string, unknown>): Promise<string> => {
+  const useTool = async (
+    name: string, callId: string, input: unknown, streamed: Record<string, unknown>, turnId = 't1',
+  ): Promise<string> => {
     // An ACP backend's transcript carries its own call id, not the one the tool route stored.
     const streamId = `agent-${callId}`;
-    await append({ type: 'tool_call', turnId: 't1', callId: streamId, name, input: streamed });
+    await append({ type: 'tool_call', turnId, callId: streamId, name, input: streamed });
     const result = await runner.callTool(lease, name, callId, input);
     expect(result.isError, result.content).toBe(false);
-    await append({ type: 'tool_result', turnId: 't1', callId: streamId, isError: false, preview: result.content.split('\n')[0] });
+    await append({ type: 'tool_result', turnId, callId: streamId, isError: false, preview: result.content.split('\n')[0] });
     return result.content;
   };
 
@@ -124,10 +148,7 @@ test('thread mock: publish, edit, a card per version, every version in a locked 
     { mockId, edits: leaving },
     { mockId, edits: leaving.length },
   );
-  await append({
-    type: 'turn_end', turnId: 't1', status: 'completed', output: 'Here is the mock',
-    usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, costUsd: 0,
-  });
+  await endTurn('t1', 'Here is the mock');
 
   // The thread shows one card per stored version, without a reload.
   await expect(page.getByTestId('thread-mock-card')).toHaveCount(3, { timeout: 20_000 });
@@ -145,11 +166,91 @@ test('thread mock: publish, edit, a card per version, every version in a locked 
   await expect(heading).toHaveText('First draft', { timeout: 20_000 });
 
   // The page wires the frame locked: an opaque origin, and the app's own API is out of reach from inside.
-  const frame = await mockFrame(page);
-  expect(await frame.evaluate(() => origin)).toBe('null');
-  // The same address answers the app's page, so the rejection below comes from the frame.
-  expect(await page.evaluate(() => fetch('/api/auth/me').then(() => 'answered', () => 'rejected'))).toBe('answered');
-  expect(await frame.evaluate(() => fetch('/api/auth/me').then(() => 'answered', () => 'rejected'))).toBe('rejected');
+  await expectLockedFrame(page);
+
+  // Comment on an element of version 2: pick it in the frame, then post what was typed.
+  await page.getByTestId('mock-version-select').selectOption('2');
+  await expect(heading).toHaveText('Second draft', { timeout: 20_000 });
+  const commentMode = page.getByRole('button', { name: 'Comment', exact: true });
+  await commentMode.click();
+  await expect(commentMode).toHaveAttribute('aria-pressed', 'true');
+  await heading.click();
+  const composer = page.getByTestId('mock-composer');
+  await composer.getByLabel('Comment on "heading: Second draft" in the mock').fill(COMMENT);
+  await composer.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(composer).toHaveCount(0);
+
+  const column = page.getByRole('complementary', { name: 'Comments' });
+  const item = column.getByRole('list', { name: 'Comments' }).getByRole('listitem');
+  await expect(column.getByRole('button', { name: 'Open (1)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText(COMMENT);
+  await expect(item.getByTestId('mock-comment-number')).toHaveText('1');
+
+  // The pin is drawn inside the frame, on the element that was picked.
+  const pin = page.getByTestId('mock-frame').frameLocator('iframe').getByRole('button', { name: '1', exact: true });
+  await expect(pin).toBeVisible();
+  await expect(async () => {
+    const [on, at] = await Promise.all([heading.boundingBox(), pin.boundingBox()]);
+    if (!on || !at) throw new Error('The heading or its pin has no box');
+    const centre = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    expect(centre.x).toBeGreaterThanOrEqual(on.x);
+    expect(centre.x).toBeLessThanOrEqual(on.x + on.width);
+    expect(centre.y).toBeGreaterThanOrEqual(on.y);
+    expect(centre.y).toBeLessThanOrEqual(on.y + on.height);
+  }).toPass({ timeout: 5_000 });
+  // Still locked with comment mode used and a pin drawn by koda's script.
+  await expectLockedFrame(page);
+
+  const stored = await call<Array<{ id: string; body: string; anchor: { mockElementId?: string } | null }>>(
+    'GET', `/projects/${SLUG}/mocks/${mockId}/comments`, token,
+  );
+  expect(stored.map((entry) => ({ body: entry.body, on: entry.anchor?.mockElementId })))
+    .toEqual([{ body: COMMENT, on: 'heading' }]);
+  const commentId = stored[0]?.id ?? '';
+
+  // Send it: the thread gets one message that carries the comment.
+  const sending = page.waitForResponse((response) =>
+    response.url().endsWith(`/mocks/${mockId}/comments/send`) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Send to agent (1)' }).click();
+  const sent = ((await (await sending).json()) as { data: { sent: number; messageId: string } }).data;
+  expect(sent.sent).toBe(1);
+  await page.getByRole('link', { name: 'Back to the thread' }).click();
+  await page.waitForURL(new RegExp(`/${SLUG}/threads/${threadId}$`));
+  const message = page.getByTestId('thread-message').getByText(/^1 comment from people on the mock/);
+  await expect(message).toContainText(COMMENT);
+
+  // Back on the mock the comment reads as sent, and nothing is left to send.
+  await page.getByRole('link', { name: `Mock: ${MOCK_TITLE}, v2` }).click();
+  await page.waitForURL(new RegExp(`/${SLUG}/mocks/${mockId}\\?v=2$`));
+  await expect(item.getByText('sent', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send to agent (0)' })).toBeDisabled();
+  await expect(pin).toBeVisible();
+
+  // The agent takes the message, answers the comment and resolves it through the tool route.
+  const command = await runner.takeCommand('THREAD_INPUT', jobId, { result: 'ok' });
+  expect(command.payload).toMatchObject({ messageId: sent.messageId });
+  expect(command.payload.text).toContain(COMMENT);
+  await append(
+    { type: 'input_consumed', messageId: sent.messageId },
+    { type: 'turn_start', turnId: 't2' },
+  );
+  await useTool(
+    'koda_reply_mock_comment', `reply-${suffix}`,
+    { commentId, body: REPLY, resolve: true },
+    { commentId, resolve: true },
+    't2',
+  );
+  await endTurn('t2', 'Answered the comment');
+
+  // The open viewer follows without a reload: the comment leaves Open and its pin leaves the frame.
+  await expect(column.getByRole('button', { name: 'Resolved (1)' })).toBeVisible({ timeout: 20_000 });
+  await expect(column.getByRole('button', { name: 'Open (0)' })).toBeVisible();
+  await expect(pin).toHaveCount(0);
+  await column.getByRole('button', { name: 'Resolved (1)' }).click();
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText(COMMENT);
+  await expect(item).toContainText(REPLY);
 
   // The app page's frame rule stops the mock from taking its frame anywhere else.
   const leaks: string[] = [];

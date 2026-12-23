@@ -44,6 +44,18 @@ describe('spec panel Mocks tab', () => {
     app.unmount()
   })
 
+  test('shows the open count on each row that has one, and nothing at zero', async () => {
+    const mocks = [mockDto({ openComments: 2 }), mockDto({ id: 'mk2', openComments: 1 }), mockDto({ id: 'mk3', openComments: 0 })]
+    const app = mountPanel(mocks, { tab: 'mocks' })
+    await nextTick()
+    const [two, single, none] = app.find('[data-testid="thread-mock-row"]').map(row => textOf(row))
+    expect(two).toContain('2 open comments')
+    expect(single).toContain('1 open comment')
+    expect(single).not.toContain('1 open comments')
+    expect(none).not.toContain('open comment')
+    app.unmount()
+  })
+
   test('shows "No mocks yet. Ask the agent to show you." when the thread has none', () => {
     const app = mountSfc(panelFile, {
       props: {

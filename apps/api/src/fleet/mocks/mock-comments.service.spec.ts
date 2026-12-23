@@ -1,0 +1,552 @@
+import type { ITransactionManager } from '@nathapp/nestjs-data';
+import type { AuditRecorder } from '../../audit/audit-recorder.service';
+import type { ThreadEventBus } from '../../live/thread-event-bus';
+import { MOCK_COMMENT_LIMITS } from './mock-comment-rules';
+import type {
+  MockCommentChanges,
+  MockCommentRecord,
+  MockCommentRepository,
+  NewMockComment,
+} from './mock-comment.repository';
+import { MockCommentsService } from './mock-comments.service';
+import { MockException } from './mock.exception';
+import type { MockRecord, MockRepository } from './mock.repository';
+import type { MocksService } from './mocks.service';
+
+const KL = { type: 'USER', id: 'user-kl' } as const;
+const MEI = { type: 'USER', id: 'user-mei' } as const;
+const ANCHOR = { selector: 'body > div:nth-of-type(1)', text: 'Send', x: 0.5, y: 0.25, frameWidth: 800 };
+
+/** In-memory comment rows; each insert gets a later `createdAt`, so "oldest first" is decidable. */
+class FakeComments implements MockCommentRepository {
+  rows: readonly MockCommentRecord[] = [];
+  private nextId = 0;
+
+  constructor(private readonly projectOf: (mockId: string) => string) {}
+
+  async create(row: NewMockComment) {
+    this.nextId += 1;
+    const created: MockCommentRecord = {
+      ...row, id: `comment-${this.nextId}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.nextId)),
+      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, editedAt: null, deletedAt: null,
+      sendSeq: 0,
+    };
+    this.rows = [...this.rows, created];
+    return created;
+  }
+  async update(commentId: string, changes: MockCommentChanges) {
+    this.rows = this.rows.map((row) => (row.id === commentId ? { ...row, ...changes } : row));
+    return this.rows.find((row) => row.id === commentId);
+  }
+  async findById(commentId: string) {
+    return this.rows.find((row) => row.id === commentId) ?? null;
+  }
+  async findReplies(commentId: string) {
+    return this.rows.filter((row) => row.parentId === commentId && row.deletedAt === null);
+  }
+  async listThreads(mockId: string) {
+    return this.topLevel(mockId)
+      .map((row) => this.withReplies(row))
+      .filter((row) => row.deletedAt === null || row.replies.length > 0);
+  }
+  async findPrincipalNames() {
+    return new Map<string, string>();
+  }
+  async countLive(mockId: string) {
+    return this.rows.filter((row) => row.mockId === mockId && row.deletedAt === null).length;
+  }
+  async findOpen(projectId: string, mockIds: readonly string[]) {
+    return mockIds
+      .filter((mockId) => this.projectOf(mockId) === projectId)
+      .flatMap((mockId) => this.open(mockId).map((row) => ({ mockId, sentAt: row.sentAt })));
+  }
+  async listOpenUnsent(mockId: string, limit: number) {
+    return this.open(mockId).filter((row) => row.sentAt === null).slice(0, limit).map((row) => this.withReplies(row));
+  }
+  async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
+    this.rows = this.rows.map((row) =>
+      commentIds.includes(row.id) && row.sentAt === null ? { ...row, sentAt, sentMessageId, pendingSendId: null } as MockCommentRecord : row,
+    );
+    return this.rows.filter((row) => commentIds.includes(row.id) && row.sentMessageId === sentMessageId).length;
+  }
+  async markPending(commentIds: readonly string[], pendingSendId: string) {
+    this.rows = this.rows.map((row) =>
+      commentIds.includes(row.id) && row.sentAt === null ? { ...row, pendingSendId } : row,
+    );
+  }
+  async returnToUnsent(commentId: string) {
+    this.rows = this.rows.map((row) =>
+      row.id === commentId && row.parentId === null && (row.sentAt !== null || row.pendingSendId !== null)
+        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord
+        : row,
+    );
+  }
+  async unmarkForMessages(messageIds: readonly string[]) {
+    const sent = (row: MockCommentRecord) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
+    const marked = this.rows.filter(sent).length;
+    this.rows = this.rows.map((row) =>
+      sent(row) ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord : row,
+    );
+    return marked;
+  }
+  async findProtectedVersions(mockId: string) {
+    return [...new Set(this.open(mockId).map((row) => row.version))];
+  }
+
+  private topLevel(mockId: string) {
+    return this.rows.filter((row) => row.mockId === mockId && row.parentId === null);
+  }
+  private open(mockId: string) {
+    return this.topLevel(mockId).filter((row) => row.deletedAt === null && row.resolvedAt === null);
+  }
+  private withReplies(row: MockCommentRecord) {
+    return { ...row, replies: this.rows.filter((reply) => reply.parentId === row.id && reply.deletedAt === null) };
+  }
+}
+
+const mockRow = (id: string, over: Partial<MockRecord> = {}): MockRecord => ({
+  id, projectId: 'project-1', threadId: 'thread-1', ticketId: null, title: 'Inbox row', slug: id,
+  createdByType: 'AGENT', createdById: 'agent-1', status: 'ACTIVE', latestVersion: 2, updatedAt: new Date(), ...over,
+});
+
+describe('MockCommentsService', () => {
+  let mocks: Map<string, MockRecord>;
+  let repo: FakeComments;
+  let entries: { key: string; summary: string }[];
+  let publish: ReturnType<typeof vi.fn>;
+  let svc: MockCommentsService;
+
+  beforeEach(() => {
+    mocks = new Map([['mock-1', mockRow('mock-1')], ['mock-2', mockRow('mock-2', { threadId: 'thread-2' })]]);
+    repo = new FakeComments((mockId) => mocks.get(mockId)?.projectId);
+    entries = [];
+    publish = vi.fn();
+    const mockRepo = {
+      findById: async (mockId: string) => mocks.get(mockId) ?? null,
+      lockById: async (mockId: string) => mocks.get(mockId) ?? null,
+      findVersion: async (mockId: string, version: number) =>
+        mocks.has(mockId) && version >= 1 && version <= 2 ? { mockId, version } : null,
+    };
+    const mocksService = {
+      get: async (projectId: string, mockId: string) => {
+        const mock = mocks.get(mockId);
+        if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
+        return mock;
+      },
+    };
+    const audited = async (fn: () => Promise<unknown>, entriesOf: (result: unknown) => unknown) => {
+      const result = await fn();
+      entries.push(...[entriesOf(result)].flat() as { key: string; summary: string }[]);
+      return result;
+    };
+    svc = new MockCommentsService(
+      repo,
+      mockRepo as unknown as MockRepository,
+      mocksService as unknown as MocksService,
+      { audited } as unknown as AuditRecorder,
+      { publish } as unknown as ThreadEventBus,
+      { run: (fn: () => Promise<unknown>) => fn() } as unknown as ITransactionManager,
+    );
+  });
+
+  const add = (body = 'Make it blue', over: { version?: number; anchor?: unknown; parentId?: string } = {}, actor: typeof KL | typeof MEI = KL) =>
+    svc.create(actor, 'project-1', 'mock-1', { version: 1, body, ...over });
+
+  const refusal = async (promise: Promise<unknown>) => {
+    const error = await promise.then(() => null, (e: unknown) => e as MockException);
+    expect(error).toBeInstanceOf(MockException);
+    return { status: error.getStatus(), prefix: error.prefix, data: error.args };
+  };
+
+  it('creates a top-level comment on a version that exists, with a parsed anchor', async () => {
+    const created = await add('  Make it blue  ', { version: 2, anchor: { ...ANCHOR, extra: 'dropped' } });
+
+    expect(created).toEqual({
+      id: 'comment-1', mockId: 'mock-1', version: 2, parentId: null, author: KL, body: 'Make it blue', anchor: ANCHOR,
+      resolvedAt: null, resolvedBy: null, sentAt: null, pendingSend: false, createdAt: expect.any(Date), editedAt: null, deleted: false, replies: [],
+    });
+    expect(await svc.list('project-1', 'mock-1')).toEqual([created]);
+  });
+
+  it('removes control characters and carriage returns from a body, at create and at edit', async () => {
+    const dirty = 'a\r\nb\tc\u0000\u000B\u000C\u001F\u007F\u009F\u2028\u2029d';
+
+    const created = await add(dirty);
+    expect(created.body).toBe('a\nb\tcd');
+    expect((await svc.edit(KL, 'project-1', created.id, `${dirty}!`)).body).toBe('a\nb\tcd!');
+  });
+
+  it('refuses a version the mock never had with mocks.commentVersion', async () => {
+    for (const version of [0, 3, 1.5, Number.NaN]) {
+      expect(await refusal(add('x', { version }))).toMatchObject({ status: 400, prefix: 'mocks.commentVersion' });
+    }
+    expect(repo.rows).toHaveLength(0);
+  });
+
+  it('refuses an empty or 4001-character body with mocks.commentInvalid { field: "body" }', async () => {
+    for (const body of ['', '   \n ', '\u0000\u2028', '\u200B\u202E\uFEFF', 'a'.repeat(MOCK_COMMENT_LIMITS.bodyMax + 1), undefined]) {
+      expect(await refusal(svc.create(KL, 'project-1', 'mock-1', { version: 1, body })))
+        .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'body' } });
+    }
+    await expect(add(`${'a'.repeat(MOCK_COMMENT_LIMITS.bodyMax)}\r`)).resolves.toBeDefined();
+    expect(repo.rows).toHaveLength(1);
+  });
+
+  it('refuses a bad anchor with mocks.commentInvalid naming the field', async () => {
+    expect(await refusal(add('x', { anchor: { ...ANCHOR, x: 2 } })))
+      .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'x' } });
+    expect(await refusal(add('x', { anchor: 'body' }))).toMatchObject({ data: { field: 'anchor' } });
+  });
+
+  it('creates a reply: same version as its parent, no anchor even if one is sent', async () => {
+    const parent = await add('top', { version: 1 });
+
+    const reply = await add('reply', { version: 2, parentId: parent.id, anchor: { nonsense: true } }, MEI);
+
+    expect(reply).toMatchObject({ parentId: parent.id, version: 1, anchor: null, author: MEI, replies: [] });
+    const [listed] = await svc.list('project-1', 'mock-1');
+    expect(listed.replies).toEqual([reply]);
+  });
+
+  it('refuses a reply to a reply, to a deleted comment, and to a comment of another mock with mocks.commentInvalid { field: "parentId" }', async () => {
+    const parent = await add();
+    const reply = await add('reply', { parentId: parent.id });
+    const gone = await add();
+    await svc.remove(KL, 'project-1', gone.id);
+    const elsewhere = await svc.create(KL, 'project-1', 'mock-2', { version: 1, body: 'x' });
+
+    for (const parentId of [reply.id, gone.id, elsewhere.id, 'nope']) {
+      expect(await refusal(add('x', { parentId })))
+        .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'parentId' } });
+    }
+  });
+
+  it('allows a reply to a resolved comment and leaves it resolved', async () => {
+    const parent = await add();
+    await svc.setResolved(MEI, 'project-1', parent.id, true);
+
+    await add('still here', { parentId: parent.id });
+
+    const [listed] = await svc.list('project-1', 'mock-1');
+    expect(listed).toMatchObject({ resolvedBy: MEI, resolvedAt: expect.any(Date) });
+    expect(listed.replies).toHaveLength(1);
+  });
+
+  it('refuses the 501st comment with mocks.commentTooMany', async () => {
+    const parent = await add();
+    for (let n = 2; n <= MOCK_COMMENT_LIMITS.perMock; n += 1) await add('r', { parentId: parent.id });
+
+    expect(await refusal(add())).toMatchObject({ status: 409, prefix: 'mocks.commentTooMany' });
+    expect(repo.rows).toHaveLength(MOCK_COMMENT_LIMITS.perMock);
+
+    await svc.remove(KL, 'project-1', 'comment-2');
+    await expect(add()).resolves.toBeDefined();
+  });
+
+  it('refuses a person the edit and delete of a reply the assistant wrote for them', async () => {
+    const parent = await add();
+    const assistant = { type: 'ASSISTANT', id: KL.id } as const;
+    const written = await svc.create(assistant, 'project-1', 'mock-1', { version: 1, body: 'Done', parentId: parent.id });
+
+    expect(written.author).toEqual(assistant);
+    expect(await refusal(svc.edit(KL, 'project-1', written.id, 'mine now')))
+      .toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+    expect(await refusal(svc.remove(KL, 'project-1', written.id))).toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+  });
+
+  it('lets only the author edit; sets editedAt; refuses a deleted comment', async () => {
+    const parent = await add();
+    await add('reply', { parentId: parent.id }, MEI);
+
+    for (const other of [MEI, { type: 'AGENT', id: KL.id } as const]) {
+      expect(await refusal(svc.edit(other, 'project-1', parent.id, 'mine now')))
+        .toMatchObject({ status: 403, prefix: 'mocks.commentNotYours' });
+      expect(await refusal(svc.remove(other, 'project-1', parent.id))).toMatchObject({ prefix: 'mocks.commentNotYours' });
+    }
+    const edited = await svc.edit(KL, 'project-1', parent.id, 'Make it green');
+    expect(edited).toMatchObject({ body: 'Make it green', editedAt: expect.any(Date) });
+    expect(edited.replies).toHaveLength(1);
+    expect(await refusal(svc.edit(KL, 'project-1', parent.id, ' ')))
+      .toMatchObject({ prefix: 'mocks.commentInvalid', data: { field: 'body' } });
+
+    await svc.remove(KL, 'project-1', parent.id);
+    expect(await refusal(svc.edit(KL, 'project-1', parent.id, 'again')))
+      .toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
+    expect(await refusal(svc.remove(KL, 'project-1', parent.id))).toMatchObject({ prefix: 'mocks.commentNotFound' });
+    expect(await refusal(svc.setResolved(KL, 'project-1', parent.id, true))).toMatchObject({ prefix: 'mocks.commentNotFound' });
+  });
+
+  it('soft-deletes: a deleted comment with replies stays in the list as deleted with an empty body; one without replies leaves the list', async () => {
+    const kept = await add('kept', { anchor: ANCHOR });
+    const reply = await add('reply', { parentId: kept.id }, MEI);
+    const lone = await add('lone');
+
+    await svc.remove(KL, 'project-1', kept.id);
+    await svc.remove(KL, 'project-1', lone.id);
+
+    expect(await svc.list('project-1', 'mock-1')).toEqual([
+      expect.objectContaining({ id: kept.id, deleted: true, body: '', anchor: null, replies: [reply] }),
+    ]);
+    expect(repo.rows).toHaveLength(3);
+
+    await svc.remove(MEI, 'project-1', reply.id);
+    expect(await svc.list('project-1', 'mock-1')).toEqual([]);
+  });
+
+  it('resolves and reopens a top-level comment, recording who; refuses a reply with mocks.commentInvalid { field: "commentId" }', async () => {
+    const parent = await add();
+    const reply = await add('reply', { parentId: parent.id });
+    const agent = { type: 'AGENT', id: 'agent-1' } as const;
+
+    expect(await svc.setResolved(agent, 'project-1', parent.id, true))
+      .toMatchObject({ resolvedBy: agent, resolvedAt: expect.any(Date), replies: [expect.objectContaining({ id: reply.id })] });
+    entries = [];
+    publish.mockClear();
+    expect(await svc.setResolved(MEI, 'project-1', parent.id, true)).toMatchObject({ resolvedBy: agent });
+    expect(entries).toEqual([]);
+    expect(publish).not.toHaveBeenCalled();
+
+    expect(await svc.setResolved(MEI, 'project-1', parent.id, false)).toMatchObject({ resolvedBy: null, resolvedAt: null });
+    expect(await refusal(svc.setResolved(KL, 'project-1', reply.id, true)))
+      .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'commentId' } });
+  });
+
+  it('drops a held send from a comment that is edited or deleted, and keeps it on one that is resolved', async () => {
+    const [edited, removed, resolved] = [await add('edited'), await add('removed'), await add('resolved')];
+    await repo.markPending([edited.id, removed.id, resolved.id], 'mock-send-abc');
+
+    expect(await svc.edit(KL, 'project-1', edited.id, 'new text')).toMatchObject({ pendingSend: false });
+    await svc.remove(KL, 'project-1', removed.id);
+    expect(await svc.setResolved(KL, 'project-1', resolved.id, true)).toMatchObject({ pendingSend: true });
+
+    expect(repo.rows.map((row) => row.pendingSendId)).toEqual([null, null, 'mock-send-abc']);
+  });
+
+  it("returns the messages' comments to unsent in one call, answers how many, and touches no other", async () => {
+    const [first, second, other] = [await add('first'), await add('second'), await add('other')];
+    await svc.markSent([first.id], 'message-1', new Date());
+    await svc.markSent([second.id], 'message-2', new Date());
+    await svc.markSent([other.id], 'message-3', new Date());
+
+    expect(await svc.unmarkForMessages(['message-1', 'message-2'])).toBe(2);
+
+    expect((await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => c.id)).toEqual([first.id, second.id]);
+    expect(repo.rows.map((row) => row.sentMessageId ?? null)).toEqual([null, null, 'message-3']);
+    expect(await svc.unmarkForMessages(['message-1', 'message-2'])).toBe(0);
+  });
+
+  it('counts open (unresolved, undeleted, top-level) and unsent per mock', async () => {
+    const sent = await add('sent');
+    const unsent = await add('unsent');
+    await add('reply', { parentId: unsent.id });
+    const resolved = await add('resolved');
+    await svc.setResolved(KL, 'project-1', resolved.id, true);
+    const gone = await add('gone');
+    await svc.remove(KL, 'project-1', gone.id);
+    const at = new Date(Date.UTC(2026, 1, 1));
+    expect(await svc.markSent([sent.id], 'message-1', at)).toBe(1);
+    expect(await svc.markSent([sent.id], 'message-2', new Date())).toBe(0);
+
+    expect(await svc.counts('project-1', ['mock-1', 'mock-2'])).toEqual(new Map([
+      ['mock-1', { open: 2, unsent: 1 }],
+      ['mock-2', { open: 0, unsent: 0 }],
+    ]));
+    expect(repo.rows[0]).toMatchObject({ sentAt: at, sentMessageId: 'message-1' });
+    expect((await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => c.id)).toEqual([unsent.id]);
+  });
+
+  it('answers openUnsent oldest first, at most the limit', async () => {
+    const first = await add('1');
+    const second = await add('2');
+    await add('3');
+
+    expect((await svc.openUnsent('project-1', 'mock-1', 2)).map((c) => c.id)).toEqual([first.id, second.id]);
+  });
+
+  it('answers mocks.notFound for a mock of another project and mocks.commentNotFound for a comment of another project', async () => {
+    const comment = await add();
+    const notFound = { status: 404, prefix: 'mocks.notFound' };
+    const commentNotFound = { status: 404, prefix: 'mocks.commentNotFound' };
+
+    expect(await refusal(svc.create(KL, 'project-2', 'mock-1', { version: 1, body: 'x' }))).toMatchObject(notFound);
+    expect(await refusal(svc.list('project-2', 'mock-1'))).toMatchObject(notFound);
+    expect(await refusal(svc.openUnsent('project-2', 'mock-1', 5))).toMatchObject(notFound);
+    expect(await refusal(svc.edit(KL, 'project-2', comment.id, 'x'))).toMatchObject(commentNotFound);
+    expect(await refusal(svc.remove(KL, 'project-2', comment.id))).toMatchObject(commentNotFound);
+    expect(await refusal(svc.setResolved(KL, 'project-2', comment.id, true))).toMatchObject(commentNotFound);
+    expect(await refusal(svc.edit(KL, 'project-1', 'nope', 'x'))).toMatchObject(commentNotFound);
+  });
+
+  it('refuses create on an ARCHIVED mock with mocks.archived', async () => {
+    mocks.set('mock-1', mockRow('mock-1', { status: 'ARCHIVED' }));
+
+    expect(await refusal(add())).toMatchObject({ status: 409, prefix: 'mocks.archived' });
+  });
+
+  it('refuses edit, remove and setResolved on an ARCHIVED mock with mocks.archived', async () => {
+    const { id } = await add();
+    mocks.set('mock-1', mockRow('mock-1', { status: 'ARCHIVED' }));
+    const archived = { status: 409, prefix: 'mocks.archived' };
+    const before = repo.rows;
+
+    expect(await refusal(svc.edit(KL, 'project-1', id, 'x'))).toMatchObject(archived);
+    expect(await refusal(svc.remove(KL, 'project-1', id))).toMatchObject(archived);
+    expect(await refusal(svc.setResolved(KL, 'project-1', id, true))).toMatchObject(archived);
+    expect(await refusal(svc.setResolved(KL, 'project-1', id, false))).toMatchObject(archived);
+    expect(repo.rows).toBe(before);
+  });
+
+  it('writes an audit entry for an edit with the new length and never the body', async () => {
+    const { id } = await add('secret words');
+    entries = [];
+
+    await svc.edit(KL, 'project-1', id, 'new secret');
+
+    expect(entries).toEqual([{
+      key: 'mock.comment', resourceType: 'mock-comment', resourceId: id, projectId: 'project-1',
+      summary: `edited comment ${id} on mock mock-1, 10 characters`,
+    }]);
+  });
+
+  it('answers requireOnMock with mocks.commentNotFound for a comment of another mock', async () => {
+    const { id } = await add();
+
+    await expect(svc.requireOnMock('mock-1', id)).resolves.toBeUndefined();
+    for (const [mockId, commentId] of [['mock-2', id], ['mock-1', 'nope']]) {
+      expect(await refusal(svc.requireOnMock(mockId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
+    }
+  });
+
+  it('locates a live comment of the project, and no other', async () => {
+    const { id } = await add();
+
+    await expect(svc.locate('project-1', id)).resolves.toEqual({ mockId: 'mock-1', version: 1 });
+    for (const [projectId, commentId] of [['project-2', id], ['project-1', 'nope']]) {
+      expect(await refusal(svc.locate(projectId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
+    }
+    await svc.remove(KL, 'project-1', id);
+    expect(await refusal(svc.locate('project-1', id))).toMatchObject({ prefix: 'mocks.commentNotFound' });
+  });
+
+  it('publishes one thread event per change and writes an audit entry for create, edit, resolve and delete', async () => {
+    const { id } = await add('secret words');
+    await svc.edit(KL, 'project-1', id, 'other secret');
+    await svc.setResolved(KL, 'project-1', id, true);
+    await svc.setResolved(KL, 'project-1', id, false);
+    await svc.remove(KL, 'project-1', id);
+
+    expect(publish.mock.calls.map(([event]) => [event.type, event.threadId])).toEqual(Array(5).fill(['thread', 'thread-1']));
+    const common = { key: 'mock.comment', resourceType: 'mock-comment', resourceId: id, projectId: 'project-1' };
+    expect(entries).toEqual([
+      { ...common, summary: `commented on mock mock-1 v1: comment ${id}, 12 characters` },
+      { ...common, summary: `edited comment ${id} on mock mock-1, 12 characters` },
+      { ...common, summary: `resolved comment ${id} on mock mock-1, 12 characters` },
+      { ...common, summary: `reopened comment ${id} on mock mock-1, 12 characters` },
+      { ...common, summary: `deleted comment ${id} on mock mock-1, 12 characters` },
+    ]);
+  });
+
+  describe('feedback added after a send', () => {
+    const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
+    const delivered = {
+      sent: async (id: string) => { await svc.markSent([id], 'message-1', new Date()); },
+      held: async (id: string) => { await svc.markPending([id], 'mock-send-abc'); },
+    };
+    const stored = (id: string) => repo.rows.find((row) => row.id === id);
+    const marks = (id: string) => {
+      const row = stored(id);
+      return [row.sentAt !== null, row.sentMessageId ?? null, row.pendingSendId, row.sendSeq];
+    };
+    const unsentAgain = [false, null, null, 1];
+    const unsentIds = async () => (await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => [c.id, c.sendSeq]);
+
+    it.each(['sent', 'held'] as const)('returns a %s comment to unsent when its author edits it', async (state) => {
+      const { id } = await add();
+      await delivered[state](id);
+
+      expect(await svc.edit(KL, 'project-1', id, 'Make it green')).toMatchObject({ sentAt: null, pendingSend: false });
+
+      expect(marks(id)).toEqual(unsentAgain);
+      expect(await unsentIds()).toEqual([[id, 1]]);
+    });
+
+    it('changes only the body of an edited comment that is unsent', async () => {
+      const { id } = await add();
+      const before = stored(id);
+
+      await svc.edit(KL, 'project-1', id, 'Make it green');
+
+      expect(stored(id)).toEqual({ ...before, body: 'Make it green', editedAt: expect.any(Date) });
+    });
+
+    it.each(['sent', 'held'] as const)('returns a %s comment to unsent when a person replies to it', async (state) => {
+      const { id } = await add();
+      await delivered[state](id);
+
+      await add('Not that blue', { parentId: id }, MEI);
+
+      expect(marks(id)).toEqual(unsentAgain);
+    });
+
+    it('keeps a sent comment sent when an agent replies to it', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+
+      await svc.create(AGENT, 'project-1', 'mock-1', { version: 1, body: 'Which blue?', parentId: id });
+
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it('keeps a sent comment sent when the assistant replies to it, resolves it or reopens it for a person', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+      const assistant = { type: 'ASSISTANT', id: MEI.id } as const;
+
+      await svc.create(assistant, 'project-1', 'mock-1', { version: 1, body: 'Done', parentId: id });
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+
+      await svc.setResolved(assistant, 'project-1', id, true);
+      await svc.setResolved(assistant, 'project-1', id, false);
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it('keeps a resolved comment sent when a person replies to it', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+      await svc.setResolved(AGENT, 'project-1', id, true);
+
+      await add('thanks', { parentId: id }, MEI);
+
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it.each(['sent', 'held'] as const)('returns a %s comment to unsent when a person reopens it', async (state) => {
+      const { id } = await add();
+      await delivered[state](id);
+      await svc.setResolved(AGENT, 'project-1', id, true);
+
+      expect(await svc.setResolved(MEI, 'project-1', id, false)).toMatchObject({ sentAt: null, pendingSend: false });
+
+      expect(marks(id)).toEqual(unsentAgain);
+    });
+
+    it('keeps a comment sent when an agent reopens it, when it is resolved, and when a reopen changes nothing', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+      await svc.setResolved(MEI, 'project-1', id, false);
+      await svc.setResolved(MEI, 'project-1', id, true);
+      await svc.setResolved(AGENT, 'project-1', id, false);
+
+      expect(marks(id)).toEqual([true, 'message-1', null, 0]);
+    });
+
+    it('counts a return to unsent when the message is never delivered', async () => {
+      const { id } = await add();
+      await delivered.sent(id);
+
+      await svc.unmarkForMessages(['message-1']);
+
+      expect(marks(id)).toEqual(unsentAgain);
+    });
+  });
+});

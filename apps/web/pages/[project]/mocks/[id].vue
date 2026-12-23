@@ -1,16 +1,48 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
+import MockSendNotice from '~/components/fleet/mocks/MockSendNotice.vue'
 import { useMock } from '~/composables/useMock'
+import { useMockComments } from '~/composables/useMockComments'
+import { useMockReview } from '~/composables/useMockReview'
+import { useMockRights } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
 import { MOCK_WIDTHS } from '~/lib/mock-frame'
 
-/** One mock: its document in a locked frame, a version switch and width presets. */
+/** One mock: its document in a locked frame, a version switch, width presets and the comments on it. */
 definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const slug = route.params.project as string
 const { t } = useI18n()
-const { mock, version, html, state, newVersion, selectVersion } = useMock(slug, route.params.id as string)
+const mockId = route.params.id as string
+const store = useMockComments(slug, mockId)
+const { mock, version, html, state, newVersion, selectVersion } = useMock(slug, mockId, {
+  onThreadChange: () => { void store.load() },
+})
+const review = useMockReview(slug, mockId, store, version)
+const threadId = computed(() => mock.value?.threadId ?? null)
+const { userId, canComment, canSend } = useMockRights(slug, threadId)
+const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review
+
+onMounted(() => { void store.load() })
+
+// The person may send on this thread; whether there is something to send right now is apart.
+const sendAllowed = computed(() => canComment.value && canSend.value && mock.value?.threadArchived === false)
+const sendDisabled = computed(() => !unsent.value.length || !sendAllowed.value || busy.value)
+
+// Focus goes back to the Comment button when the composer closes.
+const commentButton = ref<{ $el?: { focus?: () => void } } | null>(null)
+watch(() => composer.value === null, async (closed) => {
+  if (!closed) return
+  await nextTick()
+  commentButton.value?.$el?.focus?.()
+})
+
+/** Escape leaves comment mode, or else closes the composer. The text boxes stop the key themselves. */
+const onEscape = (): void => {
+  if (commenting.value || composer.value) review.escape()
+}
 
 const width = ref<number | 'fit'>('fit')
 const widths = [...MOCK_WIDTHS, 'fit' as const]
@@ -24,7 +56,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
 </script>
 
 <template>
-  <div class="space-y-3">
+  <div data-testid="mock-viewer" class="space-y-3" @keydown.esc="onEscape">
     <p v-if="state === 'notFound'" data-testid="mock-not-found" class="py-12 text-center text-muted-foreground">
       {{ t('fleet.mocks.notFound') }}
     </p>
@@ -47,33 +79,79 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           <Button v-if="newVersion !== null" data-testid="mock-new-version" size="sm" @click="selectVersion(newVersion)">
             {{ t('fleet.mocks.newVersion', { n: newVersion }) }}
           </Button>
+          <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <Button
+              v-if="canComment"
+              ref="commentButton"
+              data-testid="mock-comment-mode"
+              type="button"
+              :variant="commenting ? 'default' : 'outline'"
+              :aria-pressed="commenting"
+              :disabled="state !== 'ready' || review.saving.value"
+              size="sm"
+              @click="review.toggleCommenting()"
+            >
+              {{ t('fleet.mocks.comments.comment') }}
+            </Button>
+            <Button v-if="canComment" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
+              {{ allPending ? t('fleet.mocks.send.again') : t('fleet.mocks.send.button', { n: unsent.length }) }}
+            </Button>
+            <Button data-testid="mock-comments-toggle" type="button" variant="outline" size="sm" class="sm:hidden" :aria-expanded="sheetOpen" @click="sheetOpen = !sheetOpen">
+              {{ t('fleet.mocks.comments.button', { n: openCount }) }}
+            </Button>
+          </div>
         </div>
+        <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
+        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />
       </template>
 
-      <LoadingState v-if="state === 'loading'" />
-      <p v-else-if="state === 'expired'" data-testid="mock-expired" class="py-12 text-center text-muted-foreground">
-        {{ t('fleet.mocks.expired') }}
-      </p>
-      <p v-else-if="state === 'error'" data-testid="mock-error" role="alert" class="py-12 text-center text-muted-foreground">
-        {{ t('fleet.mocks.error') }}
-      </p>
-      <template v-else-if="mock">
-        <FleetMocksMockFrame :html="html" :width="width" :title="mock.title" />
-        <div role="group" :aria-label="t('fleet.mocks.width')" class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
-          <span class="mr-1">{{ t('fleet.mocks.width') }}</span>
-          <Button
-            v-for="option in widths"
-            :key="option"
-            :data-testid="`mock-width-${option}`"
-            :variant="width === option ? 'default' : 'outline'"
-            :aria-pressed="width === option"
-            size="sm"
-            @click="width = option"
-          >
-            {{ option === 'fit' ? t('fleet.mocks.fit') : option }}
-          </Button>
+      <div class="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div class="min-w-0 space-y-3">
+          <LoadingState v-if="state === 'loading'" />
+          <p v-else-if="state === 'expired'" data-testid="mock-expired" class="py-12 text-center text-muted-foreground">
+            {{ t('fleet.mocks.expired') }}
+          </p>
+          <p v-else-if="state === 'error'" data-testid="mock-error" role="alert" class="py-12 text-center text-muted-foreground">
+            {{ t('fleet.mocks.error') }}
+          </p>
+          <template v-else-if="mock">
+            <FleetMocksMockFrame
+              :html="html"
+              :width="width"
+              :title="mock.title"
+              :commenting="commenting"
+              :pins="pinned.pins"
+              @pick="review.onPick"
+              @pin="review.onPin"
+              @placed="review.onPlaced"
+            />
+            <div role="group" :aria-label="t('fleet.mocks.width')" class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
+              <span class="mr-1">{{ t('fleet.mocks.width') }}</span>
+              <Button
+                v-for="option in widths"
+                :key="option"
+                :data-testid="`mock-width-${option}`"
+                :variant="width === option ? 'default' : 'outline'"
+                :aria-pressed="width === option"
+                size="sm"
+                @click="width = option"
+              >
+                {{ option === 'fit' ? t('fleet.mocks.fit') : option }}
+              </Button>
+            </div>
+          </template>
         </div>
-      </template>
+        <MockCommentColumn
+          v-if="mock"
+          class="mt-3 lg:mt-0"
+          :store="store"
+          :review="review"
+          :version="version"
+          :can-comment="canComment"
+          :user-id="userId"
+          @version="selectVersion"
+        />
+      </div>
     </template>
   </div>
 </template>

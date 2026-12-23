@@ -161,6 +161,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // mocks-core: the mock read and write keys.
   'mock.read': 'project',
   'mock.create': 'project',
+  // mock-comments: commenting on a mock.
+  'mock.comment': 'project',
   // C10 US-003: the GLOBAL provider key writes (the create route ships with US-003).
   'fleet.credential.create': 'global',
   'fleet.credential.update': 'global',
@@ -985,7 +987,7 @@ describe('thread image upload keys', () => {
       });
     }
     expect(NON_APPROVABLE_KEYS).toEqual(
-      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create']),
+      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create', 'mock.comment']),
     );
   });
 
@@ -1024,5 +1026,15 @@ describe('mock keys', () => {
       approval: { approvable: false, floor: 'none', default: 'none' },
     });
     expect(approvableKeys().map((entry) => entry.key)).not.toContain('mock.create');
+  });
+
+  it('declares mock.comment as a project-scoped write no approval policy may pick', () => {
+    expect(findCatalogEntry('mock.comment')).toMatchObject({
+      scope: 'project',
+      access: 'role',
+      ownable: false,
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(approvableKeys().map((entry) => entry.key)).not.toContain('mock.comment');
   });
 });

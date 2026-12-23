@@ -1,5 +1,8 @@
 /** Rules for showing a mock. Its HTML is untrusted model output: keep the frame locked. */
+import { MOCK_FRAME_HELPER } from './mock-frame-helper'
 import type { MockDto, MockVersionDto } from './mock-types'
+
+export { MOCK_FRAME_HELPER }
 
 /** Content policy of the frame. It goes into a double-quoted attribute, so it must hold no `"`. */
 export const MOCK_FRAME_POLICY
@@ -14,26 +17,6 @@ const LEADING_DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i
 const MOCK_TOOL_NAMES = ['koda_publish_mock', 'koda_edit_mock'] as const
 /** The line a publish or edit answers with (`publishedLine` in the API's `mock-tools.ts`): id, then version. */
 const PUBLISHED_LINE = /mock (\S+) v(\d+): [a-z0-9-]+ \(\d+ bytes\)/
-
-/**
- * Koda's own script inside the frame. In a `srcdoc` document a link's URL resolves against the embedding page, so a
- * click on any link would navigate the frame away from the mock and leave a browser error page: cancel every one,
- * and scroll to the target of an in-page one. It reads no data and sends nothing. It must never contain `</script`.
- */
-export const MOCK_FRAME_HELPER = `document.addEventListener('click', function (event) {
-  var link = event.target instanceof Element ? event.target.closest('a[href], area[href]') : null
-  if (!link) return
-  event.preventDefault()
-  var href = link.getAttribute('href')
-  if (href.charAt(0) !== '#') return
-  var name = href.slice(1)
-  if (!name) return
-  try { name = decodeURIComponent(name) } catch (error) {}
-  var found = document.getElementById(name) || Array.prototype.find.call(document.getElementsByName(name), function (node) {
-    return node.localName === 'a'
-  })
-  if (found) found.scrollIntoView()
-}, true)`
 
 /** The frame's `srcdoc`: the policy is always first, ahead of the helper and of anything the mock says. */
 export function buildMockSrcdoc(html: string): string {

@@ -61,3 +61,16 @@ export function applyMockEdits(html: string, edits: readonly MockEdit[]): MockEd
   }
   return { ok: true, html: result };
 }
+
+/**
+ * The versions to expire so that `keep` remain, oldest first. The newest version and the protected ones are
+ * never chosen, so more than `keep` stay when too few others are left. `unexpired` is newest first.
+ */
+export function prunableVersions<T extends { version: number }>(
+  unexpired: readonly T[],
+  keep: number,
+  protectedVersions: ReadonlySet<number>,
+): T[] {
+  const excess = Math.max(unexpired.length - keep, 0);
+  return unexpired.slice(1).filter((row) => !protectedVersions.has(row.version)).reverse().slice(0, excess);
+}

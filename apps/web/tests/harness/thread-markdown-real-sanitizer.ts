@@ -53,6 +53,10 @@ check('assistant replies preserve single newlines and fenced code in both thread
   }
 })
 
+check('a body that is only a raw image renders as nothing, which the mock comment viewer shows as text', () => {
+  assert.equal(renderThreadMarkdown('<img src=x onerror=alert(1)>', 'web').trim(), '')
+})
+
 // ── the fixture the jest double stands in for ────────────────────────────────────────────────
 
 for (const [label, html, escaped] of [
