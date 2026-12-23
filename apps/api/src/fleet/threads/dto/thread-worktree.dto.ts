@@ -44,6 +44,10 @@ export class ThreadWorktreeDto {
     description: 'Lowercase hex SHA-256 of the newest uploaded draft; null before the first upload',
   }) latestSpecSha256: string | null;
   @ApiProperty({
+    nullable: true, type: String, enum: ['none', 'changes'],
+    description: 'What the newest uploaded draft declares on its `UI impact:` line; null without one, or before the first upload',
+  }) latestSpecUiImpact: 'none' | 'changes' | null;
+  @ApiProperty({
     nullable: true, type: String,
     description: 'Lowercase hex SHA-256 of the spec the last publish committed; null when that publish carried none',
   }) publishedSpecSha256: string | null;

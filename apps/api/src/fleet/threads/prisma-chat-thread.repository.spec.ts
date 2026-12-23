@@ -1549,7 +1549,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
     writtenPaths: ['a.md'], publishedSha: 's1', specPublished: true, lastWrite: null, stale: false,
     prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
     prState: null, removedAt: null, removedReason: null,
     publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
     createdAt: new Date(0), updatedAt: new Date(0),

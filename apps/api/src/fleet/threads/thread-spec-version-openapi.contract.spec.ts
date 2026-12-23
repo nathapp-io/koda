@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-type Property = { type?: string; nullable?: boolean; description?: string; items?: { $ref?: string }; allOf?: Array<{ $ref?: string }> };
+type Property = { type?: string; nullable?: boolean; description?: string; items?: { $ref?: string }; enum?: string[]; allOf?: Array<{ $ref?: string }> };
 type Schema = { properties?: Record<string, Property> };
 type Operation = { responses?: Record<string, { content?: Record<string, { schema?: { items?: { $ref?: string } } }> }> };
 type OpenApi = { components: { schemas: Record<string, Schema> }; paths: Record<string, Record<string, Operation>> };
@@ -23,6 +23,8 @@ describe('thread spec version OpenAPI contract', () => {
     expect(properties['latestSpecSha256']?.type).toBe('string');
     expect(properties['publishedSpecSha256']).toEqual(expect.objectContaining({ nullable: true }));
     expect(properties['publishedSpecSha256']?.type).toBe('string');
+    expect(properties['latestSpecUiImpact']).toEqual(expect.objectContaining({ nullable: true, enum: ['none', 'changes'] }));
+    expect(properties['latestSpecUiImpact']?.type).toBe('string');
   });
 
   it('publishes the version list and single-version read routes with their DTOs', () => {

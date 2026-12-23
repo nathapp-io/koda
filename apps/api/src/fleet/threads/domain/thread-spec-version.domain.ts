@@ -1,4 +1,5 @@
 import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
+import type { SpecUiImpact } from './spec-ui-impact';
 
 /**
  * thread-spec-panel-flow US-002: the `ThreadSpecVersion` repository contract.
@@ -41,6 +42,8 @@ export interface ThreadSpecVersionRecord {
   sha256: string;
   /** `content`'s UTF-8 length in bytes. */
   bytes: number;
+  /** What the draft's `UI impact:` line declares; null without one, and on a draft stored before it was read. */
+  uiImpact: SpecUiImpact | null;
   /** The job whose turn uploaded the draft; null on a row written without one. */
   jobId: string | null;
   createdAt: Date;
@@ -68,7 +71,7 @@ export type ThreadSpecVersionSummary = Pick<ThreadSpecVersionRecord, 'version' |
 /** The columns a version insert writes; the id and the timestamp are the table's defaults. */
 export type NewThreadSpecVersion = Pick<
   ThreadSpecVersionRecord,
-  'worktreeId' | 'version' | 'content' | 'sha256' | 'bytes' | 'jobId'
+  'worktreeId' | 'version' | 'content' | 'sha256' | 'bytes' | 'uiImpact' | 'jobId'
 >;
 
 export interface ThreadSpecVersionRepository {
@@ -80,8 +83,11 @@ export interface ThreadSpecVersionRepository {
   lockLatest(worktreeId: string): Promise<ThreadSpecVersionLatest | null>;
   /** Stores one draft and answers it as stored. The caller holds `lockLatest`'s lock. */
   insert(row: NewThreadSpecVersion): Promise<ThreadSpecVersionRecord>;
-  /** Sets the worktree's `latestSpecVersion`/`latestSpecSha256` mirror. The caller holds `lockLatest`'s lock. */
-  setLatest(worktreeId: string, latest: { version: number; sha256: string }): Promise<void>;
+  /**
+   * Sets the worktree's `latestSpecVersion`/`latestSpecSha256`/`latestSpecUiImpact` mirror. The caller holds
+   * `lockLatest`'s lock.
+   */
+  setLatest(worktreeId: string, latest: { version: number; sha256: string; uiImpact: SpecUiImpact | null }): Promise<void>;
   /**
    * spec-upload-refusal US-002: the worktree's one stored spec-upload refusal, or the clearing of it (`null`). Writes
    * `specRefusalReason`, `specRefusalBytes` and `specRefusedAt`, the timestamp taken here; all three columns are null

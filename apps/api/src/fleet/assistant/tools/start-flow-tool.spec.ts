@@ -66,6 +66,7 @@ function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
     prReviewError: null,
     latestSpecVersion: options.latestSpecVersion === undefined ? 1 : options.latestSpecVersion,
     latestSpecSha256: options.latestSpecSha256 === undefined ? publishedSpecSha256 : options.latestSpecSha256,
+    latestSpecUiImpact: null,
     publishedSpecSha256,
     prState: null,
     removedAt: options.removedAt ?? null,

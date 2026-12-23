@@ -3,6 +3,7 @@ import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { WorktreeRemovalReason } from '../../common/protocol';
 import { mocksAhead } from '../../mocks/mock-set';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
+import { toSpecUiImpact, type SpecUiImpact } from './spec-ui-impact';
 
 /**
  * thread-grow-in-place US-002: one checkout of a thread — `feat/<feature>` of one repository of the thread's project.
@@ -45,6 +46,8 @@ export interface ThreadWorktreeRecord {
    */
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
+  /** What that draft's `UI impact:` line declares; null without one, and before the first upload. */
+  latestSpecUiImpact: SpecUiImpact | null;
   /**
    * thread-spec-panel-flow US-003: the SHA-256 of the spec the last publish committed, as the runner reported it on
    * its `published` line, or null when that publish had no committed spec.
@@ -105,6 +108,8 @@ export interface ThreadWorktreeRow {
   prReviewError: string | null;
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
+  /** The column is a plain string; `mapThreadWorktree` narrows it. */
+  latestSpecUiImpact: string | null;
   publishedSpecSha256: string | null;
   /** mock-publish: the mock set the last publish wrote, and the set a publish left out and why. */
   publishedMockSetSha256: string | null;
@@ -176,6 +181,7 @@ export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string
       : null;
   return {
     ...rest,
+    latestSpecUiImpact: toSpecUiImpact(rest.latestSpecUiImpact),
     repo: repo ? `${repo.owner}/${repo.name}` : null,
     lastWrite: (lastWrite as ThreadWriteResult | null) ?? null,
     removedReason,

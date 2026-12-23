@@ -1784,6 +1784,8 @@ model ThreadWorktree {
   /// sent, never the published one (that is `publishedSha`).
   latestSpecVersion   Int?
   latestSpecSha256    String?
+  /// mock-flow-checks: that draft's `UI impact:` line, `none` | `changes`; null without one.
+  latestSpecUiImpact  String?
   /// thread-spec-panel-flow US-003/US-004: the SHA-256 of the spec the last publish committed, as the runner reported
   /// it on its `published` line. Null when the publish had no committed spec (or before this feature).
   publishedSpecSha256 String?
@@ -1823,6 +1825,8 @@ model ThreadSpecVersion {
   content    String   @db.Text
   sha256     String
   bytes      Int
+  /// mock-flow-checks: the draft's `UI impact:` line, `none` | `changes`; null without one.
+  uiImpact   String?
   jobId      String?
   createdAt  DateTime @default(now())
 

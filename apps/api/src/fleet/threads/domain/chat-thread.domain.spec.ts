@@ -8,7 +8,7 @@ const a: ThreadWorktreeRecord = {
   specPath: '.nax/features/f/spec.md', writtenPaths: [], publishedSha: null, specPublished: false,
   lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null,
   prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null,
-  latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
   prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null,
   createdAt: new Date(), updatedAt: new Date(),
 };

@@ -16,7 +16,7 @@ const WORKTREE = {
   specPath: '.nax/features/f/spec.md', writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null,
   stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
   prReviewJobId: null, prReviewError: null,
-  latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+  latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
   prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null,
   createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
@@ -79,9 +79,19 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     await expect(upload(h)).resolves.toEqual({ ok: true, version: 1, created: true });
 
     expect(h.versions.insert).toHaveBeenCalledExactlyOnceWith({
-      worktreeId: 'w1', version: 1, content: 'abc', sha256: sha('abc'), bytes: 3, jobId: 'J',
+      worktreeId: 'w1', version: 1, content: 'abc', sha256: sha('abc'), bytes: 3, jobId: 'J', uiImpact: null,
     });
-    expect(h.versions.setLatest).toHaveBeenCalledExactlyOnceWith('w1', { version: 1, sha256: sha('abc') });
+    expect(h.versions.setLatest).toHaveBeenCalledExactlyOnceWith('w1', { version: 1, sha256: sha('abc'), uiImpact: null });
+  });
+
+  it.each(['none', 'changes'] as const)('stores the draft\'s UI impact %s on the version and the worktree mirror', async (uiImpact) => {
+    const h = setup();
+    const content = `# Spec\n\nUI impact: ${uiImpact}\n`;
+
+    await upload(h, { body: { sha256: sha(content), content } });
+
+    expect(h.versions.insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uiImpact }));
+    expect(h.versions.setLatest).toHaveBeenCalledExactlyOnceWith('w1', { version: 1, sha256: sha(content), uiImpact });
   });
 
   it('R-M3: admits the final draft while a THREAD_CLOSE is pending and unapplied, on a RUNNING job with the lease', async () => {
@@ -116,7 +126,7 @@ describe('RunnerThreadSpecVersionService.upload (US-002)', () => {
     await expect(upload(h, { body: { sha256: sha(content), content } })).resolves.toEqual({ ok: true, version: 3, created: true });
 
     expect(h.versions.insert).toHaveBeenCalledExactlyOnceWith({
-      worktreeId: 'w1', version: 3, content, sha256: sha(content), bytes: 6, jobId: 'J',
+      worktreeId: 'w1', version: 3, content, sha256: sha(content), bytes: 6, jobId: 'J', uiImpact: null,
     });
   });
 
