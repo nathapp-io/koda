@@ -408,6 +408,8 @@ export interface ChatThreadRepository {
    * thread-images US-005: `imageIds` are attached to the new message inside the same transaction, in array order.
    * A deduplicated resend answers the original message with its own images and attaches nothing.
    */
+  /** The status of one message, or null when there is no such message. */
+  messageStatus(messageId: string): Promise<string | null>;
   sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>;
   /**
    * thread-steer US-004: the kind and repository of a thread, read before a waiting start takes its locks so the

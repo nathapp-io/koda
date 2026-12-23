@@ -5,14 +5,16 @@ import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ThreadEventBus } from '../../live/thread-event-bus';
+import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { sendThreadMessage } from '../threads/send-thread-message';
+import { UNDELIVERED_MESSAGE_STATUSES } from '../threads/thread-undelivered-hooks';
 import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
 import { MockCommentsService, type CommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
 
-/** Messages tried for one call, each but the first replacing one that a person discarded. */
-const SEND_ATTEMPTS = 3;
+/** Messages tried for one call, each but the first replacing one that was discarded or errored. */
+const SEND_ATTEMPTS = 10;
 /** The name of a user or agent that no longer exists. */
 const UNKNOWN_NAME = 'Unknown';
 
@@ -22,7 +24,7 @@ type SendResult = { sent: number; messageId: string };
 /**
  * Hands a mock's open comments to the thread's agent: one message, sent as the caller through the same gate and
  * command as their own message. Comments are marked sent only once that message is accepted, and never for a
- * message that was discarded.
+ * message that was discarded or errored. One that dies later gives its comments back (`MockCommentUnsendHook`).
  *
  * No `Mock` row lock is held across the send: the thread send commits its own transaction and then wakes the runner
  * and places the job, which an outer transaction would run before the commit. Instead sends of one mock run one at a
@@ -39,6 +41,7 @@ export class MockCommentSendService {
     private readonly routeGate: ApprovalRouteGate,
     @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
     private readonly threadEvents: ThreadEventBus,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'threadGate' | 'messageStatus'>,
   ) {}
 
   send(project: SendingProject, mockId: string): Promise<SendResult> {
@@ -54,24 +57,24 @@ export class MockCommentSendService {
 
     const text = composeSendText(mock, await this.authored(open));
     const messageId = await this.deliver(project, mock.threadId, mockId, text);
-    const sent = await this.markSent(project.id, mockId, open.map((comment) => comment.id), messageId);
+    const sent = await this.markSent(project.id, mock, open.map((comment) => comment.id), messageId);
     this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
     return { sent, messageId };
   }
 
   /**
-   * The thread deduplicates on `clientMessageId` whatever became of the message, so a discarded one comes back
-   * as it is. It will never reach the agent: the text is sent again under an id that names it.
+   * The thread deduplicates on `clientMessageId` whatever became of the message, so a discarded or errored one
+   * comes back as it is. It will never reach the agent: the text is sent again under an id that names it.
    */
   private async deliver(project: SendingProject, threadId: string, mockId: string, text: string): Promise<string> {
-    let discardedId: string | undefined;
+    let deadId: string | undefined;
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
       const { message } = await sendThreadMessage(this.routeGate, project, threadId, {
         text,
-        clientMessageId: clientMessageIdOf(mockId, text, discardedId),
+        clientMessageId: clientMessageIdOf(mockId, text, deadId),
       });
-      if (message.status !== 'discarded') return message.id;
-      discardedId = message.id;
+      if (!UNDELIVERED_MESSAGE_STATUSES.includes(message.status)) return message.id;
+      deadId = message.id;
     }
     throw new MockException(409, 'mocks.sendDiscarded');
   }
@@ -83,21 +86,36 @@ export class MockCommentSendService {
     }));
   }
 
-  /** Ids and a count only: a body never reaches the audit log. */
-  private markSent(projectId: string, mockId: string, ids: string[], messageId: string): Promise<number> {
+  /**
+   * The message can die between the send and here: the send's own waiting check may already have refused it. Its
+   * status is read again under the thread row lock, which whatever discards or errors it takes too.
+   *
+   * The audit entry holds ids and a count only: a body never reaches the audit log.
+   */
+  private markSent(
+    projectId: string,
+    mock: { id: string; threadId: string },
+    ids: string[],
+    messageId: string,
+  ): Promise<number> {
     return this.audit.audited(
-      () => this.comments.markSent(ids, messageId, new Date()),
+      async () => {
+        await this.threads.threadGate(mock.threadId, { lock: true });
+        const status = await this.threads.messageStatus(messageId);
+        if (status !== null && UNDELIVERED_MESSAGE_STATUSES.includes(status)) return 0;
+        return this.comments.markSent(ids, messageId, new Date());
+      },
       (marked) => ({
-        key: 'mock.comment', resourceType: 'mock', resourceId: mockId, projectId,
-        summary: `sent ${marked} comments on mock ${mockId} as message ${messageId}`,
+        key: 'mock.comment', resourceType: 'mock', resourceId: mock.id, projectId,
+        summary: `sent ${marked} comments on mock ${mock.id} as message ${messageId}`,
       }),
     );
   }
 }
 
 /** The thread accepts `[A-Za-z0-9_-]{1,64}` only. */
-function clientMessageIdOf(mockId: string, text: string, discardedId?: string): string {
-  const parts = discardedId === undefined ? [mockId, text] : [mockId, text, discardedId];
+function clientMessageIdOf(mockId: string, text: string, deadId?: string): string {
+  const parts = deadId === undefined ? [mockId, text] : [mockId, text, deadId];
   const digest = createHash('sha256').update(parts.join('\n')).digest('hex');
   return `mock-send-${digest.slice(0, 32)}`;
 }

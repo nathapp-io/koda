@@ -69,6 +69,13 @@ class FakeComments implements MockCommentRepository {
     );
     return marked;
   }
+  async unmarkForMessage(messageId: string) {
+    const marked = this.rows.filter((row) => row.sentMessageId === messageId).length;
+    this.rows = this.rows.map((row) =>
+      row.sentMessageId === messageId ? { ...row, sentAt: null, sentMessageId: null } as MockCommentRecord : row,
+    );
+    return marked;
+  }
   async findProtectedVersions(mockId: string) {
     return [...new Set(this.open(mockId).map((row) => row.version))];
   }
@@ -278,6 +285,18 @@ describe('MockCommentsService', () => {
     expect(await svc.setResolved(MEI, 'project-1', parent.id, false)).toMatchObject({ resolvedBy: null, resolvedAt: null });
     expect(await refusal(svc.setResolved(KL, 'project-1', reply.id, true)))
       .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'commentId' } });
+  });
+
+  it("returns a message's comments to unsent, answers how many, and touches no other", async () => {
+    const [first, second, other] = [await add('first'), await add('second'), await add('other')];
+    await svc.markSent([first.id, second.id], 'message-1', new Date());
+    await svc.markSent([other.id], 'message-2', new Date());
+
+    expect(await svc.unmarkForMessage('message-1')).toBe(2);
+
+    expect((await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => c.id)).toEqual([first.id, second.id]);
+    expect(repo.rows.map((row) => row.sentMessageId ?? null)).toEqual([null, null, 'message-2']);
+    expect(await svc.unmarkForMessage('message-1')).toBe(0);
   });
 
   it('counts open (unresolved, undeleted, top-level) and unsent per mock', async () => {

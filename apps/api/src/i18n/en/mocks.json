@@ -12,6 +12,6 @@
   "commentTooMany": { "409": "This mock has too many comments" },
   "commentVersion": { "400": "This mock has no such version" },
   "nothingToSend": { "409": "This mock has no open comments to send" },
-  "sendDiscarded": { "409": "The earlier send was discarded. Try again." },
+  "sendDiscarded": { "409": "The earlier sends of these comments were discarded. Edit or add a comment, then send again." },
   "input": { "-2": "Invalid mock request: {reason}", "400": "Invalid mock request: {reason}" }
 }

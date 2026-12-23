@@ -25,6 +25,7 @@ import { ProviderCredentialsModule } from '../provider-credentials/provider-cred
 import { RunnerNotifier } from './runner-notifier';
 import { ProjectDeletionJobsListener } from './project-deletion-jobs.listener';
 import { ThreadJobEffects } from '../threads/thread-job-effects';
+import { ThreadUndeliveredHooksModule } from '../threads/thread-undelivered-hooks';
 import { PrismaFleetJobLabelsRepository } from './prisma-fleet-job-labels.repository';
 
 /**
@@ -35,7 +36,7 @@ import { PrismaFleetJobLabelsRepository } from './prisma-fleet-job-labels.reposi
  * for in the job's scope, so placement asks the vault's public service — never its repository.
  */
 @Module({
-  imports: [FleetRulingsModule, MemoryModule, ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, FleetActivityModule, LiveModule, BudgetStoreModule, ApprovalStoreModule, ScheduleStoreModule, FleetTicketsModule, ConfigEditStoreModule, ProviderCredentialsModule],
+  imports: [FleetRulingsModule, MemoryModule, ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, FleetActivityModule, LiveModule, BudgetStoreModule, ApprovalStoreModule, ScheduleStoreModule, FleetTicketsModule, ConfigEditStoreModule, ProviderCredentialsModule, ThreadUndeliveredHooksModule],
   controllers: [FleetJobsController],
   providers: [
     FleetJobRouteCommands,

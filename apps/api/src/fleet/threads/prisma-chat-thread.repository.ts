@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { committedEffect, withCommittedEffects } from '../../common/committed-effects';
+import { ThreadUndeliveredHooks } from './thread-undelivered-hooks';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { threadModeKey } from './thread-mode';
 import threadMessages from '../../i18n/en/threads.json';
@@ -200,6 +201,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     private readonly threadEvents: ThreadEventBus,
     private readonly permissions: PermissionService,
     private readonly emitter?: EventEmitter2,
+    private readonly undelivered?: ThreadUndeliveredHooks,
   ) {}
 
   private readonly logger = new Logger(PrismaChatThreadRepository.name);
@@ -1244,6 +1246,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const updated = await this.prisma.client.chatMessage.update({
         where: { id: message.id }, data: { status: 'discarded' }, include: { images: MESSAGE_IMAGES_INCLUDE },
       });
+      await this.undelivered?.run(input.threadId, [message.id]);
       await this.audit.record({
         key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: input.threadId,
         projectId: threadBefore.projectId, summary: `discarded message ${message.id}`,
@@ -1271,6 +1274,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   /** thread-steer US-005: only the message's own author may discard it, unless the caller holds the any-row send key. */
   private assertMessageAuthor(message: { authorUserId: string | null }, userId: string, canOperate: boolean): void {
     if (!canOperate && message.authorUserId !== userId) throw new ForbiddenAppException({}, 'permissions');
+  }
+
+  async messageStatus(messageId: string): Promise<string | null> {
+    const row = await this.prisma.client.chatMessage.findUnique({ where: { id: messageId }, select: { status: true } });
+    return row?.status ?? null;
   }
 
   async sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {
@@ -1460,9 +1468,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           const ids = batch.messages.map((message) => message.id);
           // Bookkeeping, not a domain write of its own: the batch never reached a turn, and the reason is what the
           // person sees on their own message.
-          await bookkeeping('thread.waiting-refused', () => this.prisma.client.chatMessage.updateMany({
-            where: { id: { in: ids }, status: 'waiting' }, data: { status: 'errored', errorReason: verdict.errorKey },
-          }));
+          await this.errorWaiting(input.threadId, ids, verdict.errorKey);
           return { kind: 'refused' as const, changed: ids };
         }
         selected = batch.messages.map((message) => message.id);
@@ -1492,11 +1498,20 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const currentJob = await this.currentThreadJob(threadId);
       if (currentJob) await this.jobs.lockById(currentJob.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-      await bookkeeping('thread.waiting-refused', () => this.prisma.client.chatMessage.updateMany({
-        where: { id: { in: ids }, status: 'waiting' }, data: { status: 'errored', errorReason: errorKey },
-      }));
+      await this.errorWaiting(threadId, ids, errorKey);
       return { kind: 'refused' as const, changed: ids };
     });
+  }
+
+  /** Errors those still waiting and reports them undelivered. Caller holds the thread row lock. */
+  private async errorWaiting(threadId: string, ids: string[], errorKey: string): Promise<void> {
+    await bookkeeping('thread.waiting-refused', () => this.prisma.client.chatMessage.updateMany({
+      where: { id: { in: ids }, status: 'waiting' }, data: { status: 'errored', errorReason: errorKey },
+    }));
+    if (!this.undelivered) return;
+    // One of the batch may have left `waiting` on its own since it was chosen: only what errored is reported.
+    const errored = await this.prisma.client.chatMessage.findMany({ where: { id: { in: ids }, status: 'errored' }, select: { id: true } });
+    await this.undelivered.run(threadId, errored.map(({ id }) => id));
   }
 
   /**

@@ -10,9 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
-import type { PrismaClient } from '../../../src/generated/prisma/client';
+import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
+import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
 import { MocksService } from '../../../src/fleet/mocks/mocks.service';
+import { ThreadEventBus } from '../../../src/live/thread-event-bus';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, resetThrottle, data, loginToken, TEST_PASSWORD_HASH } from '../../helpers/http-app';
@@ -352,6 +354,77 @@ describeIntegration('mock comment routes (PG)', () => {
       expect(again.messageId).not.toBe(first.messageId);
       expect((await messages()).map((message) => message.id)).toEqual([first.messageId, again.messageId]);
       expect((await rows())[0].sentMessageId).toBe(again.messageId);
+    });
+
+    describe('when the message that carried them never reaches the agent', () => {
+      const sendOk = async () => data<{ sent: number; messageId: string }>(await send().expect(200));
+      const stored = (id: string) => prisma.chatMessage.findUniqueOrThrow({ where: { id } });
+      const startTurn = async () => data<{ message: { id: string }; jobId: string }>(await request(server)
+        .post(`/api/projects/web/threads/${threadId}/messages`).set(as())
+        .send({ text: 'work', clientMessageId: `start-${++calls}` }).expect(201));
+      const cancel = (jobId: string) => request(server).post(`/api/projects/web/fleet/jobs/${jobId}/cancel`).set(as()).expect(200);
+      const unsentAgain = async (commentId: string) => {
+        const open = await withTestActor({ type: 'USER', id: world.ids.dev }, () =>
+          app.get(MockCommentsService, { strict: false }).openUnsent(world.projectId, mockId, 50));
+        expect(open.map((comment) => comment.id)).toEqual([commentId]);
+        expect(await unmarked()).toBe(true);
+        const mock = data<{ unsentComments: number }>(await request(server).get(base()).set(as()).expect(200));
+        expect(mock.unsentComments).toBe(1);
+      };
+
+      it('returns them to unsent when a waiting message is discarded, and sends them again as a new message', async () => {
+        const comment = await add();
+        await startTurn();
+        const first = await sendOk();
+        expect((await stored(first.messageId)).status).toBe('waiting');
+        const events: string[] = [];
+        const stop = app.get(ThreadEventBus, { strict: false }).subscribe(threadId, (event) => events.push(event.type));
+
+        await request(server).post(`/api/projects/web/threads/${threadId}/messages/${first.messageId}/discard`).set(as()).expect(200);
+        stop();
+
+        expect(events).toContain('thread');
+        await unsentAgain(comment.id);
+        const again = await sendOk();
+        expect(again.sent).toBe(1);
+        expect(again.messageId).not.toBe(first.messageId);
+        expect((await rows())[0].sentMessageId).toBe(again.messageId);
+      });
+
+      it("returns them to unsent when the message's job ends before the agent took it", async () => {
+        const comment = await add();
+        const first = await sendOk();
+        const { jobId, status } = await stored(first.messageId);
+        expect(status).toBe('pending');
+
+        await cancel(jobId as string);
+
+        expect((await stored(first.messageId)).status).toBe('errored');
+        await unsentAgain(comment.id);
+        expect((await sendOk()).messageId).not.toBe(first.messageId);
+      });
+
+      it('returns them to unsent when the waiting check refuses the message', async () => {
+        const comment = await add();
+        const turn = await startTurn();
+        const first = await sendOk();
+        // A budget paused meanwhile refuses the turn the cancel asks the waiting check to start.
+        const now = new Date();
+        await prisma.budgetPolicy.create({ data: {
+          scopeType: 'project', scopeId: world.projectId, scopeKey: `project:${world.projectId}`, projectId: world.projectId,
+          windowKind: 'calendar_month_utc', amountUsd: new Prisma.Decimal(1), createdById: world.ids.root, updatedById: world.ids.root,
+          pausedAt: now, pausedWindowStart: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+        } });
+        try {
+          await cancel(turn.jobId);
+          await vi.waitFor(async () => expect((await stored(first.messageId)).status).toBe('errored'));
+        } finally {
+          await prisma.budgetPolicy.deleteMany({ where: { projectId: world.projectId } });
+        }
+
+        expect((await stored(first.messageId)).errorReason).toMatch(/budget/i);
+        await unsentAgain(comment.id);
+      });
     });
 
     it('answers 404 for a mock of another project', async () => {

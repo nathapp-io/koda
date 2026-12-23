@@ -638,3 +638,34 @@ describe('ThreadJobEffects waiting check (thread-steer US-003)', () => {
     log.mockRestore();
   });
 });
+
+describe('ThreadJobEffects and undelivered messages', () => {
+  const hooks = () => ({ run: vi.fn(async () => undefined) });
+  const inputCommand = answerCommand({ type: FleetCommandType.THREAD_INPUT, payload: { messageId: 'm1' } });
+  const prismaWithInput = () => {
+    const { client } = fakePrisma();
+    Object.assign(client.chatMessage, {
+      findUnique: vi.fn(async () => ({ id: 'm1', threadId: 'T' })),
+      findMany: vi.fn(async () => [{ id: 'm2' }]),
+    });
+    return { client } as never;
+  };
+
+  it('reports a rejected input and the batch it led', async () => {
+    const undelivered = hooks();
+
+    await new ThreadJobEffects(prismaWithInput(), undefined, undefined, undelivered as never)
+      .onInputAck(inputCommand, 'rejected', 'not_live');
+
+    expect(undelivered.run).toHaveBeenCalledExactlyOnceWith('T', ['m1', 'm2']);
+  });
+
+  it('reports nothing for an accepted input', async () => {
+    const undelivered = hooks();
+
+    await new ThreadJobEffects(prismaWithInput(), undefined, undefined, undelivered as never)
+      .onInputAck(inputCommand, 'ok', '');
+
+    expect(undelivered.run).not.toHaveBeenCalled();
+  });
+});

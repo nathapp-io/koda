@@ -1,3 +1,4 @@
+import { ThreadUndeliveredHooks } from '../thread-undelivered-hooks';
 import { mapThreadWorktree, THREAD_WITH_WORKTREES } from '../domain/thread-worktree.domain';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -82,6 +83,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     private readonly audit: AuditRecorder,
     private readonly projectMcp: ProjectMcpService,
     private readonly emitter: EventEmitter2,
+    private readonly undelivered?: ThreadUndeliveredHooks,
   ) {}
 
   /** Startup catch-up candidates (US-007): a THREAD attempt whose stream holds bytes past its cursor, at most 200. */
@@ -761,6 +763,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       where: { threadId, status: { in: ['pending', 'streaming'] } },
       data: { status: 'errored', errorReason: line.reason.slice(0, ERROR_REASON_MAX) },
     });
+    await this.undelivered?.run(threadId, affected.map(({ id }) => id));
     return { errored: affected.map(({ id }) => id), ended: true };
   }
 

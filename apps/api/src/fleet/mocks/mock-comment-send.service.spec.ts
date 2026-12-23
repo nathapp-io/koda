@@ -6,6 +6,7 @@ import type { ApprovalRequestRecord } from '../../approvals/domain/approval.doma
 import type { AuditRecorder, AuditRecordInput, AuditEntriesOf } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import type { ThreadEventBus } from '../../live/thread-event-bus';
+import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { MockCommentSendService } from './mock-comment-send.service';
 import type { MockCommentsService, CommentView } from './mock-comments.service';
 import type { MockReadService } from './mock-read.service';
@@ -50,6 +51,10 @@ function world(count = 2) {
     return { status: 'executed', result: { message: stored, jobId: null, deduplicated: known !== undefined } };
   };
   const run = vi.fn(deliver);
+  const threads = {
+    threadGate: vi.fn(async () => ({ kind: 'PROJECT' as const, status: 'ACTIVE' })),
+    messageStatus: vi.fn(async (id: string) => [...state.messages.values()].find((row) => row.id === id)?.status ?? null),
+  } as unknown as ChatThreadRepository;
   const audit = {
     audited: async <T>(fn: () => Promise<T>, entriesOf: AuditEntriesOf<T>) => {
       const result = await fn();
@@ -63,6 +68,7 @@ function world(count = 2) {
     { run } as unknown as ApprovalRouteGate,
     audit as unknown as AuditRecorder,
     { publish: (event: { type: string; threadId: string }) => { state.events = [...state.events, event]; } } as unknown as ThreadEventBus,
+    threads,
   );
   /** A second service over the same state: its lock does not serialize with the first one's. */
   const another = () => new MockCommentSendService(
@@ -71,6 +77,7 @@ function world(count = 2) {
     { run } as unknown as ApprovalRouteGate,
     audit as unknown as AuditRecorder,
     { publish: () => undefined } as unknown as ThreadEventBus,
+    threads,
   );
   /** What a person's discard does: the row stays under its `clientMessageId`. */
   const setStatus = (messageId: string, status: string) => {
@@ -81,7 +88,7 @@ function world(count = 2) {
   const edit = (id: string, body: string) => {
     state.open = state.open.map((row) => (row.id === id ? { ...row, body } : row));
   };
-  return { service, state, comments, run, deliver, another, setStatus, edit };
+  return { service, state, comments, run, deliver, threads, another, setStatus, edit };
 }
 
 type World = ReturnType<typeof world>;
@@ -210,10 +217,12 @@ describe('MockCommentSendService', () => {
     expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-2' }]);
   });
 
-  it.each(unmarkedSends)('sends again under a second id when the message was discarded and %s', async (_name, firstSend) => {
+  it.each(
+    unmarkedSends.flatMap(([name, firstSend]) => (['discarded', 'errored'] as const).map((status) => [status, name, firstSend] as const)),
+  )('sends again under a second id when the message was %s and %s', async (status, _name, firstSend) => {
     const w = world();
     await firstSend(w);
-    w.setStatus('message-1', 'discarded');
+    w.setStatus('message-1', status);
 
     expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2' });
 
@@ -224,20 +233,54 @@ describe('MockCommentSendService', () => {
     expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-2' }]);
   });
 
-  it('answers 409 mocks.sendDiscarded and marks nothing after three discarded messages', async () => {
-    const w = world();
+  /** Every message the thread answers with is dead, the first `dead` times. */
+  const deadFor = (w: World, dead: number, status = 'discarded') => {
+    let calls = 0;
     w.run.mockImplementation(async (call) => {
       const outcome = await w.deliver(call);
-      return { ...outcome, result: { ...outcome.result, message: { ...outcome.result.message, status: 'discarded' } } };
+      calls += 1;
+      if (calls > dead) return outcome;
+      w.setStatus(outcome.result.message.id, status);
+      return { ...outcome, result: { ...outcome.result, message: { ...outcome.result.message, status } } };
     });
+  };
+
+  it('succeeds with a fifth message after four discarded ones in a row', async () => {
+    const w = world();
+    deadFor(w, 4);
+
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-5' });
+
+    expect(w.run).toHaveBeenCalledTimes(5);
+    expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-5' }]);
+  });
+
+  it.each(['discarded', 'errored'])('answers 409 mocks.sendDiscarded and marks nothing after ten %s messages', async (status) => {
+    const w = world();
+    deadFor(w, 100, status);
 
     await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toMatchObject({ prefix: 'mocks.sendDiscarded' });
 
-    expect(w.run).toHaveBeenCalledTimes(3);
-    expect(new Set(w.state.messages.keys()).size).toBe(3);
+    expect(w.run).toHaveBeenCalledTimes(10);
+    expect(new Set(w.state.messages.keys()).size).toBe(10);
     expect(w.state.marked).toEqual([]);
     expect(w.state.audits).toEqual([]);
     expect(w.state.events).toEqual([]);
+  });
+
+  it.each(['discarded', 'errored'])('marks nothing when the message is %s before the mark is written', async (status) => {
+    const w = world();
+    w.run.mockImplementationOnce(async (call) => {
+      const outcome = await w.deliver(call);
+      w.setStatus(outcome.result.message.id, status);
+      return outcome;
+    });
+
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 0, messageId: 'message-1' });
+
+    expect(w.threads.threadGate).toHaveBeenCalledWith('thread-1', { lock: true });
+    expect(w.comments.markSent).not.toHaveBeenCalled();
+    expect(w.state.open).toHaveLength(2);
   });
 
   it('marks nothing when the resend after a discarded message is held for approval', async () => {
@@ -252,7 +295,7 @@ describe('MockCommentSendService', () => {
     expect(w.state.audits).toEqual([]);
   });
 
-  it.each(['complete', 'waiting', 'steering', 'errored'])('marks a deduplicated message whose status is %s', async (status) => {
+  it.each(['complete', 'waiting', 'steering', 'steered'])('marks a deduplicated message whose status is %s', async (status) => {
     const w = world();
     await unmarkedSends[0][1](w);
     w.setStatus('message-1', status);

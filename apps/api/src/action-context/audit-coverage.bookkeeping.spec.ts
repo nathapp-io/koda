@@ -17,6 +17,7 @@ const EXPECTED_REASON_IDS = [
   'runner.command-ack',
   'thread.input-ack',
   'thread.waiting-refused',
+  'mock.comment-unsent',
   'runner.event-log',
   'runner.fence-abandon',
   'runner.provider-key-issue',
@@ -146,7 +147,7 @@ describe('audit coverage bookkeeping', () => {
     expect(entries).toBe(1);
   });
 
-  it('AC-9: contains exactly the 26 initial, two progress, two approval and one provider-key reason ids', () => {
+  it('AC-9: contains exactly the listed reason ids', () => {
     expect(Object.keys(BOOKKEEPING_REASONS).sort()).toEqual([...EXPECTED_REASON_IDS].sort());
   });
 

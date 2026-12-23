@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder, type AuditRecordInput } from '../../audit/audit-recorder.service';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { MOCK_COMMENT_LIMITS, cleanCommentBody, parseAnchor, type MockAnchor } from './mock-comment-rules';
@@ -187,6 +188,11 @@ export class MockCommentsService {
    */
   async markSent(commentIds: string[], messageId: string, at: Date): Promise<number> {
     return this.comments.markSent(commentIds, messageId, at);
+  }
+
+  /** The message will never reach the agent: its comments are unsent again. Answers how many. */
+  async unmarkForMessage(messageId: string): Promise<number> {
+    return bookkeeping('mock.comment-unsent', () => this.comments.unmarkForMessage(messageId));
   }
 
   private async asReply(mockId: string, parentId: string): Promise<Placement> {
