@@ -63,11 +63,15 @@ class FakeComments implements MockCommentRepository {
     return this.open(mockId).filter((row) => row.sentAt === null).slice(0, limit).map((row) => this.withReplies(row));
   }
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
-    const marked = this.rows.filter((row) => commentIds.includes(row.id) && row.sentAt === null).length;
     this.rows = this.rows.map((row) =>
       commentIds.includes(row.id) && row.sentAt === null ? { ...row, sentAt, sentMessageId, pendingSendId: null } as MockCommentRecord : row,
     );
-    return marked;
+    return this.rows.filter((row) => commentIds.includes(row.id) && row.sentMessageId === sentMessageId).length;
+  }
+  async markPending(commentIds: readonly string[], pendingSendId: string) {
+    this.rows = this.rows.map((row) =>
+      commentIds.includes(row.id) && row.sentAt === null ? { ...row, pendingSendId } : row,
+    );
   }
   async unmarkForMessages(messageIds: readonly string[]) {
     const sent = (row: MockCommentRecord) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
@@ -286,6 +290,17 @@ describe('MockCommentsService', () => {
     expect(await svc.setResolved(MEI, 'project-1', parent.id, false)).toMatchObject({ resolvedBy: null, resolvedAt: null });
     expect(await refusal(svc.setResolved(KL, 'project-1', reply.id, true)))
       .toMatchObject({ status: 400, prefix: 'mocks.commentInvalid', data: { field: 'commentId' } });
+  });
+
+  it('drops a held send from a comment that is edited or deleted, and keeps it on one that is resolved', async () => {
+    const [edited, removed, resolved] = [await add('edited'), await add('removed'), await add('resolved')];
+    await repo.markPending([edited.id, removed.id, resolved.id], 'mock-send-abc');
+
+    expect(await svc.edit(KL, 'project-1', edited.id, 'new text')).toMatchObject({ pendingSend: false });
+    await svc.remove(KL, 'project-1', removed.id);
+    expect(await svc.setResolved(KL, 'project-1', resolved.id, true)).toMatchObject({ pendingSend: true });
+
+    expect(repo.rows.map((row) => row.pendingSendId)).toEqual([null, null, 'mock-send-abc']);
   });
 
   it("returns the messages' comments to unsent in one call, answers how many, and touches no other", async () => {

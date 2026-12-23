@@ -28,8 +28,9 @@ describe('PrismaMockCommentRepository.unmarkForMessages', () => {
 
 describe('PrismaMockCommentRepository held sends', () => {
   const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+  const count = vi.fn().mockResolvedValue(1);
   const repo = new PrismaMockCommentRepository(
-    { client: { mockComment: { updateMany } } } as unknown as PrismaService<PrismaClient>,
+    { client: { mockComment: { updateMany, count } } } as unknown as PrismaService<PrismaClient>,
   );
   const at = new Date('2026-01-01T00:00:00Z');
 
@@ -53,8 +54,9 @@ describe('PrismaMockCommentRepository held sends', () => {
     }]]);
   });
 
-  it('clears a stale held send when a direct send marks the comment', async () => {
-    await repo.markSent(['comment-1'], 'message-1', at);
+  it('clears a stale held send when a direct send marks the comment, then counts what the message carries', async () => {
+    expect(await repo.markSent(['comment-1'], 'message-1', at)).toBe(1);
+    expect(count.mock.calls).toEqual([[{ where: { id: { in: ['comment-1'] }, sentMessageId: 'message-1' } }]]);
 
     expect(updateMany.mock.calls).toEqual([[{
       where: { id: { in: ['comment-1'] }, sentAt: null },

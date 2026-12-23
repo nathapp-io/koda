@@ -7,12 +7,12 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import { MOCK_SEND_ID_PREFIX } from '../threads/reserved-client-message-ids';
 import { sendThreadMessage } from '../threads/send-thread-message';
 import { UNDELIVERED_MESSAGE_STATUSES } from '../threads/thread-undelivered-hooks';
 import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
 import { MockCommentsService, type CommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
-import { MOCK_SEND_ID_PREFIX } from './mock-send-id';
 import { MockException } from './mock.exception';
 
 /** Messages tried for one call, each but the first replacing one that was discarded or errored. */

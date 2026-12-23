@@ -109,7 +109,10 @@ export class MockCommentsService {
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
         assertAuthor(actor, comment);
-        const updated = await this.comments.update(commentId, { body: checkedBody(body), editedAt: new Date() });
+        // A held send carries the old text, so its message must not mark this comment.
+        const updated = await this.comments.update(commentId, {
+          body: checkedBody(body), editedAt: new Date(), pendingSendId: null,
+        });
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
       },
       ({ updated }) => auditEntry(projectId, updated, changeSummary('edited', updated)),
@@ -124,7 +127,7 @@ export class MockCommentsService {
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
         assertAuthor(actor, comment);
-        await this.comments.update(commentId, { deletedAt: new Date() });
+        await this.comments.update(commentId, { deletedAt: new Date(), pendingSendId: null });
         return { comment, threadId: mock.threadId };
       },
       ({ comment }) => auditEntry(projectId, comment, changeSummary('deleted', comment)),
@@ -185,8 +188,8 @@ export class MockCommentsService {
   }
 
   /**
-   * For the sender, which has already checked the comments against its project. Answers how many it marked:
-   * one marked before is left as it is and not counted.
+   * For the sender, which has already checked the comments against its project. Answers how many of them are sent
+   * as this message. One marked before is left as it is, and counted only if it was marked with this message.
    */
   async markSent(commentIds: string[], messageId: string, at: Date): Promise<number> {
     return this.comments.markSent(commentIds, messageId, at);

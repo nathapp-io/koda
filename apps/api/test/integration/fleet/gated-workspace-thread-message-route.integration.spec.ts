@@ -88,6 +88,19 @@ describeIntegration('gated workspace thread message route (US-008)', () => {
     expect(await db.chatMessage.count({ where: { threadId: thread.id, clientMessageId: body.clientMessageId } })).toBe(0);
   }, 30_000);
 
+  it('refuses a reserved client message id before the gate, writing no message and no request', async () => {
+    const thread = await createThread();
+    await seedWaitPolicy(db, 'thread.workspace.message.send', null);
+    const before = await db.approvalRequest.count();
+
+    const res = await request(server()).post(`/api/threads/${thread.id}/messages`).set(auth(agent.apiKey))
+      .send({ text: 'hello', clientMessageId: 'mock-send-abc' }).expect(400);
+
+    expect(res.body.message).toContain('clientMessageId');
+    expect(await db.approvalRequest.count()).toBe(before);
+    expect(await db.chatMessage.count({ where: { threadId: thread.id } })).toBe(0);
+  }, 30_000);
+
   it('AC-4: executes immediately without a policy and returns 200 for the duplicate', async () => {
     const thread = await createThread();
     const body = messageBody();

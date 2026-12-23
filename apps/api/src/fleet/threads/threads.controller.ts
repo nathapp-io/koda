@@ -17,6 +17,7 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { ThreadsService } from './threads.service';
+import { assertClientMessageIdNotReserved } from './reserved-client-message-ids';
 import { sendThreadMessage } from './send-thread-message';
 import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
@@ -373,6 +374,7 @@ export class ThreadsController {
     @Principal() principal: KodaPrincipal,
     @Res({ passthrough: true }) response: { status: (code: number) => unknown },
   ) {
+    assertClientMessageIdNotReserved(dto.clientMessageId);
     const result = await sendThreadMessage(this.routeGate, ctx.project, id, dto);
     if (result.deduplicated) response.status(200);
     return JsonResponse.Ok({ message: result.message, jobId: result.jobId });

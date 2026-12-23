@@ -39,7 +39,9 @@ function world(count = 2) {
       const marking = state.open.filter((row) => ids.includes(row.id)).map((row) => row.id);
       if (marking.length > 0) state.marked = [...state.marked, { ids: marking, messageId }];
       state.open = state.open.filter((row) => !marking.includes(row.id));
-      return marking.length;
+      // As the repository counts: the composed comments marked with this message, by this call or before it.
+      return state.marked.filter((entry) => entry.messageId === messageId)
+        .flatMap((entry) => entry.ids).filter((id) => ids.includes(id)).length;
     }),
     markPending: vi.fn(async (_ids: readonly string[], _sendId: string) => undefined),
     principalNames: vi.fn(async () => new Map([['user-kl', 'KL']])),
@@ -328,15 +330,33 @@ describe('MockCommentSendService', () => {
     expect(w.run).toHaveBeenCalledTimes(2);
   });
 
-  it('reports and audits only the rows it really marked when two sends race', async () => {
+  it('counts the comments its message already marked when a held send of the same text preceded it', async () => {
+    const w = world();
+    // The held send wrote no message. The direct one creates it, and the created-message hook marks the
+    // waiting comments inside that transaction, before the direct mark runs.
+    w.run.mockResolvedValueOnce({ status: 'pending', request: { id: 'approval-1' } } as never);
+    await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+    w.run.mockImplementationOnce(async (call) => {
+      const outcome = await w.deliver(call);
+      w.state.marked = [{ ids: w.state.open.map((row) => row.id), messageId: outcome.result.message.id }];
+      w.state.open = [];
+      return outcome;
+    });
+
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-1' });
+
+    expect(w.state.audits.map(({ summary }) => summary)).toEqual([`sent 2 comments on mock ${MOCK_ID} as message message-1`]);
+  });
+
+  it('marks once, and answers the same count, when two processes send the same comments', async () => {
     const { service, state, another } = world();
 
     const answers = await Promise.all([service.send(PROJECT, MOCK_ID), another().send(PROJECT, MOCK_ID)]);
 
-    expect(answers.map(({ sent }) => sent).sort()).toEqual([0, 2]);
+    expect(answers.map(({ sent }) => sent)).toEqual([2, 2]);
     expect(state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-1' }]);
     expect(state.audits.map(({ summary }) => summary).sort()).toEqual([
-      `sent 0 comments on mock ${MOCK_ID} as message message-1`,
+      `sent 2 comments on mock ${MOCK_ID} as message message-1`,
       `sent 2 comments on mock ${MOCK_ID} as message message-1`,
     ]);
   });

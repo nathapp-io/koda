@@ -39,7 +39,10 @@ export type NewMockComment = Pick<
 >;
 
 export type MockCommentChanges = Partial<
-  Pick<MockCommentRecord, 'body' | 'editedAt' | 'deletedAt' | 'resolvedAt' | 'resolvedByType' | 'resolvedById'>
+  Pick<
+    MockCommentRecord,
+    'body' | 'editedAt' | 'deletedAt' | 'resolvedAt' | 'resolvedByType' | 'resolvedById' | 'pendingSendId'
+  >
 >;
 
 /** An "open" comment is top-level, not deleted and not resolved. */
@@ -61,7 +64,10 @@ export interface MockCommentRepository {
   markPending(commentIds: readonly string[], sendId: string): Promise<void>;
   /** Marks the unsent comments of that thread's mocks that wait on the send, and answers how many that was. */
   markDelivered(message: { threadId: string; messageId: string; clientMessageId: string }, at: Date): Promise<number>;
-  /** Marks those not marked before, and answers how many that was. */
+  /**
+   * Marks those not marked before, and answers how many of them are now sent as this message: the ones it marked
+   * and the ones already marked with the same id.
+   */
   markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number>;
   /** Unmarks the comments sent as any of those messages, and answers how many that was. */
   unmarkForMessages(messageIds: readonly string[]): Promise<number>;
