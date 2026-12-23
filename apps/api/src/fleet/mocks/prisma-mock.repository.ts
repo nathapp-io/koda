@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { Mock as MockRow, MockVersion as MockVersionRow, Prisma, PrismaClient } from '../../generated/prisma/client';
-import { readApprovedMocks } from './approved-mocks.query';
+import { readApprovedMocks } from './approved-mocks.queries';
 import type {
   ApprovedMock,
   MockApproval,

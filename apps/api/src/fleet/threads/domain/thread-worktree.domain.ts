@@ -152,7 +152,7 @@ export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields, curre
  * One stored worktree as the API answers it. Synchronous by design: every thread read loads its worktrees in the
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
-export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string | null = null): ThreadWorktreeRecord {
+export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string | null): ThreadWorktreeRecord {
   const {
     repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason,
     specRefusalReason: storedSpecRefusalReason, specRefusalBytes: storedSpecRefusalBytes,
@@ -183,7 +183,8 @@ export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string
     unpublished: worktreeHasUnpublishedWork({ ...row, removedAt }, currentMockSet),
     mocksAhead: removedAt === null && currentMockSet !== null
       && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256 }),
-    mockSkipReason: currentMockSet !== null && mockSkipSetSha256 === currentMockSet ? mockSkipReason : null,
+    mockSkipReason: removedAt === null && currentMockSet !== null && mockSkipSetSha256 === currentMockSet
+      ? mockSkipReason : null,
   };
 }
 

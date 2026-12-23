@@ -52,7 +52,7 @@ import { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
-import { readApprovedMocks } from '../mocks/approved-mocks.query';
+import { readApprovedMocks } from '../mocks/approved-mocks.queries';
 import { mockSetOf } from '../mocks/mock-set';
 import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
 
@@ -347,7 +347,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         summary: `created ${input.kind}`,
       }),
     );
-    return this.mapThread(row, null);
+    return this.mapThread(row, null, { mockSetSha256: null });
   }
 
   /**
@@ -358,7 +358,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const rows = await this.prisma.client.threadWorktree.findMany({
       where: { threadId }, ...THREAD_WITH_WORKTREES.worktrees,
     });
-    return rows.map((row) => mapThreadWorktree(row));
+    return rows.map((row) => mapThreadWorktree(row, null));
   }
 
   /**
@@ -412,7 +412,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const row = await this.prisma.client.threadWorktree.create({
       data: input, include: THREAD_WITH_WORKTREES.worktrees.include,
     });
-    return mapThreadWorktree(row);
+    return mapThreadWorktree(row, null);
   }
 
   /**
@@ -773,7 +773,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
     const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId }, include: threadInclude() });
-    return row ? this.mapThread(row, null) : null;
+    return row ? this.mapThread(row, null, { mockSetSha256: null }) : null;
   }
 
   async setPreApproval(projectId: string, threadId: string, preApproval: ThreadPreApproval): Promise<ChatThreadRecord> {
@@ -784,7 +784,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (before.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
       const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { preApproval: preApproval as unknown as Prisma.InputJsonValue }, include: threadInclude() });
       await this.audit.record({ key: 'fleet.thread.preapprove', resourceType: 'thread', resourceId: row.id, projectId, summary: 'pre-approval set' });
-      return this.mapThread(row, null);
+      return this.mapThread(row, null, { mockSetSha256: null });
     });
   }
 
@@ -1004,7 +1004,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   async moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate = false): Promise<ChatThreadRecord> {
-    return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null);
+    return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null, { mockSetSha256: null });
   }
 
   /**
@@ -1096,7 +1096,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       // Resolve once before ownership for uniform target errors, then again under the thread lock.
-      resolveThreadWorktree((before.worktrees ?? []).map((row) => mapThreadWorktree(row)), repoId);
+      resolveThreadWorktree((before.worktrees ?? []).map((row) => mapThreadWorktree(row, null)), repoId);
       // Permissions P1 US-002: the any-row `thread.publish` holder publishes another creator's thread as itself.
       if (!canOperate && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.activeThreadJob(threadId);
@@ -1104,7 +1104,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
       const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-      const worktree = resolveThreadWorktree((thread.worktrees ?? []).map((row) => mapThreadWorktree(row)), repoId);
+      const worktree = resolveThreadWorktree((thread.worktrees ?? []).map((row) => mapThreadWorktree(row, null)), repoId);
       const active = await this.activeThreadJob(threadId);
       if ((current?.id ?? null) !== (active?.id ?? null)) throw new ConflictAppException({}, 'threads.busy');
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
@@ -1226,14 +1226,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const result = await this.txManager.run(async () => {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
-      resolveThreadWorktree((before.worktrees ?? []).map((row) => mapThreadWorktree(row)), repoId);
+      resolveThreadWorktree((before.worktrees ?? []).map((row) => mapThreadWorktree(row, null)), repoId);
       if (!canOperate && before.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
       const current = await this.activeThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
       const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: THREAD_WITH_WORKTREES });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-      const worktree = resolveThreadWorktree((thread.worktrees ?? []).map((row) => mapThreadWorktree(row)), repoId);
+      const worktree = resolveThreadWorktree((thread.worktrees ?? []).map((row) => mapThreadWorktree(row, null)), repoId);
       const active = await this.activeThreadJob(threadId);
       if ((current?.id ?? null) !== (active?.id ?? null)) throw new ConflictAppException({}, 'threads.busy');
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
@@ -2124,7 +2124,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private mapThread(
     row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string }; ticket: ThreadTicketRow | null; worktrees?: ThreadWorktreeRow[] },
     activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
-    options: { omitMcpCatalog?: boolean; mockSetSha256?: string | null } = {},
+    options: { omitMcpCatalog?: boolean; mockSetSha256: string | null },
   ): ChatThreadRecord {
     const storedSession = (row.session as unknown as ThreadSession | null) ?? null;
     const session = options.omitMcpCatalog && storedSession?.mcpCatalog !== undefined
@@ -2155,7 +2155,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       preApproval: (row.preApproval as unknown as ThreadPreApproval | null) ?? null,
       // thread-grow-in-place US-002: every thread read loads its worktrees in the same query (`THREAD_WITH_WORKTREES`),
       // so this stays synchronous; a row read without the include maps to no worktrees rather than failing.
-      worktrees: (row.worktrees ?? []).map((worktree) => mapThreadWorktree(worktree, options.mockSetSha256 ?? null)),
+      worktrees: (row.worktrees ?? []).map((worktree) => mapThreadWorktree(worktree, options.mockSetSha256)),
     };
   }
 }
