@@ -98,6 +98,8 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       // thread-images US-003: `thread.*.own` expands only over ownable keys, and an upload has no owner
       // row to compare, so the project upload key is named here (spec §"API: upload").
       'thread.image.upload',
+      // mocks-core: a mock row has no owner to compare when it is created. `mock.read` comes with `*.read`.
+      'mock.create',
       'kb.document.add',
       'kb.document.delete.own',
       'kb.search',

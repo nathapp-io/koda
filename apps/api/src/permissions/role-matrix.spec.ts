@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(272);
+      expect(Object.keys(row.cells)).toHaveLength(274);
     }
   });
 
@@ -347,6 +347,18 @@ describe('the seeded-role allow/deny matrix', () => {
     }
     expect(matrix.agent['thread.workspace.image.upload']).toEqual(['not-granted', 'not-granted']);
     expect(matrix.agent['thread.image.upload']).toEqual(['no-project', 'not-granted']);
+  });
+
+  it('mocks-core: every project role reads mocks and only admins and developers create them', () => {
+    for (const role of ['owner', 'admin', 'project-admin', 'developer']) {
+      expect([role, matrix[role]['mock.create']]).toEqual([role, ['no-project', 'granted']]);
+    }
+    for (const role of ['reviewer', 'verifier', 'triager', 'approver', 'viewer']) {
+      expect([role, matrix[role]['mock.read']]).toEqual([role, ['no-project', 'granted']]);
+      expect([role, matrix[role]['mock.create']]).toEqual([role, ['no-project', 'not-granted']]);
+    }
+    expect(matrix.member['mock.read']).toEqual(['no-project', 'not-granted']);
+    expect(matrix.agent['mock.create']).toEqual(['no-project', 'not-granted']);
   });
 
   it('AC-4: the runner and system keys are non-role-key in every row', () => {

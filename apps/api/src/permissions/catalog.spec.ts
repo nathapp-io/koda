@@ -158,6 +158,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // thread-images US-003: the two image upload keys.
   'thread.image.upload': 'project',
   'thread.workspace.image.upload': 'global',
+  // mocks-core: the mock read and write keys.
+  'mock.read': 'project',
+  'mock.create': 'project',
   // C10 US-003: the GLOBAL provider key writes (the create route ships with US-003).
   'fleet.credential.create': 'global',
   'fleet.credential.update': 'global',
@@ -982,7 +985,7 @@ describe('thread image upload keys', () => {
       });
     }
     expect(NON_APPROVABLE_KEYS).toEqual(
-      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload']),
+      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create']),
     );
   });
 
@@ -999,5 +1002,27 @@ describe('thread image upload keys', () => {
     const keys = approvableKeys().map((entry) => entry.key);
     expect(keys).not.toContain('thread.image.upload');
     expect(keys).not.toContain('thread.workspace.image.upload');
+  });
+});
+
+describe('mock keys', () => {
+  it('declares mock.read as a project-scoped, non-approvable read', () => {
+    expect(findCatalogEntry('mock.read')).toMatchObject({
+      scope: 'project',
+      access: 'role',
+      risk: 'low',
+      ownable: false,
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+  });
+
+  it('declares mock.create as a project-scoped write no approval policy may pick', () => {
+    expect(findCatalogEntry('mock.create')).toMatchObject({
+      scope: 'project',
+      access: 'role',
+      ownable: false,
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(approvableKeys().map((entry) => entry.key)).not.toContain('mock.create');
   });
 });
