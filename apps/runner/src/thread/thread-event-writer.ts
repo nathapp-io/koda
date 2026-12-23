@@ -4,7 +4,7 @@ import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
-import { isMockReadTool, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
+import { isMockReadTool, isUnidentifiedCall, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
 import { errorMessage } from '../errors';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { PathError } from '../paths/safe-segment';
@@ -567,9 +567,11 @@ export class ThreadEventWriter {
 
   /** A mock tool's call or result line without the mock's content; every other line as it came. */
   private withoutMockContent(line: ThreadSessionRecord): ThreadSessionRecord {
-    const { callId, name } = line;
-    if (line.type === 'tool_call' && typeof name === 'string') {
-      const read = isMockReadTool(name) || mockToolFromInput(line.input) === 'read';
+    const { callId } = line;
+    if (line.type === 'tool_call') {
+      const name = typeof line.name === 'string' ? line.name : '';
+      // An unidentifiable cut call may be a mock read, so its result is treated as a page too.
+      const read = isMockReadTool(name) || mockToolFromInput(line.input) === 'read' || isUnidentifiedCall(name, line.input);
       if (read && typeof callId === 'string') this.rememberMockRead(callId);
       const input = redactMockToolInput(name, line.input);
       return input === line.input ? line : { ...line, input };

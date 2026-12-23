@@ -302,6 +302,20 @@ describe('ThreadEventWriter mock tool lines', () => {
     expect((await readLines(path)).at(-1)?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
   });
 
+  test('writes neither the html nor the result of a truncated call it cannot identify', async () => {
+    const { path, writer } = warnedWriter();
+    const preview = JSON.stringify({ arguments: { html: `<!doctype html>${'secret '.repeat(3000)}` }, server: 'nax' }).slice(0, 8192);
+    const input = { truncated: true, preview };
+    writer.event(call('c1', 'Tool: koda', input));
+    writer.event(result('c1', page));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('secret');
+    expect(content).not.toContain('<!doctype');
+    const [first, second] = await readLines(path);
+    expect(first?.input).toEqual({ omitted: true, inputBytes: Buffer.byteLength(JSON.stringify(input)) });
+    expect(second?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
+  });
+
   test('still recognises a koda_get_mock result after many other calls in the turn', async () => {
     const { path, writer } = warnedWriter();
     for (let i = 0; i < 250; i++) writer.event(call(`other-${i}`, 'koda_get_ticket', {}));

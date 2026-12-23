@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isMockReadTool, isMockWriteTool, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
+import { isMockReadTool, isMockWriteTool, isUnidentifiedCall, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
 
 describe('mock tool lines', () => {
   it('recognises plain and prefixed mock tool names', () => {
@@ -94,11 +94,41 @@ describe('mock tool lines', () => {
     ['a tool field without its server', { tool: 'koda_publish_mock', html: '<p>' }],
     ['mixed shape keys', { server: 'nax', toolName: 'koda_publish_mock' }],
     ['an empty server', { server: '', tool: 'koda_publish_mock' }],
-    ['a truncated write of a file that quotes the call', truncated({ path: 'a.md', text: JSON.stringify(codex('koda_publish_mock')) })],
+    ['a truncated call of another tool', truncated(codex('koda_get_ticket', { text: page }))],
     ['a string', 'koda_publish_mock'],
     ['nothing', null],
   ])('is no mock call for %s', (_label, input) => {
     expect(mockToolFromInput(input)).toBeNull();
     expect(redactMockToolInput('Tool: koda', input)).toBe(input);
+  });
+});
+
+describe('a truncated input', () => {
+  const html = `<!doctype html>${'secret '.repeat(3000)}`;
+  const truncated = (input: unknown) => ({ truncated: true, preview: JSON.stringify(input).slice(0, 8192) });
+  const argsFirst = truncated({ arguments: { title: 't', html }, server: 'nax', tool: 'koda_publish_mock' });
+  const omitted = (input: unknown) => ({ omitted: true, inputBytes: Buffer.byteLength(JSON.stringify(input)) });
+
+  it.each(['Tool: koda', 'mcp.nax.koda publish', 'koda/publish', ''])('is omitted whole under %j when no pair survived the cut', (name) => {
+    expect(isUnidentifiedCall(name, argsFirst)).toBe(true);
+    expect(redactMockToolInput(name, argsFirst)).toEqual(omitted(argsFirst));
+  });
+
+  it('is omitted when file content only quotes a call', () => {
+    const input = truncated({ path: 'a.md', text: `${JSON.stringify({ server: 'nax', tool: 'koda_publish_mock' })}${html}` });
+    expect(redactMockToolInput('Edit a.md', input)).toEqual(omitted(input));
+  });
+
+  it.each(['koda_get_ticket', 'Read', 'Bash', 'mcp__nax__koda_list_mocks', 'a.b-c'])('is unchanged under the plain name %s', (name) => {
+    expect(isUnidentifiedCall(name, argsFirst)).toBe(false);
+    expect(redactMockToolInput(name, argsFirst)).toBe(argsFirst);
+  });
+
+  it('is left to the mock rule under a mock name', () => {
+    expect(redactMockToolInput('mcp__koda__koda_edit_mock', argsFirst)).toEqual({ edits: null, editBytes: 0 });
+  });
+
+  it('does not count an input that is not truncated', () => {
+    expect(isUnidentifiedCall('Tool: koda', { path: 'a.md' })).toBe(false);
   });
 });

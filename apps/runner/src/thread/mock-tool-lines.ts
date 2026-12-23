@@ -7,6 +7,8 @@ const READ_TOOL = 'koda_get_mock';
 const FIELD_MAX_CHARS = 200;
 const RESULT_MAX_CHARS = 300;
 const OMITTED = '[mock content omitted from the stream]';
+/** A name that is a tool's identifier, so it says which tool ran; a display title does not. */
+const PLAIN_NAME = /^[A-Za-z0-9_.-]+$/;
 /**
  * The keys an ACP backend names a tool-host call by in the call's input (Codex, then Cursor), as
  * `@nathapp/nax-agent-acp`'s `own-tool-calls` reads them. Its display name for the call is not verified.
@@ -39,19 +41,36 @@ function jsonValues(json: string, key: string): string[] {
   return [...json.matchAll(new RegExp(`"${key}":"([^"\\\\]+)"`, 'g'))].map((match) => match[1]);
 }
 
+/** The JSON text of an input the ACP client cut because it was over its byte cap (a mock page usually is). */
+function cutPreview(input: unknown): string | null {
+  return isPlainObject(input) && input.truncated === true && typeof input.preview === 'string' ? input.preview : null;
+}
+
+/** The tool names of the complete server/tool pairs an input carries, in either call shape. */
+function calledTools(input: unknown): string[] {
+  if (!isPlainObject(input)) return [];
+  const cut = cutPreview(input);
+  return CALL_SHAPES.flatMap(({ server, tool }) => {
+    const values = (key: string): string[] => {
+      if (cut !== null) return jsonValues(cut, key);
+      const value = input[key];
+      return typeof value === 'string' && value !== '' ? [value] : [];
+    };
+    return values(server).length === 0 ? [] : values(tool);
+  });
+}
+
 /** The mock tool an input of one of the call shapes names, or null. */
 function mockToolName(input: unknown): string | null {
-  if (!isPlainObject(input)) return null;
-  // The ACP client replaces an input over its byte cap (a mock page usually is) with a cut of its JSON.
-  const cut = input.truncated === true && typeof input.preview === 'string' ? input.preview : null;
-  for (const { server, tool } of CALL_SHAPES) {
-    const servers = cut === null ? [input[server]] : jsonValues(cut, server);
-    if (!servers.some((value) => typeof value === 'string' && value !== '')) continue;
-    const tools = cut === null ? [input[tool]] : jsonValues(cut, tool);
-    const found = tools.find((value): value is string => typeof value === 'string' && mockKind(value) !== null);
-    if (found !== undefined) return found;
-  }
-  return null;
+  return calledTools(input).find((tool) => mockKind(tool) !== null) ?? null;
+}
+
+/**
+ * A cut input that may be a mock call: the name is a display title, not a tool identifier, and the cut left no
+ * server/tool pair (arguments serialised first push it out). It is treated as both a mock write and a mock read.
+ */
+export function isUnidentifiedCall(name: string, input: unknown): boolean {
+  return isPlainObject(input) && input.truncated === true && !PLAIN_NAME.test(name) && calledTools(input).length === 0;
 }
 
 /** Whether an input names a mock tool call by its shape, and which kind. */
@@ -104,11 +123,12 @@ function serializedBytes(input: unknown): number | null {
 
 /**
  * A write tool's input reduced to names and sizes. One that is not a plain object is omitted whole, since its
- * content cannot be told apart, and so is a write recognised only by its input's shape. Any other tool's input
- * comes back as it was.
+ * content cannot be told apart, and so is a write recognised only by its input's shape, or a cut input that
+ * cannot be identified. Any other tool's input comes back as it was.
  */
 export function redactMockToolInput(name: string, input: unknown): unknown {
   if (!isMockWriteTool(name)) {
+    if (isUnidentifiedCall(name, input)) return { omitted: true, inputBytes: serializedBytes(input) };
     const tool = mockToolName(input);
     if (tool === null || !isMockWriteTool(tool)) return input;
     return { tool: cutTo(tool, FIELD_MAX_CHARS), omitted: true, inputBytes: serializedBytes(input) };
