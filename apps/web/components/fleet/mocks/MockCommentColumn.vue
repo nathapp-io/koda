@@ -102,6 +102,7 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
         @update:body="props.review.setComposerBody"
         @save="props.review.save()"
         @cancel="props.review.cancel()"
+        @escape="props.review.escape()"
       />
       <Button
         v-else

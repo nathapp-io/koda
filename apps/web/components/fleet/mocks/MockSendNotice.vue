@@ -12,6 +12,8 @@ const props = defineProps<{
   allPending: boolean
   /** The request of a send made on this page, when known. */
   heldRequestId: string | null
+  /** The person may send on this thread, so it makes sense to say to send again. */
+  canSend: boolean
 }>()
 
 const { t } = useI18n()
@@ -27,7 +29,7 @@ const heldHref = computed(() => props.heldRequestId === null ? null : inboxHref(
           {{ t('approvals.inbox.title') }}
         </NuxtLink>
       </p>
-      <p v-if="props.allPending">{{ t('fleet.mocks.send.againHint') }}</p>
+      <p v-if="props.allPending && props.canSend">{{ t('fleet.mocks.send.againHint') }}</p>
     </template>
     <p v-if="props.notice">{{ props.notice }}</p>
   </div>

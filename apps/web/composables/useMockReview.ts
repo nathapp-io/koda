@@ -86,6 +86,8 @@ export function useMockReview(
   }
 
   const toggleCommenting = (): void => {
+    // A pick during a save would start a second draft holding the text being posted.
+    if (saving.value) return
     commenting.value = !commenting.value
     if (commenting.value) sheetOpen.value = false
   }
@@ -96,9 +98,15 @@ export function useMockReview(
     commenting.value = false
   }
 
+  /** Escape during a re-pick only leaves comment mode: the composer and its text stay. */
+  const escape = (): void => {
+    if (commenting.value) commenting.value = false
+    else cancel()
+  }
+
   /** A pick opens the composer only; the person still has to press Comment. */
   const onPick = (anchor: MockAnchor): void => {
-    if (commenting.value) openComposer(anchor)
+    if (commenting.value && !saving.value) openComposer(anchor)
   }
 
   const onPlaced = (missing: number[]): void => {
@@ -142,9 +150,9 @@ export function useMockReview(
     const shown = version.value
     if (!draft || !body || shown === null) return Promise.resolve()
     const on = draft.anchor ? draft.version : shown
+    commenting.value = false
     return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), () => {
-      // Another pick while saving replaced the draft: that one stays open.
-      if (composer.value === draft) composer.value = null
+      composer.value = null
     })
   }
 
@@ -197,7 +205,7 @@ export function useMockReview(
   return {
     commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
     pendingIds, saving, busy, pinned, openCount, unsent, waiting, allPending, heldRequestId,
-    openComposer, toggleCommenting, cancel, onPick, onPlaced, onPin, save, setComposerBody,
+    openComposer, toggleCommenting, cancel, escape, onPick, onPlaced, onPin, save, setComposerBody,
     setReplyDraft, setEditDraft, submitReply, submitEdit, resolve, remove, send,
   }
 }

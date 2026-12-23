@@ -27,8 +27,9 @@ const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldReq
 
 onMounted(() => { void store.load() })
 
-const sendDisabled = computed(() => !unsent.value.length || mock.value?.threadArchived !== false
-  || !canSend.value || busy.value)
+// The person may send on this thread; whether there is something to send right now is apart.
+const sendAllowed = computed(() => canComment.value && canSend.value && mock.value?.threadArchived === false)
+const sendDisabled = computed(() => !unsent.value.length || !sendAllowed.value || busy.value)
 
 // Focus goes back to the Comment button when the composer closes.
 const commentButton = ref<{ $el?: { focus?: () => void } } | null>(null)
@@ -38,9 +39,9 @@ watch(() => composer.value === null, async (closed) => {
   commentButton.value?.$el?.focus?.()
 })
 
-/** Escape leaves comment mode and closes the composer. The text boxes stop the key themselves. */
+/** Escape leaves comment mode, or else closes the composer. The text boxes stop the key themselves. */
 const onEscape = (): void => {
-  if (commenting.value || composer.value) review.cancel()
+  if (commenting.value || composer.value) review.escape()
 }
 
 const width = ref<number | 'fit'>('fit')
@@ -86,7 +87,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
               type="button"
               :variant="commenting ? 'default' : 'outline'"
               :aria-pressed="commenting"
-              :disabled="state !== 'ready'"
+              :disabled="state !== 'ready' || review.saving.value"
               size="sm"
               @click="review.toggleCommenting()"
             >
@@ -101,7 +102,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           </div>
         </div>
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
-        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" />
+        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />
       </template>
 
       <div class="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">

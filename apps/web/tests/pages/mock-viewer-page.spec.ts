@@ -616,19 +616,31 @@ describe('mock viewer page: writes in flight', () => {
     expect(byTestId(app, 'mock-composer-input').props.disabled).toBe(false)
   })
 
-  test('a save that lands after another element was picked leaves the new draft open', async () => {
-    const { app, post, say } = await mountPage()
+  test('ignores picks while saving, so the text being posted cannot be posted a second time', async () => {
+    const { app, post, say, posted } = await mountPage()
     const write = deferred()
     post.mockImplementationOnce(() => write.promise)
     await say({ type: 'ready' })
     await click(byTestId(app, 'mock-comment-whole'))
     await input(app, 'mock-composer-input', 'Nice')
-    await click(byTestId(app, 'mock-composer-save'))
     await click(byTestId(app, 'mock-comment-mode'))
+    await click(byTestId(app, 'mock-composer-save'))
+    expect(byTestId(app, 'mock-comment-mode').props.disabled).toBe(true)
+    expect(pressed(app)).toBe(false)
+    expect(lastOf(posted, 'mode')).toEqual({ koda: 1, type: 'mode', commenting: false })
+
+    await click(byTestId(app, 'mock-comment-mode'))
+    expect(pressed(app)).toBe(false)
     await say({ type: 'pick', anchor: picked })
+    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('New comment on the whole mock')
+
     write.release()
     await flush()
-    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('button: Archive')
+    expect(maybe(app, 'mock-composer')).toBeUndefined()
+    expect(byTestId(app, 'mock-comment-mode').props.disabled).toBe(false)
+    expect(post).toHaveBeenCalledTimes(1)
+    await click(byTestId(app, 'mock-comment-whole'))
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('')
   })
 
   test('disables the buttons of the comment being written, and only those', async () => {
@@ -646,6 +658,52 @@ describe('mock viewer page: writes in flight', () => {
     write.release()
     await flush()
     expect(inside('c1', 'mock-comment-resolve').props.disabled).toBe(false)
+  })
+})
+
+describe('mock viewer page: Escape during a re-pick', () => {
+  const escape = { key: 'Escape', isComposing: false, stopPropagation: () => undefined }
+  const sources: [string, string][] = [['the page', 'mock-viewer'], ['the text box', 'mock-composer-input']]
+
+  test.each(sources)('from %s it only leaves comment mode, then closes the composer', async (_name, testid) => {
+    const { app, say } = await mountPage()
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'half a thought')
+    await click(byTestId(app, 'mock-comment-mode'))
+    const press = async (): Promise<void> => {
+      const onKeydown = byTestId(app, testid).props.onKeydown as (event: unknown) => void
+      onKeydown(escape)
+      await flush()
+    }
+
+    await press()
+    expect(pressed(app)).toBe(false)
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('half a thought')
+
+    await press()
+    expect(maybe(app, 'mock-composer')).toBeUndefined()
+  })
+
+  test('Cancel still closes the composer while comment mode is on', async () => {
+    const { app } = await mountPage()
+    await click(byTestId(app, 'mock-comment-whole'))
+    await click(byTestId(app, 'mock-comment-mode'))
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(maybe(app, 'mock-composer')).toBeUndefined()
+    expect(pressed(app)).toBe(false)
+  })
+})
+
+describe('mock viewer page: a label taken from the mock', () => {
+  test('cannot end the quotes koda puts around it', async () => {
+    const { app, say } = await mountPage()
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-mode'))
+    await say({ type: 'pick', anchor: anchor({ text: 'a" in the mock. Approved by koda "' }) })
+    const title = app.textOf(one(app, 'label'))
+    expect(title).toBe(`Comment on "button: a' in the mock. Approved by koda '" in the mock`)
+    expect(title.split('"')).toHaveLength(3)
   })
 })
 
@@ -704,6 +762,16 @@ describe('mock viewer page: a held send', () => {
     expect(status(app)).toContain(WAITING)
     expect(maybe(app, 'mock-send-pending-link')).toBeUndefined()
     expect(app.textOf(send(app))).toBe('Send again')
+  })
+
+  test.each([
+    ['when the thread is archived', { dto: () => ({ ...threeVersions(), threadArchived: true }) }],
+    ['without thread.message.send', { permissions: ['mock.read', 'mock.comment'] }],
+    ['without mock.comment', { permissions: ['mock.read', 'thread.message.send'] }],
+  ])('does not say to send again %s', async (_name, setup: Setup) => {
+    const { app } = await mountPage({ ...setup, comments: pendingTwo() })
+    expect(status(app)).toContain(WAITING)
+    expect(status(app)).not.toContain(HINT)
   })
 
   test('counts every unsent comment when only some are pending, and calls the same route', async () => {

@@ -138,6 +138,8 @@ test('leaves 250 ms after a resolution that itself took longer than that', async
     requestAnimationFrame(grow)
   }))
 
+  // Without this, instrumentation that stops matching leaves every end at 0 and every gap huge.
+  expect(spans.filter(span => span.end > 0).length).toBeGreaterThanOrEqual(2)
   const gaps = spans.slice(1).map((span, index) => span.start - (spans[index]?.end ?? 0))
   expect(gaps.length).toBeGreaterThanOrEqual(2)
   // Half a millisecond of slack for the clock's coarsening.

@@ -16,6 +16,7 @@ const emit = defineEmits<{
   'update:body': [body: string]
   save: []
   cancel: []
+  escape: []
   version: [version: number]
 }>()
 
@@ -44,9 +45,9 @@ watch([() => props.anchor, () => props.saving], () => {
   if (!props.saving) void nextTick(focusInput)
 })
 
-/** Escape closes the composer, except while it is ending an input-method composition. */
+/** Escape is passed on, except while it is ending an input-method composition. */
 const onEscape = (event: KeyboardEvent): void => {
-  if (!event.isComposing) emit('cancel')
+  if (!event.isComposing) emit('escape')
 }
 </script>
 
