@@ -2,6 +2,7 @@
 
 Date: 2026-12-23.
 Status: approved by the owner 2026-12-23 (build order 1, 2, 4, 5, 3). Sections 5.9, 6.3 and 7 were added after the builder check.
+Amended 2026-12-23 while planning feature 1 (see "Planning amendments" below).
 
 ## 1. Intent
 
@@ -28,6 +29,20 @@ User rulings (2026-12-23):
 | M-8 | The work is broken into several specs (section 7). |
 
 Everything else in this document is Claude's call unless marked as a ruling.
+
+### Planning amendments (2026-12-23)
+
+Found while reading the tool executor for the `mocks-core` plan; both are Claude's calls.
+
+- **WORKSPACE threads move to their own later feature (6).** The executor's tool scope is binary: a project
+  tool in a WORKSPACE thread must name a project, and a workspace tool is refused in other threads. A
+  project-less mock fits neither, so it needs an executor change of its own. Features 1 to 5 cover REPO and
+  PROJECT threads. Where this document says "any thread kind" or describes `mock.workspace.*`, read it as
+  feature 6. A workspace mock could never reach development anyway (6.1).
+- **Publishing and editing a mock are not approval-gated.** They run directly once the caller holds
+  `mock.create`, which is a non-approvable key like `thread.image.upload`. A gated write would put the HTML
+  in an approval request and stop every revision for a click, which would also rule out live edit. The mock
+  tools are offered to threads only, never through the MCP catalog.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -433,7 +448,7 @@ notices. The flow's PRD_REVIEW step already compares the PRD with the spec and c
 The reviewer compares code with the mock's HTML. Nothing renders the built screen and compares it with the
 mock; that needs the built app running somewhere and is a later piece of work.
 
-## 7. Build order: five specs (ruling M-8)
+## 7. Build order: six features (ruling M-8; the sixth added while planning)
 
 Each is one feature: its own spec, review, plan, run and PR. An earlier one is useful without the later ones.
 
@@ -445,8 +460,10 @@ Each is one feature: its own spec, review, plan, run and PR. An earlier one is u
 | 4 | `mock-approval-manage` | approve and withdraw, the project Mocks page, the ticket card, rename, archive, restore, delete, pruning, audit entries, `mock.approve` and `mock.manage` (5.6, 5.7) | 1 |
 | 5 | `mock-into-development` | publish writes approved mocks, target worktrees, the `UI impact:` line, the start notice and its record, the REVIEW input, the PRD survival check (section 6) | 4 |
 
+| 6 | `mock-workspace-threads` | mocks in WORKSPACE threads: a thread-scoped tool scope in the executor, the `mock.workspace.*` keys, the workspace routes and viewer | 2 |
+
 Order: 1, 2, 3 give the conversation loop; 4 and 5 give the design-first direction. 4 does not need 2 or 3,
-so after 1 the two lines can go in either order. Chosen (owner, 2026-12-23): 1, 2, 4, 5, 3, which reaches "visualise first,
+so after 1 the two lines can go in either order. Chosen (owner, 2026-12-23): 1, 2, 4, 5, 3 (6 last, added by the planning amendment), which reaches "visualise first,
 then develop" before the convenience of live edit.
 
 ## 8. Left to the builder
