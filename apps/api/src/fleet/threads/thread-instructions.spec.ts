@@ -1,4 +1,4 @@
-import { buildProjectThreadInstructions, buildThreadInstructions, buildWorkspaceThreadInstructions, renderBriefBlock } from './thread-instructions';
+import { MOCK_TOOLS_LINE, buildProjectThreadInstructions, buildThreadInstructions, buildWorkspaceThreadInstructions, renderBriefBlock } from './thread-instructions';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
 
 const source: ThreadSkillSource = {
@@ -61,9 +61,9 @@ describe('buildThreadInstructions (US-004)', () => {
     );
   });
 
-  it('AC-14: the line before the skills block is the koda tools data-fence line', () => {
-    expect(lineBeforeSkills(buildThreadInstructions(input))).toBe(KODA_TOOLS_LINE);
-    expect(lineBeforeSkills(buildThreadInstructions({ ...input, skills: [] }))).toBe(KODA_TOOLS_LINE);
+  it('AC-14: the line before the skills block is the mock tools line', () => {
+    expect(lineBeforeSkills(buildThreadInstructions(input))).toBe(MOCK_TOOLS_LINE);
+    expect(lineBeforeSkills(buildThreadInstructions({ ...input, skills: [] }))).toBe(MOCK_TOOLS_LINE);
   });
 
   it('AC-12: the tools line lists write_doc and no longer says there is no write access', () => {
@@ -94,7 +94,7 @@ describe('REPO instructions follow the session mode', () => {
     expect(text).toContain('acme/app (base ref main)');
     expect(text).toContain('.nax/features/add-auth/spec.md');
     expect(text).toContain('- spec-review — Review a spec');
-    expect(lineBeforeSkills(text)).toBe(KODA_TOOLS_LINE);
+    expect(lineBeforeSkills(text)).toBe(MOCK_TOOLS_LINE);
   });
 
   it('ask mode explains Approve/Deny and requires waiting for a decision', () => {
@@ -132,7 +132,7 @@ describe('PROJECT coding instructions', () => {
     expect(text).toContain('do not commit or push');
     expect(text).toContain('Project brief:\nBuild authentication.');
     expect(text).toContain('- spec-review — Review a spec');
-    expect(lineBeforeSkills(text)).toBe(KODA_TOOLS_LINE);
+    expect(lineBeforeSkills(text)).toBe(MOCK_TOOLS_LINE);
     if (mode === 'ask') {
       expect(text).toContain('Approve/Deny');
       expect(text).toContain('wait for approval');
@@ -190,9 +190,9 @@ describe('buildProjectThreadInstructions (S5b US-004)', () => {
     expect(text).toContain('delete_doc takes the same repo and path and deletes one there (to rename, write the new path, then delete the old one).');
   });
 
-  it('AC-14: the line before the skills block is the koda tools data-fence line', () => {
-    expect(lineBeforeSkills(buildProjectThreadInstructions(projectInput))).toBe(KODA_TOOLS_LINE);
-    expect(lineBeforeSkills(buildProjectThreadInstructions({ project: 'sandbox', skills: [source] }))).toBe(KODA_TOOLS_LINE);
+  it('AC-14: the line before the skills block is the mock tools line', () => {
+    expect(lineBeforeSkills(buildProjectThreadInstructions(projectInput))).toBe(MOCK_TOOLS_LINE);
+    expect(lineBeforeSkills(buildProjectThreadInstructions({ project: 'sandbox', skills: [source] }))).toBe(MOCK_TOOLS_LINE);
   });
 
   it('AC-13: the line after the role line is the 1c-b-D9 project-code line', () => {
@@ -247,8 +247,12 @@ describe('the koda tools line (US-006 AC-14)', () => {
     }
   });
 
-  it('AC-14: both kinds place the extended line immediately before their skills block', () => {
-    for (const text of allInstructions()) expect(lineBeforeSkills(text)).toBe(KODA_TOOLS_LINE);
+  it('AC-14: both kinds place the extended line before the mock tools line and the skills block', () => {
+    for (const text of allInstructions()) {
+      const lines = text.split('\n');
+      expect(lines[lines.indexOf(KODA_TOOLS_LINE) + 1]).toBe(MOCK_TOOLS_LINE);
+      expect(lineBeforeSkills(text)).toBe(MOCK_TOOLS_LINE);
+    }
   });
 });
 
@@ -280,6 +284,39 @@ describe('buildWorkspaceThreadInstructions (S5b 1d2-D9)', () => {
     const text = buildWorkspaceThreadInstructions({ skills: [source] });
     expect(text).not.toContain('Project brief:');
     expect(text).not.toContain('Repository context');
+  });
+});
+
+describe('the mock tools line (mocks-core)', () => {
+  const worktrees = [{ owner: 'acme', name: 'app', feature: 'auth' }];
+
+  /** The line directly after the koda tools line. */
+  function lineAfterKodaTools(text: string): string | undefined {
+    const lines = text.split('\n');
+    const koda = lines.indexOf(KODA_TOOLS_LINE);
+    expect(koda).toBeGreaterThan(0);
+    return lines[koda + 1];
+  }
+
+  it('is the exact instruction text', () => {
+    expect(MOCK_TOOLS_LINE).toBe(
+      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented.',
+    );
+  });
+
+  it.each(['read', 'ask', 'full'] as const)('REPO %s mode carries it right after the koda tools line', (mode) => {
+    expect(lineAfterKodaTools(buildThreadInstructions({ ...input, mode }))).toBe(MOCK_TOOLS_LINE);
+  });
+
+  it.each(['read', 'ask', 'full'] as const)('PROJECT %s mode carries it right after the koda tools line, with and without worktrees', (mode) => {
+    const base = { project: 'sandbox', skills: [source], mode };
+    for (const variant of [base, { ...base, worktrees: [] }, { ...base, worktrees }]) {
+      expect(lineAfterKodaTools(buildProjectThreadInstructions(variant))).toBe(MOCK_TOOLS_LINE);
+    }
+  });
+
+  it('a WORKSPACE thread does not carry it, because the mock tools are not offered there', () => {
+    expect(buildWorkspaceThreadInstructions({ skills: [source] })).not.toContain(MOCK_TOOLS_LINE);
   });
 });
 
@@ -330,9 +367,9 @@ describe('brief block placement (S5b US-003)', () => {
     expect(buildProjectThreadInstructions({ project: 'sandbox', skills: [] }).split('\n')).not.toContain('Project brief:');
   });
 
-  it('the rendered block is placed whole, so the koda tools line stays right before the skills block', () => {
+  it('the rendered block is placed whole, so the tools lines stay right before the skills block', () => {
     const block = renderBriefBlock({ brief: 'B1', repoContext: UNAVAILABLE });
-    expect(lineBeforeSkills(buildProjectThreadInstructions({ project: 'sandbox', skills: [], brief: block }))).toBe(KODA_TOOLS_LINE);
-    expect(lineBeforeSkills(buildThreadInstructions({ ...repoInput, brief: block }))).toBe(KODA_TOOLS_LINE);
+    expect(lineBeforeSkills(buildProjectThreadInstructions({ project: 'sandbox', skills: [], brief: block }))).toBe(MOCK_TOOLS_LINE);
+    expect(lineBeforeSkills(buildThreadInstructions({ ...repoInput, brief: block }))).toBe(MOCK_TOOLS_LINE);
   });
 });
