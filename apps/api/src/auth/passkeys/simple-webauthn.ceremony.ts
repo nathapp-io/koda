@@ -37,6 +37,7 @@ export class SimpleWebAuthnCeremony implements PasskeyCeremony {
       userName: input.userName,
       userID: new TextEncoder().encode(input.userId),
       excludeCredentials: input.excludeCredentialIds.map((id) => ({ id })),
+      // Always required here, whatever the sign-in rule: every stored passkey keeps working if the rule is turned on.
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     });
     return { options, challenge: options.challenge };
@@ -70,14 +71,17 @@ export class SimpleWebAuthnCeremony implements PasskeyCeremony {
     }
   }
 
-  async signInOptions(rp: PasskeyRelyingParty): Promise<{ options: object; challenge: string }> {
-    const options = await generateAuthenticationOptions({ rpID: rp.rpId, userVerification: 'required' });
+  async signInOptions(rp: PasskeyRelyingParty, requireVerification: boolean): Promise<{ options: object; challenge: string }> {
+    const options = await generateAuthenticationOptions({
+      rpID: rp.rpId,
+      userVerification: requireVerification ? 'required' : 'preferred',
+    });
     return { options, challenge: options.challenge };
   }
 
   async verifySignIn(
     rp: PasskeyRelyingParty,
-    input: { response: unknown; challenge: string; credentialId: string; publicKey: string },
+    input: { response: unknown; challenge: string; credentialId: string; publicKey: string; requireVerification: boolean },
   ): Promise<{ newCounter: number } | null> {
     try {
       const result = await verifyAuthenticationResponse({
@@ -85,7 +89,7 @@ export class SimpleWebAuthnCeremony implements PasskeyCeremony {
         expectedChallenge: input.challenge,
         expectedOrigin: rp.origin,
         expectedRPID: rp.rpId,
-        requireUserVerification: true,
+        requireUserVerification: input.requireVerification,
         // The counter is judged by the sign-in service, so the library compares against 0.
         credential: {
           id: input.credentialId,

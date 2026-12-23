@@ -7,9 +7,11 @@ test('security and project settings tabs fit a phone and open the selected contr
   await page.goto('/admin/security');
   await waitForHydration(page);
   await expect(page.getByTestId('security-require-two-factor')).toBeVisible();
+  await expect(page.getByTestId('security-passkey-pin')).toBeChecked();
   await expect(page.getByTestId('mcp-private-hosts')).toBeHidden();
   await page.getByRole('tab', { name: 'MCP hosts' }).click();
   await expect(page.getByTestId('security-require-two-factor')).toBeHidden();
+  await expect(page.getByTestId('security-passkey-pin')).toBeHidden();
   await expect(page.getByTestId('mcp-private-hosts')).toBeVisible();
 
   await page.goto('/fleet-e2e/settings');

@@ -18,10 +18,11 @@ export interface PasskeyCeremony {
     rp: PasskeyRelyingParty,
     input: { response: unknown; challenge: string },
   ): Promise<PasskeyRegistration | null>;
-  signInOptions(rp: PasskeyRelyingParty): Promise<{ options: object; challenge: string }>;
+  /** `requireVerification` false lets the browser skip the PIN; the caller reads the instance setting. */
+  signInOptions(rp: PasskeyRelyingParty, requireVerification: boolean): Promise<{ options: object; challenge: string }>;
   verifySignIn(
     rp: PasskeyRelyingParty,
-    input: { response: unknown; challenge: string; credentialId: string; publicKey: string },
+    input: { response: unknown; challenge: string; credentialId: string; publicKey: string; requireVerification: boolean },
   ): Promise<{ newCounter: number } | null>;
 }
 

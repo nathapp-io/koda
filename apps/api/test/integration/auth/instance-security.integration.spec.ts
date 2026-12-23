@@ -91,6 +91,25 @@ describeDb('instance security setting with the encryption key set (PG)', () => {
     return { id: user.id, email, token: pair.accessToken };
   };
 
+  /** An agent that holds exactly `instance.security.update` and must wait for approval; answers its API key. */
+  const waitingAgent = async (): Promise<string> => {
+    // A human satisfies every mode, so the requester is an agent that holds exactly this key globally.
+    const rawKey = `agent-${randomUUID()}`;
+    const config = app.get<{ apiKeySecret: string }>(AUTH_CFG);
+    const agent = await db.agent.create({
+      data: {
+        name: 'Security agent',
+        slug: randomUUID(),
+        status: 'ACTIVE',
+        apiKeyHash: createHmac('sha256', config.apiKeySecret).update(rawKey).digest('hex'),
+      },
+    });
+    await grantKeys(db, { type: 'AGENT', id: agent.id }, ['instance.security.update'], null);
+    await app.get(PermissionCache).invalidate();
+    await seedWaitPolicy(db, 'instance.security.update', null);
+    return rawKey;
+  };
+
   beforeAll(async () => {
     await resetDb();
     app = await bootWith(MASTER_KEY);
@@ -178,20 +197,7 @@ describeDb('instance security setting with the encryption key set (PG)', () => {
   });
 
   it('AC-9: a global approval policy answers 202 and leaves the setting unchanged', async () => {
-    // A human satisfies every mode, so the requester is an agent that holds exactly this key globally.
-    const rawKey = `agent-${randomUUID()}`;
-    const config = app.get<{ apiKeySecret: string }>(AUTH_CFG);
-    const agent = await db.agent.create({
-      data: {
-        name: 'Security agent',
-        slug: randomUUID(),
-        status: 'ACTIVE',
-        apiKeyHash: createHmac('sha256', config.apiKeySecret).update(rawKey).digest('hex'),
-      },
-    });
-    await grantKeys(db, { type: 'AGENT', id: agent.id }, ['instance.security.update'], null);
-    await app.get(PermissionCache).invalidate();
-    await seedWaitPolicy(db, 'instance.security.update', null);
+    const rawKey = await waitingAgent();
 
     const response = await request(server)
       .patch('/api/admin/security')
@@ -204,6 +210,50 @@ describeDb('instance security setting with the encryption key set (PG)', () => {
       projectId: null,
     });
     expect(await storedSetting()).toBeNull();
+  });
+
+  describe('the PIN rule for passkey sign-in', () => {
+    const PASSKEYS = '/api/admin/security/passkeys';
+
+    it('answers on with no row, and 403 to a user without a global binding', async () => {
+      const response = await request(server).get(PASSKEYS).set(auth(admin)).expect(200);
+      expect(data<object>(response)).toEqual({ requirePasskeyVerification: true });
+      expect(await storedSetting()).toBeNull();
+      await request(server).get(PASSKEYS).set(auth(member)).expect(403);
+    });
+
+    it('stays on in a row another setting created', async () => {
+      await patch({ requireTwoFactor: true }, admin).expect(200);
+      expect((await storedSetting())?.requirePasskeyVerification).toBe(true);
+    });
+
+    it('a change leaves the two other settings alone and writes one audit entry', async () => {
+      await db.instanceSecuritySetting.create({ data: { id: SETTING_ID, requireTwoFactor: true, mcpPrivateHosts: ['mcp.lan'] } });
+      const where = { key: 'instance.security.update', summary: 'requirePasskeyVerification: false' };
+      const before = await db.auditEntry.count({ where });
+
+      await request(server).patch(PASSKEYS).set(auth(admin)).send({ requirePasskeyVerification: false }).expect(200);
+
+      expect(await storedSetting()).toMatchObject({
+        requirePasskeyVerification: false, requireTwoFactor: true, mcpPrivateHosts: ['mcp.lan'],
+      });
+      expect(await db.auditEntry.count({ where })).toBe(before + 1);
+    });
+
+    it('an agent waits for approval, and the approval applies exactly this change', async () => {
+      const rawKey = await waitingAgent();
+      const pending = await request(server).patch(PASSKEYS).set({ Authorization: `Bearer ${rawKey}` })
+        .send({ requirePasskeyVerification: false }).expect(202);
+      expect(await storedSetting()).toBeNull();
+
+      const decided = await request(server).post(`/api/approvals/${data<{ id: string }>(pending).id}/decisions`)
+        .set(auth(admin)).send({ decision: 'approve' }).expect(200);
+
+      expect(data<{ status: string }>(decided).status).toBe('executed');
+      expect(await storedSetting()).toMatchObject({
+        requirePasskeyVerification: false, requireTwoFactor: false, mcpPrivateHosts: [],
+      });
+    });
   });
 
   it('AC-10: GET /api/auth/2fa answers required true after the setting is turned on', async () => {

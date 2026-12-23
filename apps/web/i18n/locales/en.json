@@ -590,6 +590,13 @@
       "loadFailed": "Could not load the security setting.",
       "confirmTitle": "Change two-factor policy for every account?",
       "confirmBody": "This applies to all users. Your current session stays signed in.",
+      "passkeyPin": {
+        "title": "Require a PIN or biometrics for passkeys",
+        "hint": "Signing in with a passkey asks for the device PIN, fingerprint, face or password. When this is off, some browsers skip that step. Adding a passkey always asks.",
+        "confirmTitle": "Stop requiring a PIN for passkeys?",
+        "confirmOff": "Anyone who can use an unlocked browser that holds a passkey could sign in as its owner, even when that account has two-factor authentication on.",
+        "confirmLabel": "Turn off"
+      },
       "mcpHosts": {
         "title": "MCP private hosts",
         "hint": "Hosts on this list may be used by MCP servers that need access to private networks.",

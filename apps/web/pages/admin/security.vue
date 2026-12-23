@@ -176,7 +176,7 @@ onMounted(() => { void load(); void loadMcpHosts() })
         <TabsTrigger value="authentication">{{ t('pageTabs.authentication') }}</TabsTrigger>
         <TabsTrigger value="mcp-hosts">{{ t('pageTabs.mcpHosts') }}</TabsTrigger>
       </TabsList>
-      <TabsContent value="authentication" class="space-y-5">
+      <TabsContent value="authentication" :force-mount="true" class="space-y-5">
         <LoadingState v-if="loading" />
 
         <div
@@ -209,6 +209,8 @@ onMounted(() => { void load(); void loadMcpHosts() })
           </p>
           <p v-if="notice" class="text-xs text-status-review" data-testid="security-pending">{{ notice }}</p>
         </section>
+
+        <AdminPasskeyPinSetting />
       </TabsContent>
       <TabsContent value="mcp-hosts" class="space-y-5">
         <section class="space-y-3 rounded-lg border border-border p-4" data-testid="mcp-private-hosts">

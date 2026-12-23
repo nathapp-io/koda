@@ -141,7 +141,7 @@ Changing the domain makes existing passkeys unusable. Everyone still has a passw
 
 ## 7. Rules the build must keep
 
-1. User verification is `required` in both sets of options **and** in both verifications.
+1. Adding a passkey always requires user verification, in the options **and** in the check. Sign-in requires it too unless an admin turns the rule off in Admin > Security (`requirePasskeyVerification`, on by default, also when no row exists); then the options say `preferred` and the check accepts an answer without it. The check reads the setting itself, so turning the rule on also covers prompts already open.
 2. Registration sets `residentKey: 'required'`. A passkey that needs an email first cannot do a one-tap sign-in.
 3. The expected origin and domain are the configured ones.
 4. The user handle in the passkey is the UTF-8 user id. When a sign-in answer carries a handle, it must match the passkey's owner.

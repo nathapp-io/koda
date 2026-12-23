@@ -192,6 +192,8 @@ const gatedOperations = [
   ['patch', '/api/admin/security'],
   // thread-mcp US-002: the gated instance MCP host allowlist beside it.
   ['patch', '/api/admin/security/mcp-hosts'],
+  // The gated PIN rule for passkey sign-in, on the same settings row.
+  ['patch', '/api/admin/security/passkeys'],
   // thread-mcp US-003: the project MCP server writes.
   ['post', '/api/projects/{slug}/mcp-servers'],
   ['post', '/api/projects/{slug}/mcp-servers/{serverId}/approve'],
@@ -227,7 +229,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 170 gated operations', () => {
+describe('OpenAPI contract for 171 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -334,9 +336,9 @@ describe('OpenAPI contract for 170 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 170 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 171 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(170);
+    expect(expected).toHaveLength(171);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

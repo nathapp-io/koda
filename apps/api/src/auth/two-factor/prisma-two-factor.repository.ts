@@ -53,6 +53,8 @@ export interface InstanceSecuritySettingRow {
    * narrows it rather than trusting the column, which any writer could have left in another shape.
    */
   mcpPrivateHosts: unknown;
+  /** Whether a passkey sign-in must verify the person. */
+  requirePasskeyVerification: boolean;
 }
 
 /** The single row's primary key. Also the `resourceId` its audit entry names. */
@@ -363,7 +365,7 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
   async findInstanceSecuritySetting(): Promise<InstanceSecuritySettingRow | null> {
     return await this.db.instanceSecuritySetting.findUnique({
       where: { id: INSTANCE_SECURITY_SETTING_ID },
-      select: { requireTwoFactor: true, mcpPrivateHosts: true },
+      select: { requireTwoFactor: true, mcpPrivateHosts: true, requirePasskeyVerification: true },
     });
   }
 
@@ -396,6 +398,15 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
       where: { id: INSTANCE_SECURITY_SETTING_ID },
       create: { id: INSTANCE_SECURITY_SETTING_ID, mcpPrivateHosts: value },
       update: { mcpPrivateHosts: value },
+    });
+  }
+
+  /** Writes the PIN rule for passkey sign-in; names only its own column, like the two writes above. */
+  async writeRequirePasskeyVerification(requirePasskeyVerification: boolean): Promise<void> {
+    await this.db.instanceSecuritySetting.upsert({
+      where: { id: INSTANCE_SECURITY_SETTING_ID },
+      create: { id: INSTANCE_SECURITY_SETTING_ID, requirePasskeyVerification },
+      update: { requirePasskeyVerification },
     });
   }
 }

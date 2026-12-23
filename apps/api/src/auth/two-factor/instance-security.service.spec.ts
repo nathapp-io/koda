@@ -20,6 +20,7 @@ interface FakeRepo {
   findInstanceSecuritySetting: ReturnType<typeof vi.fn>;
   writeInstanceSecuritySetting: ReturnType<typeof vi.fn>;
   writeMcpPrivateHosts: ReturnType<typeof vi.fn>;
+  writeRequirePasskeyVerification: ReturnType<typeof vi.fn>;
 }
 
 /** The audit recorder's `audited` wrapper: run the write, then record what it returns. */
@@ -33,6 +34,7 @@ function buildService(): { service: InstanceSecurityService; repo: FakeRepo; aud
     findInstanceSecuritySetting: vi.fn(async () => null),
     writeInstanceSecuritySetting: vi.fn(async () => undefined),
     writeMcpPrivateHosts: vi.fn(async () => undefined),
+    writeRequirePasskeyVerification: vi.fn(async () => undefined),
   };
   const audit: FakeAudit = {
     entries: [],
@@ -55,7 +57,7 @@ function buildService(): { service: InstanceSecurityService; repo: FakeRepo; aud
 
 /** A stored setting row; `mcpPrivateHosts` stays `unknown` because the column is raw JSON. */
 function row(patch: Partial<InstanceSecuritySettingRow>): InstanceSecuritySettingRow {
-  return { requireTwoFactor: false, mcpPrivateHosts: [], ...patch };
+  return { requireTwoFactor: false, mcpPrivateHosts: [], requirePasskeyVerification: true, ...patch };
 }
 
 describe('InstanceSecurityService.mcpPrivateHosts', () => {
@@ -138,5 +140,30 @@ describe('InstanceSecurityService.updateMcpPrivateHosts', () => {
     await service.updateMcpPrivateHosts(['mcp.lan']);
 
     expect(repo.writeInstanceSecuritySetting).not.toHaveBeenCalled();
+  });
+});
+
+describe('InstanceSecurityService.requirePasskeyVerification', () => {
+  it('is on when no setting row exists', async () => {
+    const { service } = buildService();
+    expect(await service.requirePasskeyVerification()).toBe(true);
+  });
+
+  it.each([true, false])('answers the stored value (%s)', async (stored) => {
+    const { service, repo } = buildService();
+    repo.findInstanceSecuritySetting.mockResolvedValue(row({ requirePasskeyVerification: stored }));
+    expect(await service.requirePasskeyVerification()).toBe(stored);
+  });
+
+  it('stores the value and records it in the audit entry', async () => {
+    const { service, repo, audit } = buildService();
+    expect(await service.updateRequirePasskeyVerification(false)).toEqual({ requirePasskeyVerification: false });
+    expect(repo.writeRequirePasskeyVerification).toHaveBeenCalledWith(false);
+    expect(repo.writeInstanceSecuritySetting).not.toHaveBeenCalled();
+    expect(repo.writeMcpPrivateHosts).not.toHaveBeenCalled();
+    expect(audit.entries).toEqual([{
+      key: 'instance.security.update', resourceType: 'instance', resourceId: 'default', projectId: null,
+      summary: 'requirePasskeyVerification: false',
+    }]);
   });
 });

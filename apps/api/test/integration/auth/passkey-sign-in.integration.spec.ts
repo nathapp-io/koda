@@ -55,6 +55,10 @@ describeDb('passkey sign-in (PG)', () => {
     where: { id: SETTING_ID }, create: { id: SETTING_ID, requireTwoFactor: on }, update: { requireTwoFactor: on },
   });
 
+  const requirePin = (on: boolean) => db.instanceSecuritySetting.update({
+    where: { id: SETTING_ID }, data: { requirePasskeyVerification: on },
+  });
+
   async function seed(counter = 0) {
     const email = `${randomUUID()}@example.test`;
     const user = await db.user.create({ data: { email, name: 'PK', passwordHash: await bcrypt.hash(TEST_PASSWORD, 4) } });
@@ -88,6 +92,32 @@ describeDb('passkey sign-in (PG)', () => {
   beforeEach(async () => {
     resetThrottle(app);
     await requireTwoFactor(false);
+    await requirePin(true);
+  });
+
+  it('PIN rule on: an answer without user verification is refused', async () => {
+    const { auth } = await seed();
+    const c = await options();
+    expect(c.options).toMatchObject({ userVerification: 'required' });
+    await signIn({ challengeId: c.challengeId, credential: auth.signIn(c.options, { userVerified: false }) }).expect(401);
+  });
+
+  it('PIN rule off: an answer without user verification signs in, with 2FA required for all too', async () => {
+    await requireTwoFactor(true);
+    await requirePin(false);
+    const { auth } = await seed();
+    const c = await options();
+    expect(c.options).toMatchObject({ userVerification: 'preferred' });
+    const res = await signIn({ challengeId: c.challengeId, credential: auth.signIn(c.options, { userVerified: false }) }).expect(200);
+    expect(data<{ accessToken: string }>(res).accessToken).toEqual(expect.any(String));
+  });
+
+  it('PIN rule turned on after the prompt opened: the answer without user verification is refused', async () => {
+    await requirePin(false);
+    const { auth } = await seed();
+    const c = await options();
+    await requirePin(true);
+    await signIn({ challengeId: c.challengeId, credential: auth.signIn(c.options, { userVerified: false }) }).expect(401);
   });
 
   it('AC-1: options, login and then GET /auth/me for the owner', async () => {

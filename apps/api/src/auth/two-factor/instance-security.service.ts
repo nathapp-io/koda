@@ -4,6 +4,7 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
 import { normalizeMcpHostEntry } from '../../projects/mcp/mcp-host-rule';
 import { InstanceMcpHostsDto } from './dto/instance-mcp-hosts.dto';
+import { InstancePasskeysDto } from './dto/instance-passkeys.dto';
 import { InstanceSecuritySettingDto } from './dto/instance-security.dto';
 import { twoFactorUnavailable } from './koda-two-factor-setting.provider';
 import {
@@ -52,6 +53,12 @@ export class InstanceSecurityService {
   async mcpPrivateHosts(): Promise<string[]> {
     const row = await this.repo.findInstanceSecuritySetting();
     return readHosts(row?.mcpPrivateHosts);
+  }
+
+  /** Whether a passkey sign-in must verify the person (PIN or biometrics). No row is true, the safe answer. */
+  async requirePasskeyVerification(): Promise<boolean> {
+    const row = await this.repo.findInstanceSecuritySetting();
+    return row?.requirePasskeyVerification ?? true;
   }
 
   /**
@@ -103,6 +110,22 @@ export class InstanceSecurityService {
     );
 
     return InstanceMcpHostsDto.from(canonical);
+  }
+
+  /** Stores the PIN rule for passkey sign-in and records the new value. */
+  async updateRequirePasskeyVerification(requirePasskeyVerification: boolean): Promise<InstancePasskeysDto> {
+    await this.audit.audited(
+      async () => await this.repo.writeRequirePasskeyVerification(requirePasskeyVerification),
+      () => ({
+        key: 'instance.security.update',
+        resourceType: 'instance',
+        resourceId: INSTANCE_SECURITY_SETTING_ID,
+        projectId: null,
+        summary: `requirePasskeyVerification: ${requirePasskeyVerification}`,
+      }),
+    );
+
+    return InstancePasskeysDto.from(requirePasskeyVerification);
   }
 }
 

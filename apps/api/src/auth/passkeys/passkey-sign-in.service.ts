@@ -7,6 +7,7 @@ import { AuthService } from '../auth.service';
 import type { AuthResponseDto } from '../dto/auth-response.dto';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
 import type { SessionClient } from '../sessions/refresh-client';
+import { InstanceSecurityService } from '../two-factor/instance-security.service';
 import { PASSKEY_CEREMONY, type PasskeyCeremony } from './passkey-ceremony';
 import type { PasskeyRelyingParty } from './passkey-relying-party';
 import { PasskeyStore, type StoredPasskey } from './passkey.store';
@@ -35,6 +36,7 @@ export class PasskeySignInService {
     private readonly authRepo: PrismaAuthRepository,
     private readonly audit: AuditRecorder,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly security: InstanceSecurityService,
   ) {}
 
   /** Verifies the answer, then commits counter, session and audit entry in one transaction as the owner. */
@@ -93,6 +95,8 @@ export class PasskeySignInService {
       challenge,
       credentialId,
       publicKey: passkey.publicKey,
+      // Read again here, not taken from the options: turning the rule on also covers prompts already open.
+      requireVerification: await this.security.requirePasskeyVerification(),
     });
     if (verified === null) throw invalid();
 

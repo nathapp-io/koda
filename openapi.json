@@ -881,6 +881,95 @@
         ]
       }
     },
+    "/api/admin/security/passkeys": {
+      "get": {
+        "operationId": "InstancePasskeysController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstancePasskeysDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Global admin required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read whether passkey sign-in requires a PIN or biometrics (global admin)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "InstancePasskeysController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInstancePasskeysDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstancePasskeysDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a boolean setting"
+          },
+          "403": {
+            "description": "Global admin required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Require (or stop requiring) a PIN or biometrics for passkey sign-in (global admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "operationId": "PasswordResetController_requestReset",
@@ -22041,6 +22130,30 @@
         },
         "required": [
           "hosts"
+        ]
+      },
+      "InstancePasskeysDto": {
+        "type": "object",
+        "properties": {
+          "requirePasskeyVerification": {
+            "type": "boolean",
+            "description": "Whether a passkey sign-in must verify the person (PIN, biometrics or device password)"
+          }
+        },
+        "required": [
+          "requirePasskeyVerification"
+        ]
+      },
+      "UpdateInstancePasskeysDto": {
+        "type": "object",
+        "properties": {
+          "requirePasskeyVerification": {
+            "type": "boolean",
+            "description": "Whether a passkey sign-in must verify the person (PIN, biometrics or device password)"
+          }
+        },
+        "required": [
+          "requirePasskeyVerification"
         ]
       },
       "PasswordResetRequestDto": {
