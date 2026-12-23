@@ -34,7 +34,7 @@ const MCP_REASON_MAX_CHARS = 300;
 const MCP_SERVERS_MAX = 50;
 const MCP_WITHHELD_MAX = 200;
 const MCP_NAME_MAX_CHARS = 128;
-/** The most mock read calls of one turn whose results are recognised. */
+/** The most outstanding mock read calls whose results are told apart; past it, every result of the turn is cut. */
 const MOCK_READ_CALLS_MAX = 200;
 const WHITESPACE = /\s/;
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
@@ -297,10 +297,12 @@ export class ThreadEventWriter {
    */
   private sealed = false;
   /**
-   * The current turn's mock read call ids: a result line names only its call. Only these calls are remembered,
-   * so the turn's other tool calls never use up the bound.
+   * The current turn's mock read calls still awaiting a result, as call id -> count (a provider can repeat an id):
+   * a result line names only its call. Only these calls are remembered, so other calls never use up the bound.
    */
-  private readonly mockReadCalls = new Set<string>();
+  private readonly mockReadCalls = new Map<string, number>();
+  /** A mock read call did not fit in `mockReadCalls`: no result of this turn can be trusted to be page-free. */
+  private mockReadOverflow = false;
   private written: number;
   private capped = false;
   private lastWakeAt: number | null = null;
@@ -549,6 +551,7 @@ export class ThreadEventWriter {
 
   private onTurnEnd(line: ThreadSessionRecord): void {
     this.mockReadCalls.clear();
+    this.mockReadOverflow = false;
     this.releaseAll();
     this.writeTurnEnd(line);
   }
@@ -566,16 +569,29 @@ export class ThreadEventWriter {
   private withoutMockContent(line: ThreadSessionRecord): ThreadSessionRecord {
     const { callId, name } = line;
     if (line.type === 'tool_call' && typeof name === 'string') {
-      if (isMockReadTool(name) && typeof callId === 'string' && this.mockReadCalls.size < MOCK_READ_CALLS_MAX) {
-        this.mockReadCalls.add(callId);
-      }
+      if (isMockReadTool(name) && typeof callId === 'string') this.rememberMockRead(callId);
       const input = redactMockToolInput(name, line.input);
       return input === line.input ? line : { ...line, input };
     }
-    if (line.type === 'tool_result' && typeof callId === 'string' && this.mockReadCalls.has(callId) && typeof line.preview === 'string') {
-      return { ...line, preview: redactMockToolResult(line.preview) };
-    }
-    return line;
+    if (line.type !== 'tool_result') return line;
+    const answered = typeof callId === 'string' && this.answerMockRead(callId);
+    if ((!answered && !this.mockReadOverflow) || typeof line.preview !== 'string') return line;
+    return { ...line, preview: redactMockToolResult(line.preview) };
+  }
+
+  private rememberMockRead(callId: string): void {
+    const outstanding = this.mockReadCalls.get(callId);
+    if (outstanding === undefined && this.mockReadCalls.size >= MOCK_READ_CALLS_MAX) this.mockReadOverflow = true;
+    else this.mockReadCalls.set(callId, (outstanding ?? 0) + 1);
+  }
+
+  /** True when `callId` was an outstanding mock read; one of its calls is answered and no longer counted. */
+  private answerMockRead(callId: string): boolean {
+    const outstanding = this.mockReadCalls.get(callId);
+    if (outstanding === undefined) return false;
+    if (outstanding === 1) this.mockReadCalls.delete(callId);
+    else this.mockReadCalls.set(callId, outstanding - 1);
+    return true;
   }
 
   /** Writes the part of one round's held text that may leave the buffer now; the rest stays raw. */

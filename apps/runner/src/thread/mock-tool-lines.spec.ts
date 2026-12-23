@@ -28,14 +28,23 @@ describe('mock tool lines', () => {
     expect(redactMockToolInput('koda_edit_mock', { note: 'n', edits: 'nope' })).toEqual({ note: 'n', edits: null, editBytes: 0 });
   });
 
-  it('returns other tools and non-object inputs unchanged', () => {
+  it('returns the input of any tool but a mock write tool unchanged', () => {
     const other = { html: '<p>' };
     expect(redactMockToolInput('koda_get_ticket', other)).toBe(other);
     expect(redactMockToolInput('koda_get_mock', other)).toBe(other);
     const list = ['<p>'];
-    expect(redactMockToolInput('koda_publish_mock', list)).toBe(list);
-    expect(redactMockToolInput('koda_publish_mock', '<p>')).toBe('<p>');
-    expect(redactMockToolInput('koda_edit_mock', null)).toBeNull();
+    expect(redactMockToolInput('koda_get_ticket', list)).toBe(list);
+    expect(redactMockToolInput('koda_get_mock', '<p>')).toBe('<p>');
+    expect(redactMockToolInput('koda_list_mocks', null)).toBeNull();
+  });
+
+  it.each(['koda_publish_mock', 'mcp__nax__koda_edit_mock'])('omits an input of %s that is not a plain object', (name) => {
+    expect(redactMockToolInput(name, '<p>é')).toEqual({ omitted: true, inputBytes: 7 });
+    expect(redactMockToolInput(name, ['<p>'])).toEqual({ omitted: true, inputBytes: 7 });
+    expect(redactMockToolInput(name, null)).toEqual({ omitted: true, inputBytes: 4 });
+    expect(redactMockToolInput(name, 12)).toEqual({ omitted: true, inputBytes: 2 });
+    expect(redactMockToolInput(name, undefined)).toEqual({ omitted: true, inputBytes: null });
+    expect(redactMockToolInput(name, 1n)).toEqual({ omitted: true, inputBytes: null });
   });
 
   it('keeps only the first line of a mock read result', () => {

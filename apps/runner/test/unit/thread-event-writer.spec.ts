@@ -298,6 +298,49 @@ describe('ThreadEventWriter mock tool lines', () => {
     expect((await readLines(path)).at(-1)?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
   });
 
+  test('redacts every mock read result when more calls are outstanding than it remembers', async () => {
+    const { path, writer } = warnedWriter();
+    for (let i = 0; i < 201; i++) writer.event(call(`m-${i}`, 'koda_get_mock', { mockId: 'm1' }));
+    for (let i = 0; i < 201; i++) writer.event(result(`m-${i}`, page));
+    const results = (await readLines(path)).filter((line) => line.type === 'tool_result');
+    expect(results).toHaveLength(201);
+    expect(results.every((line) => line.preview === `mock m1 v2: chars 0-5000 of 20000${marker}`)).toBe(true);
+    writer.event({ type: 'turn_end', ...base, round: 1, output: '' });
+    writer.event(call('t1', 'koda_get_ticket', {}));
+    writer.event(result('t1', page));
+    expect((await readLines(path)).at(-1)?.preview).toBe(page);
+  });
+
+  test('counts only outstanding mock read calls toward the bound', async () => {
+    const { path, writer } = warnedWriter();
+    for (let i = 0; i < 250; i++) {
+      writer.event(call(`m-${i}`, 'koda_get_mock', { mockId: 'm1' }));
+      writer.event(result(`m-${i}`, page));
+    }
+    writer.event(call('t1', 'koda_get_ticket', {}));
+    writer.event(result('t1', page));
+    expect((await readLines(path)).at(-1)?.preview).toBe(page);
+  });
+
+  test('redacts both results of a call id that two mock reads share', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm1' }));
+    writer.event(call('c1', 'koda_get_mock', { mockId: 'm2' }));
+    writer.event(result('c1', page));
+    writer.event(result('c1', page));
+    expect(await readFile(path, 'utf8')).not.toContain('secret page');
+  });
+
+  test('writes a koda_edit_mock call without any edit text', async () => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'koda_edit_mock', { mockId: 'm1', edits: [{ oldText: 'OLD-MARKUP', newText: 'NEW-MARKUP' }] }));
+    writer.event(call('c2', 'koda_edit_mock', '{"edits":[{"oldText":"OLD-MARKUP","newText":"NEW-MARKUP"}]}'));
+    const content = await readFile(path, 'utf8');
+    expect(content).not.toContain('OLD-MARKUP');
+    expect(content).not.toContain('NEW-MARKUP');
+    expect((await readLines(path))[0]?.input).toEqual({ mockId: 'm1', edits: 1, editBytes: 20 });
+  });
+
   test('leaves a koda_get_ticket call and result exactly as before', async () => {
     const { path, writer } = warnedWriter();
     const events = [call('c1', 'koda_get_ticket', { ref: 'KODA-1', html: '<p>' }), result('c1', 'title\nbody')];

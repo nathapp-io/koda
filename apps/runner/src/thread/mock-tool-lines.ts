@@ -52,9 +52,24 @@ function editByteTotal(edits: readonly unknown[]): number {
   );
 }
 
-/** A write tool's input reduced to names and sizes; any other tool's input, or a non-object, comes back as it was. */
+/** The size of an input's JSON form; null when it has none. */
+function serializedBytes(input: unknown): number | null {
+  try {
+    const json: string | undefined = JSON.stringify(input);
+    return json === undefined ? null : utf8Bytes(json);
+  } catch {
+    // A cycle or a BigInt: only the size is lost, and the content is omitted either way.
+    return null;
+  }
+}
+
+/**
+ * A write tool's input reduced to names and sizes. One that is not a plain object is omitted whole, since its
+ * content cannot be told apart. Any other tool's input comes back as it was.
+ */
 export function redactMockToolInput(name: string, input: unknown): unknown {
-  if (!isMockWriteTool(name) || !isPlainObject(input)) return input;
+  if (!isMockWriteTool(name)) return input;
+  if (!isPlainObject(input)) return { omitted: true, inputBytes: serializedBytes(input) };
   if (isTool(name, 'koda_publish_mock')) {
     const htmlBytes = typeof input.html === 'string' ? utf8Bytes(input.html) : null;
     return { ...shortFields(input, ['title', 'mockId', 'note']), htmlBytes };
