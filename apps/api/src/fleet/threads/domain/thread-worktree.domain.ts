@@ -73,7 +73,10 @@ export interface ThreadWorktreeRecord {
    * where the thread's set was not read (runner and ingest reads, which never answer a person).
    */
   mocksAhead: boolean;
-  /** mock-publish: why the last publish left the current mock set out; null once the set changes. */
+  /**
+   * mock-publish: why the last publish left the current mock set out; null once the set changes, or when that set is
+   * already the published one.
+   */
   mockSkipReason: string | null;
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;
@@ -183,7 +186,9 @@ export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string
     unpublished: worktreeHasUnpublishedWork({ ...row, removedAt }, currentMockSet),
     mocksAhead: removedAt === null && currentMockSet !== null
       && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256 }),
+    // A skip counts only while the current set was skipped and is still not the published one.
     mockSkipReason: removedAt === null && currentMockSet !== null && mockSkipSetSha256 === currentMockSet
+      && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256: null })
       ? mockSkipReason : null,
   };
 }

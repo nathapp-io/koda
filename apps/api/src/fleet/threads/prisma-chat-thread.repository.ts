@@ -437,7 +437,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private async worktreeHasMocksToPublish(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string): Promise<boolean> {
     const current = (await this.mockSetDigests([thread])).get(thread.id) ?? null;
     return (thread.worktrees ?? []).filter((row) => row.repoId === repoId).some((row) => {
-      // `mockSkipReason` is answered only while the skipped set is still the current one.
+      // `mockSkipReason` is answered only while the skipped set is still the current one and not already published.
       const { mocksAhead, mockSkipReason } = mapThreadWorktree(row, current);
       return mocksAhead || isRetryableMockSkip(mockSkipReason);
     });

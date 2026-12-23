@@ -179,6 +179,12 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     expect(jobs.createJob).not.toHaveBeenCalled();
   });
 
+  it('mock-publish: a retryable skip of a set that is already published is nothing to publish', async () => {
+    const { repo, jobs } = skipped('fetch_failed', CURRENT, CURRENT);
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
   it('mock-publish: a final skip of an older set leaves a newer set ahead', async () => {
     const { repo } = skipped('not_committed', OLDER);
     await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });

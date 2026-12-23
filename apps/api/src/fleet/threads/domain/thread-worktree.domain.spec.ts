@@ -273,6 +273,11 @@ describe('thread-worktree mock set (mock-publish)', () => {
     expect(mapThreadWorktree(stale, current)).toMatchObject({ mocksAhead: true, mockSkipReason: null });
   });
 
+  it('answers no skip reason when the skipped set is already published', () => {
+    const published = row({ publishedMockSetSha256: current, mockSkipReason: 'fetch_failed', mockSkipSetSha256: current });
+    expect(mapThreadWorktree(published, current)).toMatchObject({ mocksAhead: false, unpublished: false, mockSkipReason: null });
+  });
+
   it('never counts a removed row', () => {
     const removed = row({ removedAt: new Date('2026-10-16T00:00:00.000Z') });
     expect(mapThreadWorktree(removed, current)).toMatchObject({ mocksAhead: false, unpublished: false });
