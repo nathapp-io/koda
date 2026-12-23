@@ -15,6 +15,9 @@ const suffix = Date.now().toString().slice(-6);
 const threadModel = `e2e-mock-${suffix}`;
 const MOCK_TITLE = 'Checkout';
 const HTML_V1 = '<!doctype html><html><body><h1 data-mock-id="heading">First draft</h1></body></html>';
+/** Version 3 tries to take its own frame to an outside address, and says so first. */
+const LEAVING = 'mock-leaving';
+const LEAVE_SCRIPT = `<script>console.info('${LEAVING}'); location.href = 'http://leak.test/x'</script>`;
 
 /** Creates a REPO thread on the seeded repo through /threads/new, the page left on the thread. */
 async function createThread(page: Page, repoId: string): Promise<string> {
@@ -62,7 +65,7 @@ async function mockFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-test('thread mock: publish, edit, two cards, both versions in a locked frame', async ({ page }) => {
+test('thread mock: publish, edit, a card per version, every version in a locked frame', async ({ page }) => {
   test.setTimeout(180_000);
   const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password);
   const runner = await ScriptedRunner.enroll(token, `e2e-mock-runner-${suffix}`, { threads: true, threadModel });
@@ -115,15 +118,26 @@ test('thread mock: publish, edit, two cards, both versions in a locked frame', a
     { mockId, note: 'new heading', edits: edits.length },
   );
   expect(edited).toContain(`mock ${mockId} v2:`);
+  const leaving = [{ oldText: 'Second draft</h1>', newText: `Third draft</h1>${LEAVE_SCRIPT}` }];
+  await useTool(
+    'koda_edit_mock', `leave-${suffix}`,
+    { mockId, edits: leaving },
+    { mockId, edits: leaving.length },
+  );
   await append({
     type: 'turn_end', turnId: 't1', status: 'completed', output: 'Here is the mock',
     usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, costUsd: 0,
   });
 
   // The thread shows one card per stored version, without a reload.
-  await expect(page.getByTestId('thread-mock-card')).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByTestId('thread-mock-card')).toHaveCount(3, { timeout: 20_000 });
   await page.getByRole('link', { name: `Mock: ${MOCK_TITLE}, v2` }).click();
   await page.waitForURL(new RegExp(`/${SLUG}/mocks/${mockId}\\?v=2$`));
+
+  // The click above was a client-side navigation: load the viewer page as a document to read its own header.
+  const viewer = await page.reload();
+  expect(viewer?.headers()['content-security-policy']).toContain("frame-src 'none'");
+  await waitForHydration(page);
 
   const heading = page.getByTestId('mock-frame').frameLocator('iframe').getByRole('heading');
   await expect(heading).toHaveText('Second draft', { timeout: 20_000 });
@@ -136,4 +150,16 @@ test('thread mock: publish, edit, two cards, both versions in a locked frame', a
   // The same address answers the app's page, so the rejection below comes from the frame.
   expect(await page.evaluate(() => fetch('/api/auth/me').then(() => 'answered', () => 'rejected'))).toBe('answered');
   expect(await frame.evaluate(() => fetch('/api/auth/me').then(() => 'answered', () => 'rejected'))).toBe('rejected');
+
+  // The app page's frame rule stops the mock from taking its frame anywhere else.
+  const leaks: string[] = [];
+  await page.context().route('http://leak.test/**', (route) => {
+    leaks.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>LEAKED</title>' });
+  });
+  const ran = page.waitForEvent('console', (message) => message.text() === LEAVING);
+  await page.getByTestId('mock-version-select').selectOption('3');
+  await ran;
+  await page.waitForTimeout(1_000);
+  expect(leaks).toEqual([]);
 });

@@ -1,7 +1,10 @@
 import { createSocket } from 'node:dgram'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
-import { expect, test as base } from '@playwright/test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, expect, test as base } from '@playwright/test'
 import type { BrowserContext, Frame, Page } from '@playwright/test'
 import { APP_FRAME_POLICY } from '../../lib/frame-policy'
 import { buildMockSrcdoc, MOCK_FRAME_SANDBOX } from '../../lib/mock-frame'
@@ -17,6 +20,8 @@ const APP_URL = 'http://koda.test/'
 const LEAK_HOST = 'leak.test'
 const SETTLE_MS = 1_000
 const READY = 'mock-ready'
+
+const resolveLeakHost = (port: number) => `--host-resolver-rules=MAP ${LEAK_HOST} 127.0.0.1:${port}`
 
 interface Listener { port: number, connections: string[] }
 
@@ -35,7 +40,7 @@ const test = base.extend<object, { listener: Listener }>({
     server.close()
   }, { scope: 'worker' }],
   launchOptions: [async ({ listener }, use) => {
-    await use({ args: [`--host-resolver-rules=MAP ${LEAK_HOST} 127.0.0.1:${listener.port}`] })
+    await use({ args: [resolveLeakHost(listener.port)] })
   }, { scope: 'worker' }],
 })
 
@@ -65,8 +70,6 @@ const ESCAPES: ReadonlyArray<readonly [name: string, mock: string]> = [
   ['sendBeacon', scripted("navigator.sendBeacon('http://leak.test/k')")],
   ['WebSocket', scripted("new WebSocket('ws://leak.test/l')")],
   ['link prefetch', escapeMock('<link rel="prefetch" href="http://leak.test/m">')],
-  // Proves nothing when green: no connection is observed for this preconnect even without any policy.
-  ['link preconnect', escapeMock('<link rel="preconnect" href="http://leak.test">')],
   ['nested iframe', escapeMock('<iframe src="http://leak.test/n"></iframe>')],
 ]
 
@@ -237,10 +240,39 @@ test('a bare or malformed fragment leaves the mock intact and raises nothing', a
   expect(errors).toEqual([])
 })
 
-// KNOWN GAP, expected to fail: WebRTC is governed by neither the mock's content policy nor the app's, and
-// Chromium does not implement the `webrtc 'block'` directive. A mock can send packets to an address it
-// chooses. When this starts passing, remove `test.fail`.
-test.fail('nothing leaves the frame: WebRTC STUN (known gap)', async ({ page, context }) => {
+// KNOWN GAP: section 5.4, "What the frame cannot stop", of
+// docs/superpowers/specs/2026-12-23-mock-artifacts-design.md. These two tests assert that the contact HAPPENS,
+// so that the day a browser or a change of ours stops it, they fail and say so.
+
+// The default headless shell and a throwaway context both suppress preconnect, which would make this look safe.
+// It takes the full Chromium build with a profile on disk. `dns-prefetch` also triggers a lookup there, which a
+// socket cannot see (second whole-branch review, 2026-12-23), so only preconnect is asserted.
+test('KNOWN GAP: a link hint contacts an outside host without any script', async ({ listener }) => {
+  const profile = await mkdtemp(join(tmpdir(), 'koda-mock-frame-'))
+  try {
+    const context = await chromium.launchPersistentContext(profile, {
+      channel: 'chromium',
+      args: [resolveLeakHost(listener.port)],
+    })
+    try {
+      await routeHosts(context, '<!doctype html><head><link rel="preconnect" href="http://leak.test"></head>')
+      const page = await context.newPage()
+      await page.goto(APP_URL)
+
+      await expect.poll(() => listener.connections.length).toBeGreaterThan(0)
+    }
+    finally {
+      await context.close()
+    }
+  }
+  finally {
+    await rm(profile, { recursive: true, force: true })
+  }
+})
+
+// WebRTC is governed by neither the mock's content policy nor the app's, and Chromium does not implement the
+// `webrtc 'block'` directive. A mock can send packets to an address it chooses.
+test('KNOWN GAP: WebRTC reaches an outside address', async ({ page, context }) => {
   const stun = createSocket('udp4')
   let packets = 0
   stun.on('message', () => { packets += 1 })
@@ -250,13 +282,10 @@ test.fail('nothing leaves the frame: WebRTC STUN (known gap)', async ({ page, co
       const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${stun.address().port}' }] })
       peer.createDataChannel('x')
       peer.createOffer().then(offer => peer.setLocalDescription(offer))`))
-    const ready = page.waitForEvent('console', message => message.text() === READY)
 
     await page.goto(APP_URL)
-    await ready
-    await page.waitForTimeout(SETTLE_MS)
 
-    expect(packets).toBe(0)
+    await expect.poll(() => packets).toBeGreaterThan(0)
   }
   finally {
     stun.close()
