@@ -194,7 +194,7 @@ const onDelete = async (): Promise<void> => {
     <MockTargetsDialog
       v-if="aiming"
       :repos="props.repos"
-      :target-repo-ids="props.mock.targetRepoIds"
+      :target-repo-ids="props.mock.targetRepoIds ?? []"
       :busy="busy"
       :error="error"
       @save="onSaveTargets"

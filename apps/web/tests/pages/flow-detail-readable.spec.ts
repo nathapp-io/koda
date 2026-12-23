@@ -121,13 +121,13 @@ describe('R3-29: flow detail links the source thread, shows the id small and lab
   })
 })
 
-describe('mock-flow-checks: a flow started without a committed approved mock', () => {
+describe('mock-flow-checks: a flow without a committed approved mock', () => {
   const feature = (currentStep: string | null): FleetFlowDto['features'][number] => ({
     feature: 'f', specPath: '', branch: null, dependsOn: [], state: 'PENDING', currentStep, prNumber: null,
     questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [],
   })
-  const line = async (over: Partial<FleetFlowDto>, jobs: FleetFlowOverviewDto['jobs'] = []) => {
-    const { mounted } = await mountPage(flow(over), overview(jobs))
+  const line = async (over: Partial<FleetFlowDto>) => {
+    const { mounted } = await mountPage(flow(over), overview([]))
     const node = mounted.one('[data-testid="flow-mock-gap"]')
     const text = node === undefined ? null : mounted.textOf(node)
     expect(mounted.text()).toContain('flow-id')
@@ -137,36 +137,20 @@ describe('mock-flow-checks: a flow started without a committed approved mock', (
 
   const CHANGES = 'the spec changes UI'
   const UNDECLARED = 'the spec does not say whether it changes UI'
-  const STARTED = `Started without a committed approved mock: ${CHANGES}.`
-  const WILL = `Will start without a committed approved mock: ${CHANGES}.`
+  const WITHOUT = `Without a committed approved mock: ${CHANGES}.`
 
   test.each([
-    ['changes', false, `Started without a committed approved mock: ${CHANGES}.`],
-    ['changes', true, `Started without a committed approved mock: ${CHANGES} (acknowledged at start).`],
-    ['undeclared', false, `Started without a committed approved mock: ${UNDECLARED}.`],
-    ['undeclared', true, `Started without a committed approved mock: ${UNDECLARED} (acknowledged at start).`],
+    ['changes', false, WITHOUT],
+    ['changes', true, `Without a committed approved mock: ${CHANGES} (acknowledged when it was started).`],
+    ['undeclared', false, `Without a committed approved mock: ${UNDECLARED}.`],
+    ['undeclared', true, `Without a committed approved mock: ${UNDECLARED} (acknowledged when it was started).`],
   ])('gap %s (acknowledged: %s) is said with its reason', async (uiMockGap, uiMockGapAcked, sentence) => {
     expect(await line({ uiMockGap, uiMockGapAcked, state: 'RUNNING' })).toBe(sentence)
   })
 
-  test.each(['PENDING', 'APPROVED'])('a %s flow has not started, so it will start without one', async (state) => {
-    expect(await line({ uiMockGap: 'changes', state })).toBe(WILL)
-    expect(await line({ uiMockGap: 'changes', uiMockGapAcked: true, state }))
-      .toBe(`Will start without a committed approved mock: ${CHANGES} (acknowledged at start).`)
-  })
-
-  test.each(['RUNNING', 'WAITING_MERGE', 'WAITING_ANSWER', 'COMPLETED'])('a %s flow has started', async (state) => {
-    expect(await line({ uiMockGap: 'changes', state })).toBe(STARTED)
-  })
-
-  test('a flow stopped before any step ran has not started', async () => {
-    expect(await line({ uiMockGap: 'changes', state: 'STOPPED', features: [feature(null)] })).toBe(WILL)
-  })
-
-  test('a flow stopped after a step ran has started', async () => {
-    expect(await line({ uiMockGap: 'changes', state: 'STOPPED', features: [feature('PLAN')] })).toBe(STARTED)
-    const job = { id: 'j1', feature: 'f', step: 'PLAN', command: 'RUN', state: 'COMPLETED', costUsd: '0', queuedAt: '', finishedAt: null }
-    expect(await line({ uiMockGap: 'changes', state: 'STOPPED', features: [feature(null)] }, [job])).toBe(STARTED)
+  test.each(['STOPPED', 'PENDING', 'RUNNING'])('a %s flow shows the same line, whether or not a step ran', async (state) => {
+    expect(await line({ uiMockGap: 'changes', state, features: [feature(null)] })).toBe(WITHOUT)
+    expect(await line({ uiMockGap: 'changes', state, features: [feature('PLAN')] })).toBe(WITHOUT)
   })
 
   test.each([
@@ -178,7 +162,7 @@ describe('mock-flow-checks: a flow started without a committed approved mock', (
   })
 
   test('has the wording in both locales', () => {
-    const keys = ['committed', 'refsMissing', 'startedWithout', 'startedWithoutAcked', 'willStartWithout', 'willStartWithoutAcked', 'reason.changes', 'reason.undeclared']
+    const keys = ['committed', 'refsMissing', 'without', 'withoutAcked', 'reason.changes', 'reason.undeclared']
     for (const key of keys) expect(valueAt(zh, `fleet.flows.mocks.${key}`)?.trim()).toBeTruthy()
   })
 })

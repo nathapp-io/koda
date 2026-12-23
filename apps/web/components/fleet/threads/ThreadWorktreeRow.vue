@@ -37,8 +37,9 @@ const prErrorDetail = computed(() => props.worktree.lastWrite?.kind === 'publish
 /** worktree-cleanup US-009: a removed row names why it went; an absent reason reads as the idle-TTL removal. */
 const removedNotice = computed(() => t(`fleet.threads.worktrees.removed.${props.worktree.removedReason === 'pr_done' ? 'prDone' : 'idle'}`))
 const refusalNotice = computed(() => specRefusalNotice(props.worktree))
-/** mock-flow-checks: what the latest spec draft says about UI; nothing for a missing line or a newer value. */
+/** mock-flow-checks: what the latest spec draft says about UI; nothing for a removed row, a missing line or a newer value. */
 const uiImpact = computed(() => {
+  if (worktreeRemoved(props.worktree)) return null
   const value = props.worktree.latestSpecUiImpact
   return value === 'changes' || value === 'none' ? value : null
 })

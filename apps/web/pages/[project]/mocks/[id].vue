@@ -25,11 +25,13 @@ const { mock, version, html, state, newVersion, selectVersion, refresh } = useMo
 })
 const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
-const targeted = computed(() => (mock.value?.targetRepoIds.length ?? 0) > 0)
+/** An older API omits the field: nothing is named, which is the default. */
+const targetIds = computed(() => mock.value?.targetRepoIds ?? [])
+const targeted = computed(() => targetIds.value.length > 0)
 const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos } = useMockRights(slug, threadId, targeted)
 /** The live repositories the mock is aimed at, by name; empty on the default. */
 const targetNames = computed(() => liveRepos.value
-  .filter(repo => mock.value?.targetRepoIds.includes(repo.repoId))
+  .filter(repo => targetIds.value.includes(repo.repoId))
   .map(repo => repo.name)
   .join(', '))
 const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review

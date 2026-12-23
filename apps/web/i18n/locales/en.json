@@ -1832,6 +1832,7 @@
         "removal": "A repository that no longer gets this mock has its file removed at that repository's next publish.",
         "gone": "The repositories this mock was aimed at are no longer open in the thread.",
         "lost": "A repository you chose is no longer open in the thread. Check the list and save again.",
+        "keep": "Keep this selection",
         "publishedTo": "Published to: {names}"
       },
       "manage": {
@@ -1888,10 +1889,8 @@
       "mocks": {
         "committed": "Mocks committed with the spec",
         "refsMissing": "The PRD does not name these mocks the spec names:",
-        "startedWithout": "Started without a committed approved mock: {reason}.",
-        "startedWithoutAcked": "Started without a committed approved mock: {reason} (acknowledged at start).",
-        "willStartWithout": "Will start without a committed approved mock: {reason}.",
-        "willStartWithoutAcked": "Will start without a committed approved mock: {reason} (acknowledged at start).",
+        "without": "Without a committed approved mock: {reason}.",
+        "withoutAcked": "Without a committed approved mock: {reason} (acknowledged when it was started).",
         "reason": {
           "changes": "the spec changes UI",
           "undeclared": "the spec does not say whether it changes UI"

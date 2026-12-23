@@ -69,21 +69,14 @@ const unknownCostText = computed(() => {
   const count = overview.value?.unknownCostCount ?? 0
   return count > 0 ? t('fleet.flows.detail.unknownCost', { count }) : ''
 })
-/** A flow waiting to start, or stopped before any of its steps ran. */
-const notStarted = computed(() => {
-  const current = flow.value
-  if (!current) return false
-  if (current.state === 'PENDING' || current.state === 'APPROVED') return true
-  return current.state === 'STOPPED'
-    && current.features.every(feature => feature.currentStep === null)
-    && !overview.value?.jobs.some(job => job.feature !== null)
-})
-/** mock-flow-checks: said when the flow's spec needed a mock and none was committed. */
+/**
+ * mock-flow-checks: said when the flow's spec needed a mock and none was committed. One line for every state, because
+ * the API has no fact saying whether the flow ever started.
+ */
 const mockGapText = computed(() => {
   const gap = knownUiMockGap(flow.value?.uiMockGap)
   if (gap === null) return ''
-  const stem = notStarted.value ? 'willStartWithout' : 'startedWithout'
-  const key = flow.value?.uiMockGapAcked ? `${stem}Acked` : stem
+  const key = flow.value?.uiMockGapAcked ? 'withoutAcked' : 'without'
   return t(`fleet.flows.mocks.${key}`, { reason: t(`fleet.flows.mocks.reason.${gap}`) })
 })
 const groupedJobs = computed(() => jobsByFeature(overview.value?.jobs ?? [], flow.value?.features ?? []))

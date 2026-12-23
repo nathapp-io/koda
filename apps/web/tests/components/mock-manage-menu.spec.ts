@@ -521,6 +521,30 @@ describe('MockManageMenu: target repositories', () => {
     expect(put).toHaveBeenCalledTimes(2)
   })
 
+  test('keeps what is left of the choice with a button that a keyboard reaches', async () => {
+    const THIRD = { repoId: 'r3', name: 'acme/cli' }
+    const { app, put, reloadRepos } = mountMenu({ repos: [API, WEB, THIRD] })
+    put.mockRejectedValueOnce(new ApiError(400, 'A target must be a repository this thread is working in', undefined, 400))
+    reloadRepos.mockImplementationOnce(async () => { app.setProps({ repos: [API, THIRD] }) })
+    await select(app, 'mock-targets')
+    await toggle(app, 'r2', true)
+    await save(app)
+    expect(byTestId(app, 'mock-targets-save').props.disabled).toBe(true)
+
+    const keep = byTestId(app, 'mock-targets-keep')
+    expect(app.textOf(keep)).toBe('Keep this selection')
+    // A Button is in the tab order and Space or Enter activate it; its type keeps that from submitting the form.
+    expect(keep.props.type).toBe('button')
+    ;(keep.props.onClick as () => void)()
+    await flush()
+
+    expect(maybe(app, 'mock-targets-lost')).toBeUndefined()
+    expect(byTestId(app, 'mock-targets-save').props.disabled).toBe(false)
+    expect(put).toHaveBeenCalledTimes(1)
+    await save(app)
+    expect(put).toHaveBeenLastCalledWith(`${PATH}/targets`, { repoIds: [] })
+  })
+
   test('says nothing when the repository that closed was not chosen', async () => {
     const { app } = mountMenu({ repos: [API, WEB, { repoId: 'r3', name: 'acme/cli' }] })
     await select(app, 'mock-targets')

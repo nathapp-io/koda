@@ -574,6 +574,14 @@ describe('mock-flow-checks: the UI impact chip of a row', () => {
     return texts
   }
 
+  test.each(['changes', 'none'])('shows no chip for %s on a removed worktree', (value) => {
+    const row = worktree({ latestSpecUiImpact: value as 'none' | 'changes', removedAt: '2026-12-01T00:00:00.000Z' })
+    const { app } = mountStrip({ thread: thread({ worktrees: [row] }) })
+    expect(app.one('[data-testid="thread-worktree-removed"]')).toBeDefined()
+    expect(app.find('[data-testid="thread-worktree-ui-impact"]')).toHaveLength(0)
+    app.unmount()
+  })
+
   test.each([['changes', 'UI: changes'], ['none', 'UI: none']])('shows %s as text', (value, text) => {
     expect(chips(value)).toEqual([text])
   })

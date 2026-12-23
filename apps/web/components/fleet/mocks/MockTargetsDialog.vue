@@ -83,7 +83,12 @@ const onSave = (): void => {
         </fieldset>
         <p class="text-sm text-muted-foreground">{{ t('fleet.mocks.targets.explain') }}</p>
         <p class="text-sm text-muted-foreground">{{ t('fleet.mocks.targets.removal') }}</p>
-        <p v-if="lost" role="status" class="text-sm" data-testid="mock-targets-lost">{{ t('fleet.mocks.targets.lost') }}</p>
+        <div v-if="lost" class="space-y-2">
+          <p role="status" class="text-sm" data-testid="mock-targets-lost">{{ t('fleet.mocks.targets.lost') }}</p>
+          <Button type="button" variant="outline" size="sm" data-testid="mock-targets-keep" :disabled="props.busy" @click="confirmChoice">
+            {{ t('fleet.mocks.targets.keep') }}
+          </Button>
+        </div>
         <p v-if="props.error" role="alert" class="text-sm text-status-rejected" data-testid="mock-targets-error">{{ props.error }}</p>
         <DialogFooter>
           <Button type="button" variant="outline" data-testid="mock-targets-cancel" @click="emit('cancel')">

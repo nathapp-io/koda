@@ -1012,6 +1012,20 @@ describe('mock viewer page: target repositories', () => {
     expect(maybe(app, 'mock-targets-line')).toBeUndefined()
   })
 
+  test('reads a mock from an older API, without the field, as on the default', async () => {
+    const older = (): MockDto => {
+      const { targetRepoIds: _omitted, ...rest } = threeVersions()
+      return rest
+    }
+    const { app } = await mountPage({ dto: older, permissions: ['mock.read', 'mock.manage'], getThread: thread })
+    expect(maybe(app, 'mock-viewer')).toBeDefined()
+    expect(maybe(app, 'mock-targets-line')).toBeUndefined()
+
+    await chooseFromMenu(app, 'mock-targets')
+    expect(byTestId(app, 'mock-targets-default').props.checked).toBe(true)
+    expect(maybe(app, 'mock-targets-gone')).toBeUndefined()
+  })
+
   test('saves a choice from the menu and shows it after reading the mock again', async () => {
     const page = await mountPage({ permissions: ['mock.read', 'mock.manage'], getThread: thread })
     const { app, put, get, setDto } = page
