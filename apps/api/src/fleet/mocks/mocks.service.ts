@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { ThreadMockSet } from '@nathapp/fleet-protocol';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { ARTIFACT_STORE, ArtifactStore } from '../artifacts/artifact-store';
 import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comment.repository';
+import { mockSetOf } from './mock-set';
 import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
 import { MockException } from './mock.exception';
 import {
@@ -106,6 +108,11 @@ export class MocksService {
   /** A page of the mocks of every thread of the project, most recently updated first, and how many match. */
   async listForProject(projectId: string, filter: MockListFilter, skip: number, take: number): Promise<{ rows: MockListRow[]; total: number }> {
     return this.mocks.listByProject(projectId, filter, skip, take);
+  }
+
+  /** mock-publish: what a publish of the thread writes into the repository. The caller has checked access. */
+  async publishSet(threadId: string): Promise<ThreadMockSet> {
+    return mockSetOf(await this.mocks.listApproved(threadId));
   }
 
   async get(projectId: string, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {

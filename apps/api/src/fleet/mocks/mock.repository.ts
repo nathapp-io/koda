@@ -86,6 +86,15 @@ export interface StoredMockCall {
   bytes: number;
 }
 
+/** One approved mock version, as a publish of the thread writes it. */
+export interface ApprovedMock {
+  id: string;
+  slug: string;
+  version: number;
+  sha256: string;
+  bytes: number;
+}
+
 export interface MockRepository {
   /** The thread a new mock would belong to; null when the project has no such thread. */
   findThread(projectId: string, threadId: string): Promise<{ ticketId: string | null } | null>;
@@ -103,6 +112,8 @@ export interface MockRepository {
   findWithVersions(mockId: string): Promise<MockWithVersions | null>;
   /** The thread's mocks, most recently updated first. */
   listByThread(projectId: string, threadId: string): Promise<MockWithVersions[]>;
+  /** The thread's ACTIVE mocks with an approved version whose bytes are still stored. */
+  listApproved(threadId: string): Promise<ApprovedMock[]>;
   /** The versions whose bytes are still stored, newest first. */
   findUnexpired(mockId: string): Promise<MockVersionRecord[]>;
   markExpired(versionId: string, at: Date): Promise<void>;

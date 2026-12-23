@@ -445,6 +445,8 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
       client: {
         chatThread: { findFirst: vi.fn(async () => threadRow) },
         fleetJob: { findFirst: vi.fn(async () => job) },
+        // mock-publish: the thread's approved mocks, read once for its live worktrees.
+        $queryRaw: vi.fn(async () => []),
       },
     } as never;
     return new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
@@ -537,7 +539,8 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
       id: 'W', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: 's',
       writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite, stale: false,
       prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-      prReviewJobId: null, prReviewError: null, createdAt: new Date(0), updatedAt: new Date(0), repo: { owner: 'acme', name: 'app' },
+      prReviewJobId: null, prReviewError: null, publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
+      createdAt: new Date(0), updatedAt: new Date(0), repo: { owner: 'acme', name: 'app' },
     };
     const repo = repoOfThreadRow(threadRow({ worktrees: [worktreeRow] }));
 
@@ -1548,6 +1551,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
     prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
     prState: null, removedAt: null, removedReason: null,
+    publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
     createdAt: new Date(0), updatedAt: new Date(0),
     repo: { owner: 'acme', name: 'app' }, ...over,
   });
@@ -1565,7 +1569,9 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
   it('get() maps the thread\'s worktrees, naming the repository owner/name, and loads them in the same query', async () => {
     const findFirst = vi.fn(async () => threadRow({ worktrees: [worktreeRow()] }));
-    const repo = repositoryOf({ chatThread: { findFirst }, fleetJob: { findFirst: vi.fn(async () => null) } });
+    const repo = repositoryOf({
+      chatThread: { findFirst }, fleetJob: { findFirst: vi.fn(async () => null) }, $queryRaw: vi.fn(async () => []),
+    });
 
     const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
 
@@ -1593,12 +1599,33 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
       fleetJob: { findMany: vi.fn(async () => []) },
       user: { findMany: vi.fn(async () => []) },
       agent: { findMany: vi.fn(async () => []) },
+      $queryRaw: vi.fn(async () => []),
     });
 
     const threads = await repo.list({ kind: 'project', projectId: 'P' }, undefined, 0, 20);
 
     expect(threads[0]?.worktrees).toHaveLength(1);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ include: threadInclude }));
+  });
+
+  it('mock-publish: list() reads the mock sets of a page in one query and marks each worktree', async () => {
+    const approved = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10 }];
+    const queryRaw = vi.fn(async () => approved);
+    const repo = repositoryOf({
+      chatThread: { findMany: vi.fn(async () => [
+        threadRow({ worktrees: [worktreeRow(), worktreeRow({ id: 'tw2', repoId: 'R2' })] }),
+        threadRow({ id: 'T2', worktrees: [worktreeRow({ id: 'tw3', threadId: 'T2' })] }),
+      ]) },
+      fleetJob: { findMany: vi.fn(async () => []) },
+      user: { findMany: vi.fn(async () => []) },
+      agent: { findMany: vi.fn(async () => []) },
+      $queryRaw: queryRaw,
+    });
+
+    const threads = await repo.list({ kind: 'project', projectId: 'P' }, undefined, 0, 20);
+
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(threads.map((thread) => thread.worktrees.map((row) => row.mocksAhead))).toEqual([[true, true], [false]]);
   });
 
   it('lockRepo takes the repository row lock, so two feature claims serialize', async () => {

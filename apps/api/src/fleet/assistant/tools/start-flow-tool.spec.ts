@@ -70,7 +70,7 @@ function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
     prState: null,
     removedAt: options.removedAt ?? null,
     removedReason: options.removedAt === undefined || options.removedAt === null ? null : 'pr_done',
-    unpublished: false,
+    unpublished: false, mocksAhead: false, mockSkipReason: null,
     createdAt: new Date('2026-12-18T09:00:00.000Z'),
     updatedAt: new Date('2026-12-18T09:00:00.000Z'),
   };

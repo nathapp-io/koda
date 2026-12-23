@@ -15,6 +15,8 @@ describe('thread-worktree domain mapping (US-002)', () => {
     latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
     // worktree-cleanup US-002: PR state and removal columns, unset on a live checkout.
     prState: null, removedAt: null, removedReason: null,
+    // mock-publish: nothing published or skipped yet.
+    publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
     createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     repo: { owner: 'acme', name: 'app' }, ...over,
   });
@@ -28,6 +30,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
       latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
+      mocksAhead: false, mockSkipReason: null,
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -50,6 +53,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
       latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
+      mocksAhead: false, mockSkipReason: null,
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -149,6 +153,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       prRequestedById: 'U9', prRequestedByType: 'AGENT', prReviewJobId: 'j10', prReviewError: null,
       latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: 'd'.repeat(64),
       prState: 'merged', removedAt: '2026-10-16T12:00:00.000Z', removedReason: 'pr_done', unpublished: false, specRefusal: null,
+      mocksAhead: false, mockSkipReason: null,
       createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
     });
   });
@@ -235,5 +240,53 @@ describe('worktreeHasUnpublishedWork (US-005)', () => {
     expect(worktreeHasUnpublishedWork(fields({
       writtenPaths: [], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: null,
     }))).toBe(true);
+  });
+});
+
+describe('thread-worktree mock set (mock-publish)', () => {
+  const current = 'c'.repeat(64);
+  const older = 'd'.repeat(64);
+  const row = (over: Partial<ThreadWorktreeRow> = {}): ThreadWorktreeRow => ({
+    id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
+    writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null, stale: false,
+    prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
+    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null,
+    publishedSpecSha256: null, prState: null, removedAt: null, removedReason: null,
+    publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
+    createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'), ...over,
+  });
+
+  it('counts a set that is not published as mocks ahead and unpublished work', () => {
+    expect(mapThreadWorktree(row(), current)).toMatchObject({ mocksAhead: true, unpublished: true, mockSkipReason: null });
+    expect(worktreeHasUnpublishedWork(row(), current)).toBe(true);
+  });
+
+  it('is not ahead of the published set', () => {
+    expect(mapThreadWorktree(row({ publishedMockSetSha256: current }), current))
+      .toMatchObject({ mocksAhead: false, unpublished: false });
+  });
+
+  it('answers the skip reason only while the skipped set is the current one', () => {
+    const skipped = row({ mockSkipReason: 'unsupported', mockSkipSetSha256: current });
+    expect(mapThreadWorktree(skipped, current)).toMatchObject({ mocksAhead: false, unpublished: false, mockSkipReason: 'unsupported' });
+    const stale = row({ mockSkipReason: 'unsupported', mockSkipSetSha256: older });
+    expect(mapThreadWorktree(stale, current)).toMatchObject({ mocksAhead: true, mockSkipReason: null });
+  });
+
+  it('never counts a removed row', () => {
+    const removed = row({ removedAt: new Date('2026-10-16T00:00:00.000Z') });
+    expect(mapThreadWorktree(removed, current)).toMatchObject({ mocksAhead: false, unpublished: false });
+    expect(worktreeHasUnpublishedWork(removed, current)).toBe(false);
+  });
+
+  it('says nothing about mocks when the set was not read', () => {
+    const published = row({ publishedMockSetSha256: current, mockSkipReason: 'unsupported', mockSkipSetSha256: current });
+    expect(mapThreadWorktree(published)).toMatchObject({ mocksAhead: false, unpublished: false, mockSkipReason: null });
+  });
+
+  it('keeps the stored digests out of the record', () => {
+    const mapped = mapThreadWorktree(row({ publishedMockSetSha256: older, mockSkipSetSha256: older }), current);
+    expect(mapped).not.toHaveProperty('publishedMockSetSha256');
+    expect(mapped).not.toHaveProperty('mockSkipSetSha256');
   });
 });

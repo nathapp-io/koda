@@ -7,6 +7,7 @@ import { MOCK_LIMITS } from './mock-rules';
 import type { MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
 import { MockException } from './mock.exception';
 import { MocksService, type CallRef } from './mocks.service';
+import { mockSetOf } from './mock-set';
 import { Prisma } from '../../generated/prisma/client';
 
 const HTML = '<!doctype html><html><body><p>one</p></body></html>';
@@ -72,6 +73,13 @@ class FakeMocks implements MockRepository {
   }
   async listByThread(projectId: string, threadId: string) {
     return this.state.mocks.filter((m) => m.projectId === projectId && m.threadId === threadId).map((m) => this.withVersions(m));
+  }
+  async listApproved(threadId: string) {
+    return this.state.mocks
+      .filter((m) => m.threadId === threadId && m.status === 'ACTIVE' && m.approvedVersion !== null)
+      .flatMap((m) => this.state.versions
+        .filter((v) => v.mockId === m.id && v.version === m.approvedVersion && v.expiredAt === null)
+        .map((v) => ({ id: m.id, slug: m.slug, version: v.version, sha256: v.sha256, bytes: v.bytes })));
   }
   async findUnexpired(mockId: string) {
     return this.newestFirst(mockId).filter((v) => v.expiredAt === null);
@@ -487,6 +495,17 @@ describe('MocksService', () => {
     await svc.publish(ACTOR, call('b'), { title: 'x', html: HTML, mockId });
 
     expect(publish.mock.calls.map(([event]) => [event.type, event.threadId])).toEqual([['thread', 'thread-1'], ['thread', 'thread-1']]);
+  });
+
+  it('mock-publish: answers the approved versions of a thread as one digested set', async () => {
+    const { mockId } = await seed('set-1');
+    await svc.publish(ACTOR, call('set-2'), { title: 'Draft only', html: HTML });
+    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
+
+    const set = await svc.publishSet('thread-1');
+
+    expect(set).toEqual(mockSetOf(await repo.listApproved('thread-1')));
+    expect(set.mocks).toMatchObject([{ id: mockId, version: 1 }]);
   });
 });
 

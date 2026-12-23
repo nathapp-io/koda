@@ -1787,6 +1787,11 @@ model ThreadWorktree {
   /// thread-spec-panel-flow US-003/US-004: the SHA-256 of the spec the last publish committed, as the runner reported
   /// it on its `published` line. Null when the publish had no committed spec (or before this feature).
   publishedSpecSha256 String?
+  /// mock-publish: the digest of the mock set the last publish wrote (null reads as the empty set), and the reason and
+  /// digest of a set a publish left out.
+  publishedMockSetSha256 String?
+  mockSkipReason         String?
+  mockSkipSetSha256      String?
   /// #697 spec-upload-refusal US-002: the last spec upload refused for this checkout — why (`too_large` | `not_text` |
   /// `unreadable` | `hash_mismatch`), how many bytes the refusal measured (null when the file could not be measured)
   /// and when it was recorded. All three null while the panel's last upload was accepted; the next accepted upload

@@ -61,8 +61,15 @@ export class ThreadWorktreeDto {
     },
   }) specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   @ApiProperty({
-    description: 'Whether the checkout holds work the owner has not published: a live worktree with written paths, or whose newest draft differs from the published spec (worktree-cleanup US-004)',
+    description: 'Whether the checkout holds work the owner has not published: a live worktree with written paths, whose newest draft differs from the published spec (worktree-cleanup US-004), or whose mocks are ahead',
   }) unpublished: boolean;
+  @ApiProperty({
+    description: 'Whether the thread\'s approved mocks differ from what this live worktree last published or skipped',
+  }) mocksAhead: boolean;
+  @ApiProperty({
+    nullable: true, type: String,
+    description: 'Why the last publish left the mocks out; null unless the skipped set is still the current one',
+  }) mockSkipReason: string | null;
   @ApiProperty({
     nullable: true, type: String,
     description: 'When the runner reported this worktree removed, as an ISO instant; null while it is live (worktree-cleanup US-004)',

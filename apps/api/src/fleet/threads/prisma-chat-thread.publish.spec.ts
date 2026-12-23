@@ -1,6 +1,7 @@
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
+import { mockSetOf } from '../mocks/mock-set';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
 /**
@@ -19,7 +20,7 @@ interface Opts {
     id: string; projectId: string; kind: string; repoId: string; baseRef: string; feature: string; title: string;
     createdById: string; runnerId: string | null; status: string; mode: string; maxCostUsd: Prisma.Decimal;
     costUsd: Prisma.Decimal; specPath: string; skills: unknown[]; backend: unknown; writtenPaths: string[];
-    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean }>;
+    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean; publishedMockSetSha256?: string }>;
   }>;
   threadsEnabled?: boolean;
   runner?: { lastSeenAt: Date; protocolVersion: number; capabilities: unknown } | null;
@@ -27,6 +28,8 @@ interface Opts {
   /** Set to queue a THREAD_CLOSE at the active job's epoch (a closing session). */
   activeClosed?: boolean;
   budgetPaused?: boolean;
+  /** mock-publish: the thread's approved mocks, as the raw read answers them. */
+  approvedMocks?: Array<{ threadId: string; id: string; slug: string; version: number; sha256: string; bytes: number }>;
 }
 
 function publishRepo(opts: Opts = {}) {
@@ -59,7 +62,8 @@ function publishRepo(opts: Opts = {}) {
       runner: { findUnique: vi.fn(async () => runner) },
       chatMessage: { findFirst: vi.fn(async () => null) },
       fleetCommand: { findFirst: vi.fn(async () => (opts.activeClosed ? { id: 'close' } : null)) },
-      $queryRaw: vi.fn(async () => []),
+      // The row locks and the approved-mock read share `$queryRaw`; a lock's answer is never read.
+      $queryRaw: vi.fn(async () => opts.approvedMocks ?? []),
     },
   };
   const jobs = {
@@ -125,6 +129,23 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
 
   it('B1: a read thread with no written path still refuses as nothingToPublish and creates no job', async () => {
     const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [] } });
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  const APPROVED = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10 }];
+
+  it('mock-publish: a read thread with no written path publishes when its mocks are ahead', async () => {
+    const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [] }, approvedMocks: APPROVED });
+    await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
+    expect(jobs.createJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('mock-publish: refuses as nothingToPublish when the approved set is already published', async () => {
+    const { repo, jobs } = publishRepo({
+      thread: { mode: 'read', worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true, publishedMockSetSha256: mockSetOf(APPROVED).sha256 }] },
+      approvedMocks: APPROVED,
+    });
     await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
     expect(jobs.createJob).not.toHaveBeenCalled();
   });
