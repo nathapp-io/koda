@@ -4,8 +4,14 @@ import { MockException } from '../../mocks/mock.exception';
 import { MockCommentsService, type CommentView } from '../../mocks/mock-comments.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
+import { maskSecrets } from '../assistant-tool-safety';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { MockCommentTools } from './mock-comment-tools';
+
+vi.mock('../assistant-tool-safety', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../assistant-tool-safety')>();
+  return { ...actual, maskSecrets: vi.fn(actual.maskSecrets) };
+});
 
 const ANCHOR = { selector: 'body > button:nth-of-type(1)', text: 'Send', x: 0.5, y: 0.5, frameWidth: 800 };
 const LABEL = 'button:nth-of-type(1) "Send"';
@@ -203,7 +209,7 @@ describe('mock comment tools', () => {
         `[c2] v2 open by user:user-kl, ${LABEL}: ${'b'.repeat(500)}`,
         `[c3] v2 open by user:user-kl, ${LABEL}: one`,
         '    [c9] v1 open',
-        `  [r1] by agent:agent-1: ${'r'.repeat(500)}${cut('c3')}`,
+        `  [r1] by agent:agent-1: ${'r'.repeat(500)}${cut('r1')}`,
       ]);
     });
 
@@ -313,7 +319,7 @@ describe('mock comment tools', () => {
     });
 
     describe('with a commentId', () => {
-      const FULL = /^(mock m1: comment \S+, \d+ replies)\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\2>>$/;
+      const FULL = /^(mock m1: comment \S+, \d+ replies(?:, showing reply \S+)?)\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\2>>$/;
       function full(result: string) {
         expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
         const match = FULL.exec(result);
@@ -338,7 +344,7 @@ describe('mock comment tools', () => {
 
       it('shows the top-level comment for the id of one of its replies', async () => {
         const read = full(await setup().list([view('c1', { replies: [reply('r1')] })], { commentId: 'r1' }));
-        expect(read.header).toBe('mock m1: comment c1, 1 replies');
+        expect(read.header).toBe('mock m1: comment c1, 1 replies, showing reply r1');
         expect(read.lines[1]).toBe('  [r1] by agent:agent-1: body of r1');
       });
 
@@ -377,6 +383,64 @@ describe('mock comment tools', () => {
         const unindented = read.block.replaceAll(/\n(?: {4}|\t)/g, '\n');
         expect(unindented).toContain(`: ${body}\n  ... 1 earlier replies not shown`);
         expect(read.lines.slice(1, -1).every((line) => /^(?: {4}|\t)/.test(line))).toBe(true);
+      });
+
+      const numbered = (count: number, size: number) =>
+        Array.from({ length: count }, (_, i) => reply(`r${i + 1}`, { body: `${i + 1}:`.padEnd(size, 'x') }));
+      const idsShown = (lines: string[]) => lines.flatMap((line) => /^ {2}\[(r\d+)\]/.exec(line)?.[1] ?? []);
+
+      it('always shows the reply asked for, uncut, with the newest replies and a line for each gap', async () => {
+        const replies = numbered(30, 4000);
+        const read = full(await setup().list([view('c1', { replies })], { commentId: 'r3' }));
+        expect(read.header).toBe('mock m1: comment c1, 30 replies, showing reply r3');
+        expect(read.lines.map((line) => line.slice(0, 28))).toEqual([
+          `[c1] v2 open by user:user-kl, ${LABEL}: body of c1`.slice(0, 28),
+          '  ... 2 replies not shown',
+          '  [r3] by agent:agent-1: 3:x',
+          '  ... 24 replies not shown',
+          '  [r28] by agent:agent-1: 28',
+          '  [r29] by agent:agent-1: 29',
+          '  [r30] by agent:agent-1: 30',
+        ]);
+        expect(read.lines[2]).toBe(`  [r3] by agent:agent-1: ${replies[2]?.body}`);
+      });
+
+      it.each([['the newest', 'r30', 1], ['the oldest', 'r1', 1]])('shows %s reply once when it is asked for', async (_l, id, gaps) => {
+        const read = full(await setup().list([view('c1', { replies: numbered(30, 4000) })], { commentId: id }));
+        expect(idsShown(read.lines).filter((shown) => shown === id)).toHaveLength(1);
+        expect(read.lines.filter((line) => line.endsWith('replies not shown'))).toHaveLength(gaps);
+      });
+
+      it('shows a reply of three-byte text beside a top-level body of it, cutting the top-level one', async () => {
+        const body = '\u4E2D'.repeat(4000);
+        const comments = [view('c1', { body, replies: [reply('r1', { body }), reply('r2', { body })] })];
+        const read = full(await setup().list(comments, { commentId: 'r1' }));
+        expect(read.lines).toEqual([
+          `[c1] v2 open by user:user-kl, ${LABEL}: ${'\u4E2D'.repeat(500)}${cut('c1')}`,
+          `  [r1] by agent:agent-1: ${body}`,
+          '  ... 1 replies not shown',
+        ]);
+      });
+
+      it('keeps the top-level body whole beside the reply asked for when both fit', async () => {
+        const body = '\u4E2D'.repeat(2000);
+        const comments = [view('c1', { body, replies: [reply('r1', { body })] })];
+        const read = full(await setup().list(comments, { commentId: 'r1' }));
+        expect(read.lines).toEqual([`[c1] v2 open by user:user-kl, ${LABEL}: ${body}`, `  [r1] by agent:agent-1: ${body}`]);
+      });
+
+      it('masks each reply at most once, however many there are, and answers quickly', async () => {
+        const replies = numbered(499, 4000);
+        const s = setup();
+        vi.mocked(maskSecrets).mockClear();
+        const started = performance.now();
+        const read = full(await s.list([view('c1', { replies })], { commentId: 'c1' }));
+        expect(performance.now() - started).toBeLessThan(500);
+        const masked = vi.mocked(maskSecrets).mock.calls.map(([text]) => text);
+        expect(masked.length).toBeLessThanOrEqual(replies.length + 1);
+        expect(new Set(masked).size).toBe(masked.length);
+        expect(idsShown(read.lines)).toEqual(['r496', 'r497', 'r498', 'r499']);
+        expect(read.lines[1]).toBe('  ... 495 earlier replies not shown');
       });
 
       it('answers not found for a comment the mock does not have', async () => {

@@ -159,9 +159,11 @@ function moreLine(open: boolean, left: number, next: number): string {
 
 /** A top-level comment and as many of its newest replies as are allowed and fit a page. */
 function groupOf(comment: CommentView, fits: (groups: readonly string[]) => boolean): string {
-  const form: LineForm = { body: (body) => cutBodyOf(body, comment.id), indent: LATER_LINE_INDENT };
-  const top = topLine(comment, form);
-  const replies = comment.replies.slice(-REPLIES_SHOWN_MAX).map((reply) => replyLine(reply, form));
+  const shown = comment.deleted ? '' : cutText(maskSecrets(comment.body), comment.id);
+  const top = lineOf(topHead(comment), shown, LATER_LINE_INDENT);
+  const replies = comment.replies
+    .slice(-REPLIES_SHOWN_MAX)
+    .map((reply) => lineOf(replyHead(reply), cutText(maskSecrets(reply.body), reply.id), LATER_LINE_INDENT));
   const render = (count: number): string => {
     const left = comment.replies.length - count;
     const earlier = left > 0 ? [`  ... ${left} earlier replies; pass commentId ${comment.id} to read them`] : [];
@@ -173,58 +175,90 @@ function groupOf(comment: CommentView, fits: (groups: readonly string[]) => bool
 }
 
 /**
- * One comment with no body cut, named by its own id or a reply's. The oldest replies are left out when the whole would
- * pass the result cap; the top-level body never is, so a body of many short lines takes the shorter indent instead.
+ * One comment with its bodies uncut, named by its own id or a reply's. A reply that was asked for is always shown;
+ * the others are added newest first while they fit the result cap. Each line is masked and formatted once, and only
+ * its size is added up, so the work does not grow with the number of replies left out.
  */
 function fullComment(mockId: string, comments: readonly CommentView[], commentId: string, token: string): string {
   const comment = comments.find((top) => top.id === commentId || top.replies.some((reply) => reply.id === commentId));
   if (!comment) throw new NotFoundAppException({}, 'mocks.commentNotFound');
-  const total = comment.replies.length;
-  const header = `mock ${mockId}: comment ${comment.id}, ${total} replies`;
-  const render = (count: number, indent: string): string => {
-    const form: LineForm = { body: maskSecrets, indent };
-    const left = total - count;
-    const earlier = left > 0 ? [`  ... ${left} earlier replies not shown`] : [];
-    const replies = comment.replies.slice(left).map((reply) => replyLine(reply, form));
-    return `${header}\n${fenceData([topLine(comment, form), ...earlier, ...replies].join('\n'), token)}`;
-  };
-  const fits = (result: string): boolean => Buffer.byteLength(result, 'utf8') <= RESULT_CAP_BYTES;
-  const indent = fits(render(0, LATER_LINE_INDENT)) ? LATER_LINE_INDENT : SHORT_INDENT;
-  let count = total;
-  while (count > 0 && !fits(render(count, indent))) count -= 1;
-  return render(count, indent);
-}
+  const { replies } = comment;
+  const total = replies.length;
+  const asked = replies.findIndex((reply) => reply.id === commentId);
+  const showing = asked < 0 ? '' : `, showing reply ${commentId}`;
+  const header = `mock ${mockId}: comment ${comment.id}, ${total} replies${showing}`;
+  const gapLine = (count: number): string =>
+    asked < 0 ? `  ... ${count} earlier replies not shown` : `  ... ${count} replies not shown`;
 
-/** How a view writes a body: what of it is shown, and what its later lines start with. */
-interface LineForm { body: (body: string) => string; indent: string }
+  /* A line's size inside the fence: after the fence's escaping, and with the newline that follows it. */
+  const frame = Buffer.byteLength(fenceData('', token), 'utf8');
+  const sizeOf = (line: string): number => Buffer.byteLength(fenceData(line, token), 'utf8') - frame + 1;
+  // The last line has no newline after it, hence `frame - 1`. A requested reply can leave a gap on each side.
+  const gapRoom = (asked < 0 ? 1 : 2) * sizeOf(gapLine(total));
+  const budget = RESULT_CAP_BYTES - Buffer.byteLength(`${header}\n`, 'utf8') - (frame - 1) - gapRoom;
+
+  const head = topHead(comment);
+  const body = comment.deleted ? '' : maskSecrets(comment.body);
+  const reply = replies[asked];
+  const wanted = reply && { head: replyHead(reply), body: maskSecrets(reply.body) };
+  const first = (shown: string, indent: string): string[] =>
+    [lineOf(head, shown, indent), ...(wanted ? [lineOf(wanted.head, wanted.body, indent)] : [])];
+  const sum = (lines: readonly string[]): number => lines.reduce((bytes, line) => bytes + sizeOf(line), 0);
+
+  const indent = sum(first(body, LATER_LINE_INDENT)) <= budget ? LATER_LINE_INDENT : SHORT_INDENT;
+  // A long top-level body and a long reply can pass the cap together. The reply asked for stays whole, and the
+  // top-level body is cut with the marker that says how to read it.
+  const cutTop = wanted !== undefined && sum(first(body, indent)) > budget;
+  const [top = '', requested] = first(cutTop ? cutText(body, comment.id) : body, indent);
+
+  const shown = new Map<number, string>(requested === undefined ? [] : [[asked, requested]]);
+  let used = sum([top, ...shown.values()]);
+  for (let index = total - 1; index >= 0; index -= 1) {
+    const other = replies[index];
+    if (index === asked || other === undefined) continue;
+    const line = lineOf(replyHead(other), maskSecrets(other.body), indent);
+    used += sizeOf(line);
+    if (used > budget) break;
+    shown.set(index, line);
+  }
+
+  const lines = [top];
+  let next = 0;
+  for (const [index, line] of [...shown].sort(([a], [b]) => a - b)) {
+    if (index > next) lines.push(gapLine(index - next));
+    lines.push(line);
+    next = index + 1;
+  }
+  if (next < total) lines.push(gapLine(total - next));
+  return `${header}\n${fenceData(lines.join('\n'), token)}`;
+}
 
 /*
  * The head of a line and the body after it are masked apart. Masked together, an element named `password-input` would
- * read as a secret's key and hide the first word of the comment on it. A body's later lines are indented, so none can
- * pass for another comment.
+ * read as a secret's key and hide the first word of the comment on it.
  */
-function topLine(comment: CommentView, form: LineForm): string {
+function topHead(comment: CommentView): string {
   const { id, version } = comment;
   if (comment.deleted) return `[${id}] v${version} deleted`;
   const state = comment.resolvedAt === null ? 'open' : 'resolved';
-  const head = `[${id}] v${version} ${state} by ${authorOf(comment)}, ${anchorLabel(comment.anchor)}`;
-  return `${maskSecrets(head)}: ${indented(form.body(comment.body), form.indent)}`;
+  return maskSecrets(`[${id}] v${version} ${state} by ${authorOf(comment)}, ${anchorLabel(comment.anchor)}`);
 }
 
-function replyLine(reply: CommentView, form: LineForm): string {
-  return `  ${maskSecrets(`[${reply.id}] by ${authorOf(reply)}`)}: ${indented(form.body(reply.body), form.indent)}`;
+const replyHead = (reply: CommentView): string => `  ${maskSecrets(`[${reply.id}] by ${authorOf(reply)}`)}`;
+
+/** A head and its body, the body's later lines indented so none can pass for another comment. A deleted one has none. */
+function lineOf(head: string, body: string, indent: string): string {
+  return body === '' ? head : `${head}: ${body.replaceAll('\n', `\n${indent}`)}`;
 }
 
 const authorOf = ({ author }: CommentView): string => `${author.type.toLowerCase()}:${author.id}`;
 
-const indented = (body: string, indent: string): string => body.replaceAll('\n', `\n${indent}`);
-
-/** A body as listed: masked before it is cut, so a cut cannot part a secret from what gives it away. */
-function cutBodyOf(body: string, topId: string): string {
-  const characters = Array.from(maskSecrets(body));
+/** A masked body as listed. It is masked before it is cut, so a cut cannot part a secret from what gives it away. */
+function cutText(masked: string, commentId: string): string {
+  const characters = Array.from(masked);
   const max = MOCK_COMMENT_LIMITS.listBodyMax;
-  if (characters.length <= max) return characters.join('');
-  return `${characters.slice(0, max).join('')} [cut; pass commentId ${topId} to read it in full]`;
+  if (characters.length <= max) return masked;
+  return `${characters.slice(0, max).join('')} [cut; pass commentId ${commentId} to read it in full]`;
 }
 
 function listInputOf(raw: unknown): ListInput {
