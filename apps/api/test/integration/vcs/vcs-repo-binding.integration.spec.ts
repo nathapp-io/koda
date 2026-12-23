@@ -11,6 +11,11 @@ import { applyMigration, scratchSchemaBefore, migrationStatements } from '../../
 const migration = '20270111090000_vcs_connection_repo_binding';
 const describeDb = canRunDbTests() ? describe : describe.skip;
 
+// Other specs leave a github `acme/app` repo in the shared test database, and repo identity is unique there.
+const OWNER = `binding-${randomUUID()}`;
+/** The same owner as an import stores it: GitHub identity ignores case. */
+const IMPORTED_OWNER = OWNER.toUpperCase();
+
 describeDb('VCS repo binding', () => {
   let db: PrismaClient;
   let project: { id: string; slug: string };
@@ -26,10 +31,10 @@ describeDb('VCS repo binding', () => {
     return p;
   };
   const fleet = (data: Partial<Prisma.FleetRepoUncheckedCreateInput> = {}) => db.fleetRepo.create({ data: {
-    projectId: project.id, provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', createdById: 'fixture', ...data,
+    projectId: project.id, provider: 'github', owner: OWNER, name: 'app', defaultBranch: 'main', createdById: 'fixture', ...data,
   } });
   const connection = (data: Partial<Prisma.VcsConnectionUncheckedCreateInput> = {}) => seedVcsConnection(db, {
-    projectId: project.id, provider: 'github', repoOwner: 'ACME', repoName: 'App', encryptedToken: 'pat',
+    projectId: project.id, provider: 'github', repoOwner: IMPORTED_OWNER, repoName: 'App', encryptedToken: 'pat',
     webhookSecret: 'secret', syncMode: 'webhook', ...data,
   });
   const bind = async () => {
@@ -65,7 +70,7 @@ describeDb('VCS repo binding', () => {
   });
   it('AC-4: preserves imported identity casing', async () => {
     const { c } = await bound();
-    expect(c.repoOwner).toBe('ACME');
+    expect(c.repoOwner).toBe(IMPORTED_OWNER);
     expect(c.repoName).toBe('App');
   });
   it('AC-5: switches bound webhooks to polling', async () => {
@@ -84,7 +89,7 @@ describeDb('VCS repo binding', () => {
     expect(await db.vcsConnection.findUnique({ where: { id: c.id } })).toEqual(c);
   });
   it('AC-8: picks the oldest matching repo', async () => {
-    await fleet({ owner: 'ACME', name: 'App', createdAt: new Date('2026-02-01') });
+    await fleet({ owner: IMPORTED_OWNER, name: 'App', createdAt: new Date('2026-02-01') });
     const oldest = await fleet({ createdAt: new Date('2026-01-01') });
     const c = await connection();
     await bind();
@@ -149,11 +154,11 @@ describeDb('VCS repo binding', () => {
   it('breaks equal-date ties by id, folds provider case, and preserves non-webhook modes', async () => {
     const createdAt = new Date('2026-01-01');
     await fleet({ id: 'binding-z', createdAt });
-    await fleet({ id: 'binding-a', owner: 'ACME', createdAt });
+    await fleet({ id: 'binding-a', owner: IMPORTED_OWNER, createdAt });
     const c = await connection({ provider: 'GitHub', syncMode: 'off' });
     await bind();
     expect(await db.vcsConnection.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({
-      fleetRepoId: 'binding-a', syncMode: 'off', repoOwner: 'ACME', repoName: 'App',
+      fleetRepoId: 'binding-a', syncMode: 'off', repoOwner: IMPORTED_OWNER, repoName: 'App',
     });
   });
   it('binds exact GitLab identity regardless of host and keeps unmatched providers unchanged', async () => {
@@ -167,7 +172,7 @@ describeDb('VCS repo binding', () => {
   it('fills only the bound repo domain on create, by-id, polling and by-id update reads', async () => {
     const r = await fleet({ githubInstallationId: 42n });
     const c = await repo().createVcsConnection({
-      projectId: project.id, fleetRepoId: r.id, provider: 'github', repoOwner: 'ACME', repoName: 'App',
+      projectId: project.id, fleetRepoId: r.id, provider: 'github', repoOwner: IMPORTED_OWNER, repoName: 'App',
       encryptedToken: null, syncMode: 'polling', allowedAuthors: '[]', pollingIntervalMs: 60000, webhookSecret: null, isActive: true,
     });
     const expected = { id: r.id, provider: r.provider, owner: r.owner, name: r.name, host: r.host, githubInstallationId: 42n };
