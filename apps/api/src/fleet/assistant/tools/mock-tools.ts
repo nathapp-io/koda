@@ -12,6 +12,8 @@ import { KODA_EDIT_MOCK, KODA_GET_MOCK, KODA_LIST_MOCKS, KODA_PUBLISH_MOCK } fro
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
 
+/** What `maskSecrets` puts where a secret was; a document that holds it was copied from a masked read. */
+const MASKED = '[masked]';
 const PAGE_NOT_STORED = '[page not stored; call koda_get_mock again to read it]';
 
 /** The descriptor's bound on `mockId`. */
@@ -52,6 +54,7 @@ export class MockTools implements OnModuleInit {
         const obj = asRecord(raw);
         const mockId = mockIdOf(obj['mockId']);
         const edits = editsOf(obj['edits']);
+        if (edits.some((e) => e.newText.includes(MASKED))) throw new ToolInputError('edits', `contains ${MASKED}`);
         // Refused here, so an oversized call answers the agent rather than meeting the route's body limit.
         const size = edits.reduce((sum, e) => sum + utf8Bytes(e.oldText) + utf8Bytes(e.newText), 0);
         if (size > MOCK_LIMITS.maxBytes) throw new ToolInputError('edits', 'total size');
@@ -99,7 +102,7 @@ export class MockTools implements OnModuleInit {
         const end = pageEnd(masked, start);
         // Fenced here rather than through `ctx.data`, which would mask the slice again and could change its length.
         const lines = [
-          `mock ${mockId} v${stored}: chars ${start}-${end} of ${masked.length}`,
+          `mock ${mockId} v${stored}: chars ${start}-${end} of ${masked.length}${maskedNote(html, masked)}`,
           fenceData(masked.slice(start, end), randomBytes(8).toString('hex')),
           ...(end < masked.length ? [`more: call koda_get_mock with version ${stored} and offset ${end}`] : []),
         ];
@@ -160,6 +163,7 @@ const utf8Bytes = (value: string): number => Buffer.byteLength(value, 'utf8');
 function htmlOf(value: unknown): string {
   if (typeof value !== 'string' || value.length < 1) throw new ToolInputError('html');
   if (utf8Bytes(value) > MOCK_LIMITS.maxBytes) throw new ToolInputError('html', 'too large');
+  if (value.includes(MASKED)) throw new ToolInputError('html', `contains ${MASKED}`);
   return value;
 }
 
@@ -203,6 +207,14 @@ function offsetOf(value: unknown): number {
   if (value === undefined) return 0;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new ToolInputError('offset');
   return value;
+}
+
+const placeholders = (value: string): number => value.split(MASKED).length - 1;
+
+/** The header's count of the values this read masked; empty when it masked none. */
+function maskedNote(stored: string, masked: string): string {
+  const count = placeholders(masked) - placeholders(stored);
+  return count > 0 ? `, ${count} masked` : '';
 }
 
 /** `offset`, moved back one when it lands on the low half of a surrogate pair. */

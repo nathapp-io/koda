@@ -189,7 +189,7 @@ describe('mock tools', () => {
     expect(await s.run('koda_list_mocks', {})).toBe('no mocks in this thread');
   });
 
-  const FENCED = /^mock m1 v(\d+): chars (\d+)-(\d+) of (\d+)\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\5>>(?:\nmore: call koda_get_mock with version (\d+) and offset (\d+))?$/;
+  const FENCED = /^mock m1 v(\d+): chars (\d+)-(\d+) of (\d+)(?:, \d+ masked)?\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\5>>(?:\nmore: call koda_get_mock with version (\d+) and offset (\d+))?$/;
 
   /** One `koda_get_mock` result, checked whole and under the executor's cap. */
   function page(result: string) {
@@ -232,6 +232,26 @@ describe('mock tools', () => {
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', undefined);
     await s.run('koda_get_mock', { mockId: 'm1', version: 1 });
     expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', 1);
+  });
+
+  const TOKEN = `ghp_${'Q7rT9wZ2kL'.repeat(4).slice(0, 36)}`;
+
+  it.each([
+    ['two secrets', `<p>${TOKEN}</p><p>PASSWORD=hunter2hunter2</p>`, ', 2 masked'],
+    ['a secret beside a placeholder already stored', `<p>[masked]</p><p>${TOKEN}</p>`, ', 1 masked'],
+    ['only a placeholder already stored', '<p>[masked]</p>', ''],
+    ['nothing masked', HTML, ''],
+  ])('get counts what it masked in the header: %s', async (_label, html, suffix) => {
+    const s = setup();
+    s.service.readHtml.mockResolvedValue({ version: 2, html });
+    const result = await s.run('koda_get_mock', { mockId: 'm1' });
+    const total = safety.maskSecrets(html).length;
+    const header = `mock m1 v2: chars 0-${total} of ${total}${suffix}`;
+
+    expect(result.split('\n')[0]).toBe(header);
+    expect(s.tool('koda_get_mock').stored?.(result)).toBe(
+      `${header}\n[page not stored; call koda_get_mock again to read it]`,
+    );
   });
 
   it('keeps only the header of a page for the audit row', async () => {
@@ -380,6 +400,26 @@ describe('mock tools', () => {
   ])('%s refuses a bad %s (%#)', (name, field, input) => {
     const { tool } = setup();
     expect(() => tool(name).parse(input)).toThrow(new ToolInputError(field));
+  });
+
+  it.each([
+    ['koda_publish_mock', 'html', { title: 't', html: '<!doctype html><p>key: [masked]</p>' }],
+    ['koda_edit_mock', 'edits', { mockId: 'm1', edits: [{ oldText: 'a', newText: 'b' }, { oldText: 'c', newText: 'x [masked] y' }] }],
+  ])('%s refuses the masked placeholder in its %s', (name, field, input) => {
+    const { tool } = setup();
+    expect(() => tool(name).parse(input)).toThrow(new ToolInputError(field, 'contains [masked]'));
+  });
+
+  it('edit may replace text that holds the placeholder', () => {
+    const { tool } = setup();
+    expect(() => tool('koda_edit_mock').parse({ mockId: 'm1', edits: [{ oldText: '[masked]', newText: 'b' }] })).not.toThrow();
+  });
+
+  it.each(['koda_publish_mock', 'koda_edit_mock'])('%s tells the agent never to publish the placeholder', (name) => {
+    expect(setup().tool(name).descriptor.description).toContain(
+      'koda_get_mock replaces secret-looking values with [masked]; never publish that placeholder. To change part of ' +
+      'a mock, use koda_edit_mock on text that does not include it.',
+    );
   });
 
   it('accepts inputs at the limits', () => {

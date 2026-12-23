@@ -146,6 +146,7 @@ describe('mockForEntry', () => {
 
   it.each([
     ['a koda_get_mock header', 'mock mk-a v2: chars 0-5000 of 20000'],
+    ['a koda_get_mock header that counts masked values', 'mock mk-a v2: chars 0-5000 of 20000, 2 masked'],
     ['a mock that is not in the thread', 'mock other v2: inbox-row (120 bytes)'],
     ['a version the mock does not have', 'mock mk-a v9: inbox-row (120 bytes)'],
     ['no line', 'done'],

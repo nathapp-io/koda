@@ -159,8 +159,11 @@ describe('MocksService', () => {
   it('retries with the next slug when the unique constraint refuses the one chosen', async () => {
     const create = repo.create.bind(repo);
     vi.spyOn(repo, 'create').mockImplementationOnce(async () => { throw uniqueViolation('Mock_threadId_slug_key'); }).mockImplementation(create);
+    // The write that won the race holds 'inbox-row' by the time the second try looks.
+    vi.spyOn(repo, 'findSlugs').mockResolvedValueOnce([]).mockResolvedValue(['inbox-row']);
 
-    await expect(seed()).resolves.toMatchObject({ version: 1 });
+    await expect(seed()).resolves.toMatchObject({ slug: 'inbox-row-2', version: 1 });
+    expect(repo.state.mocks.map((mock) => mock.slug)).toEqual(['inbox-row-2']);
   });
 
   it('publishes the next version when mockId names a mock of this thread', async () => {

@@ -23,7 +23,7 @@ const PEM_END_HEADER = /-----END [A-Z ]*PRIVATE KEY-----/y;
 const TOKEN_SHAPES: readonly RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{36,}/g,
   /glpat-[A-Za-z0-9_-]{20,}/g,
-  /sk-[A-Za-z0-9_-]{20,}/g,
+  /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/g,
   /xox[abprs]-[A-Za-z0-9-]{10,}/g,
   /AKIA[0-9A-Z]{16}/g,
 ];

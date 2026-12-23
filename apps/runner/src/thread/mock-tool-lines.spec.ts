@@ -84,6 +84,11 @@ describe('mock tool lines', () => {
     expect(redactMockToolResult('x'.repeat(500))).toBe(`${'x'.repeat(300)}\n[mock content omitted from the stream]`);
   });
 
+  it('keeps a mock read header that counts masked values', () => {
+    expect(redactMockToolResult('mock m1 v2: chars 0-5000 of 20000, 2 masked\n<<koda-data-ab>>\n<html>'))
+      .toBe('mock m1 v2: chars 0-5000 of 20000, 2 masked\n[mock content omitted from the stream]');
+  });
+
   const codex = (tool: string, args: unknown = {}) => ({ server: 'nax', tool, arguments: args });
   const cursor = (toolName: string, args: unknown = {}) => ({ providerIdentifier: 'nax', toolName, args });
   /** What the ACP client makes of an input over its byte cap. */
