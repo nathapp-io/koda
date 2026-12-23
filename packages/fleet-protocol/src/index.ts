@@ -13,6 +13,7 @@ export * from './config-jobs';
 export * from './threads';
 export * from './agent-jobs';
 export * from './thread-doc-paths';
+export * from './thread-mocks';
 export type {
   ThreadSpecRefusalReason,
   ThreadSpecRefusalReport,
@@ -114,6 +115,8 @@ export interface RunnerCapabilities {
   threadMcpOAuth?: true;
   /** thread-publish-pr: the runner can push published thread work and open draft PRs. */
   threadPublishPr?: true;
+  /** mock-publish: the runner writes the approved mocks on PUBLISH. Absent on older runners. */
+  threadMocks?: true;
   /** thread-steer: the runner hands a text to the turn that is running. Absent on older runners, whose steers wait. */
   threadSteer?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
