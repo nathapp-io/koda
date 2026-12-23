@@ -23,6 +23,7 @@ const openCount = (n: number): string => t(n === 1 ? 'fleet.mocks.openCountOne' 
       >
         <span class="font-semibold">{{ mock.title }}</span>
         <span class="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs">v{{ mock.latestVersion }}</span>
+        <span v-if="mock.approvedVersion !== null" class="ml-2 rounded border border-border px-1.5 py-0.5 text-xs" data-testid="mock-approved-chip">{{ t('fleet.mocks.approval.chip', { n: mock.approvedVersion }) }}</span>
         <time class="block text-xs text-muted-foreground" :datetime="mock.updatedAt">{{ dates.dateTime(mock.updatedAt) }}</time>
         <span v-if="mock.openComments > 0" class="block text-xs text-muted-foreground">{{ openCount(mock.openComments) }}</span>
       </NuxtLink>

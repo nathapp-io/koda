@@ -19,6 +19,8 @@ const props = defineProps<{
   hotId: string | null
   canComment: boolean
   userId: string | null
+  /** The viewer manages the mock: they may delete what others wrote on it. */
+  canModerate?: boolean
   replyDrafts: Readonly<Record<string, string>>
   editDrafts: Readonly<Record<string, string>>
   /** The comments with a write in flight. */
@@ -67,7 +69,12 @@ const entries = computed<Entry[]>(() => {
 const isPending = (id: string): boolean => props.pendingIds?.has(id) ?? false
 
 const isOwn = (comment: MockCommentDto): boolean =>
-  props.canComment && comment.author.type === 'USER' && comment.author.id === props.userId
+  props.canComment && isAuthor(comment)
+
+const isAuthor = (comment: MockCommentDto): boolean =>
+  comment.author.type === 'USER' && comment.author.id === props.userId
+
+const isModerated = (comment: MockCommentDto): boolean => (props.canModerate ?? false) && !isAuthor(comment)
 
 /** What the comment is on. Text from the mock is quoted, so that it reads as the mock's and not as koda's. */
 const target = (comment: MockCommentDto): string => comment.anchor
@@ -124,6 +131,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
         <MockCommentItem
           :comment="entry.comment"
           :own="isOwn(entry.comment)"
+          :moderated="isModerated(entry.comment)"
           :draft="props.editDrafts[entry.comment.id]"
           :busy="isPending(entry.comment.id)"
           @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
@@ -134,7 +142,8 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
           <MockCommentItem
             :comment="reply"
             :own="isOwn(reply)"
-              :draft="props.editDrafts[reply.id]"
+            :moderated="isModerated(reply)"
+            :draft="props.editDrafts[reply.id]"
             :busy="isPending(reply.id)"
             @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
             @submit-edit="(id: string) => emit('submit-edit', id)"

@@ -6,6 +6,7 @@
     "maxLength": "Must be at most {max} characters long",
     "isInt": "Must be a whole number",
     "min": "Must be at least {min}",
+    "max": "Must be at most {max}",
     "isString": "Must be a string",
     "isNotEmpty": "Must not be empty",
     "isEnum": "Invalid value",

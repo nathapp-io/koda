@@ -12,6 +12,10 @@ import { ScriptedRunner, type Lease } from './fixtures/scripted-runner';
  *
  * mock comments: on version 2 a person picks an element in the frame and comments on it, the pin is drawn on it, the
  * send puts the comment into the thread, and the scripted agent replies and resolves through the same tool route.
+ *
+ * mock approval and management: the person (a project admin, so holding `mock.approve` and `mock.manage`) approves a
+ * version, finds it on the project Mocks page, renames the mock and archives it. Where focus lands after those two
+ * changes, and the narrow-screen layout, are checked here because only a real browser can tell.
  */
 const SLUG = 'fleet-e2e';
 const suffix = Date.now().toString().slice(-6);
@@ -19,6 +23,8 @@ const threadModel = `e2e-mock-${suffix}`;
 const MOCK_TITLE = 'Checkout';
 const COMMENT = 'Make the heading say what is being bought';
 const REPLY = 'The next version names the items';
+/** Long and unbroken, so a narrow screen shows whether a title can push a page sideways. */
+const NEW_TITLE = `Checkout-${'renamed'.repeat(12)}`;
 const HTML_V1 = '<!doctype html><html><body><h1 data-mock-id="heading">First draft</h1></body></html>';
 /** Version 3 tries to take its own frame to an outside address, and says so first. */
 const LEAVING = 'mock-leaving';
@@ -82,7 +88,37 @@ async function mockFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-test('thread mock: publish, edit, a card per version, every version in a locked frame, comments', async ({ page }) => {
+/** The focused element is a control the person can see; focus lost to `body` reads as `BODY`. */
+async function expectFocusOnVisibleControl(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const focused = document.activeElement;
+    if (!focused?.matches('button, a[href], input, select, textarea')) return focused?.tagName ?? 'nothing';
+    return focused.checkVisibility({ visibilityProperty: true }) ? 'a visible control' : 'a hidden control';
+  }), { timeout: 5_000 }).toBe('a visible control');
+}
+
+/**
+ * Picks an approval filter and waits for that answer to be on screen. The page shows a loading state, with no rows at
+ * all, while it reads: an absent row means something only once the table or the empty state is back.
+ */
+async function filterByApproval(page: Page, value: 'yes' | 'no', approved: 'true' | 'false'): Promise<void> {
+  const answered = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith(`/projects/${SLUG}/mocks`) && url.searchParams.get('approved') === approved;
+  });
+  await page.getByTestId('mock-list-approved').selectOption(value);
+  expect((await answered).ok()).toBe(true);
+  await expect(page.getByRole('table').or(page.getByText('No mocks match these filters.'))).toBeVisible();
+}
+
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  await expect.poll(
+    () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    { timeout: 5_000 },
+  ).toBeLessThanOrEqual(0);
+}
+
+test('thread mock: publish, comments in a locked frame, approval and management', async ({ page }) => {
   test.setTimeout(240_000);
   const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password);
   const runner = await ScriptedRunner.enroll(token, `e2e-mock-runner-${suffix}`, { threads: true, threadModel });
@@ -262,5 +298,72 @@ test('thread mock: publish, edit, a card per version, every version in a locked 
   await page.getByTestId('mock-version-select').selectOption('3');
   await ran;
   await page.waitForTimeout(1_000);
+  expect(leaks).toEqual([]);
+
+  // Approve the version on screen, through the confirm.
+  await page.getByTestId('mock-version-select').selectOption('2');
+  await expect(heading).toHaveText('Second draft', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Approve v2' }).click();
+  const confirm = page.getByTestId('confirm-dialog');
+  await expect(confirm).toContainText('v2 becomes the approved version.');
+  await confirm.getByTestId('confirm-dialog-confirm').click();
+  await expect(page.getByTestId('mock-approval-state')).toHaveText(/^Approved: v2 by \S/);
+  await expect(page.getByTestId('mock-approve')).toHaveCount(0);
+  await expect(page.getByTestId('mock-withdraw')).toBeEnabled();
+  await expectFocusOnVisibleControl(page);
+
+  // The project Mocks page, reached from the sidebar, shows the mock with its approved version.
+  await page.locator('#primary-nav').getByRole('link', { name: 'Mocks', exact: true }).click();
+  await page.waitForURL(new RegExp(`/${SLUG}/mocks$`));
+  const listed = page.getByTestId('mock-list-row').filter({ has: page.locator(`a[href^="/${SLUG}/mocks/${mockId}?"]`) });
+  await expect(listed.getByRole('cell').nth(0)).toContainText(MOCK_TITLE);
+  await expect(listed.getByRole('cell').nth(3)).toHaveText('v3');
+  await expect(listed.getByRole('cell').nth(4)).toHaveText('v2');
+  await filterByApproval(page, 'no', 'false');
+  await expect(listed).toHaveCount(0);
+  await filterByApproval(page, 'yes', 'true');
+  await expect(listed).toHaveCount(1);
+  await page.getByTestId('mock-list-approved').selectOption('any');
+  await listed.getByRole('link', { name: MOCK_TITLE, exact: true }).click();
+  await page.waitForURL(new RegExp(`/${SLUG}/mocks/${mockId}\\?v=3$`));
+
+  // Rename it.
+  const menu = page.getByTestId('mock-manage-menu');
+  await menu.click();
+  await page.getByTestId('mock-rename').click();
+  await page.getByTestId('mock-rename-input').fill(NEW_TITLE);
+  await page.getByTestId('mock-rename-save').click();
+  await expect(page.getByTestId('mock-rename-form')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: NEW_TITLE })).toBeVisible();
+  await expect(menu).toBeFocused();
+
+  // Archive it: read-only, so the version on screen, which is not the approved one, can no longer be approved.
+  await expect(page.getByRole('button', { name: 'Approve v3' })).toBeVisible();
+  await menu.click();
+  await page.getByTestId('mock-archive').click();
+  await expect(page.getByTestId('mock-archived')).toBeVisible();
+  await expect(page.getByTestId('mock-approve')).toHaveCount(0);
+  await expect(page.getByTestId('mock-approval-state')).toContainText('Approved: v2');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(menu).toBeEnabled();
+  await expect(menu).toBeFocused();
+
+  // A dialog opened from the menu stays open until the person answers it.
+  await menu.click();
+  await page.getByTestId('mock-delete').click();
+  await expect(confirm).toContainText(NEW_TITLE);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await confirm.getByTestId('confirm-dialog-cancel').click();
+  await expect(confirm).toHaveCount(0);
+  await expect(menu).toBeFocused();
+
+  // On a phone neither page scrolls sideways, and the list shows cards instead of the table.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectNoSidewaysScroll(page);
+  await page.goto(`/${SLUG}/mocks?status=archived`);
+  await waitForHydration(page);
+  await expect(page.getByTestId('mock-list-card').filter({ hasText: NEW_TITLE })).toBeVisible();
+  await expect(page.getByTestId('mock-list-row').first()).toBeHidden();
+  await expectNoSidewaysScroll(page);
   expect(leaks).toEqual([]);
 });

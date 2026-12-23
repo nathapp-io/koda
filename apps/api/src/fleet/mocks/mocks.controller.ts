@@ -1,12 +1,13 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
-import { MockDto } from './dto/mock.dto';
+import { MockDto, MockListDto } from './dto/mock.dto';
+import { MOCK_LIST_LIMIT, MOCK_LIST_MAX_PAGE, parseMockListQuery } from './mock-list-query';
 import { MockReadService } from './mock-read.service';
 
 /** A project's thread mocks. The bytes of a version come from `MockContentController` only. */
@@ -26,6 +27,23 @@ export class MocksController {
   @ApiResponse({ status: 404, description: 'threads.notFound' })
   async list(@Param('threadId') threadId: string, @CurrentProject() ctx: ProjectContext) {
     return JsonResponse.Ok(await this.mocks.listForThread(ctx.project.id, threadId));
+  }
+
+  @Get('mocks')
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('mock.read')
+  @ApiOperation({ summary: "List the project's mocks, most recently updated first (mock.read)" })
+  @ApiQuery({ name: 'status', required: false, enum: ['active', 'archived', 'all'], description: 'Default active' })
+  @ApiQuery({ name: 'approved', required: false, enum: ['true', 'false'] })
+  @ApiQuery({ name: 'openComments', required: false, enum: ['true'], description: 'Only mocks with an open comment' })
+  @ApiQuery({ name: 'ticketId', required: false, schema: { type: 'string', minLength: 1, maxLength: 64 } })
+  @ApiQuery({ name: 'page', required: false, schema: { type: 'integer', minimum: 1, maximum: MOCK_LIST_MAX_PAGE, default: 1 } })
+  @ApiQuery({ name: 'limit', required: false, schema: { type: 'integer', minimum: 1, maximum: MOCK_LIST_LIMIT, default: MOCK_LIST_LIMIT } })
+  @ApiResponse({ status: 200, type: MockListDto })
+  @ApiResponse({ status: 400, description: 'mocks.input' })
+  @ApiResponse({ status: 403, description: 'Project membership or mock.read is missing' })
+  async listForProject(@Query() query: Record<string, unknown>, @CurrentProject() ctx: ProjectContext) {
+    return JsonResponse.Ok(await this.mocks.listForProject(ctx.project.id, parseMockListQuery(query)));
   }
 
   @Get('mocks/:mockId')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, Lock, CalendarClock, Wallet, FolderGit2 } from 'lucide-vue-next'
+import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, Lock, CalendarClock, Wallet, FolderGit2, LayoutTemplate } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -122,6 +122,7 @@ const commands = computed<Command[]>(() => {
       { id: 'repos', label: t('nav.repositories'), hint, icon: FolderGit2, run: go(`/${slug}/repos`) },
       { id: 'labels', label: t('nav.labels'), hint, icon: Tag, run: go(`/${slug}/labels`) },
       { id: 'project-agents', label: t('nav.agents'), hint, icon: Bot, run: go(`/${slug}/agents`) },
+      { id: 'mocks', label: t('nav.mocks'), hint, icon: LayoutTemplate, run: go(`/${slug}/mocks`) },
       { id: 'kb', label: t('nav.kb'), hint, icon: BookOpen, run: go(`/${slug}/kb`) },
       { id: 'timeline', label: t('nav.timeline'), hint, icon: Clock, run: go(`/${slug}/timeline`) },
       { id: 'memory', label: t('nav.memory'), hint, icon: Brain, run: go(`/${slug}/memory`) },

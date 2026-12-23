@@ -1,0 +1,53 @@
+/**
+ * Renaming, archiving, restoring and deleting a mock. Nothing is changed locally: a change is followed by a fresh
+ * read, except a delete, after which there is nothing left to read.
+ */
+import { ref, type Ref } from 'vue'
+import { extractApiError } from '~/composables/useApi'
+import { apiPath } from '~/lib/api-path'
+
+export interface MockManage {
+  busy: Ref<boolean>
+  /** The message of the last refusal. */
+  error: Ref<string | null>
+  /** Each resolves true when the change ran; false when it was refused or another one was under way. */
+  rename: (title: string) => Promise<boolean>
+  archive: () => Promise<boolean>
+  restore: () => Promise<boolean>
+  remove: () => Promise<boolean>
+}
+
+export function useMockManage(slug: string, mockId: string, reload: () => unknown): MockManage {
+  const { $api } = useApi()
+  const path = apiPath`/projects/${slug}/mocks/${mockId}`
+  const busy = ref(false)
+  const error = ref<string | null>(null)
+
+  const change = async (call: () => Promise<unknown>, done: () => unknown = reload): Promise<boolean> => {
+    if (busy.value) return false
+    busy.value = true
+    error.value = null
+    try {
+      await call()
+      await done()
+      return true
+    } catch (refusal) {
+      // A refusal can mean the page is out of date: the mock was archived or deleted meanwhile.
+      const message = extractApiError(refusal)
+      await reload()
+      error.value = message
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+
+  return {
+    busy,
+    error,
+    rename: title => change(() => $api.patch(path, { title })),
+    archive: () => change(() => $api.post(`${path}/archive`, {})),
+    restore: () => change(() => $api.post(`${path}/restore`, {})),
+    remove: () => change(() => $api.delete(path), () => undefined),
+  }
+}

@@ -3,8 +3,9 @@ import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-co
 import type { Readable } from 'node:stream';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import type { MockCommentDto, MockCommentPrincipalDto } from './dto/mock-comment.dto';
-import type { MockDto } from './dto/mock.dto';
+import type { MockDto, MockListDto } from './dto/mock.dto';
 import { MockCommentsService, type CommentActor, type CommentCounts, type CommentView } from './mock-comments.service';
+import type { MockListQuery } from './mock-list-query';
 import { MockException } from './mock.exception';
 import { MocksService, type MockSummary, type VersionSummary } from './mocks.service';
 
@@ -42,13 +43,38 @@ export class MockReadService {
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     const mocks = await this.mocks.listForThread(projectId, threadId);
     const counts = await this.comments.counts(projectId, mocks.map((mock) => mock.id));
-    return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status));
+    const names = await this.approverNames(mocks);
+    return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status, names));
+  }
+
+  /**
+   * Project scope shows every REPO and PROJECT thread of the project, and only those threads are offered the tools
+   * that write mocks, so the project id is the whole read rule: there is no thread to check one by one.
+   */
+  async listForProject(projectId: string, { filter, page, limit }: MockListQuery): Promise<MockListDto> {
+    const { rows, total } = await this.mocks.listForProject(projectId, filter, (page - 1) * limit, limit);
+    const counts = await this.comments.counts(projectId, rows.map((row) => row.id));
+    const items = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slug: row.slug,
+      status: row.status,
+      latestVersion: row.latestVersion,
+      approvedVersion: row.approvedVersion,
+      threadId: row.threadId,
+      threadTitle: row.threadTitle,
+      ticketId: row.ticketId,
+      ticketRef: row.ticketRef,
+      openComments: counts.get(row.id)?.open ?? 0,
+      updatedAt: row.updatedAt,
+    }));
+    return { items, total, page, limit };
   }
 
   async get(projectId: string, mockId: string): Promise<MockDto> {
     const { mock, thread } = await this.requireVisible(projectId, mockId);
     const counts = await this.comments.counts(projectId, [mockId]);
-    return toDto(mock, counts.get(mockId), thread.status);
+    return toDto(mock, counts.get(mockId), thread.status, await this.approverNames([mock]));
   }
 
   async readContent(projectId: string, mockId: string, rawVersion: string): Promise<MockContent> {
@@ -86,6 +112,12 @@ export class MockReadService {
     return views.map((view) => toCommentDto(view, names));
   }
 
+  /** Names every approver of the answer in one read. */
+  private async approverNames(mocks: readonly MockSummary[]): Promise<ReadonlyMap<string, string>> {
+    const ids = mocks.flatMap(({ approvedBy }) => (approvedBy ? [approvedBy.id] : []));
+    return ids.length === 0 ? new Map() : this.comments.principalNames(ids);
+  }
+
   private async requireVisible(projectId: string, mockId: string) {
     const mock: MockWithVersions = await this.mocks.get(projectId, mockId);
     // A hidden thread answers as a missing mock, so the id says nothing about the thread.
@@ -99,9 +131,15 @@ export class MockReadService {
   }
 }
 
-function toDto({ versions, ...mock }: MockWithVersions, counts: CommentCounts | undefined, threadStatus: string): MockDto {
+function toDto(
+  { versions, approvedBy, ...mock }: MockWithVersions,
+  counts: CommentCounts | undefined,
+  threadStatus: string,
+  names: ReadonlyMap<string, string>,
+): MockDto {
   return {
     ...mock,
+    approvedBy: approvedBy && { ...approvedBy, name: names.get(approvedBy.id) ?? UNKNOWN_NAME },
     versions: versions.map(({ jobId: _jobId, ...version }) => version),
     openComments: counts?.open ?? 0,
     unsentComments: counts?.unsent ?? 0,

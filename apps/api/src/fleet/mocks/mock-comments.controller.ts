@@ -2,23 +2,19 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, UseGu
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
-import { isAgentPrincipal, type KodaPrincipal } from '../../auth/principal/koda-principal.types';
+import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
+import { PermissionService } from '../../permissions/permission.service';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { CreateMockCommentDto, EditMockCommentDto, MockCommentDto, ResolveMockCommentDto, SendMockCommentsResultDto } from './dto/mock-comment.dto';
+import { toMockActor } from './mock-actor';
 import { MockCommentSendService } from './mock-comment-send.service';
 import { MockCommentsService } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
-import type { Actor } from './mocks.service';
-
-const toActor = (principal: KodaPrincipal): Actor => ({
-  type: isAgentPrincipal(principal) ? 'AGENT' : 'USER',
-  id: principal.id,
-});
 
 /**
  * The comments of a mock. Every route first applies the mock read rule of `MockReadService`; a `:commentId` route
@@ -34,6 +30,7 @@ export class MockCommentsController {
     private readonly reads: MockReadService,
     private readonly comments: MockCommentsService,
     private readonly sender: MockCommentSendService,
+    private readonly permissions: PermissionService,
   ) {}
 
   @Get()
@@ -61,7 +58,7 @@ export class MockCommentsController {
     @Principal() principal: KodaPrincipal,
   ) {
     await this.reads.requireVisibleMock(ctx.project.id, mockId);
-    const created = await this.comments.create(toActor(principal), ctx.project.id, mockId, dto);
+    const created = await this.comments.create(toMockActor(principal), ctx.project.id, mockId, dto);
     return JsonResponse.Ok(await this.reads.presentComment(created));
   }
 
@@ -94,17 +91,17 @@ export class MockCommentsController {
     @Principal() principal: KodaPrincipal,
   ) {
     await this.requireComment(ctx.project.id, mockId, commentId);
-    const edited = await this.comments.edit(toActor(principal), ctx.project.id, commentId, dto.body);
+    const edited = await this.comments.edit(toMockActor(principal), ctx.project.id, commentId, dto.body);
     return JsonResponse.Ok(await this.reads.presentComment(edited));
   }
 
   @Delete(':commentId')
   @HttpCode(204)
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
-  @Requires('mock.comment')
-  @ApiOperation({ summary: 'Delete your own comment; its replies stay (mock.comment)' })
+  @Requires(['mock.comment', 'mock.manage'], { mode: 'any' })
+  @ApiOperation({ summary: "Delete your own comment (mock.comment), or another author's (mock.manage); its replies stay" })
   @ApiResponse({ status: 204 })
-  @ApiResponse({ status: 403, description: 'mocks.commentNotYours, or mock.comment is missing' })
+  @ApiResponse({ status: 403, description: 'mocks.commentNotYours, or the key this comment needs is missing' })
   @ApiResponse({ status: 409, description: 'mocks.archived' })
   async remove(
     @Param('mockId') mockId: string,
@@ -112,8 +109,14 @@ export class MockCommentsController {
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ): Promise<void> {
-    await this.requireComment(ctx.project.id, mockId, commentId);
-    await this.comments.remove(toActor(principal), ctx.project.id, commentId);
+    const projectId = ctx.project.id;
+    await this.requireComment(projectId, mockId, commentId);
+    const comment = await this.permissions.can(principal, 'mock.comment', { projectId });
+    const manage = await this.permissions.can(principal, 'mock.manage', { projectId });
+    // `not-owner` is an own-row manager: the service compares the thread's creator.
+    const manages = manage.allowed || manage.reason === 'not-owner' ? { canAny: manage.allowed } : undefined;
+    const permissions = { canComment: comment.allowed, manage: manages };
+    await this.comments.remove(toMockActor(principal), projectId, commentId, permissions);
   }
 
   @Put(':commentId/resolved')
@@ -132,7 +135,7 @@ export class MockCommentsController {
     @Principal() principal: KodaPrincipal,
   ) {
     await this.requireComment(ctx.project.id, mockId, commentId);
-    const current = await this.comments.setResolved(toActor(principal), ctx.project.id, commentId, dto.resolved);
+    const current = await this.comments.setResolved(toMockActor(principal), ctx.project.id, commentId, dto.resolved);
     return JsonResponse.Ok(await this.reads.presentComment(current));
   }
 

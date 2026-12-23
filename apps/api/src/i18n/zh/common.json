@@ -6,6 +6,7 @@
     "maxLength": "长度不能超过 {max} 个字符",
     "isInt": "必须是整数",
     "min": "不能小于 {min}",
+    "max": "不能大于 {max}",
     "isString": "必须是字符串",
     "isNotEmpty": "不能为空",
     "isEnum": "无效的值",

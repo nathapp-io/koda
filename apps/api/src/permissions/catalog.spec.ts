@@ -127,6 +127,9 @@ const OWNABLE_KEY_LIST = [
   'thread.workspace.archive',
   'fleet.schedule.update',
   'fleet.schedule.delete',
+  // mock-approval-manage: the two mock keys a creator may hold for its own mocks.
+  'mock.approve',
+  'mock.manage',
 ];
 
 /** Keys the design adds on top of the TSV (Appendix A), with the scope it gives them. */
@@ -163,6 +166,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'mock.create': 'project',
   // mock-comments: commenting on a mock.
   'mock.comment': 'project',
+  // mock-approval-manage: approving a version, and renaming, archiving and deleting a mock.
+  'mock.approve': 'project',
+  'mock.manage': 'project',
   // C10 US-003: the GLOBAL provider key writes (the create route ships with US-003).
   'fleet.credential.create': 'global',
   'fleet.credential.update': 'global',
@@ -987,7 +993,7 @@ describe('thread image upload keys', () => {
       });
     }
     expect(NON_APPROVABLE_KEYS).toEqual(
-      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create', 'mock.comment']),
+      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create', 'mock.comment', 'mock.manage']),
     );
   });
 
@@ -1036,5 +1042,27 @@ describe('mock keys', () => {
       approval: { approvable: false, floor: 'none', default: 'none' },
     });
     expect(approvableKeys().map((entry) => entry.key)).not.toContain('mock.comment');
+  });
+
+  // Both are ownable, so their derived scope is `any`, like every other ownable key.
+  it('declares mock.approve as an ownable write an approval policy may pick', () => {
+    expect(findCatalogEntry('mock.approve')).toMatchObject({
+      scope: 'any',
+      access: 'role',
+      risk: 'medium',
+      ownable: true,
+      approval: { approvable: true, floor: 'none', default: 'none' },
+    });
+    expect(approvableKeys().map((entry) => entry.key)).toContain('mock.approve');
+  });
+
+  it('declares mock.manage as an ownable write no approval policy may pick', () => {
+    expect(findCatalogEntry('mock.manage')).toMatchObject({
+      scope: 'any',
+      access: 'role',
+      ownable: true,
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(approvableKeys().map((entry) => entry.key)).not.toContain('mock.manage');
   });
 });

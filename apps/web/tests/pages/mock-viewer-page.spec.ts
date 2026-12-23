@@ -44,6 +44,7 @@ const mockDto = (versions: MockVersionDto[]): MockDto => ({
   id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: Math.max(...versions.map(entry => entry.version)),
   threadId: 'th1', ticketId: null, updatedAt: '2026-12-23T00:00:00.000Z', versions,
   openComments: 0, unsentComments: 0, threadArchived: false,
+  approvedVersion: null, approvedAt: null, approvedBy: null,
 })
 
 const htmlOf = (n: number): string => `<p>version ${n}</p>`
@@ -58,6 +59,9 @@ interface Setup {
   permissions?: string[]
   creatorId?: string
   components?: Record<string, unknown>
+  commentsRead?: () => Promise<MockCommentDto[]>
+  getThread?: () => Promise<unknown>
+  confirm?: (options: { title: string; body?: string }) => Promise<boolean>
 }
 
 const flush = async (): Promise<void> => {
@@ -76,8 +80,8 @@ async function mountPage(setup: Setup = {}) {
   const get = jest.fn(async (path: string, _options?: Record<string, unknown>): Promise<unknown> => {
     const content = /\/versions\/(\d+)\/content$/.exec(path)
     if (content) return (setup.getContent ?? (async n => htmlOf(n)))(Number(content[1]))
-    if (path.endsWith('/comments')) return comments
-    if (path.includes('/threads/')) return { createdById: setup.creatorId ?? 'u1' }
+    if (path.endsWith('/comments')) return setup.commentsRead ? setup.commentsRead() : comments
+    if (path.includes('/threads/')) return setup.getThread ? setup.getThread() : { createdById: setup.creatorId ?? 'u1' }
     return setup.getMock ? setup.getMock() : dto
   })
   let comments = setup.comments ?? []
@@ -100,7 +104,9 @@ async function mountPage(setup: Setup = {}) {
     useRoute: () => route,
     useRouter: () => ({ replace }),
     useAuth: () => ({ refreshSession: async () => 'ok', user: ref({ id: 'u1' }) }),
+    ...(setup.confirm ? { useConfirm: () => ({ confirm: setup.confirm }) } : {}),
   }
+  const crumb = ref<{ id: string; title: string } | null>(null)
   const app = mountSfc(pageFile, {
     globals,
     components: {
@@ -110,6 +116,7 @@ async function mountPage(setup: Setup = {}) {
     },
     fleetComponents: ['FleetNativeSelect'],
     alias: {
+      '~/lib/mock-crumb': { mockCrumb: crumb },
       '~/composables/useLiveMux': {
         useLiveMux: () => ({
           createEventSource: (url: string) => {
@@ -133,7 +140,7 @@ async function mountPage(setup: Setup = {}) {
     await flush()
   }
   return {
-    app, get, post, patch, put, remove, replace, route, sources, posted, say, attach,
+    app, get, post, patch, put, remove, replace, route, sources, posted, say, attach, crumb,
     setDto: (next: MockDto) => { dto = next },
     setComments: (next: MockCommentDto[]) => { comments = next },
   }
@@ -188,6 +195,14 @@ describe('mock viewer page', () => {
     expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(3)))
     expect(get).toHaveBeenCalledWith('/projects/acme/mocks/m1')
     expect(get).toHaveBeenCalledWith('/projects/acme/mocks/m1/versions/3/content', { responseType: 'text' })
+  })
+
+  test('names the mock for the breadcrumb while it is open', async () => {
+    const { app, crumb } = await mountPage()
+    expect(crumb.value).toEqual({ id: 'm1', title: 'Inbox row' })
+    app.unmount()
+    mounted = null
+    expect(crumb.value).toBeNull()
   })
 
   test('tells the viewer not to type secrets into a mock', async () => {
@@ -813,5 +828,160 @@ describe('mock viewer page: a held send', () => {
     await click(send(app))
     expect(post).toHaveBeenCalledWith(`${PATH}/send`, {})
     expect(status(app)).toContain('Sent 1 comment to the thread.')
+  })
+})
+
+describe('mock viewer page: approval', () => {
+  const by = { type: 'USER' as const, id: 'u1', name: 'Mei' }
+  const approvedAt = (n: number): MockDto => ({ ...threeVersions(), approvedVersion: n, approvedAt: '2026-12-23T01:00:00.000Z', approvedBy: by })
+  const approver = ['mock.read', 'mock.approve']
+  const labels = (app: Mounted): unknown[] => app.find('option').map(option => app.textOf(option))
+
+  test('marks the approved version in the version switch', async () => {
+    const { app } = await mountPage({ dto: () => approvedAt(2) })
+    expect(labels(app)).toEqual(['v3 - note 3', 'v2 - approved - note 2', 'v1 - note 1'])
+    expect(app.textOf(byTestId(app, 'mock-approval-state'))).toBe('Approved: v2 by Mei')
+    expect(maybe(app, 'mock-approve')).toBeUndefined()
+  })
+
+  test('approves the version on screen with the open count, then reads the mock again', async () => {
+    const page = await mountPage({ permissions: approver, query: { v: '2' }, comments: [openComment('c1'), openComment('c2')] })
+    const { app, put, setDto } = page
+    put.mockImplementationOnce(async () => {
+      setDto(approvedAt(2))
+      return approvedAt(2)
+    })
+    await click(byTestId(app, 'mock-approve'))
+    expect(put).toHaveBeenCalledWith('/projects/acme/mocks/m1/approval', { version: 2 })
+    expect(app.textOf(byTestId(app, 'mock-approval-state'))).toBe('Approved: v2 by Mei')
+    expect(maybe(app, 'mock-withdraw')).toBeDefined()
+    expect(labels(app)).toContain('v2 - approved - note 2')
+  })
+
+  test('offers approval with the own-row key only on the viewer\'s own thread', async () => {
+    const mine = await mountPage({ permissions: ['mock.read', 'mock.approve.own'] })
+    expect(maybe(mine.app, 'mock-approve')).toBeDefined()
+    mine.app.unmount()
+    const theirs = await mountPage({ permissions: ['mock.read', 'mock.approve.own'], creatorId: 'u2' })
+    expect(maybe(theirs.app, 'mock-approve')).toBeUndefined()
+  })
+})
+
+describe('mock viewer page: approval while the page is still reading', () => {
+  const approver = ['mock.read', 'mock.approve.own']
+
+  test('the open count of the confirm comes from the mock while the comments have not loaded', async () => {
+    const asked: string[] = []
+    const { app } = await mountPage({
+      permissions: ['mock.read', 'mock.approve'],
+      dto: () => ({ ...threeVersions(), openComments: 4 }),
+      commentsRead: () => new Promise<MockCommentDto[]>(() => undefined),
+      confirm: async (options) => { asked.push(String(options.body)); return false },
+    })
+
+    await click(byTestId(app, 'mock-approve'))
+
+    expect(asked).toEqual(['4 comments are still open. v3 becomes the approved version.'])
+  })
+
+  test.each([
+    ['has not answered', () => new Promise<unknown>(() => undefined)],
+    ['failed', async () => { throw apiError(500) }],
+  ])('gives no right to approve while the thread read %s', async (_name, getThread) => {
+    const { app } = await mountPage({ permissions: approver, getThread })
+
+    expect(maybe(app, 'mock-approve')).toBeUndefined()
+  })
+})
+
+/** The menu runs a choice as it closes. */
+const chooseFromMenu = async (app: Mounted, id: string): Promise<void> => {
+  const select = byTestId(app, id).props.onSelect as () => void
+  select()
+  const content = app.one('[data-stub="dropdown-menu-content"]')
+  if (!content) throw new Error('the mock has no menu')
+  ;(content.props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+  await flush()
+}
+
+describe('mock viewer page: managing the mock', () => {
+  const manager = ['mock.read', 'mock.comment', 'mock.manage', 'mock.approve', 'thread.message.send']
+  const archived = (): MockDto => ({ ...threeVersions(), status: 'ARCHIVED' })
+  const by = { type: 'USER' as const, id: 'u2', name: 'KL' }
+  const others = () => [openComment('c1', { author: by, replies: [openComment('r1', { parentId: 'c1' })] })]
+
+  test('has no menu without mock.manage', async () => {
+    const { app } = await mountPage()
+    expect(maybe(app, 'mock-manage')).toBeUndefined()
+    expect(maybe(app, 'mock-archived')).toBeUndefined()
+  })
+
+  test('takes a title as text in the header', async () => {
+    const title = '<img src=x onerror=1>'
+    const { app } = await mountPage({ dto: () => ({ ...threeVersions(), title }) })
+    expect(app.textOf(one(app, 'h1'))).toBe(title)
+    expect(app.find('img')).toHaveLength(0)
+  })
+
+  test('archives, reads the mock again and turns comment mode, the writes and the approval off', async () => {
+    const page = await mountPage({ permissions: manager, comments: others() })
+    const { app, post, say, setDto, posted } = page
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-mode'))
+    post.mockImplementationOnce(async () => { setDto(archived()); return {} })
+
+    await chooseFromMenu(app, 'mock-archive')
+
+    expect(post).toHaveBeenCalledWith('/projects/acme/mocks/m1/archive', {})
+    expect(app.textOf(byTestId(app, 'mock-archived'))).toContain('Archived')
+    expect(lastOf(posted, 'mode')).toEqual({ koda: 1, type: 'mode', commenting: false })
+    for (const id of [
+      'mock-comment-mode', 'mock-send', 'mock-comment-whole', 'mock-comment-reply', 'mock-comment-resolve',
+      'mock-comment-edit', 'mock-comment-delete', 'mock-approve', 'mock-withdraw', 'mock-rename', 'mock-archive',
+    ]) expect([id, maybe(app, id)]).toEqual([id, undefined])
+    expect(maybe(app, 'mock-comment-c1')).toBeDefined()
+    expect(maybe(app, 'mock-restore')).toBeDefined()
+    expect(maybe(app, 'mock-delete')).toBeDefined()
+  })
+
+  test('a manager deletes another author\'s comment on the same route, and sees why it was refused', async () => {
+    const { app, remove } = await mountPage({ permissions: ['mock.read', 'mock.manage'], comments: others() })
+    remove.mockRejectedValueOnce(new ApiError(403, 'This comment is not yours', undefined, 403))
+
+    await click(byTestId(app, 'mock-comment-delete'))
+
+    expect(remove).toHaveBeenCalledWith(`${PATH}/c1`)
+    expect(app.textOf(byTestId(app, 'mock-comment-error'))).toBe('This comment is not yours')
+  })
+
+  test.each([
+    ['counts comments and replies once they have loaded', {}, 'and 2 comments.'],
+    ['leaves the comments out until they have loaded', { commentsRead: () => new Promise<MockCommentDto[]>(() => undefined) }, '3 versions.'],
+  ])('the delete confirm %s', async (_name, setup: Setup, expected) => {
+    const bodies: string[] = []
+    const { app } = await mountPage({
+      ...setup, permissions: manager, comments: others(),
+      confirm: async (options) => { bodies.push(String(options.body)); return false },
+    })
+
+    await chooseFromMenu(app, 'mock-delete')
+
+    expect(bodies[0]).toContain(expected)
+  })
+
+  test('the delete confirm does not count deleted comments or replies', async () => {
+    const bodies: string[] = []
+    const { app } = await mountPage({
+      permissions: manager,
+      comments: [
+        openComment('gone', { deleted: true, body: '', replies: [openComment('r1', { parentId: 'gone' })] }),
+        openComment('c2', { replies: [openComment('r2', { parentId: 'c2', deleted: true, body: '' })] }),
+      ],
+      confirm: async (options) => { bodies.push(String(options.body)); return false },
+    })
+
+    await chooseFromMenu(app, 'mock-delete')
+
+    expect(bodies[0]).toContain('and 2 comments.')
   })
 })

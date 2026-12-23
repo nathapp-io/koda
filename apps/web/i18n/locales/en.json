@@ -318,6 +318,7 @@
     "timeline": "Timeline",
     "memory": "Memory",
     "codeIntel": "Code Intel",
+    "mocks": "Mocks",
     "labels": "Labels",
     "tickets": "Tickets",
     "toggleSidebar": "Toggle sidebar",
@@ -1803,7 +1804,72 @@
       "comment": {
         "pendingSend": "waiting for approval"
       },
-      "fromLaterVersions": "From later versions ({n})"
+      "approval": {
+        "approved": "Approved: v{n}",
+        "approvedBy": "Approved: v{n} by {name}",
+        "chip": "Approved v{n}",
+        "versionMark": "v{n} - approved",
+        "approve": "Approve v{n}",
+        "approveTitle": "Approve v{n}?",
+        "becomes": "v{n} becomes the approved version.",
+        "replaces": "v{n} replaces v{current} as the approved version.",
+        "stillOpenOne": "1 comment is still open.",
+        "stillOpenMany": "{n} comments are still open.",
+        "withdraw": "Withdraw approval",
+        "withdrawTitle": "Withdraw the approval of v{n}?",
+        "withdrawBody": "No version of this mock will be approved.",
+        "held": "Waiting for approval. Nothing changes until the request is approved.",
+        "dismissHeld": "Dismiss"
+      },
+      "manage": {
+        "menu": "Manage",
+        "rename": "Rename",
+        "renameTitle": "Rename this mock",
+        "titleLabel": "Title",
+        "archive": "Archive",
+        "restore": "Restore",
+        "delete": "Delete",
+        "deleteTitle": "Delete this mock?",
+        "deleteBody": "\"{title}\" will be deleted with {versions}. This cannot be undone.",
+        "deleteBodyWithComments": "\"{title}\" will be deleted with {versions} and {comments}. This cannot be undone.",
+        "versionsOne": "1 version",
+        "versionsMany": "{n} versions",
+        "commentsOne": "1 comment",
+        "commentsMany": "{n} comments",
+        "archivedBanner": "Archived. This mock is read-only until it is restored."
+      },
+      "fromLaterVersions": "From later versions ({n})",
+      "list": {
+        "title": "Mocks",
+        "detailTitle": "Mock",
+        "statusFilter": "Status",
+        "status": {
+          "active": "Active",
+          "archived": "Archived",
+          "all": "All"
+        },
+        "approvalFilter": "Approval",
+        "approval": {
+          "any": "Approved or not",
+          "yes": "Has an approved version",
+          "no": "No approved version"
+        },
+        "openOnly": "Has open comments",
+        "noMatches": "No mocks match these filters.",
+        "refused": "You cannot see the mocks of this project.",
+        "column": {
+          "title": "Title",
+          "thread": "Thread",
+          "ticket": "Ticket",
+          "latest": "Latest",
+          "approved": "Approved",
+          "openComments": "Open comments",
+          "updated": "Last change"
+        },
+        "pageOf": "Page {page} of {pages}",
+        "previous": "Previous",
+        "next": "Next"
+      }
     },
     "flows": {
       "stopReason": {

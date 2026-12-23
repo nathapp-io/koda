@@ -318,6 +318,7 @@
     "timeline": "时间线",
     "memory": "记忆",
     "codeIntel": "代码智能",
+    "mocks": "原型",
     "labels": "标签",
     "tickets": "工单",
     "toggleSidebar": "切换侧栏",
@@ -1803,7 +1804,72 @@
       "comment": {
         "pendingSend": "等待审批"
       },
-      "fromLaterVersions": "来自更新版本（{n}）"
+      "approval": {
+        "approved": "已批准：v{n}",
+        "approvedBy": "已批准：v{n}，批准人 {name}",
+        "chip": "已批准 v{n}",
+        "versionMark": "v{n} - 已批准",
+        "approve": "批准 v{n}",
+        "approveTitle": "批准 v{n}？",
+        "becomes": "v{n} 将成为已批准版本。",
+        "replaces": "v{n} 将取代 v{current} 成为已批准版本。",
+        "stillOpenOne": "仍有 1 条评论未解决。",
+        "stillOpenMany": "仍有 {n} 条评论未解决。",
+        "withdraw": "撤销批准",
+        "withdrawTitle": "撤销对 v{n} 的批准？",
+        "withdrawBody": "此原型将没有任何已批准版本。",
+        "held": "等待审批。请求获批前不会有任何变化。",
+        "dismissHeld": "忽略"
+      },
+      "manage": {
+        "menu": "管理",
+        "rename": "重命名",
+        "renameTitle": "重命名此原型",
+        "titleLabel": "标题",
+        "archive": "归档",
+        "restore": "恢复",
+        "delete": "删除",
+        "deleteTitle": "删除此原型？",
+        "deleteBody": "将删除“{title}”及其 {versions}。此操作无法撤销。",
+        "deleteBodyWithComments": "将删除“{title}”及其 {versions}和 {comments}。此操作无法撤销。",
+        "versionsOne": "1 个版本",
+        "versionsMany": "{n} 个版本",
+        "commentsOne": "1 条评论",
+        "commentsMany": "{n} 条评论",
+        "archivedBanner": "已归档。恢复之前此原型为只读。"
+      },
+      "fromLaterVersions": "来自更新版本（{n}）",
+      "list": {
+        "title": "原型",
+        "detailTitle": "原型",
+        "statusFilter": "状态",
+        "status": {
+          "active": "使用中",
+          "archived": "已归档",
+          "all": "全部"
+        },
+        "approvalFilter": "批准情况",
+        "approval": {
+          "any": "不限批准情况",
+          "yes": "有已批准版本",
+          "no": "没有已批准版本"
+        },
+        "openOnly": "有未解决的评论",
+        "noMatches": "没有符合筛选条件的原型。",
+        "refused": "你无权查看此项目的原型。",
+        "column": {
+          "title": "标题",
+          "thread": "线程",
+          "ticket": "工单",
+          "latest": "最新版本",
+          "approved": "已批准版本",
+          "openComments": "未解决的评论",
+          "updated": "最近更改"
+        },
+        "pageOf": "第 {page} 页，共 {pages} 页",
+        "previous": "上一页",
+        "next": "下一页"
+      }
     },
     "flows": {
       "stopReason": {

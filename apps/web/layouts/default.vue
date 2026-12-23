@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, Lock, ChevronDown, X } from 'lucide-vue-next'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, Lock, ChevronDown, X, LayoutTemplate } from 'lucide-vue-next'
+import { mockCrumb } from '~/lib/mock-crumb'
 import { defaultNavGroupOpen, projectNavGroup, projectNavParent } from '~/lib/nav-groups'
 
 const { t } = useI18n()
@@ -269,6 +270,18 @@ const breadcrumbItems = computed(() => {
       { label: t('fleet.flows.detail.title') },
     ]
   }
+  if (path === `/${project}/mocks`) {
+    return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.mocks') }]
+  }
+  if (path.startsWith(`/${project}/mocks/`)) {
+    const title = mockCrumb.value && mockCrumb.value.id === route.params.id ? mockCrumb.value.title : null
+    return [
+      { label: 'Koda', to: '/' },
+      projectBase,
+      { label: t('nav.mocks'), to: `/${project}/mocks` },
+      { label: title ?? t('fleet.mocks.list.detailTitle') },
+    ]
+  }
   if (path === `/${project}/labels`) {
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.labels') }]
   }
@@ -492,6 +505,14 @@ const backTo = computed(() => {
               >
                 <Bot class="h-4 w-4 shrink-0" />
                 {{ t('nav.projectAgents') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/mocks`"
+                :class="[navLinkClass, activeParent === 'mocks' && activeClass]"
+                :active-class="activeClass"
+              >
+                <LayoutTemplate class="h-4 w-4 shrink-0" />
+                {{ t('nav.mocks') }}
               </NuxtLink>
               <ApprovalsProjectApprovalNavLinks :key="projectSlug" :slug="projectSlug" />
             </details>

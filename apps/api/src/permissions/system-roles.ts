@@ -102,6 +102,9 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       'mock.create',
       // mock-comments: comments are not ownable keys either, so `thread.*.own` cannot reach this one.
       'mock.comment',
+      // mock-approval-manage: own mocks only. `thread.*.own` covers `thread.` keys, so these are named here.
+      'mock.approve.own',
+      'mock.manage.own',
       'kb.document.add',
       'kb.document.delete.own',
       'kb.search',

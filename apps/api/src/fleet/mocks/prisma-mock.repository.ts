@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
-import type { Mock as MockRow, MockVersion as MockVersionRow, PrismaClient } from '../../generated/prisma/client';
+import type { Mock as MockRow, MockVersion as MockVersionRow, Prisma, PrismaClient } from '../../generated/prisma/client';
 import type {
+  MockApproval,
+  MockListFilter,
+  MockListRow,
   MockRecord,
   MockRepository,
   MockVersionRecord,
@@ -10,8 +13,13 @@ import type {
   NewMockVersion,
   StoredMockCall,
 } from './mock.repository';
+import { OPEN } from './prisma-mock-comment.repository';
 
 const NEWEST_FIRST = { versions: { orderBy: { version: 'desc' as const } } };
+const LAST_UPDATED_FIRST = [{ updatedAt: 'desc' as const }, { id: 'desc' as const }];
+const WITH_THREAD = {
+  thread: { select: { title: true, ticket: { select: { number: true, deletedAt: true, project: { select: { key: true } } } } } },
+};
 
 /** The `Mock` and `MockVersion` tables. Every statement joins the caller's `txManager.run` transaction. */
 @Injectable()
@@ -97,6 +105,72 @@ export class PrismaMockRepository implements MockRepository {
   async markExpired(versionId: string, at: Date): Promise<void> {
     await this.db.mockVersion.updateMany({ where: { id: versionId }, data: { expiredAt: at } });
   }
+
+  async setApproval(mockId: string, approval: MockApproval | null): Promise<void> {
+    await this.db.mock.update({
+      where: { id: mockId },
+      data: {
+        approvedVersion: approval?.version ?? null,
+        approvedAt: approval?.at ?? null,
+        approvedByType: approval?.byType ?? null,
+        approvedById: approval?.byId ?? null,
+      },
+    });
+  }
+
+  async setTitle(mockId: string, title: string): Promise<void> {
+    await this.db.mock.update({ where: { id: mockId }, data: { title } });
+  }
+
+  async setStatus(mockId: string, status: 'ACTIVE' | 'ARCHIVED'): Promise<void> {
+    await this.db.mock.update({ where: { id: mockId }, data: { status } });
+  }
+
+  async findStorageKeys(mockId: string): Promise<string[]> {
+    const rows = await this.db.mockVersion.findMany({ where: { mockId, expiredAt: null }, select: { storageKey: true } });
+    return rows.map((row) => row.storageKey);
+  }
+
+  async delete(mockId: string): Promise<void> {
+    await this.db.mock.delete({ where: { id: mockId } });
+  }
+
+  async listByProject(
+    projectId: string,
+    filter: MockListFilter,
+    skip: number,
+    take: number,
+  ): Promise<{ rows: MockListRow[]; total: number }> {
+    const where = listWhere(projectId, filter);
+    const rows = await this.db.mock.findMany({ where, include: WITH_THREAD, orderBy: LAST_UPDATED_FIRST, skip, take });
+    const total = await this.db.mock.count({ where });
+    return { rows: rows.map(toListRow), total };
+  }
+}
+
+function listWhere(projectId: string, { status, approved, openComments, ticketId, threadId }: MockListFilter): Prisma.MockWhereInput {
+  return {
+    projectId,
+    ...(status === 'ALL' ? {} : { status }),
+    ...(approved === undefined ? {} : { approvedVersion: approved ? { not: null } : null }),
+    ...(openComments ? { comments: { some: OPEN } } : {}),
+    ...(ticketId === undefined ? {} : { ticketId }),
+    ...(threadId === undefined ? {} : { threadId }),
+  };
+}
+
+type ListedRow = MockRow & {
+  thread: { title: string; ticket: { number: number; deletedAt: Date | null; project: { key: string } } | null };
+};
+
+function toListRow({ thread, ...row }: ListedRow): MockListRow {
+  const { ticket } = thread;
+  return {
+    ...toMock(row),
+    threadTitle: thread.title,
+    // A ticket is soft-deleted, so the link outlives it and reads as no ticket.
+    ticketRef: ticket && ticket.deletedAt === null ? `${ticket.project.key}-${ticket.number}` : null,
+  };
 }
 
 function toMock(row: MockRow): MockRecord {
@@ -112,6 +186,10 @@ function toMock(row: MockRow): MockRecord {
     status: row.status,
     latestVersion: row.latestVersion,
     updatedAt: row.updatedAt,
+    approvedVersion: row.approvedVersion,
+    approvedAt: row.approvedAt,
+    approvedByType: row.approvedByType,
+    approvedById: row.approvedById,
   };
 }
 

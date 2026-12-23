@@ -9,12 +9,22 @@ import { ARTIFACT_STORE, ArtifactStore } from '../artifacts/artifact-store';
 import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comment.repository';
 import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
 import { MockException } from './mock.exception';
-import { MOCK_REPOSITORY, type MockRecord, type MockRepository, type MockWithVersions } from './mock.repository';
+import {
+  MOCK_REPOSITORY,
+  type MockListFilter,
+  type MockListRow,
+  type MockRecord,
+  type MockRepository,
+  type MockWithVersions,
+} from './mock.repository';
 
 export type Actor = { type: 'USER' | 'AGENT'; id: string };
 export type CallRef = { threadId: string; projectId: string; jobId: string; toolCallId: string };
 export type Published = { mockId: string; slug: string; version: number; bytes: number; outsideRefs: number; replayed: boolean };
-export type MockSummary = { id: string; title: string; slug: string; status: string; latestVersion: number; threadId: string; ticketId: string | null; updatedAt: Date };
+export type MockSummary = {
+  id: string; title: string; slug: string; status: string; latestVersion: number; threadId: string; ticketId: string | null; updatedAt: Date;
+  approvedVersion: number | null; approvedAt: Date | null; approvedBy: Actor | null;
+};
 export type VersionSummary = { version: number; bytes: number; note: string; jobId: string | null; toolCallId: string | null; createdAt: Date; expired: boolean };
 
 /** Tries of one write before a lost race is reported to the caller. */
@@ -91,6 +101,11 @@ export class MocksService {
 
   async listForThread(projectId: string, threadId: string): Promise<(MockSummary & { versions: VersionSummary[] })[]> {
     return (await this.mocks.listByThread(projectId, threadId)).map(toView);
+  }
+
+  /** A page of the mocks of every thread of the project, most recently updated first, and how many match. */
+  async listForProject(projectId: string, filter: MockListFilter, skip: number, take: number): Promise<{ rows: MockListRow[]; total: number }> {
+    return this.mocks.listByProject(projectId, filter, skip, take);
   }
 
   async get(projectId: string, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {
@@ -237,8 +252,8 @@ export class MocksService {
   }
 
   /**
-   * Expires the versions beyond the kept ones, sparing those with an open comment. The protected versions are read
-   * and the others expired under the mock's row lock, which a new comment takes too, so none can land on a version
+   * Expires the versions beyond the kept ones, sparing the approved one and those with an open comment. The protected
+   * versions are read and the others expired under the mock's row lock, which a new comment takes too, so none can land on a version
    * between the two. The object goes before the row is marked, so a failed delete is retried by the next write; the
    * new version is already stored, so nothing here fails it.
    */
@@ -254,9 +269,11 @@ export class MocksService {
 
   /** Call inside a transaction. */
   private async pruneLocked(mockId: string): Promise<void> {
-    await this.mocks.lockById(mockId);
+    const mock = await this.mocks.lockById(mockId);
+    if (!mock) return;
     const unexpired = await this.mocks.findUnexpired(mockId);
-    const protectedVersions = new Set(await this.comments.findProtectedVersions(mockId));
+    const commented = await this.comments.findProtectedVersions(mockId);
+    const protectedVersions = new Set(mock.approvedVersion === null ? commented : [...commented, mock.approvedVersion]);
     for (const old of prunableVersions(unexpired, MOCK_LIMITS.versionsKept, protectedVersions)) {
       await this.store.delete(old.storageKey);
       await this.mocks.markExpired(old.id, new Date());
@@ -275,6 +292,10 @@ function toDraft(html: string, note: string | undefined): Draft {
   return { content, sha256: createHash('sha256').update(content).digest('hex'), outsideRefs: check.outsideRefs, note: note ?? '' };
 }
 
+function approverOf({ approvedByType, approvedById }: MockRecord): Actor | null {
+  return approvedById === null ? null : { type: approvedByType as Actor['type'], id: approvedById };
+}
+
 function toView(mock: MockWithVersions): MockSummary & { versions: VersionSummary[] } {
   return {
     id: mock.id,
@@ -285,6 +306,9 @@ function toView(mock: MockWithVersions): MockSummary & { versions: VersionSummar
     threadId: mock.threadId,
     ticketId: mock.ticketId,
     updatedAt: mock.updatedAt,
+    approvedVersion: mock.approvedVersion,
+    approvedAt: mock.approvedAt,
+    approvedBy: approverOf(mock),
     versions: mock.versions.map((v) => ({
       version: v.version,
       bytes: v.bytes,

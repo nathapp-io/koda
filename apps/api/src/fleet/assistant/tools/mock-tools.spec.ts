@@ -150,6 +150,15 @@ describe('mock tools', () => {
     expect(s.service.listForThread).toHaveBeenCalledWith('p1', 't1');
   });
 
+  it('list names the approved version of a mock that has one', async () => {
+    const s = setup();
+    s.service.listForThread.mockResolvedValue([
+      { id: 'm1', title: 'Inbox row', latestVersion: 3, approvedVersion: 2 },
+      { id: 'm2', title: 'Header', latestVersion: 1, approvedVersion: null },
+    ] as Awaited<ReturnType<MocksService['listForThread']>>);
+    expect(await s.run('koda_list_mocks', {})).toContain('\nm1 Inbox row v3 approved v2\nm2 Header v1\n');
+  });
+
   it('list keeps the fence whole under the result cap and counts the mocks left out', async () => {
     const s = setup();
     const lines = Array.from({ length: 200 }, (_, i) => `mock-${String(i).padStart(21, '0')} ${'\u4e2d'.repeat(120)} v1`);

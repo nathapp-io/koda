@@ -18078,6 +18078,118 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks": {
+      "get": {
+        "operationId": "MocksController_listForProject",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999999,
+              "default": 1
+            }
+          },
+          {
+            "name": "ticketId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "openComments",
+            "required": false,
+            "in": "query",
+            "description": "Only mocks with an open comment",
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "approved",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Default active",
+            "schema": {
+              "enum": [
+                "active",
+                "archived",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.input"
+          },
+          "403": {
+            "description": "Project membership or mock.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the project's mocks, most recently updated first (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/projects/{slug}/mocks/{mockId}": {
       "get": {
         "operationId": "MocksController_get",
@@ -18123,6 +18235,111 @@
           }
         ],
         "summary": "Read one mock with its versions (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "patch": {
+        "operationId": "MockManageController_rename",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.titleInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a mock; its slug does not change (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "MockManageController_remove",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a mock with its versions, comments and stored documents (mock.manage)",
         "tags": [
           "fleet mocks"
         ]
@@ -18488,7 +18705,7 @@
             "description": ""
           },
           "403": {
-            "description": "mocks.commentNotYours, or mock.comment is missing"
+            "description": "mocks.commentNotYours, or the key this comment needs is missing"
           },
           "404": {
             "description": "mocks.notFound, or mocks.commentNotFound"
@@ -18502,7 +18719,7 @@
             "bearer": []
           }
         ],
-        "summary": "Delete your own comment; its replies stay (mock.comment)",
+        "summary": "Delete your own comment (mock.comment), or another author's (mock.manage); its replies stay",
         "tags": [
           "fleet mocks"
         ]
@@ -18577,6 +18794,276 @@
           }
         ],
         "summary": "Resolve or reopen a top-level comment (mock.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/approval": {
+      "put": {
+        "operationId": "MockApprovalController_approve",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveMockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.approve is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound, or mocks.versionNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          },
+          "410": {
+            "description": "mocks.versionExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve one version of a mock, replacing any earlier approval (mock.approve)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "MockApprovalController_withdraw",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "description": "The approved version the caller expects to withdraw; another one is mocks.approvalChanged"
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.input: the version is not a positive integer"
+          },
+          "403": {
+            "description": "Project membership or mock.approve is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived, mocks.notApproved, or mocks.approvalChanged"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw the approval of a mock (mock.approve)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/archive": {
+      "post": {
+        "operationId": "MockManageController_archive",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive a mock; an archived one stays as it is (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/restore": {
+      "post": {
+        "operationId": "MockManageController_restore",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.tooMany"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Restore an archived mock; an active one stays as it is (mock.manage)",
         "tags": [
           "fleet mocks"
         ]
@@ -34661,6 +35148,30 @@
           "items"
         ]
       },
+      "MockApproverDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "USER",
+              "AGENT"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The approver's name; 'Unknown' once the principal no longer exists"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name"
+        ]
+      },
       "MockVersionDto": {
         "type": "object",
         "properties": {
@@ -34733,6 +35244,25 @@
             "format": "date-time",
             "type": "string"
           },
+          "approvedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The approved version; null until one is approved"
+          },
+          "approvedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "approvedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MockApproverDto"
+              }
+            ]
+          },
           "versions": {
             "description": "Newest first",
             "type": "array",
@@ -34762,10 +35292,107 @@
           "threadId",
           "ticketId",
           "updatedAt",
+          "approvedVersion",
+          "approvedAt",
+          "approvedBy",
           "versions",
           "openComments",
           "unsentComments",
           "threadArchived"
+        ]
+      },
+      "MockListItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ]
+          },
+          "latestVersion": {
+            "type": "number"
+          },
+          "approvedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The approved version; null until one is approved"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "threadTitle": {
+            "type": "string"
+          },
+          "ticketId": {
+            "type": "string",
+            "nullable": true
+          },
+          "ticketRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "KEY-N; null for no ticket or a deleted one"
+          },
+          "openComments": {
+            "type": "number",
+            "description": "Top-level comments that are neither resolved nor deleted"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "status",
+          "latestVersion",
+          "approvedVersion",
+          "threadId",
+          "threadTitle",
+          "ticketId",
+          "ticketRef",
+          "openComments",
+          "updatedAt"
+        ]
+      },
+      "MockListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Most recently updated first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MockListItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "Mocks that match the filters, on all pages"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
         ]
       },
       "MockCommentPrincipalDto": {
@@ -35003,6 +35630,32 @@
         },
         "required": [
           "resolved"
+        ]
+      },
+      "ApproveMockDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "The version of the mock to approve"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "RenameMockDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The new title: one line of 1 to 120 characters once trimmed"
+          }
+        },
+        "required": [
+          "title"
         ]
       },
       "KnowledgeRepoStateDto": {

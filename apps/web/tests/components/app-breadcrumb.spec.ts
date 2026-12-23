@@ -25,4 +25,17 @@ describe('AppBreadcrumb', () => {
     expect(webSpan?.tag).toBe('span')
     app.unmount()
   })
+
+  test('lets the last crumb shrink and wrap, so a long unbroken title stays on the page', () => {
+    const app = mountSfc(breadcrumbFile, {
+      props: { items: [{ label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'a'.repeat(120) }] },
+      components: { NuxtLink: nuxtLinkStub },
+    })
+    expect(String(app.one('nav')?.props.class)).toContain('min-w-0')
+    const last = app.find('span').find((span) => app.textOf(span) === 'a'.repeat(120))
+    expect(String(last?.props.class)).toContain('min-w-0')
+    expect(String(last?.props.class)).toContain('[overflow-wrap:anywhere]')
+    for (const link of app.find('a')) expect(String(link.props.class)).not.toContain('overflow-wrap')
+    app.unmount()
+  })
 })

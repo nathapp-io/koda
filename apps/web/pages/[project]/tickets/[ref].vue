@@ -5,6 +5,7 @@ import TicketHeader from '~/components/TicketHeader.vue'
 import TicketActivity from '~/components/TicketActivity.vue'
 import TicketProperties from '~/components/TicketProperties.vue'
 import TicketFleetRuns from '~/components/TicketFleetRuns.vue'
+import TicketMocks from '~/components/TicketMocks.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
 import { safePrUrl } from '~/lib/fleet-jobs'
@@ -509,6 +510,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :can-work="canUnlinkFleetRun && ticketWritable"
           @changed="refetchAll()"
         />
+        <TicketMocks :slug="slug" :ticket-id="ticket.id" />
         <!-- R3-19: below lg the rail comes last; this jumps to its Next step actions. -->
         <a href="#ticket-next-step" class="inline-flex text-sm text-link underline-offset-4 hover:underline lg:hidden">{{ t('tickets.detail.jumpToActions') }}</a>
       </div>

@@ -16,7 +16,7 @@ export type ProjectNavGroup = 'tools' | 'knowledge' | 'fleet'
 /** A project's secondary destinations. Primary routes never require a disclosure. */
 export function projectNavGroup(path: string): ProjectNavGroup | null {
   const [, , section, leaf] = path.split('/')
-  if (['labels', 'agents', 'approvals', 'approval-policies'].includes(section)) return 'tools'
+  if (['labels', 'agents', 'mocks', 'approvals', 'approval-policies'].includes(section)) return 'tools'
   if (['kb', 'timeline', 'memory', 'code-intel'].includes(section)) return 'knowledge'
   if (section === 'flows' || (section === 'fleet' && ['overview', 'analytics', 'budgets', 'schedules'].includes(leaf))) return 'fleet'
   return null
@@ -29,6 +29,6 @@ export function projectNavParent(path: string): string | undefined {
   if (section === 'fleet' && leaf === 'jobs') return 'runs'
   if (section === 'fleet' && leaf === 'repos') return 'repos'
   if (section === 'fleet' && leaf === 'schedules') return 'schedules'
-  if (section === 'flows' || section === 'threads') return section
+  if (section === 'flows' || section === 'threads' || section === 'mocks') return section
   return undefined
 }

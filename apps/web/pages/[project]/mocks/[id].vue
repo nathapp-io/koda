@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import MockApprovalBar from '~/components/fleet/mocks/MockApprovalBar.vue'
 import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
+import MockManageMenu from '~/components/fleet/mocks/MockManageMenu.vue'
 import MockSendNotice from '~/components/fleet/mocks/MockSendNotice.vue'
 import { useMock } from '~/composables/useMock'
 import { useMockComments } from '~/composables/useMockComments'
 import { useMockReview } from '~/composables/useMockReview'
 import { useMockRights } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
+import { mockCrumb } from '~/lib/mock-crumb'
 import { MOCK_WIDTHS } from '~/lib/mock-frame'
 
 /** One mock: its document in a locked frame, a version switch, width presets and the comments on it. */
@@ -17,18 +20,27 @@ const slug = route.params.project as string
 const { t } = useI18n()
 const mockId = route.params.id as string
 const store = useMockComments(slug, mockId)
-const { mock, version, html, state, newVersion, selectVersion } = useMock(slug, mockId, {
+const { mock, version, html, state, newVersion, selectVersion, refresh } = useMock(slug, mockId, {
   onThreadChange: () => { void store.load() },
 })
 const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
-const { userId, canComment, canSend } = useMockRights(slug, threadId)
+const { userId, canComment, canSend, canApprove, canManage } = useMockRights(slug, threadId)
 const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review
 
 onMounted(() => { void store.load() })
 
+// The breadcrumb names the mock on screen.
+watch(() => mock.value?.title, (title) => { if (title !== undefined) mockCrumb.value = { id: mockId, title } }, { immediate: true })
+onBeforeUnmount(() => { if (mockCrumb.value?.id === mockId) mockCrumb.value = null })
+
+// The API refuses every write on an archived mock's comments, so none is offered.
+const archived = computed(() => mock.value?.status === 'ARCHIVED')
+const canWrite = computed(() => canComment.value && !archived.value)
+watch(archived, (value) => { if (value) commenting.value = false })
+
 // The person may send on this thread; whether there is something to send right now is apart.
-const sendAllowed = computed(() => canComment.value && canSend.value && mock.value?.threadArchived === false)
+const sendAllowed = computed(() => canWrite.value && canSend.value && mock.value?.threadArchived === false)
 const sendDisabled = computed(() => !unsent.value.length || !sendAllowed.value || busy.value)
 
 // Focus goes back to the Comment button when the composer closes.
@@ -47,10 +59,21 @@ const onEscape = (): void => {
 const width = ref<number | 'fit'>('fit')
 const widths = [...MOCK_WIDTHS, 'fit' as const]
 
-const versionOptions = computed(() => (mock.value?.versions ?? []).map(entry => ({
-  value: String(entry.version),
-  label: entry.note ? `v${entry.version} - ${entry.note}` : `v${entry.version}`,
-})))
+const versionOptions = computed(() => (mock.value?.versions ?? []).map((entry) => {
+  const name = entry.version === mock.value?.approvedVersion
+    ? t('fleet.mocks.approval.versionMark', { n: entry.version })
+    : `v${entry.version}`
+  return { value: String(entry.version), label: entry.note ? `${name} - ${entry.note}` : name }
+}))
+
+// Until the comments have loaded, the mock's own count stands in: a confirm must not leave open comments out.
+const approvalOpenCount = computed(() =>
+  store.state.value === 'ready' ? openCount.value : mock.value?.openComments ?? 0)
+
+/** What a delete would take with it, without the deleted placeholders; null until the comments have loaded. */
+const commentCount = computed(() => store.state.value === 'ready'
+  ? store.comments.value.flatMap(entry => [entry, ...entry.replies]).filter(entry => !entry.deleted).length
+  : null)
 
 const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.value.threadId}` : null)
 </script>
@@ -81,7 +104,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           </Button>
           <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
             <Button
-              v-if="canComment"
+              v-if="canWrite"
               ref="commentButton"
               data-testid="mock-comment-mode"
               type="button"
@@ -93,14 +116,32 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
             >
               {{ t('fleet.mocks.comments.comment') }}
             </Button>
-            <Button v-if="canComment" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
+            <Button v-if="canWrite" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
               {{ allPending ? t('fleet.mocks.send.again') : t('fleet.mocks.send.button', { n: unsent.length }) }}
             </Button>
             <Button data-testid="mock-comments-toggle" type="button" variant="outline" size="sm" class="sm:hidden" :aria-expanded="sheetOpen" @click="sheetOpen = !sheetOpen">
               {{ t('fleet.mocks.comments.button', { n: openCount }) }}
             </Button>
+            <MockManageMenu
+              :slug="slug"
+              :mock="mock"
+              :can-manage="canManage"
+              :comment-count="commentCount"
+              :reload="refresh"
+            />
           </div>
         </div>
+        <p v-if="archived" data-testid="mock-archived" class="rounded-md border border-border bg-muted p-3 text-sm">
+          {{ t('fleet.mocks.manage.archivedBanner') }}
+        </p>
+        <MockApprovalBar
+          :slug="slug"
+          :mock="mock"
+          :version="version"
+          :can-approve="canApprove"
+          :open-count="approvalOpenCount"
+          :reload="refresh"
+        />
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
         <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />
       </template>
@@ -147,7 +188,8 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :store="store"
           :review="review"
           :version="version"
-          :can-comment="canComment"
+          :can-comment="canWrite"
+          :can-moderate="canManage && !archived"
           :user-id="userId"
           @version="selectVersion"
         />

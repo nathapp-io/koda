@@ -1,9 +1,13 @@
 {
   "notFound": { "404": "未找到原型" },
+  "versionNotFound": { "404": "未找到原型版本" },
+  "notApproved": { "409": "该原型没有已批准的版本" },
+  "approvalChanged": { "409": "该原型的已批准版本已发生变化" },
   "versionExpired": { "410": "原型版本已过期" },
   "invalidHtml": { "400": "原型文档无效：{reason}" },
   "editFailed": { "400": "无法应用第 {index} 处原型修改：{reason}" },
   "notThisThread": { "409": "该原型属于另一个线程" },
+  "titleInvalid": { "400": "原型标题须为 1 到 120 个字符的单行文本" },
   "archived": { "409": "原型已归档" },
   "tooMany": { "409": "该线程的有效原型过多" },
   "commentNotFound": { "404": "未找到评论" },

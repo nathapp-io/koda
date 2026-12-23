@@ -1,4 +1,5 @@
-/** Pure rules of a mock: its limits, slug, accepted document and text edits. */
+/** Pure rules of a mock: its limits, title, slug, accepted document and text edits. */
+import { cleanCommentBody } from './mock-comment-rules';
 
 export const MOCK_LIMITS = {
   maxBytes: 524_288,
@@ -14,6 +15,9 @@ export const MOCK_LIMITS = {
 } as const;
 
 const SLUG_MAX = 60;
+const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
+// Joiners and variation selectors change how their neighbours look and show nothing of their own.
+const BLANK_TITLE = /^(?:\u200C|\u200D|\uFE0E|\uFE0F|\s)*$/u;
 const DOCUMENT_START = /^\uFEFF?\s*<!doctype html/i;
 // With the u flag a paired surrogate is one code point, so only a lone one matches.
 const LONE_SURROGATE = /\p{Surrogate}/u;
@@ -31,6 +35,15 @@ export interface MockEdit {
 export type MockEditResult =
   | { ok: true; html: string }
   | { ok: false; index: number; reason: 'not_found' | 'not_unique' | 'empty' };
+
+/** A title as a person renames a mock: one line of 1 to `titleMax` characters that shows something. */
+export function cleanMockTitle(raw: string): { ok: true; title: string } | { ok: false } {
+  // Looked for first: the filter below would silently drop some of the line breaks.
+  if (LINE_BREAK.test(raw.trim())) return { ok: false };
+  const title = cleanCommentBody(raw).trim();
+  if (BLANK_TITLE.test(title) || title.length > MOCK_LIMITS.titleMax) return { ok: false };
+  return { ok: true, title };
+}
 
 export function mockSlug(title: string): string {
   const slug = title
@@ -63,8 +76,8 @@ export function applyMockEdits(html: string, edits: readonly MockEdit[]): MockEd
 }
 
 /**
- * The versions to expire so that `keep` remain, oldest first. The newest version and the protected ones are
- * never chosen, so more than `keep` stay when too few others are left. `unexpired` is newest first.
+ * The versions to expire so that `keep` remain, oldest first. The newest version and the protected ones (those
+ * with an open comment, and the approved one) are never chosen, so more than `keep` stay when too few others are left. `unexpired` is newest first.
  */
 export function prunableVersions<T extends { version: number }>(
   unexpired: readonly T[],

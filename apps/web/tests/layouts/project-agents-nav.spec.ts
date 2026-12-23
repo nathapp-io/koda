@@ -24,7 +24,10 @@ function iconStub(): VueFull.Component {
 
 function render(ctx: Record<string, unknown>) {
   // Bindings the template reads but the tests do not vary.
-  const bindings = { ...adminNavFlags([]), sectionLabelClass: 'section-label', paletteOpen: false, ...ctx }
+  const bindings = {
+    ...adminNavFlags([]), sectionLabelClass: 'section-label', paletteOpen: false, fillHeight: false, drawerActive: false,
+    viewedApproval: null, onCurrentProjectName: () => undefined, canDecideApprovals: false, dispatchProject: null, ...ctx,
+  }
   return VueFull.createSSRApp({
     template,
     setup: () => bindings,
@@ -47,6 +50,7 @@ function render(ctx: Record<string, unknown>) {
       LayoutDashboard: iconStub(),
       Kanban: iconStub(),
       Bot: iconStub(),
+      LayoutTemplate: iconStub(),
       Tag: iconStub(),
       BookOpen: iconStub(),
       Clock: iconStub(),
@@ -64,8 +68,11 @@ function render(ctx: Record<string, unknown>) {
       Settings: iconStub(),
       Search: iconStub(),
       Menu: iconStub(),
+      ...Object.fromEntries(['MessagesSquare', 'ChevronDown', 'X', 'ShieldCheck', 'ScrollText', 'Send', 'KeyRound', 'Lock', 'Sparkles', 'CalendarClock']
+        .map((name) => [name, iconStub()])),
+      ...Object.fromEntries(['ProjectSwitcher', 'ProjectDispatchNavLink', 'ApprovalsProjectApprovalNavLinks',
+        'FleetThreadsThreadPinnedNav', 'FleetThreadsThreadNavCreate'].map((name) => [name, stubDiv(name)])),
     },
-    directives: { show: {} },
   })
 }
 
@@ -123,7 +130,7 @@ describe('Issue #252 (Behavioral SSR): default layout rendered with a project sl
       backTo: '/acme',
       navLinkClass: 'nav-link',
       // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
-      navGroupOpen: { workspace: true, admin: true },
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true },
       onNavGroupToggle: () => undefined,
       groupSummaryClass: '',
       activeClass: 'active',
@@ -146,7 +153,7 @@ describe('Issue #252 (Behavioral SSR): default layout rendered with a project sl
       backTo: '/',
       navLinkClass: 'nav-link',
       // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
-      navGroupOpen: { workspace: true, admin: true },
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true },
       onNavGroupToggle: () => undefined,
       groupSummaryClass: '',
       activeClass: 'active',
@@ -155,5 +162,39 @@ describe('Issue #252 (Behavioral SSR): default layout rendered with a project sl
     expect(html).toContain('href="/agents"')
     expect(html).not.toContain('href="/acme/agents"')
     expect(html).not.toContain('data-testid="nav-project"') // the project block did not render
+  })
+})
+
+describe('the project mocks link in the sidebar', () => {
+  const renderMocks = (activeParent: string | undefined) => renderToString(render({
+    t: (key: string) => key,
+    auth: { user: VueFull.ref({ email: 'test@example.com' }), logout: () => {} },
+    route: { path: '/acme/mocks', params: { project: 'acme' } },
+    sidebarOpen: VueFull.ref(true),
+    projectSlug: 'acme',
+    breadcrumbItems: [],
+    backTo: '/acme',
+    navLinkClass: 'nav-link',
+    activeParent,
+    navGroupOpen: { workspace: true, admin: true, tools: true },
+    onNavGroupToggle: () => undefined,
+    groupSummaryClass: '',
+    activeClass: 'is-current',
+  }))
+  const toolsGroup = (html: string) => html.slice(html.indexOf('data-testid="nav-group-tools"'), html.indexOf('data-testid="nav-group-knowledge"'))
+  const mocksLink = (html: string) => html.match(/<a href="\/acme\/mocks"[^>]*>/)?.[0] ?? ''
+
+  test('is in the Tools group, after Agents, and marked while a mocks page is open', async () => {
+    const tools = toolsGroup(await renderMocks('mocks'))
+
+    expect(tools).toMatch(/nav\.mocks\s*<\/a>/)
+    expect(tools.indexOf('href="/acme/mocks"')).toBeGreaterThan(tools.indexOf('href="/acme/agents"'))
+    expect(mocksLink(tools)).toContain('class="nav-link is-current"')
+  })
+
+  test('is not marked elsewhere', async () => {
+    const link = mocksLink(toolsGroup(await renderMocks(undefined)))
+
+    expect(link).toContain('class="nav-link"')
   })
 })

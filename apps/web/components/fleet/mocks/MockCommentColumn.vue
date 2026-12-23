@@ -15,6 +15,7 @@ const props = defineProps<{
   version: number | null
   canComment: boolean
   userId: string | null
+  canModerate: boolean
 }>()
 
 const emit = defineEmits<{ version: [version: number] }>()
@@ -75,6 +76,7 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       :hot-id="hotId"
       :can-comment="props.canComment"
       :user-id="props.userId"
+      :can-moderate="props.canModerate"
       :reply-drafts="replyDrafts"
       :edit-drafts="editDrafts"
       :pending-ids="pendingIds"

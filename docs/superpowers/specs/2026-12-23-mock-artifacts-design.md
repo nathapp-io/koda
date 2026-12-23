@@ -66,6 +66,25 @@ Changed while building feature 2; all are Claude's calls. Sections 5.1, 5.2 and 
   identity, so without it the assistant's reply would be shown as the person's and would return the comment to
   unsent.
 
+### Build amendments (mock-approval-manage, 2026-12-24)
+
+Decided while planning and building feature 3; all are Claude's calls.
+
+- **Only approval is gated.** A policy on `mock.approve` holds an agent's approval for a person to confirm (a person's own approval takes effect at once); `mock.manage` takes no policy, because rename, archive and restore are reversible and delete is confirmed in the web. Both keys have an own-row form.
+- **Seeded roles.** Every seeded role that may publish its own threads gets `mock.approve.own` and `mock.manage.own`; roles with `*` have both; the seeded Agent role gets neither.
+- **No agent tool and no CLI command.** An agent that holds the key approves over the HTTP route; `koda_list_mocks` shows the approved version.
+- **Approval survives archive.** It cannot be changed until the mock is restored.
+- **An approved mock can be deleted.** The refusal for the approved mock of an unmerged feature arrives with feature 5.
+- **Rename changes the title only.** The slug stays.
+- **Delete removes rows first, then bytes.** The rows go in one audited transaction; the stored documents are removed afterwards, best-effort, with each failure logged.
+- **Restore counts against the limit of 200 active mocks per thread.**
+- **The project list is paged at 50**, newest change first, without versions.
+- **`mock.manage` also deletes another author's comment**, softly, as the author's own delete does.
+- **A withdrawal is tied to the version the person confirmed** (`?version=`, else 409 `mocks.approvalChanged`).
+- **A request that could not run is refused before it is held** for approval.
+- **A manager's delete of a comment is audited under `mock.manage`.**
+- **Management lives in the viewer.** Rename, archive, restore and delete (5.7) are in the viewer's Manage menu; the project Mocks page lists only.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals

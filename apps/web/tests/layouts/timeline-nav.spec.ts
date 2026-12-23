@@ -129,7 +129,7 @@ describe('Timeline AC9 (Behavioral SSR): default layout rendered with project sl
       backTo: '/acme',
       navLinkClass: 'nav-link',
       // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
-      navGroupOpen: { workspace: true, admin: true },
+      activeParent: undefined, navGroupOpen: { workspace: true, admin: true },
       onNavGroupToggle: () => undefined,
       groupSummaryClass: '',
       activeClass: 'active',
@@ -156,6 +156,7 @@ describe('Timeline AC9 (Behavioral SSR): default layout rendered with project sl
         LayoutDashboard: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Kanban: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Bot: { render() { return VueFull.h('span', { class: 'icon' }) } },
+        LayoutTemplate: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Tag: { render() { return VueFull.h('span', { class: 'icon' }) } },
         BookOpen: { render() { return VueFull.h('span', { class: 'icon' }) } },
         Clock: { render() { return VueFull.h('span', { class: 'icon' }) } },

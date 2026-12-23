@@ -61,7 +61,7 @@ describe('reactive document titles', () => {
   })
   it('AC-7 loaded ticket title includes its reference and title', () => {
     recorded.length = 0
-    const mounted = mountTicket({ ref: 'WEB-7', title: 'Fix login' })
+    const mounted = mountTicket({ id: 't7', ref: 'WEB-7', title: 'Fix login' })
     expect(title()).toBe('WEB-7 Fix login · Koda')
     mounted.unmount()
   })

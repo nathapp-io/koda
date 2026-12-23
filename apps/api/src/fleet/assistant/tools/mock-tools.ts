@@ -75,7 +75,10 @@ export class MockTools implements OnModuleInit {
         // The service answers the most recently updated mock first, so those are the ones kept.
         // Each line is masked alone: a title such as `TOKEN="` must not mask the lines after it. So the joined text is
         // fenced here rather than through `ctx.data`, which would mask it again as a whole.
-        const lines = mocks.map((mock) => maskSecrets(`${mock.id} ${mock.title} v${mock.latestVersion}`));
+        const lines = mocks.map((mock) => {
+          const approved = mock.approvedVersion ? ` approved v${mock.approvedVersion}` : '';
+          return maskSecrets(`${mock.id} ${mock.title} v${mock.latestVersion}${approved}`);
+        });
         const token = randomBytes(8).toString('hex');
         return fitList(lines, (text) => fenceData(text, token));
       },

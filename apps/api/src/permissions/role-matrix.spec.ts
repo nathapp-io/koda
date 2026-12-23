@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(275);
+      expect(Object.keys(row.cells)).toHaveLength(277);
     }
   });
 
@@ -370,6 +370,21 @@ describe('the seeded-role allow/deny matrix', () => {
     }
     expect(matrix.member['mock.comment']).toEqual(['no-project', 'not-granted']);
     expect(matrix.agent['mock.comment']).toEqual(['no-project', 'not-granted']);
+  });
+
+  it('mock-approval-manage: only admins and developers approve and manage mocks', () => {
+    for (const key of ['mock.approve', 'mock.manage']) {
+      for (const role of ['owner', 'admin']) {
+        expect([role, key, matrix[role][key]]).toEqual([role, key, ['granted', 'granted']]);
+      }
+      // Ownable keys are scope-agnostic, so a project binding reads `not-granted` outside its project.
+      expect([key, matrix['project-admin'][key]]).toEqual([key, ['not-granted', 'granted']]);
+      // `developer` holds the own-row form only: with no row of its own to compare, it is not the owner.
+      expect([key, matrix.developer[key]]).toEqual([key, ['not-granted', 'not-owner']]);
+      for (const role of ['reviewer', 'verifier', 'triager', 'approver', 'viewer', 'member', 'agent']) {
+        expect([role, key, matrix[role][key]]).toEqual([role, key, ['not-granted', 'not-granted']]);
+      }
+    }
   });
 
   it('AC-4: the runner and system keys are non-role-key in every row', () => {

@@ -113,3 +113,41 @@ describe('spec panel Mocks tab', () => {
     app.unmount()
   })
 })
+
+describe('approved chip', () => {
+  const approved = () => mockDto({ approvedVersion: 1 })
+
+  const mountCard = (mock: MockDto): Mounted => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadMockCard.vue'), {
+    props: { slug: 'web', mock, version: mockVersion(2) },
+    components: uiStubs,
+    globals: { useI18n: enI18n },
+  })
+
+  test('is on the card, and part of its description', () => {
+    const app = mountCard(approved())
+    const card = one(app, '[data-testid="thread-mock-card"]')
+    const chip = one(app, '[data-testid="mock-approved-chip"]')
+    expect(textOf(chip)).toBe('Approved v1')
+    expect(String(card.props['aria-describedby']).split(' ')).toContain(chip.props.id)
+    app.unmount()
+  })
+
+  test('is not on the card of a mock with no approval', () => {
+    const app = mountCard(mockDto())
+    expect(app.one('[data-testid="mock-approved-chip"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('is on the list row of an approved mock only', () => {
+    const app = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadMocksList.vue'), {
+      props: { slug: 'web', mocks: [approved(), mockDto({ id: 'mk2' })] },
+      components: uiStubs,
+      globals: { useI18n: enI18n },
+      alias: { '~/lib/local-dates': { useLocalDates: () => ({ dateTime: (value: string) => value }) } },
+    })
+    const [first, second] = app.find('[data-testid="thread-mock-row"]').map(row => textOf(row))
+    expect(first).toContain('Approved v1')
+    expect(second).not.toContain('Approved')
+    app.unmount()
+  })
+})

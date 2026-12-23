@@ -3,7 +3,7 @@ import { projectNavGroup, projectNavParent } from '../../lib/nav-groups'
 
 describe('project navigation', () => {
   test.each([
-    ['labels', 'tools'], ['agents', 'tools'], ['approvals', 'tools'], ['approval-policies', 'tools'],
+    ['labels', 'tools'], ['agents', 'tools'], ['mocks', 'tools'], ['mocks/m1', 'tools'], ['approvals', 'tools'], ['approval-policies', 'tools'],
     ['kb', 'knowledge'], ['timeline', 'knowledge'], ['memory', 'knowledge'], ['code-intel', 'knowledge'],
     ['flows/123', 'fleet'], ['fleet/overview', 'fleet'], ['fleet/analytics', 'fleet'],
     ['fleet/budgets', 'fleet'], ['fleet/schedules/123', 'fleet'],
@@ -19,7 +19,7 @@ describe('project navigation', () => {
 
   test.each([
     ['tickets/APP-3', 'board'], ['threads/abc', 'threads'], ['flows/abc', 'flows'],
-    ['fleet/jobs/abc/logs', 'runs'], ['fleet/repos/id/config', 'repos'], ['fleet/schedules/id', 'schedules'],
+    ['mocks/m1', 'mocks'], ['mocks', 'mocks'], ['fleet/jobs/abc/logs', 'runs'], ['fleet/repos/id/config', 'repos'], ['fleet/schedules/id', 'schedules'],
   ])('highlights the parent of %s', (path, expected) => {
     expect(projectNavParent('/web/' + path)).toBe(expected)
   })
