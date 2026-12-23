@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { THREAD_MOCK_LIMITS, isThreadMockPath, isThreadMockSlug, parseThreadMockSet, threadMockPath } from './index';
+import { THREAD_MOCK_LIMITS, isThreadMockPath, isThreadMockSlug, parseThreadMockSet, threadMockPath } from '@nathapp/fleet-protocol';
 
 const SHA = 'a'.repeat(64);
 const ref = (over: Record<string, unknown> = {}) => ({ id: 'mock_1', slug: 'inbox-row', version: 1, sha256: SHA, bytes: 10, ...over });
@@ -62,19 +62,19 @@ describe('thread mock paths', () => {
 
 describe('parseThreadMockSet', () => {
   test('reads a good set', () => {
-    expect(parseThreadMockSet(set())).toEqual(set());
+    expect<unknown>(parseThreadMockSet(set())).toEqual(set());
   });
 
   test('reads an empty set and one at every limit', () => {
-    expect(parseThreadMockSet(set([]))).toEqual(set([]));
+    expect<unknown>(parseThreadMockSet(set([]))).toEqual(set([]));
     expect(parseThreadMockSet(set(refs(200)))?.mocks).toHaveLength(200);
     const edge = ref({ id: 'A_-9'.repeat(16), version: 2_147_483_647, bytes: 524_288 });
-    expect(parseThreadMockSet(set([edge]))).toEqual(set([edge]));
+    expect<unknown>(parseThreadMockSet(set([edge]))).toEqual(set([edge]));
   });
 
   test('drops unknown keys without touching the input', () => {
     const input = { ...set([ref({ extra: 1 })]), extra: 2 };
-    expect(parseThreadMockSet(input)).toStrictEqual(set());
+    expect<unknown>(parseThreadMockSet(input)).toStrictEqual(set());
     expect(input.mocks[0]).toHaveProperty('extra', 1);
   });
 
