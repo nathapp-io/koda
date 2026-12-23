@@ -63,9 +63,11 @@ class FakeComments implements MockCommentRepository {
     return this.open(mockId).filter((row) => row.sentAt === null).slice(0, limit).map((row) => this.withReplies(row));
   }
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
+    const marked = this.rows.filter((row) => commentIds.includes(row.id) && row.sentAt === null).length;
     this.rows = this.rows.map((row) =>
       commentIds.includes(row.id) && row.sentAt === null ? { ...row, sentAt, sentMessageId } as MockCommentRecord : row,
     );
+    return marked;
   }
   async findProtectedVersions(mockId: string) {
     return [...new Set(this.open(mockId).map((row) => row.version))];
@@ -287,8 +289,8 @@ describe('MockCommentsService', () => {
     const gone = await add('gone');
     await svc.remove(KL, 'project-1', gone.id);
     const at = new Date(Date.UTC(2026, 1, 1));
-    await svc.markSent([sent.id], 'message-1', at);
-    await svc.markSent([sent.id], 'message-2', new Date());
+    expect(await svc.markSent([sent.id], 'message-1', at)).toBe(1);
+    expect(await svc.markSent([sent.id], 'message-2', new Date())).toBe(0);
 
     expect(await svc.counts('project-1', ['mock-1', 'mock-2'])).toEqual(new Map([
       ['mock-1', { open: 2, unsent: 1 }],

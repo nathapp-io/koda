@@ -74,11 +74,12 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return rows.map(toThread);
   }
 
-  async markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<void> {
-    await this.db.mockComment.updateMany({
+  async markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number> {
+    const { count } = await this.db.mockComment.updateMany({
       where: { id: { in: [...commentIds] }, sentAt: null },
       data: { sentAt: at, sentMessageId: messageId },
     });
+    return count;
   }
 
   async findProtectedVersions(mockId: string): Promise<number[]> {

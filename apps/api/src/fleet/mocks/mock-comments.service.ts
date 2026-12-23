@@ -181,9 +181,12 @@ export class MockCommentsService {
     return (await this.comments.listOpenUnsent(mockId, limit)).map(toThreadView);
   }
 
-  /** For the sender, which has already checked the comments against its project. */
-  async markSent(commentIds: string[], messageId: string, at: Date): Promise<void> {
-    await this.comments.markSent(commentIds, messageId, at);
+  /**
+   * For the sender, which has already checked the comments against its project. Answers how many it marked:
+   * one marked before is left as it is and not counted.
+   */
+  async markSent(commentIds: string[], messageId: string, at: Date): Promise<number> {
+    return this.comments.markSent(commentIds, messageId, at);
   }
 
   private async asReply(mockId: string, parentId: string): Promise<Placement> {

@@ -278,6 +278,7 @@ describeIntegration('mock comment routes (PG)', () => {
     let previousThreadsEnabled: boolean;
     let senderAgent: { id: string; apiKey: string };
     let ownToken: string;
+    let ownId: string;
     let sendOnlyToken: string;
 
     const config = () => app.get<IFleetConfig>(FLEET_CFG, { strict: false });
@@ -294,7 +295,7 @@ describeIntegration('mock comment routes (PG)', () => {
       await prisma.role.create({ data: { key: 'mock-send-only', name: 'Send only', scope: 'PROJECT', permissions: [...reading, 'thread.message.send'] } });
       await prisma.role.create({ data: { key: 'mock-sender', name: 'Mock sender', scope: 'PROJECT', permissions: [...reading, 'mock.comment', 'thread.message.send'] } });
       resetThrottle(app);
-      ownToken = (await member('own@koda.test', 'Own', 'mock-own-sender')).token;
+      ({ id: ownId, token: ownToken } = await member('own@koda.test', 'Own', 'mock-own-sender'));
       sendOnlyToken = (await member('send@koda.test', 'Send', 'mock-send-only')).token;
       senderAgent = await seedFleetHttpAgent(server, world.tokens.root);
       await grantRole(prisma, { type: 'AGENT', id: senderAgent.id }, 'mock-sender', world.projectId);
@@ -337,6 +338,42 @@ describeIntegration('mock comment routes (PG)', () => {
       expect(again.messageId).toBe(first.messageId);
       expect(await messages()).toHaveLength(1);
       expect((await rows())[0].sentMessageId).toBe(first.messageId);
+    });
+
+    it('sends again when the earlier message was discarded, and marks with the new message id', async () => {
+      await add();
+      const first = data<{ messageId: string }>(await send().expect(200));
+      await prisma.chatMessage.update({ where: { id: first.messageId }, data: { status: 'discarded' } });
+      await prisma.mockComment.updateMany({ where: { mockId }, data: { sentAt: null, sentMessageId: null } });
+
+      const again = data<{ sent: number; messageId: string }>(await send().expect(200));
+
+      expect(again).toMatchObject({ sent: 1 });
+      expect(again.messageId).not.toBe(first.messageId);
+      expect((await messages()).map((message) => message.id)).toEqual([first.messageId, again.messageId]);
+      expect((await rows())[0].sentMessageId).toBe(again.messageId);
+    });
+
+    it('answers 404 for a mock of another project', async () => {
+      await add();
+
+      const res = await request(server).post(`${comments(mockId, 'ops')}/send`).set(as(world.tokens.root)).send({}).expect(404);
+
+      expect(res.body.message).toContain('Mock not found');
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
+    });
+
+    it('lets an own-row sender send in a thread they created', async () => {
+      await prisma.chatThread.update({ where: { id: threadId }, data: { createdById: ownId } });
+      await add({ body: 'Mine to send' }, ownToken);
+
+      const result = data<{ sent: number; messageId: string }>(await send(ownToken).expect(200));
+
+      const [message] = await messages();
+      expect(result).toEqual({ sent: 1, messageId: message.id });
+      expect(message).toMatchObject({ authorUserId: ownId });
+      expect((await rows())[0].sentMessageId).toBe(message.id);
     });
 
     it('produces one message for two concurrent sends', async () => {

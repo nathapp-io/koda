@@ -18368,7 +18368,7 @@
             "description": "mocks.notFound, or mocks.commentNotFound"
           },
           "409": {
-            "description": "mocks.nothingToSend, mocks.archived, threads.archived, or any other refusal of the thread's message route"
+            "description": "mocks.nothingToSend, mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route"
           }
         },
         "security": [

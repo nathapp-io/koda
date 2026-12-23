@@ -11,6 +11,8 @@ import { MockCommentsService, type CommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
 
+/** Messages tried for one call, each but the first replacing one that a person discarded. */
+const SEND_ATTEMPTS = 3;
 /** The name of a user or agent that no longer exists. */
 const UNKNOWN_NAME = 'Unknown';
 
@@ -19,12 +21,13 @@ type SendResult = { sent: number; messageId: string };
 
 /**
  * Hands a mock's open comments to the thread's agent: one message, sent as the caller through the same gate and
- * command as their own message. Comments are marked sent only once that message is accepted.
+ * command as their own message. Comments are marked sent only once that message is accepted, and never for a
+ * message that was discarded.
  *
  * No `Mock` row lock is held across the send: the thread send commits its own transaction and then wakes the runner
  * and places the job, which an outer transaction would run before the commit. Instead sends of one mock run one at a
- * time in this process (the API is a single instance), and `clientMessageId` is derived from the comment ids, so a
- * repeat of the same set is one message however it arrives.
+ * time in this process (the API is a single instance), and `clientMessageId` is derived from the message text, so a
+ * repeat of the same text is one message however it arrives, and changed text is a new one.
  */
 @Injectable()
 export class MockCommentSendService {
@@ -49,14 +52,28 @@ export class MockCommentSendService {
     const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax);
     if (open.length === 0) throw new MockException(409, 'mocks.nothingToSend');
 
-    const ids = open.map((comment) => comment.id);
-    const { message } = await sendThreadMessage(this.routeGate, project, mock.threadId, {
-      text: composeSendText(mock, await this.authored(open)),
-      clientMessageId: clientMessageIdOf(ids),
-    });
-    await this.markSent(project.id, mockId, ids, message.id);
+    const text = composeSendText(mock, await this.authored(open));
+    const messageId = await this.deliver(project, mock.threadId, mockId, text);
+    const sent = await this.markSent(project.id, mockId, open.map((comment) => comment.id), messageId);
     this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
-    return { sent: ids.length, messageId: message.id };
+    return { sent, messageId };
+  }
+
+  /**
+   * The thread deduplicates on `clientMessageId` whatever became of the message, so a discarded one comes back
+   * as it is. It will never reach the agent: the text is sent again under an id that names it.
+   */
+  private async deliver(project: SendingProject, threadId: string, mockId: string, text: string): Promise<string> {
+    let discardedId: string | undefined;
+    for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
+      const { message } = await sendThreadMessage(this.routeGate, project, threadId, {
+        text,
+        clientMessageId: clientMessageIdOf(mockId, text, discardedId),
+      });
+      if (message.status !== 'discarded') return message.id;
+      discardedId = message.id;
+    }
+    throw new MockException(409, 'mocks.sendDiscarded');
   }
 
   private async authored(comments: readonly CommentView[]) {
@@ -67,19 +84,20 @@ export class MockCommentSendService {
   }
 
   /** Ids and a count only: a body never reaches the audit log. */
-  private markSent(projectId: string, mockId: string, ids: string[], messageId: string): Promise<void> {
+  private markSent(projectId: string, mockId: string, ids: string[], messageId: string): Promise<number> {
     return this.audit.audited(
       () => this.comments.markSent(ids, messageId, new Date()),
-      () => ({
+      (marked) => ({
         key: 'mock.comment', resourceType: 'mock', resourceId: mockId, projectId,
-        summary: `sent ${ids.length} comments on mock ${mockId} as message ${messageId}`,
+        summary: `sent ${marked} comments on mock ${mockId} as message ${messageId}`,
       }),
     );
   }
 }
 
 /** The thread accepts `[A-Za-z0-9_-]{1,64}` only. */
-function clientMessageIdOf(commentIds: readonly string[]): string {
-  const digest = createHash('sha256').update([...commentIds].sort().join(',')).digest('hex');
+function clientMessageIdOf(mockId: string, text: string, discardedId?: string): string {
+  const parts = discardedId === undefined ? [mockId, text] : [mockId, text, discardedId];
+  const digest = createHash('sha256').update(parts.join('\n')).digest('hex');
   return `mock-send-${digest.slice(0, 32)}`;
 }

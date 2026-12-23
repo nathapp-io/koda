@@ -55,8 +55,8 @@ export interface MockCommentRepository {
   findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
   /** The open comments not yet sent, oldest first. */
   listOpenUnsent(mockId: string, limit: number): Promise<MockCommentWithReplies[]>;
-  /** Marks those not marked before. */
-  markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<void>;
+  /** Marks those not marked before, and answers how many that was. */
+  markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number>;
   /** The version numbers that carry an open comment. */
   findProtectedVersions(mockId: string): Promise<number[]>;
   /** Display names of those users and agents, one read of each; an id that names neither is absent. */

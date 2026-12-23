@@ -12,5 +12,6 @@
   "commentTooMany": { "409": "该原型的评论过多" },
   "commentVersion": { "400": "该原型没有这个版本" },
   "nothingToSend": { "409": "此原型没有可发送的未处理评论" },
+  "sendDiscarded": { "409": "之前的发送已被丢弃，请重试。" },
   "input": { "-2": "原型请求无效：{reason}", "400": "原型请求无效：{reason}" }
 }

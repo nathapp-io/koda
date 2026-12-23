@@ -72,7 +72,7 @@ export class MockCommentsController {
   @ApiOperation({ summary: "Send a mock's open unsent comments to its thread as one message (mock.comment and thread.message.send)" })
   @ApiResponse({ status: 200, type: SendMockCommentsResultDto })
   @ApiResponse({ status: 403, description: 'Project membership, mock.comment or thread.message.send is missing, or the caller may not send into this thread' })
-  @ApiResponse({ status: 409, description: "mocks.nothingToSend, mocks.archived, threads.archived, or any other refusal of the thread's message route" })
+  @ApiResponse({ status: 409, description: "mocks.nothingToSend, mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route" })
   @ApprovalGated()
   async send(@Param('mockId') mockId: string, @CurrentProject() ctx: ProjectContext) {
     return JsonResponse.Ok(await this.sender.send(ctx.project, mockId));
