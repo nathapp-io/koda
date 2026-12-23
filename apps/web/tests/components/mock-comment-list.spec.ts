@@ -177,11 +177,19 @@ describe('MockCommentList', () => {
 
   test('a deleted comment with replies says "deleted" and offers no writes of its own', () => {
     const reply = comment('r1', { parentId: 'c1', anchor: null })
-    const mounted = mountList({ comments: [comment('c1', { deleted: true, body: '', anchor: null, replies: [reply] })] })
+    const mounted = mountList({ comments: [comment('c1', { deleted: true, body: '', anchor: null, replies: [reply] })], tab: 'resolved' })
     expect(mounted.textOf(bodyOf(mounted, 'c1'))).toBe('deleted')
     expect(has(mounted, 'c1', 'mock-comment-resolve')).toBe(false)
     expect(has(mounted, 'c1', 'mock-comment-reply')).toBe(false)
     expect(mounted.textOf(mounted.find('[data-testid="mock-comment-body"]', item(mounted, 'c1'))[1] as FakeNode)).toBe('body of r1')
+  })
+
+  test('lists a deleted comment under Resolved, never under Open', () => {
+    const gone = comment('c2', { deleted: true, body: '', replies: [comment('r1', { parentId: 'c2' })] })
+    const comments = [comment('c1'), gone]
+    expect(ids(mountList({ comments }))).toEqual(['c1'])
+    app?.unmount()
+    expect(ids(mountList({ comments, tab: 'resolved' }))).toEqual(['c2'])
   })
 
   test('only the author sees Edit and Delete; anyone who may comment sees Resolve', () => {

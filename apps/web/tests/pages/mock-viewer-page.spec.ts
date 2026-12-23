@@ -469,6 +469,17 @@ describe('mock viewer page: comments', () => {
     expect(column()).toContain('max-sm:hidden')
   })
 
+  test('counts a deleted comment with replies under Resolved, so Open matches the API and can be cleared', async () => {
+    const gone = openComment('gone', { deleted: true, body: '', replies: [openComment('r1', { parentId: 'gone' })] })
+    const { app } = await mountPage({ comments: [openComment('c1'), gone, openComment('done', { resolvedAt: 'x' })] })
+    expect(app.textOf(byTestId(app, 'mock-tab-open'))).toBe('Open (1)')
+    expect(app.textOf(byTestId(app, 'mock-tab-resolved'))).toBe('Resolved (2)')
+    expect(app.textOf(byTestId(app, 'mock-comments-toggle'))).toBe('Comments (1)')
+    expect(maybe(app, 'mock-comment-gone')).toBeUndefined()
+    await click(byTestId(app, 'mock-tab-resolved'))
+    expect(app.textOf(byTestId(app, 'mock-comment-gone'))).toContain('deleted')
+  })
+
   test('deletes after a confirmation and edits in place', async () => {
     const { app, patch, remove } = await mountPage({ comments: [openComment('c1')] })
     await click(byTestId(app, 'mock-comment-edit'))

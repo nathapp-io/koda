@@ -6,7 +6,7 @@
  */
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
 import type { MockComments, WriteResult } from '~/composables/useMockComments'
-import { unsentOf } from '~/lib/mock-comment-view'
+import { isOpen, unsentOf } from '~/lib/mock-comment-view'
 import type { MockAnchor } from '~/lib/mock-comment-types'
 import { pinsFor } from '~/lib/mock-frame-protocol'
 
@@ -59,7 +59,7 @@ export function useMockReview(
   const notice = ref<string | null>(null)
 
   const pinned = computed(() => pinsFor(store.comments.value, hotId.value))
-  const openCount = computed(() => store.comments.value.filter(entry => entry.resolvedAt === null).length)
+  const openCount = computed(() => store.comments.value.filter(isOpen).length)
   const unsent = computed(() => unsentOf(store.comments.value))
   const pendingUnsent = computed(() => unsent.value.filter(entry => entry.pendingSend))
   const waiting = computed(() => pendingUnsent.value.length > 0)

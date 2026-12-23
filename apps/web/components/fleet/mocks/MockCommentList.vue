@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import MockCommentItem from '~/components/fleet/mocks/MockCommentItem.vue'
-import { anchorLabel, COMMENT_BODY_MAX } from '~/lib/mock-comment-view'
+import { anchorLabel, COMMENT_BODY_MAX, isOpen } from '~/lib/mock-comment-view'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 import type { CommentTab } from '~/composables/useMockReview'
 
@@ -50,7 +50,7 @@ const groupOf = (comment: MockCommentDto): Group => {
 }
 
 const entries = computed<Entry[]>(() => {
-  const shown = props.comments.filter(comment => (comment.resolvedAt !== null) === (props.tab === 'resolved'))
+  const shown = props.comments.filter(comment => isOpen(comment) === (props.tab === 'open'))
   const grouped = shown.map((comment): Entry => ({ key: comment.id, comment, group: groupOf(comment), heading: null }))
   const inGroup = (group: Group): Entry[] => grouped.filter(entry => entry.group === group)
   const under = (group: Group, heading: (n: number) => string): Entry[] => {

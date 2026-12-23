@@ -3,10 +3,18 @@ import type { MockAnchor, MockCommentDto } from './mock-comment-types'
 
 export const COMMENT_BODY_MAX = 4000
 
+/**
+ * A top-level comment that still waits for an answer, as the API's `openComments` counts it. A deleted one (kept for
+ * its replies) does not: nobody can resolve it, so it is listed with the resolved ones.
+ */
+export function isOpen(comment: MockCommentDto): boolean {
+  return !comment.deleted && comment.resolvedAt === null
+}
+
 /** The open top-level comments the next send carries. */
 export function unsentOf(comments: MockCommentDto[]): MockCommentDto[] {
   return comments.filter(entry =>
-    entry.parentId === null && !entry.deleted && entry.resolvedAt === null && entry.sentAt === null)
+    entry.parentId === null && isOpen(entry) && entry.sentAt === null)
 }
 
 // The API's `oneLine` and `quotable` (`mock-comment-rules.ts`), with the typographic quotes a reader also takes as closing one.
