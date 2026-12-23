@@ -85,6 +85,33 @@ Decided while planning and building feature 3; all are Claude's calls.
 - **A manager's delete of a comment is audited under `mock.manage`.**
 - **Management lives in the viewer.** Rename, archive, restore and delete (5.7) are in the viewer's Manage menu; the project Mocks page lists only.
 
+### Build amendments (mock-publish, 2026-12-24)
+
+Decided while planning and building the first half of feature 5; all are Claude's calls unless marked otherwise.
+
+- **Feature 5 is two plans.** `mock-publish` (6.1, this block) and then `mock-flow-checks` (6.1a, 6.2, 6.3 and target repositories).
+- **The worktree records a digest, not a list.** The digest is over `<slug>\t<sha256>` lines sorted by slug, so re-approving identical bytes is not a change.
+- **The set** is every ACTIVE mock of the thread with an approved, unexpired version, for every worktree of the thread; target repositories come with `mock-flow-checks`.
+- **The runner fetches each file by id** over a lease-fenced route (`runner.mock.read`), checks its hash before writing anything, and never parses the mock.
+- **The `published` line echoes the digest of the set the runner was sent,** with a skip reason beside it when that set was not committed; the API records only a digest it sent for that worktree, job and lease.
+- **Skip `unsupported`:** the runner cannot write mocks, so no set was sent (recorded by the API).
+- **Skip `fetch_failed`:** a file of the set could not be read from the API.
+- **Skip `checksum_mismatch`:** a file did not have the recorded length and hash.
+- **Skip `unsafe_path`:** the mocks directory or a target in it is not a real directory or file inside the worktree.
+- **Skip `not_committed`:** the publish's commit does not hold every file of the set, as when the repository ignores `.nax/`.
+- **Skip `too_many_paths`:** the changed paths with the mocks would not fit the `published` line.
+- **Skip `write_failed`:** a filesystem error while writing the files.
+- **When mocks cannot be written the publish still succeeds without them;** the mocks directory is then left out of the commit in every mode.
+- **With no set sent, publish behaves exactly as before the feature.**
+- **A skip never withholds Start** (ruling M-4): the bar shows a line, and for `unsupported`, `fetch_failed`, `checksum_mismatch` and `too_many_paths` a secondary "Publish again".
+- **A mock-only change is publishable,** also in a read-mode thread.
+- **The committed check is presence in the commit,** not a byte comparison.
+- **Compatibility:** the capability flag is `threadMocks` and the protocol version is unchanged; an older runner publishes without mocks.
+- **The implementer can read the files** (the "Builder: confirm" question of 6.1, answered by reading nax 0.96.18, not by a run). A `.naxignore` entry for `.nax/` narrows nax's own scans, changed-file lists and review diffs (`utils/path-filters.ts`); it is not consulted by the file read tool, which refuses nax's config files and credentials but no other path under `.nax/` (`agents/nax-owned-writes.ts`, nax-agent `tools/read.ts`). An ACP backend reads with its own tools, which were not checked.
+- **Open: the PR reviewer is not given the files.** `nax bot review` builds its changed-file list and diff with `.nax/` always excluded, whatever `.naxignore` says (`utils/nax-owned-paths.ts`, `workflow/git.ts`). The files are in the checkout and could be read by path, but nothing names the path to the reviewer.
+- **Open: the REVIEW step takes no text input.** It runs `nax bot review <pr>`, so it cannot be told the mock paths without a change in nax.
+- **Open: deleting the approved mock of a published, unmerged feature is not refused yet** (5.7).
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals
@@ -441,21 +468,22 @@ their turn in the thread queue like any other message).
 
 ### 6.1 The approved mock is committed beside the spec
 
-When a worktree is published, the PUBLISH job also writes, for each ACTIVE mock of the thread that has an
-approved version, the approved HTML to `.nax/features/<feature>/mocks/<slug>.html`, and removes files in that
+When a worktree is published, the publish (a PUBLISH job or the live session) also writes, for each ACTIVE mock
+of the thread that has an approved version, the approved HTML to `.nax/features/<feature>/mocks/<slug>.html`, and removes files in that
 directory whose mock is no longer approved, archived or deleted. They are committed with the spec.
 
 - The job payload names the mocks (id, slug, version, sha256); the runner fetches each by id over a
   runner-authenticated, lease-fenced route, as it fetches thread images. No HTML rides in the command row.
 - The file is the mock as stored, without the policy and helper the web page adds for display.
-- `ThreadWorktree` records the mock versions it last published, so the approval bar can tell "published" from
+- `ThreadWorktree` records a digest of the mock set it last published (see Build amendments), so the approval bar can tell "published" from
   "an approved mock changed since": approving a newer version makes the worktree unpublished again, exactly as
   a newer spec draft does.
 - Which worktrees get a mock is decided at each publish, from the thread as it is then, so a mock approved
   before any worktree exists, or before a later worktree was opened, is still written when that worktree
-  publishes. Opening a worktree writes nothing. A worktree's record of published mock versions starts empty.
+  publishes. Opening a worktree writes nothing. A worktree's record of the published mock set starts empty.
 - A thread with one worktree: every approved mock goes into it.
-- A PROJECT thread with several worktrees: a mock goes into the worktrees it targets. `Mock.targetRepoIds`
+- A PROJECT thread with several worktrees (from `mock-flow-checks`; until then every worktree gets every mock):
+  a mock goes into the worktrees it targets. `Mock.targetRepoIds`
   (a list, empty by default) stores the choice, editable in the approve dialog and from the viewer menu.
   While the list is empty the default applies: the worktrees whose spec says `UI impact: changes`, or every
   worktree when none says so. This keeps a web-screen mock off an unrelated backend repository's branch
@@ -467,10 +495,12 @@ The thread instructions tell the agent, when it writes the spec and approved moc
 path in each story it covers ("matches `.nax/features/<feature>/mocks/inbox-row.html`"). From there the
 implementer and the PR reviewer read the file like any other file of the repository: no nax change, no new
 prompt plumbing. The fleet REVIEW job's input states the mock paths of the feature as a fact.
+(Not true for the PR reviewer, and the REVIEW input is not built: see the open points under Build amendments.)
 
 Builder: confirm that a nax implementer session and the review job can read
 `.nax/features/<feature>/mocks/*.html` (ignore files, context engine exclusions, the reviewer's file scope).
 If either cannot, that is a finding to bring back, not something to work around quietly.
+(Answered under Build amendments: the implementer can; the review job is a finding.)
 
 ### 6.1a The mock's sample data is one marked block (ruling M-9, 2026-12-23)
 
