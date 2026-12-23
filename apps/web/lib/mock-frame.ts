@@ -29,6 +29,9 @@ const PUBLISHED_LINE = /mock (\S+) v(\d+): [a-z0-9-]+ \(\d+ bytes\)/
  * and the rewritten source could name things that do not exist in the frame. It must never contain `</script` or an
  * HTML comment opener.
  *
+ * A disabled button gets no click event, so it cannot be picked; a `data-mock-id` on a wrapper is the way to comment
+ * on one.
+ *
  * In a `srcdoc` document a link's URL resolves against the embedding page, so a click on any link would navigate the
  * frame away from the mock: every one is cancelled, and an in-page one scrolls to its target.
  */
@@ -45,6 +48,8 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var post = method(parentWindow, 'postMessage')
   var listen = method(win, 'addEventListener')
   var frameRequest = method(win, 'requestAnimationFrame')
+  var startTimer = method(win, 'setTimeout')
+  var stopTimer = method(win, 'clearTimeout')
   var frameWidthOf = getter(win, 'innerWidth')
 
   var round = Math.round
@@ -75,6 +80,7 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var setText = uncurry(describe(Node.prototype, 'textContent').set)
   var append = method(Node.prototype, 'appendChild')
   var connected = getter(Node.prototype, 'isConnected')
+  var contains = method(Node.prototype, 'contains')
   var nameOf = getter(Element.prototype, 'localName')
   var namespaceOf = getter(Element.prototype, 'namespaceURI')
   var previousOf = getter(Element.prototype, 'previousElementSibling')
@@ -115,6 +121,7 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var TEXT_MAX = 80
   var SELECTOR_MAX = 500
   var STEPS_MAX = 30
+  var REPORT_GAP = 250
   var SELECTOR = /^body(?: > [A-Za-z][A-Za-z0-9-]{0,63}:nth-of-type\([1-9][0-9]{0,4}\)){0,30}$/
   var TAG = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
   var ELEMENT_ID = /^[A-Za-z0-9_.:-]{1,64}$/
@@ -139,6 +146,8 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var sizes = null
   var scheduled = false
   var stale = false
+  var reported = ''
+  var cooling = 0
 
   function push(list, value) {
     define(list, list.length, { __proto__: null, value: value, writable: true, enumerable: true, configurable: true })
@@ -315,21 +324,34 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   on(win, 'mouseup', guard)
   on(win, 'touchend', guard)
 
-  /* The element of each pin: by data-mock-id first, by comparing values, then by the already validated selector. */
+  /*
+   * The element of each pin. The fractions were measured on the element the selector names, so the pin goes there
+   * when it can be trusted: when the pin has no data-mock-id, or the element with that id holds it. An id whose
+   * element no longer holds it gets the pin at its centre. An id that is gone makes the pin missing, whatever the
+   * selector still finds. Ids are compared as values; the selector was validated.
+   */
   function resolve() {
     stale = false
     var marked = queryAll(doc, '[data-mock-id]')
     var total = listLength(marked)
     for (var index = 0; index < pins.length; index += 1) {
       var pin = pins[index]
-      var found = null
+      var element = queryOne(doc, pin.selector)
+      var centred = false
       if (pin.id !== null) {
-        for (var at = 0; at < total && !found; at += 1) {
+        var holder = null
+        for (var at = 0; at < total && !holder; at += 1) {
           var node = listItem(marked, at)
-          if (attributeOf(node, 'data-mock-id') === pin.id) found = node
+          if (attributeOf(node, 'data-mock-id') === pin.id) holder = node
         }
+        centred = !!holder && !(element && contains(holder, element))
+        if (!holder || centred) element = holder
       }
-      pin.element = found || queryOne(doc, pin.selector)
+      pin.centred = centred
+      if (element !== pin.element) {
+        pin.element = element
+        if (element && sizes) observeSize(sizes, element)
+      }
     }
   }
 
@@ -340,8 +362,8 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
       var style = PIN + (pin.hot ? HOT : COLOUR)
       var rect = pin.element && connected(pin.element) ? rectOf(pin.element) : null
       if (rect && (widthOf(rect) > 0 || heightOf(rect) > 0)) {
-        style += 'left:' + (leftOf(rect) + widthOf(rect) * pin.x) + 'px !important;top:' +
-          (topOf(rect) + heightOf(rect) * pin.y) + 'px !important;'
+        style += 'left:' + (leftOf(rect) + widthOf(rect) * (pin.centred ? 0.5 : pin.x)) + 'px !important;top:' +
+          (topOf(rect) + heightOf(rect) * (pin.centred ? 0.5 : pin.y)) + 'px !important;'
       } else {
         style += 'display:none !important;'
       }
@@ -350,6 +372,39 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
         setAttribute(pin.button, 'style', style)
       }
     }
+  }
+
+  function missingPins() {
+    var missing = []
+    for (var index = 0; index < pins.length; index += 1) {
+      if (!pins[index].element) push(missing, pins[index].n)
+    }
+    return missing
+  }
+
+  function keyOf(numbers) {
+    var key = ''
+    for (var index = 0; index < numbers.length; index += 1) key += numbers[index] + ','
+    return key
+  }
+
+  function sendPlaced(missing) {
+    reported = keyOf(missing)
+    send({ koda: 1, type: 'placed', missing: missing })
+    stopTimer(win, cooling)
+    cooling = startTimer(win, cooled, REPORT_GAP)
+  }
+
+  /* After a change: only when the missing pins differ from those last reported, and not too soon after that. */
+  function report() {
+    if (cooling) return
+    var missing = missingPins()
+    if (keyOf(missing) !== reported) sendPlaced(missing)
+  }
+
+  function cooled() {
+    cooling = 0
+    try { report() } catch (error) {}
   }
 
   var watchers = []
@@ -361,7 +416,10 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
 
   function paint() {
     scheduled = false
-    try { render() } catch (error) {}
+    try {
+      render()
+      report()
+    } catch (error) {}
   }
 
   /* Also the ResizeObserver's callback, so it must not throw either. */
@@ -387,21 +445,15 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
       append(layer, button)
     }
     append(rootOf(doc), layer)
-    stale = true
-    render()
-    var missing = []
-    for (var at = 0; at < pins.length; at += 1) {
-      if (!pins[at].element) push(missing, pins[at].n)
-    }
     if (Resizes) {
       sizes = sizes || new Resizes(schedule)
       observeSize(sizes, rootOf(doc))
       if (bodyOf(doc)) observeSize(sizes, bodyOf(doc))
-      for (var each = 0; each < pins.length; each += 1) {
-        if (pins[each].element) observeSize(sizes, pins[each].element)
-      }
     }
-    send({ koda: 1, type: 'placed', missing: missing })
+    stale = true
+    render()
+    /* Every pins message is answered at once. */
+    sendPlaced(missingPins())
   }
 
   function own(record, key) { return has(record, key) ? record[key] : undefined }
@@ -434,7 +486,7 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
       if (!isFraction(x) || !isFraction(y)) return null
       numbers[n] = true
       push(next, { n: n, id: id === undefined ? null : id, selector: selector, x: x, y: y,
-        hot: own(raw, 'hot') === true, element: null, button: null, style: '' })
+        hot: own(raw, 'hot') === true, element: null, centred: false, button: null, style: '' })
     }
     return next
   }

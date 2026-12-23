@@ -289,23 +289,116 @@ test('text keeps an emoji, drops what cannot be seen and is cut without splittin
   expect(second?.text).toBe('x'.repeat(79))
 })
 
-test('draws one marker per pin, by data-mock-id first, then by selector', async ({ page, context }) => {
+test('draws one marker per pin, on the element its fractions were measured against', async ({ page, context }) => {
   const { frame } = await open(page, context, BUTTONS)
 
   const missing = await placed(page, [
-    pinAt(1, { mockElementId: 'note', selector: SAVE, x: 0.1, y: 0.2 }),
+    pinAt(1, { mockElementId: 'card', selector: SAVE, x: 0.1, y: 0.2 }),
     pinAt(2, { selector: SAVE, x: 1, y: 1, hot: true }),
-    pinAt(3, { mockElementId: 'gone', selector: SAVE, x: 0, y: 0 }),
+    pinAt(3, { mockElementId: 'note', selector: 'body > p:nth-of-type(1)', x: 0, y: 0 }),
   ])
 
   expect(missing).toEqual([])
   await expect(page.frameLocator('iframe').getByRole('button', { name: /^\d+$/ })).toHaveCount(3)
-  await expectMarkerOn(page, frame, 1, 'p', 0.1, 0.2)
+  await expectMarkerOn(page, frame, 1, '#save', 0.1, 0.2)
   await expectMarkerOn(page, frame, 2, '#save', 1, 1)
-  await expectMarkerOn(page, frame, 3, '#save', 0, 0)
+  await expectMarkerOn(page, frame, 3, 'p', 0, 0)
   const colour = (n: number) => marker(page, n).evaluate(button => getComputedStyle(button).backgroundColor)
   expect(await colour(2)).not.toBe(await colour(1))
   expect(await colour(3)).toBe(await colour(1))
+})
+
+test('a pin whose selector no longer points inside its element sits at that element\'s centre', async ({ page, context }) => {
+  // The card of BUTTONS in a later version: the button is now wrapped, and a paragraph stands where the path led.
+  const { frame } = await open(page, context, `<body style="margin:0">
+<div data-mock-id="card" style="width:400px;height:200px"><span><button>Save</button></span></div>
+<div><button style="width:200px;height:100px">other</button></div>`)
+
+  const missing = await placed(page, [
+    pinAt(1, { mockElementId: 'card', selector: SAVE, x: 0.1, y: 0.2 }),
+    pinAt(2, { mockElementId: 'card', selector: 'body > div:nth-of-type(2) > button:nth-of-type(1)', x: 0.9, y: 0.9 }),
+    pinAt(3, { mockElementId: 'card', selector: 'body', x: 0, y: 0 }),
+  ])
+
+  expect(missing).toEqual([])
+  for (const n of [1, 2, 3]) await expectMarkerOn(page, frame, n, '[data-mock-id="card"]', 0.5, 0.5)
+})
+
+test('a pin whose id no longer exists is missing, even when its selector resolves', async ({ page, context }) => {
+  await open(page, context, BUTTONS)
+
+  expect(await placed(page, [pinAt(1, { mockElementId: 'gone', selector: SAVE })])).toEqual([1])
+  await expect(marker(page, 1)).toBeHidden()
+})
+
+const missingLists = async (page: Page) => (await ofType(page, 'placed')).map((entry) => {
+  expect(entry.parsed, JSON.stringify(entry.raw)).not.toBeNull()
+  return entry.raw.missing
+})
+
+test('reports again when the pinned elements found change', async ({ page, context }) => {
+  const { frame } = await open(page, context, `${BUTTONS}<script>
+window.addEventListener('message', (event) => {
+  if (event.data.type === 'pins') setTimeout(() => document.getElementById('save').remove(), 50)
+})</script>`)
+
+  await placed(page, [pinAt(1, { selector: SAVE }), pinAt(2, { mockElementId: 'note' })])
+  await expect.poll(() => missingLists(page)).toEqual([[], [1]])
+  await expect(marker(page, 1)).toBeHidden()
+
+  await frame.evaluate(() => { document.querySelector('p')?.removeAttribute('data-mock-id') })
+  await expect.poll(() => missingLists(page)).toEqual([[], [1], [1, 2]])
+
+  await frame.evaluate(() => {
+    document.querySelector('[data-mock-id="card"]')?.append(document.createElement('button'))
+    document.querySelector('p')?.setAttribute('data-mock-id', 'note')
+  })
+  await expect.poll(() => missingLists(page)).toEqual([[], [1], [1, 2], []])
+  await expectMarkerOn(page, frame, 1, '[data-mock-id="card"] button', 0.5, 0.5)
+})
+
+test('stays quiet while the page changes without changing which pins are found', async ({ page, context }) => {
+  const { frame } = await open(page, context, `${BUTTONS}<ul></ul><script>
+let turn = 0
+const churn = () => {
+  turn += 1
+  document.querySelector('ul').replaceChildren(document.createElement('li'))
+  document.querySelector('p').textContent = 'A note ' + turn
+  document.getElementById('save').style.width = (200 + turn % 20) + 'px'
+  requestAnimationFrame(churn)
+}
+churn()</script>`)
+
+  await placed(page, [pinAt(1, { selector: SAVE }), pinAt(2, { mockElementId: 'gone' })])
+  await page.waitForTimeout(800)
+
+  expect(await missingLists(page)).toEqual([[2]])
+  await expectMarkerOn(page, frame, 1, '#save', 0.5, 0.5)
+})
+
+test('reports a flapping element at most once in 250 ms, and ends on the truth', async ({ page, context }) => {
+  const { frame } = await open(page, context, BUTTONS)
+  await placed(page, [pinAt(1, { selector: SAVE })])
+
+  const elapsed = await frame.evaluate(() => new Promise<number>((resolve) => {
+    const button = document.getElementById('save') as HTMLElement
+    const card = button.parentElement as HTMLElement
+    const started = performance.now()
+    const flap = () => {
+      if (button.isConnected) button.remove()
+      else card.append(button)
+      if (performance.now() - started < 1_000) { setTimeout(flap, 40); return }
+      button.remove()
+      resolve(performance.now() - started)
+    }
+    flap()
+  }))
+  await expect.poll(async () => (await missingLists(page)).at(-1)).toEqual([1])
+
+  const lists = await missingLists(page)
+  expect(lists.length).toBeGreaterThan(2)
+  // The answer to `pins`, then no more than one for each 250 ms of flapping and one for where it ended.
+  expect(lists.length).toBeLessThanOrEqual(Math.floor(elapsed / 250) + 3)
 })
 
 test('a new pins message replaces the markers, and reports the ones it cannot find', async ({ page, context }) => {
@@ -440,11 +533,11 @@ for (const [target, names] of [
   [String.prototype, ['slice', 'charAt', 'charCodeAt', 'replace', 'trim']],
   [RegExp.prototype, ['exec', 'test']],
   [Function.prototype, ['call', 'apply', 'bind']],
-  [Node.prototype, ['appendChild', 'removeChild']],
+  [Node.prototype, ['appendChild', 'removeChild', 'contains']],
   [Event.prototype, ['preventDefault', 'stopPropagation', 'stopImmediatePropagation']],
   [Math, ['round', 'min', 'max']],
   [Object, ['getPrototypeOf', 'defineProperty']],
-  [window, ['postMessage', 'requestAnimationFrame']],
+  [window, ['postMessage', 'requestAnimationFrame', 'setTimeout', 'clearTimeout']],
 ]) for (const name of names) target[name] = boom
 document.querySelector = boom
 for (const [prototype, names] of [
