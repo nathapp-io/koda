@@ -139,19 +139,19 @@ describe('mock tools', () => {
   });
 
   it('list fences all the mocks of the thread once, one line each', async () => {
-    const data = vi.fn((text: string) => `<data>${text}</data>`);
-    const s = setup({ data });
+    const s = setup();
     s.service.listForThread.mockResolvedValue([
       { id: 'm1', title: 'Inbox row', latestVersion: 2 },
       { id: 'm2', title: 'Header', latestVersion: 1 },
     ] as Awaited<ReturnType<MocksService['listForThread']>>);
-    expect(await s.run('koda_list_mocks', {})).toBe('<data>m1 Inbox row v2\nm2 Header v1</data>');
-    expect(data).toHaveBeenCalledTimes(1);
+    expect(await s.run('koda_list_mocks', {})).toMatch(
+      /^<<koda-data-([0-9a-f]{16})>>\nm1 Inbox row v2\nm2 Header v1\n<<end-koda-data-\1>>$/,
+    );
     expect(s.service.listForThread).toHaveBeenCalledWith('p1', 't1');
   });
 
   it('list keeps the fence whole under the result cap and counts the mocks left out', async () => {
-    const s = setup({ data: (text: string) => safety.fenceData(safety.maskSecrets(text), 'tok') });
+    const s = setup();
     const lines = Array.from({ length: 200 }, (_, i) => `mock-${String(i).padStart(21, '0')} ${'\u4e2d'.repeat(120)} v1`);
     s.service.listForThread.mockResolvedValue(
       lines.map((line) => ({ id: line.split(' ')[0], title: '\u4e2d'.repeat(120), latestVersion: 1 })) as Awaited<
@@ -160,14 +160,27 @@ describe('mock tools', () => {
     );
     const result = await s.run('koda_list_mocks', {});
     expect(Buffer.byteLength(result)).toBeLessThanOrEqual(RESULT_CAP_BYTES);
-    const match = /^<<koda-data-tok>>\n([\s\S]*)\n<<end-koda-data-tok>>\n(\d+) more mocks not shown$/.exec(result);
+    const match = /^<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\1>>\n(\d+) more mocks not shown$/.exec(result);
     if (!match) throw new Error(`not a whole list: ${result.slice(-200)}`);
-    const shown = (match[1] ?? '').split('\n');
+    const shown = (match[2] ?? '').split('\n');
     expect(shown).toEqual(lines.slice(0, shown.length));
-    expect(Number(match[2])).toBe(200 - shown.length);
+    expect(Number(match[3])).toBe(200 - shown.length);
     // No further line would have fitted.
-    const oneMore = safety.fenceData(lines.slice(0, shown.length + 1).join('\n'), 'tok');
+    const oneMore = safety.fenceData(lines.slice(0, shown.length + 1).join('\n'), match[1] ?? '');
     expect(Buffer.byteLength(`${oneMore}\n${199 - shown.length} more mocks not shown`)).toBeGreaterThan(RESULT_CAP_BYTES);
+  });
+
+  it('list masks each mock on its own, so a title cannot hide the ones after it', async () => {
+    const s = setup({ data: (text: string) => safety.fenceData(safety.maskSecrets(text), 'tok') });
+    s.service.listForThread.mockResolvedValue([
+      { id: 'm1', title: 'TOKEN="', latestVersion: 1 },
+      { id: 'm2', title: 'Header', latestVersion: 2 },
+      { id: 'm3', title: 'Footer "x"', latestVersion: 3 },
+    ] as Awaited<ReturnType<MocksService['listForThread']>>);
+
+    const result = await s.run('koda_list_mocks', {});
+
+    expect(result).toContain('\nm2 Header v2\nm3 Footer "x" v3\n');
   });
 
   it('list says so when the thread has no mock', async () => {

@@ -16,9 +16,10 @@ const maxWidth = computed(() => props.width === 'fit' ? '100%' : `${props.width}
 
 <template>
   <div data-testid="mock-frame" class="mx-auto w-full" :style="{ maxWidth }">
-    <span class="inline-block rounded-t-md border border-b-0 border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground">
-      {{ t('fleet.mocks.frameLabel') }}
-    </span>
+    <div class="inline-block max-w-full rounded-t-md border border-b-0 border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground">
+      <p>{{ t('fleet.mocks.frameLabel') }}</p>
+      <p>{{ t('fleet.mocks.frameWarning') }}</p>
+    </div>
     <iframe
       :sandbox="MOCK_FRAME_SANDBOX"
       :srcdoc="srcdoc"

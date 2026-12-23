@@ -70,7 +70,11 @@ export class MockTools implements OnModuleInit {
         const mocks = await this.mocks.listForThread(projectId, threadId);
         if (mocks.length === 0) return 'no mocks in this thread';
         // The service answers the most recently updated mock first, so those are the ones kept.
-        return fitList(mocks.map((mock) => `${mock.id} ${mock.title} v${mock.latestVersion}`), ctx.data);
+        // Each line is masked alone: a title such as `TOKEN="` must not mask the lines after it. So the joined text is
+        // fenced here rather than through `ctx.data`, which would mask it again as a whole.
+        const lines = mocks.map((mock) => maskSecrets(`${mock.id} ${mock.title} v${mock.latestVersion}`));
+        const token = randomBytes(8).toString('hex');
+        return fitList(lines, (text) => fenceData(text, token));
       },
     };
     const get: AssistantTool<GetInput> = {

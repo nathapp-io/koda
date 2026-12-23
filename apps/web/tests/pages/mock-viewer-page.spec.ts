@@ -144,6 +144,12 @@ describe('mock viewer page', () => {
     expect(get).toHaveBeenCalledWith('/projects/acme/mocks/m1/versions/3/content', { responseType: 'text' })
   })
 
+  test('tells the viewer not to type secrets into a mock', async () => {
+    const { app } = await mountPage()
+    expect(app.textOf(one(app, '[data-testid="mock-frame"]')))
+      .toContain('A mock is written by an agent. Do not type real passwords or secrets into it.')
+  })
+
   test('loads the version named by ?v=2 and writes ?v= when another is chosen', async () => {
     const { app, replace } = await mountPage({ query: { v: '2' } })
     expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(2)))

