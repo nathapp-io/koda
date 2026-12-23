@@ -18025,6 +18025,175 @@
         ]
       }
     },
+    "/api/projects/{slug}/threads/{threadId}/mocks": {
+      "get": {
+        "operationId": "MocksController_list",
+        "parameters": [
+          {
+            "name": "threadId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MockDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List a thread's mocks with their versions, most recently updated first (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}": {
+      "get": {
+        "operationId": "MocksController_get",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or mock.read is missing"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read one mock with its versions (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mocks/{mockId}/versions/{version}/content": {
+      "get": {
+        "operationId": "MockContentController_read",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw bytes as an attachment; private cache and nosniff headers",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.input: the version is not a positive integer"
+          },
+          "403": {
+            "description": "Project membership or mock.read is missing"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "410": {
+            "description": "mocks.versionExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download the document of one mock version (mock.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",
@@ -34102,6 +34271,98 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "MockVersionDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "description": "The version number, 1 for the first publish"
+          },
+          "bytes": {
+            "type": "number",
+            "description": "Size of the stored document in bytes"
+          },
+          "note": {
+            "type": "string",
+            "description": "The note given with the version; empty when none was"
+          },
+          "toolCallId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The tool call that stored the version"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "True once retention has deleted the bytes"
+          }
+        },
+        "required": [
+          "version",
+          "bytes",
+          "note",
+          "toolCallId",
+          "createdAt",
+          "expired"
+        ]
+      },
+      "MockDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Lowercase letters, digits and dashes; unique within the thread"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ]
+          },
+          "latestVersion": {
+            "type": "number"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "ticketId": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "versions": {
+            "description": "Newest first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MockVersionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "status",
+          "latestVersion",
+          "threadId",
+          "ticketId",
+          "updatedAt",
+          "versions"
         ]
       },
       "KnowledgeRepoStateDto": {

@@ -1,0 +1,10 @@
+{
+  "notFound": { "404": "Mock not found" },
+  "versionExpired": { "410": "Mock version expired" },
+  "invalidHtml": { "400": "Invalid mock document: {reason}" },
+  "editFailed": { "400": "Mock edit {index} could not be applied: {reason}" },
+  "notThisThread": { "409": "This mock belongs to another thread" },
+  "archived": { "409": "Mock is archived" },
+  "tooMany": { "409": "This thread has too many active mocks" },
+  "input": { "-2": "Invalid mock request: {reason}", "400": "Invalid mock request: {reason}" }
+}

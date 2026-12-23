@@ -1,0 +1,39 @@
+import { ApiProperty } from '@nestjs/swagger';
+
+/** One stored version of a mock. Its bytes are read from the content route, never from this answer. */
+export class MockVersionDto {
+  @ApiProperty({ description: 'The version number, 1 for the first publish' })
+  version: number;
+  @ApiProperty({ description: 'Size of the stored document in bytes' })
+  bytes: number;
+  @ApiProperty({ description: 'The note given with the version; empty when none was' })
+  note: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The tool call that stored the version' })
+  toolCallId: string | null;
+  @ApiProperty({ type: Date })
+  createdAt: Date;
+  @ApiProperty({ description: 'True once retention has deleted the bytes' })
+  expired: boolean;
+}
+
+/** A versioned HTML mock of a thread. */
+export class MockDto {
+  @ApiProperty()
+  id: string;
+  @ApiProperty()
+  title: string;
+  @ApiProperty({ description: 'Lowercase letters, digits and dashes; unique within the thread' })
+  slug: string;
+  @ApiProperty({ enum: ['ACTIVE', 'ARCHIVED'] })
+  status: string;
+  @ApiProperty()
+  latestVersion: number;
+  @ApiProperty()
+  threadId: string;
+  @ApiProperty({ type: String, nullable: true })
+  ticketId: string | null;
+  @ApiProperty({ type: Date })
+  updatedAt: Date;
+  @ApiProperty({ type: [MockVersionDto], description: 'Newest first' })
+  versions: MockVersionDto[];
+}
