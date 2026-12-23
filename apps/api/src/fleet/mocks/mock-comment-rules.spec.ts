@@ -112,6 +112,26 @@ describe('anchorLabel', () => {
 
     expect(anchorLabel(anchor)).toBe('body "Hello"');
   });
+
+  it('stays on one line when the text holds newlines and tabs', () => {
+    expect(anchorLabel({ ...base, mockElementId: 'row', text: '  one\n\ttwo \r\n three ' })).toBe('row "one two three"');
+  });
+
+  it('collapses whitespace in the selector step', () => {
+    expect(anchorLabel({ ...base, selector: 'body > div[title="a\n\n  b"] ' })).toBe('div[title="a b"]');
+  });
+
+  it('drops the quotes when the text is only whitespace', () => {
+    expect(anchorLabel({ ...base, text: ' \n\t ' })).toBe('a');
+  });
+
+  it('cuts a long last selector step to 80 characters', () => {
+    expect(anchorLabel({ ...base, selector: `body > ${'s'.repeat(300)}` })).toBe('s'.repeat(80));
+  });
+
+  it('cuts a selector step between code points', () => {
+    expect(anchorLabel({ ...base, selector: '\u{1F600}'.repeat(100) })).toBe('\u{1F600}'.repeat(80));
+  });
 });
 
 describe('composeSendText', () => {
@@ -133,6 +153,49 @@ describe('composeSendText', () => {
 
   it('keeps the newlines of a body', () => {
     expect(composeSendText(mock, [comment('c1', 'one\ntwo\n\nthree')]).endsWith('whole mock: one\ntwo\n\nthree')).toBe(true);
+  });
+
+  it('keeps a title with newlines on the first line', () => {
+    const text = composeSendText({ id: 'm1', title: ' Inbox\n\n\trow ' }, [comment('c1', 'Fine.')]);
+
+    expect(text.split('\n')[0]).toContain('on the mock "Inbox row" (mock m1).');
+  });
+
+  it('cuts a long title to 120 characters', () => {
+    const text = composeSendText({ id: 'm1', title: 't'.repeat(300) }, [comment('c1', 'Fine.')]);
+
+    expect(text).toContain(`"${'t'.repeat(120)}" (mock m1)`);
+  });
+
+  describe('with the largest input the limits allow', () => {
+    const emoji = '\u{1F600}';
+    const worst: SendComment[] = Array.from({ length: 50 }, (_, i) => ({
+      id: `comment-${String(i).padStart(2, '0')}-${'i'.repeat(25)}`,
+      version: 10000,
+      anchor: { selector: emoji.repeat(250), text: '\u4E2D'.repeat(80), x: 1, y: 1, frameWidth: 10000 },
+      body: emoji.repeat(4000),
+    }));
+    const compose = (): string => composeSendText({ id: 'm'.repeat(36), title: emoji.repeat(120) }, worst);
+
+    it('stays within 30,000 bytes of UTF-8', () => {
+      expect(Buffer.byteLength(compose(), 'utf8')).toBeLessThanOrEqual(30_000);
+    });
+
+    it('keeps every comment id and a label on its own line', () => {
+      const lines = linesOf(compose());
+
+      expect(lines).toHaveLength(50);
+      lines.forEach((line, i) => {
+        expect(line).toContain(`[${worst[i].id}] v10000, ${emoji}`);
+      });
+    });
+
+    it('gives each body the cut marker alone when no share is left for it', () => {
+      const text = compose();
+
+      expect(linesOf(text).every((line) => line.endsWith(`: ${CUT}`))).toBe(true);
+      expect(text).not.toMatch(/\p{Surrogate}/u);
+    });
   });
 
   it('throws when there is no comment', () => {

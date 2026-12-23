@@ -14,6 +14,9 @@ export const MOCK_COMMENT_LIMITS = {
 
 const ELEMENT_ID = /^[A-Za-z0-9_.:-]+$/;
 const SELECTOR_STEP = ' > ';
+const WHITESPACE_RUN = /\s+/g;
+const LABEL_STEP_MAX = 80;
+const SEND_TITLE_MAX = 120;
 const SEND_MAX_BYTES = 30_000;
 const CUT_MARK = ' [cut; read it with koda_list_mock_comments]';
 
@@ -71,10 +74,23 @@ export function parseAnchor(raw: unknown): AnchorCheck {
   return { ok: true, anchor: { ...elementId, selector, text, x, y, frameWidth } };
 }
 
+function oneLine(value: string): string {
+  return value.replace(WHITESPACE_RUN, ' ').trim();
+}
+
+/** The first `max` code points, so a surrogate pair is never split. */
+function firstCharacters(value: string, max: number): string {
+  return Array.from(value).slice(0, max).join('');
+}
+
+/** One short line, whatever the anchor holds. */
 export function anchorLabel(anchor: MockAnchor | null): string {
   if (!anchor) return 'whole mock';
-  const target = anchor.mockElementId ?? anchor.selector.split(SELECTOR_STEP).at(-1);
-  return anchor.text ? `${target} "${anchor.text}"` : target;
+  const target = anchor.mockElementId
+    ? oneLine(anchor.mockElementId)
+    : firstCharacters(oneLine(anchor.selector.split(SELECTOR_STEP).at(-1)), LABEL_STEP_MAX).trim();
+  const text = oneLine(anchor.text);
+  return text ? `${target} "${text}"` : target;
 }
 
 /** The longest prefix of whole code points that fits in `maxBytes` of UTF-8. */
@@ -96,25 +112,41 @@ function cutBody(body: string, share: number): string {
   return prefixWithin(body, share - markBytes) + CUT_MARK;
 }
 
+/**
+ * Labels as they are when every line fits with a cut mark for a body. Otherwise each is cut to an equal share of
+ * the bytes left: 50 labels of multi-byte characters can fill the whole message on their own.
+ */
+function fitLabels(labels: string[], bytesWithoutLabels: number): string[] {
+  const room = SEND_MAX_BYTES - bytesWithoutLabels - labels.length * Buffer.byteLength(CUT_MARK, 'utf8');
+  const total = labels.reduce((sum, label) => sum + Buffer.byteLength(label, 'utf8'), 0);
+  if (total <= room) return labels;
+  const share = Math.floor(room / labels.length);
+  return labels.map((label) => prefixWithin(label, share));
+}
+
 export function composeSendText(mock: SendMock, comments: SendComment[]): string {
   const count = comments.length;
   if (count === 0) throw new Error('no comments');
 
+  const title = firstCharacters(oneLine(mock.title), SEND_TITLE_MAX);
   const header =
-    `${count} ${count === 1 ? 'comment' : 'comments'} on the mock "${mock.title}" (mock ${mock.id}). ` +
+    `${count} ${count === 1 ? 'comment' : 'comments'} on the mock "${title}" (mock ${mock.id}). ` +
     'Revise it with koda_edit_mock, reply to each with koda_reply_mock_comment, ' +
     'and resolve the ones your change answers with koda_resolve_mock_comment.';
-  const prefixes = comments.map(
-    ({ id, version, anchor }, index) => `${index + 1}. [${id}] v${version}, ${anchorLabel(anchor)}: `,
-  );
-  const compose = (bodies: string[]): string =>
-    [header, '', ...bodies.map((body, index) => prefixes[index] + body)].join('\n');
+  const compose = (labels: string[], bodies: string[]): string =>
+    [
+      header,
+      '',
+      ...comments.map(({ id, version }, index) => `${index + 1}. [${id}] v${version}, ${labels[index]}: ${bodies[index]}`),
+    ].join('\n');
 
+  const labels = comments.map(({ anchor }) => anchorLabel(anchor));
   const bodies = comments.map(({ body }) => body);
-  const whole = compose(bodies);
+  const whole = compose(labels, bodies);
   if (Buffer.byteLength(whole, 'utf8') <= SEND_MAX_BYTES) return whole;
 
-  const fixedBytes = Buffer.byteLength(compose(bodies.map(() => '')), 'utf8');
-  const share = Math.floor((SEND_MAX_BYTES - fixedBytes) / count);
-  return compose(bodies.map((body) => cutBody(body, share)));
+  const blanks = comments.map(() => '');
+  const fitted = fitLabels(labels, Buffer.byteLength(compose(blanks, blanks), 'utf8'));
+  const share = Math.floor((SEND_MAX_BYTES - Buffer.byteLength(compose(fitted, blanks), 'utf8')) / count);
+  return compose(fitted, bodies.map((body) => cutBody(body, share)));
 }
