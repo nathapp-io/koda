@@ -9,6 +9,7 @@ import {
   mockForCall,
   mockForEntry,
 } from '~/lib/mock-frame'
+import { MOCK_FRAME_HELPER as HELPER_SOURCE } from '~/lib/mock-frame-helper'
 import type { MockDto, MockVersionDto } from '~/lib/mock-types'
 
 const META = `<meta http-equiv="Content-Security-Policy" content="${MOCK_FRAME_POLICY}">`
@@ -76,6 +77,11 @@ describe('buildMockSrcdoc', () => {
     expect(buildMockSrcdoc('<!doctype html><p>mock</p>')).toBe(
       `<!DOCTYPE html>${META}<script>${MOCK_FRAME_HELPER}</script><p>mock</p>`,
     )
+  })
+
+  it('takes the helper from its own file, unchanged', () => {
+    expect(MOCK_FRAME_HELPER).toBe(HELPER_SOURCE)
+    expect(buildMockSrcdoc('<p>x</p>')).toBe(`<!DOCTYPE html>${META}<script>${HELPER_SOURCE}</script><p>x</p>`)
   })
 
   it('has a helper that cannot end its own script element early or open a comment', () => {

@@ -324,6 +324,55 @@ test('a pin whose selector no longer points inside its element sits at that elem
   for (const n of [1, 2, 3]) await expectMarkerOn(page, frame, n, '[data-mock-id="card"]', 0.5, 0.5)
 })
 
+/** List rows as a mock writes them: every one carries the same id. */
+const row = (name: string) =>
+  `<li data-mock-id="row" style="display:block;width:400px;height:80px"><button id="${name}" style="border:0;width:100px;height:40px">${name}</button></li>`
+const list = (...names: string[]) => `<body style="margin:0"><ul style="margin:0;padding:0">${names.map(row).join('')}</ul>`
+const inRow = (n: number) => `body > ul:nth-of-type(1) > li:nth-of-type(${n})`
+
+test('a pick in one of several rows with the same id is pinned in that row', async ({ page, context }) => {
+  const { frame } = await open(page, context, list('a', 'b', 'c'))
+  await comment(page, frame)
+  await page.frameLocator('iframe').locator('#c').click({ position: { x: 25, y: 10 } })
+  await comment(page, frame)
+  // The wrapper itself, beside its button.
+  await page.frameLocator('iframe').locator('li').nth(1).click({ position: { x: 300, y: 60 } })
+  const [onButton, onRow] = await picks(page, 2)
+  expect(onButton).toMatchObject({ mockElementId: 'row', selector: `${inRow(3)} > button:nth-of-type(1)` })
+  expect(onRow).toMatchObject({ mockElementId: 'row', selector: inRow(2) })
+
+  const pins = [onButton, onRow].map((anchor, index) => {
+    const { mockElementId, selector, x, y } = anchor as Anchor
+    return pinAt(index + 1, { mockElementId, selector, x, y })
+  })
+  expect(await placed(page, pins)).toEqual([])
+
+  await expectMarkerOn(page, frame, 1, '#c', 0.25, 0.25)
+  await expectMarkerOn(page, frame, 2, 'li:nth-of-type(2)', 0.75, 0.75)
+})
+
+test('when the picked row is gone, the pin sits at the centre of the first row with that id', async ({ page, context }) => {
+  const { frame } = await open(page, context, list('a', 'b'))
+
+  const gone = `${inRow(3)} > button:nth-of-type(1)`
+  expect(await placed(page, [pinAt(1, { mockElementId: 'row', selector: gone, x: 0.25, y: 0.25 })])).toEqual([])
+
+  await expectMarkerOn(page, frame, 1, 'li:nth-of-type(1)', 0.5, 0.5)
+})
+
+test('looks at no more than 200 elements with the same id', async ({ page, context }) => {
+  const names = Array.from({ length: 201 }, (_, index) => `r${index + 1}`)
+  const { frame } = await open(page, context, list(...names))
+
+  expect(await placed(page, [
+    pinAt(1, { mockElementId: 'row', selector: inRow(200), x: 0, y: 0 }),
+    pinAt(2, { mockElementId: 'row', selector: inRow(201), x: 0, y: 0 }),
+  ])).toEqual([])
+
+  await expectMarkerOn(page, frame, 1, 'li:nth-of-type(200)', 0, 0)
+  await expectMarkerOn(page, frame, 2, 'li:nth-of-type(1)', 0.5, 0.5)
+})
+
 test('a pin whose id no longer exists is missing, even when its selector resolves', async ({ page, context }) => {
   await open(page, context, BUTTONS)
 
