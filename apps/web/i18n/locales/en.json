@@ -1817,7 +1817,8 @@
         "withdraw": "Withdraw approval",
         "withdrawTitle": "Withdraw the approval of v{n}?",
         "withdrawBody": "No version of this mock will be approved.",
-        "held": "Waiting for approval. Nothing changes until the request is approved."
+        "held": "Waiting for approval. Nothing changes until the request is approved.",
+        "dismissHeld": "Dismiss"
       },
       "manage": {
         "menu": "Manage",

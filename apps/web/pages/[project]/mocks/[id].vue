@@ -65,9 +65,9 @@ const versionOptions = computed(() => (mock.value?.versions ?? []).map((entry) =
 const approvalOpenCount = computed(() =>
   store.state.value === 'ready' ? openCount.value : mock.value?.openComments ?? 0)
 
-/** What a delete would take with it; null until the comments have loaded. */
+/** What a delete would take with it, without the deleted placeholders; null until the comments have loaded. */
 const commentCount = computed(() => store.state.value === 'ready'
-  ? store.comments.value.reduce((total, entry) => total + 1 + entry.replies.length, 0)
+  ? store.comments.value.flatMap(entry => [entry, ...entry.replies]).filter(entry => !entry.deleted).length
   : null)
 
 const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.value.threadId}` : null)

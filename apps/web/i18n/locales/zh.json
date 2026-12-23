@@ -1817,7 +1817,8 @@
         "withdraw": "撤销批准",
         "withdrawTitle": "撤销对 v{n} 的批准？",
         "withdrawBody": "此原型将没有任何已批准版本。",
-        "held": "等待审批。请求获批前不会有任何变化。"
+        "held": "等待审批。请求获批前不会有任何变化。",
+        "dismissHeld": "忽略"
       },
       "manage": {
         "menu": "管理",

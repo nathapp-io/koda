@@ -204,6 +204,22 @@ describe('MockApprovalBar', () => {
     expect(maybe(app, 'mock-approval-held')).toBeUndefined()
   })
 
+  test('a held notice can be dismissed, which enables the buttons again', async () => {
+    const focused: string[] = []
+    const { app, remove } = mountBar({ mock: approved(2), button: focusRecordingButton(focused) })
+    remove.mockResolvedValueOnce({ id: 'req8', permissionKey: 'mock.approve', status: 'pending' })
+    await click(byTestId(app, 'mock-withdraw'))
+    expect(byTestId(app, 'mock-withdraw').props.disabled).toBe(true)
+    const dismiss = byTestId(app, 'mock-approval-held-dismiss')
+    expect(app.textOf(dismiss)).toBe('Dismiss')
+
+    await click(dismiss)
+
+    expect(maybe(app, 'mock-approval-held')).toBeUndefined()
+    expect(byTestId(app, 'mock-withdraw').props.disabled).toBe(false)
+    expect(focused).toEqual(['mock-withdraw'])
+  })
+
   test('sends the version the dialog showed, whatever is approved by the time it is confirmed', async () => {
     const { app, remove, confirm } = mountBar({ mock: approved(2) })
     let answer: (ok: boolean) => void = () => undefined

@@ -950,4 +950,21 @@ describe('mock viewer page: managing the mock', () => {
 
     expect(bodies[0]).toContain(expected)
   })
+
+  test('the delete confirm does not count deleted comments or replies', async () => {
+    const bodies: string[] = []
+    const { app } = await mountPage({
+      permissions: manager,
+      comments: [
+        openComment('gone', { deleted: true, body: '', replies: [openComment('r1', { parentId: 'gone' })] }),
+        openComment('c2', { replies: [openComment('r2', { parentId: 'c2', deleted: true, body: '' })] }),
+      ],
+      confirm: async (options) => { bodies.push(String(options.body)); return false },
+    })
+
+    ;(byTestId(app, 'mock-delete').props.onSelect as () => void)()
+    await flush()
+
+    expect(bodies[0]).toContain('and 2 comments.')
+  })
 })

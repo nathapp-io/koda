@@ -65,10 +65,19 @@ const ask = async (options: Parameters<typeof confirm>[0], change: () => Promise
   } finally {
     asking.value = false
   }
-  if (!changed) return
+  if (changed) await focusAction()
+}
+
+const focusAction = async (): Promise<void> => {
   await nextTick()
   const next = withdrawButton.value ?? approveButton.value
   next?.$el?.focus?.()
+}
+
+/** A rejected or expired request changes nothing on the mock, so the person lets the notice go. */
+const dismissHeld = async (): Promise<void> => {
+  heldRequestId.value = null
+  await focusAction()
 }
 
 /** The open comments, when there are any, ahead of what the change does. */
@@ -121,6 +130,9 @@ const onWithdraw = async (): Promise<void> => {
       <NuxtLink :to="heldHref" data-testid="mock-approval-pending-link" class="text-link underline">
         {{ t('approvals.inbox.title') }}
       </NuxtLink>
+      <Button type="button" variant="ghost" size="sm" class="ml-2" data-testid="mock-approval-held-dismiss" @click="dismissHeld">
+        {{ t('fleet.mocks.approval.dismissHeld') }}
+      </Button>
     </p>
     <p v-if="error" role="alert" class="w-full text-status-rejected" data-testid="mock-approval-error">{{ error }}</p>
   </div>
