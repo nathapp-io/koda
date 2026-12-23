@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isMockReadTool, isMockWriteTool, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
+import { isMockReadTool, isMockWriteTool, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
 
 describe('mock tool lines', () => {
   it('recognises plain and prefixed mock tool names', () => {
@@ -51,5 +51,54 @@ describe('mock tool lines', () => {
     expect(redactMockToolResult('mock m1 v2: chars 0-5000 of 20000\n<<koda-data-ab>>\n<html>…'))
       .toBe('mock m1 v2: chars 0-5000 of 20000\n[mock content omitted from the stream]');
     expect(redactMockToolResult('x'.repeat(500))).toBe(`${'x'.repeat(300)}\n[mock content omitted from the stream]`);
+  });
+
+  const codex = (tool: string, args: unknown = {}) => ({ server: 'nax', tool, arguments: args });
+  const cursor = (toolName: string, args: unknown = {}) => ({ providerIdentifier: 'nax', toolName, args });
+  /** What the ACP client makes of an input over its byte cap. */
+  const truncated = (input: unknown) => ({ truncated: true, preview: JSON.stringify(input).slice(0, 8192) });
+  const page = `<!doctype html>${'secret '.repeat(3000)}`;
+
+  describe.each([['codex', codex], ['cursor', cursor]] as const)('the %s input shape', (_kind, shape) => {
+    it.each(['koda_publish_mock', 'koda_edit_mock', 'mcp__nax__koda_publish_mock'])('tells %s is a write', (tool) => {
+      expect(mockToolFromInput(shape(tool))).toBe('write');
+    });
+
+    it('tells koda_get_mock is a read', () => {
+      expect(mockToolFromInput(shape('koda_get_mock', { mockId: 'm1' }))).toBe('read');
+    });
+
+    it.each(['koda_publish_mock', 'koda_edit_mock'])('replaces the whole input of %s under an unverified name', (tool) => {
+      const input = shape(tool, { title: 't', html: '<!doctype html>secret', edits: [{ oldText: 'secret', newText: 'x' }] });
+      const redacted = redactMockToolInput('Tool: koda', input);
+      expect(redacted).toEqual({ tool, omitted: true, inputBytes: Buffer.byteLength(JSON.stringify(input)) });
+      expect(JSON.stringify(redacted)).not.toContain('secret');
+    });
+
+    it('recognises an input the client had already truncated', () => {
+      const input = truncated(shape('koda_publish_mock', { title: 't', html: page }));
+      expect(mockToolFromInput(input)).toBe('write');
+      expect(redactMockToolInput('Tool: koda', input))
+        .toEqual({ tool: 'koda_publish_mock', omitted: true, inputBytes: Buffer.byteLength(JSON.stringify(input)) });
+    });
+
+    it('leaves a read input as it came', () => {
+      const input = shape('koda_get_mock', { mockId: 'm1' });
+      expect(redactMockToolInput('Tool: koda', input)).toBe(input);
+    });
+  });
+
+  it.each([
+    ['another tool', codex('koda_get_ticket', { html: '<p>' })],
+    ['a tool field naming something else', { server: 'nax', tool: 'hammer' }],
+    ['a tool field without its server', { tool: 'koda_publish_mock', html: '<p>' }],
+    ['mixed shape keys', { server: 'nax', toolName: 'koda_publish_mock' }],
+    ['an empty server', { server: '', tool: 'koda_publish_mock' }],
+    ['a truncated write of a file that quotes the call', truncated({ path: 'a.md', text: JSON.stringify(codex('koda_publish_mock')) })],
+    ['a string', 'koda_publish_mock'],
+    ['nothing', null],
+  ])('is no mock call for %s', (_label, input) => {
+    expect(mockToolFromInput(input)).toBeNull();
+    expect(redactMockToolInput('Tool: koda', input)).toBe(input);
   });
 });

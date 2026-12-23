@@ -7,6 +7,14 @@ const READ_TOOL = 'koda_get_mock';
 const FIELD_MAX_CHARS = 200;
 const RESULT_MAX_CHARS = 300;
 const OMITTED = '[mock content omitted from the stream]';
+/**
+ * The keys an ACP backend names a tool-host call by in the call's input (Codex, then Cursor), as
+ * `@nathapp/nax-agent-acp`'s `own-tool-calls` reads them. Its display name for the call is not verified.
+ */
+const CALL_SHAPES = [
+  { server: 'server', tool: 'tool' },
+  { server: 'providerIdentifier', tool: 'toolName' },
+] as const;
 
 /** True for the tool's own name, or a backend's prefixed form of it (`mcp__<server>__<tool>`). */
 function isTool(name: string, tool: string): boolean {
@@ -19,6 +27,37 @@ export function isMockWriteTool(name: string): boolean {
 
 export function isMockReadTool(name: string): boolean {
   return isTool(name, READ_TOOL);
+}
+
+function mockKind(name: string): 'write' | 'read' | null {
+  if (isMockWriteTool(name)) return 'write';
+  return isMockReadTool(name) ? 'read' : null;
+}
+
+/** The string values `key` takes in the JSON text of a cut-off input; escaped quotes (file content) never match. */
+function jsonValues(json: string, key: string): string[] {
+  return [...json.matchAll(new RegExp(`"${key}":"([^"\\\\]+)"`, 'g'))].map((match) => match[1]);
+}
+
+/** The mock tool an input of one of the call shapes names, or null. */
+function mockToolName(input: unknown): string | null {
+  if (!isPlainObject(input)) return null;
+  // The ACP client replaces an input over its byte cap (a mock page usually is) with a cut of its JSON.
+  const cut = input.truncated === true && typeof input.preview === 'string' ? input.preview : null;
+  for (const { server, tool } of CALL_SHAPES) {
+    const servers = cut === null ? [input[server]] : jsonValues(cut, server);
+    if (!servers.some((value) => typeof value === 'string' && value !== '')) continue;
+    const tools = cut === null ? [input[tool]] : jsonValues(cut, tool);
+    const found = tools.find((value): value is string => typeof value === 'string' && mockKind(value) !== null);
+    if (found !== undefined) return found;
+  }
+  return null;
+}
+
+/** Whether an input names a mock tool call by its shape, and which kind. */
+export function mockToolFromInput(input: unknown): 'write' | 'read' | null {
+  const name = mockToolName(input);
+  return name === null ? null : mockKind(name);
 }
 
 /** Cuts by code point, so a surrogate pair is never split. */
@@ -65,10 +104,15 @@ function serializedBytes(input: unknown): number | null {
 
 /**
  * A write tool's input reduced to names and sizes. One that is not a plain object is omitted whole, since its
- * content cannot be told apart. Any other tool's input comes back as it was.
+ * content cannot be told apart, and so is a write recognised only by its input's shape. Any other tool's input
+ * comes back as it was.
  */
 export function redactMockToolInput(name: string, input: unknown): unknown {
-  if (!isMockWriteTool(name)) return input;
+  if (!isMockWriteTool(name)) {
+    const tool = mockToolName(input);
+    if (tool === null || !isMockWriteTool(tool)) return input;
+    return { tool: cutTo(tool, FIELD_MAX_CHARS), omitted: true, inputBytes: serializedBytes(input) };
+  }
   if (!isPlainObject(input)) return { omitted: true, inputBytes: serializedBytes(input) };
   if (isTool(name, 'koda_publish_mock')) {
     const htmlBytes = typeof input.html === 'string' ? utf8Bytes(input.html) : null;

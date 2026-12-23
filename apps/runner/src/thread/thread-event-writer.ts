@@ -4,7 +4,7 @@ import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
-import { isMockReadTool, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
+import { isMockReadTool, mockToolFromInput, redactMockToolInput, redactMockToolResult } from './mock-tool-lines';
 import { errorMessage } from '../errors';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { PathError } from '../paths/safe-segment';
@@ -569,7 +569,8 @@ export class ThreadEventWriter {
   private withoutMockContent(line: ThreadSessionRecord): ThreadSessionRecord {
     const { callId, name } = line;
     if (line.type === 'tool_call' && typeof name === 'string') {
-      if (isMockReadTool(name) && typeof callId === 'string') this.rememberMockRead(callId);
+      const read = isMockReadTool(name) || mockToolFromInput(line.input) === 'read';
+      if (read && typeof callId === 'string') this.rememberMockRead(callId);
       const input = redactMockToolInput(name, line.input);
       return input === line.input ? line : { ...line, input };
     }

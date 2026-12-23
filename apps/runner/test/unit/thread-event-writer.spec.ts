@@ -290,6 +290,18 @@ describe('ThreadEventWriter mock tool lines', () => {
     expect(lines).toEqual([{ ...result('c1', preview), resultBytes: 900 }, result('c2', preview, true)]);
   });
 
+  test.each([
+    ['codex', (tool: string, args: unknown) => ({ server: 'nax', tool, arguments: args })],
+    ['cursor', (tool: string, args: unknown) => ({ providerIdentifier: 'nax', toolName: tool, args })],
+  ])('keeps mock content out of %s lines whose name says nothing', async (_kind, shape) => {
+    const { path, writer } = warnedWriter();
+    writer.event(call('c1', 'Tool: koda', shape('koda_publish_mock', { title: 't', html: '<!doctype html>secret page' })));
+    writer.event(call('c2', 'Tool: koda', shape('koda_get_mock', { mockId: 'm1' })));
+    writer.event(result('c2', page));
+    expect(await readFile(path, 'utf8')).not.toContain('secret page');
+    expect((await readLines(path)).at(-1)?.preview).toBe(`mock m1 v2: chars 0-5000 of 20000${marker}`);
+  });
+
   test('still recognises a koda_get_mock result after many other calls in the turn', async () => {
     const { path, writer } = warnedWriter();
     for (let i = 0; i < 250; i++) writer.event(call(`other-${i}`, 'koda_get_ticket', {}));
