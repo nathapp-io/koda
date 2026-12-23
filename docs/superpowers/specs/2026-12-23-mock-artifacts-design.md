@@ -260,7 +260,7 @@ The mock is model output, shaped by repository text and by people's messages. Tr
   `allow-forms`, `allow-modals` or `allow-downloads`.
 - **A content policy is placed ahead of the mock's own markup**, as the first element of the document:
   `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;
-  media-src data:; form-action 'none'; base-uri 'none'`. That removes all network access. A later policy in
+  media-src data:; form-action 'none'; base-uri 'none'`. That blocks ordinary requests (fetch, images, scripts, styles, sockets, forms). It does NOT remove all network contact: see "What the frame cannot stop" below. A later policy in
   the mock can only tighten it.
 - **The helper** is koda's own inline script, added by the web page after the policy. It is the only bridge:
   `postMessage` in both directions. The page accepts messages only when `event.source` is that frame's
@@ -270,10 +270,26 @@ The mock is model output, shaped by repository text and by people's messages. Tr
 - The mock's script shares the frame with the helper and can fake a helper message. The worst it gains is a
   wrong element offered as a comment target, which the person sees before saving.
 
-Known remainder: a script can navigate its own frame to an outside address. It has nothing of koda's to take
-along, and the page shows a "this mock left its page" state and offers reload when the helper stops
-answering. Builder: confirm the frame-navigation behaviour under the policy in Chromium, Firefox and Safari
-and tighten if a browser allows more than this section assumes.
+**The embedding page adds one more layer** (added while building `mocks-core`): the web app sends
+`Content-Security-Policy: frame-src 'none'` on its pages. The mock cannot change a rule of the page that embeds
+it, so a script, a meta refresh or a clicked link cannot navigate the frame to an outside address. A small
+koda script inside the frame cancels link clicks, so an ordinary link does not turn the frame into a browser
+error page.
+
+**What the frame cannot stop** (measured in Chromium, 2026-12-23): a mock can still make a browser contact an
+outside host when a person opens it, and a hostname can carry a little data.
+- With scripts: WebRTC (a STUN packet to an address the script picks). The `webrtc` policy directive had no
+  effect.
+- Without any script: `<link rel="preconnect">` opens a socket and `<link rel="dns-prefetch">` triggers a
+  name lookup, in a normal browser profile. Turning scripts off does not close this by itself.
+
+What is exposed is what the agent put into the mock and anything a viewer types into it; never koda's cookies,
+storage or API. A read-mode thread agent has no web access, so this is a way out a manipulated agent would not
+otherwise have. Closing it needs script-free rendering AND removal of link hints from the document; with
+scripts on, removal does not help, because a script can add them back. Owner decision, open: ship with scripts
+on (current), or script-free by default with a per-view "run scripts" switch.
+
+Builder: Firefox and Safari have not been checked.
 
 ### 5.5 Comments and anchors
 
